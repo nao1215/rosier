@@ -6,6 +6,7 @@ use std::time::Instant;
 use gpui::RenderImage;
 
 use super::page_thumbs;
+use crate::library::Replaced;
 use crate::thumbcache::{self, ThumbCache};
 use crate::thumbpool;
 
@@ -42,5 +43,29 @@ impl Pictures {
             thumbs_made,
             blurred_at: None,
         }
+    }
+
+    /// Moves the thumbnails to where their files are after the library was replaced. A file
+    /// written over gets a new one. Returns those let go.
+    pub(super) fn follow(&mut self, to: &Replaced) -> Vec<Arc<RenderImage>> {
+        let Self {
+            thumbs,
+            strip_thumbs,
+            thumbs_asked,
+            // These hold no number of a file.
+            viewer_apart: _,
+            viewer_side: _,
+            page_thumbs: _,
+            pool: _,
+            thumbs_made: _,
+            blurred_at: _,
+        } = self;
+        // What is asked for next has another epoch, and is no longer the same.
+        let _ = thumbs_asked;
+        let mut gone = strip_thumbs.remap(|i| to.unchanged(i));
+        let tiles = thumbs.remap(|i| to.unchanged(i));
+        log::info!("thumbnails: rescan let {} go", tiles.len());
+        gone.extend(tiles);
+        gone
     }
 }

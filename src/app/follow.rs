@@ -9,7 +9,7 @@ use gpui::Context;
 use super::hide::order_of;
 use super::{Rosier, Screen};
 use crate::entries::{Entries, EntryIx};
-use crate::library::{Library, Scope};
+use crate::library::{Library, Replaced, Scope};
 use crate::media::{Entry, Kind};
 use crate::pane::{Pane, PaneSource};
 use crate::render_images::drop_images;
@@ -216,7 +216,6 @@ impl Rosier {
         let following = self.following();
         let pairs: Vec<_> = (0..self.viewer.panes.len()).map(|ix| self.pair_versions(ix)).collect();
         update(&mut self.lib);
-        self.browser.packing.of_old_list = true;
         let pairs_raw = self.settings.raw_with_jpeg;
         let before: Vec<PaneBefore> = self
             .viewer
@@ -226,45 +225,11 @@ impl Rosier {
             .map(|(p, was)| PaneBefore::of(p, was, &self.lib, &old, pairs_raw))
             .collect();
         let before = before.into_iter().zip(pairs).map(|(was, pair)| PaneBefore { pair, ..was }).collect::<Vec<_>>();
-        for aside in self.viewer.set_aside.values_mut() {
-            aside.follow(&self.lib, &old, pairs_raw);
-        }
-        // The tile to keep in place: the one tiles were just resized around,
-        // if the rows are still to be built for that, or the topmost.
-        self.browser.packing.anchor = self.browser.packing.anchor.or(old_top.map(|(i, frac)| (i, frac, 0.0)));
-        self.browser.packing.follow(|i| self.lib.moved(&old, i));
-        if self.browser.packing.anchor.is_none() {
-            self.browser.packing.scroll_keep = Some(old_scroll);
-        }
-        // Thumbnails follow their files to their new places; a file that
-        // changed on disk gets a new one.
-        let lib = &self.lib;
-        let to = |i: EntryIx| {
-            let k = lib.moved(&old, i)?;
-            lib.entries[k].same_version(&old[i]).then_some(k)
-        };
-        drop_images(self.pictures.strip_thumbs.remap(to), cx);
-        let gone = self.pictures.thumbs.remap(to);
-        log::info!("thumbnails: rescan let {} go", gone.len());
+        let to = Replaced { lib: &self.lib, old: &old };
+        let mut gone = self.viewer.follow(&to, pairs_raw);
+        gone.extend(self.pictures.follow(&to));
+        gone.extend(self.browser.follow(&to, old_top, old_scroll));
         drop_images(gone, cx);
-        // So do the small pictures of a book's pages.
-        let written_over = |page: &PathBuf| {
-            let was = |book: &Path| old.find(book);
-            page.ancestors().skip(1).find_map(was).is_some_and(|i| to(i).is_none())
-        };
-        let pages = self.viewer.bookmark_thumbs.extract_if(|page, _| written_over(page)).filter_map(|(_, image)| image);
-        drop_images(pages.collect(), cx);
-        let gone = self.browser.moving_tiles.remap(to);
-        drop_images(gone, cx);
-        self.browser.selected = self.browser.selected.and_then(|i| self.lib.moved(&old, i));
-        // The tiles picked are known by their paths.
-        let now = |p: &Path| {
-            let i = old.find(p)?;
-            self.lib.path(self.lib.moved(&old, i)?).map(Path::to_path_buf)
-        };
-        let picked = self.browser.picks.files.iter().filter_map(|p| now(p)).collect();
-        let from = self.browser.picks.from.as_deref().and_then(now);
-        (self.browser.picks.files, self.browser.picks.from) = (picked, from);
         let found = self.ingest.opening.iter().any(|o| o.found(&self.lib).is_some());
         let showed_something = before.iter().any(|was| was.current.is_some());
         for (ix, was) in before.into_iter().enumerate() {
@@ -428,10 +393,7 @@ impl Rosier {
         let ways = p.shuffle_back.iter().chain(&p.shuffle_ahead).filter_map(|&at| p.items.get(at).copied());
         let ways = ways.filter_map(|i| Some((i, self.lib.moved(old, i)?))).collect();
         let book_was = p.book.as_ref().and_then(|b| old.get(b.entry)).cloned();
-        // The note over the picture follows its file.
-        if let Some(note) = &mut self.viewer.panes[ix].note {
-            note.over.0 = note.over.0.and_then(|i| self.lib.moved(old, i));
-        }
+        self.viewer.panes[ix].follow(&Replaced { lib: &self.lib, old });
         let moved = self.refresh_pane_items(ix, current, next, kept, &ways);
         if let Some(order) = &random {
             // The order made stays, the files new to the folder at its
@@ -460,15 +422,6 @@ impl Rosier {
         self.follow_a_growing_file(ix, cx);
         self.drop_rewritten_pages(ix, old, cx);
         let p = &mut self.viewer.panes[ix];
-        p.shown = p.shown.and_then(|i| self.lib.moved(old, i));
-        // Its full-size picture too: decoded again, it took a second and
-        // hundreds of MB beside the one it had.
-        let same = |i: EntryIx| self.lib.same_file(old.get(i)?);
-        p.sharp.whole = p.sharp.whole.take().and_then(|(i, full)| Some((same(i)?, full)));
-        p.sharp.loading = p.sharp.loading.and_then(same);
-        // The info panel's details follow their file to its new place;
-        // left at the old one, another file there showed them.
-        p.info = p.info.take().and_then(|(i, info)| Some((same(i)?, info)));
         // The picture shown was written over (another size or time): the
         // new one shows. Not a video, which a recorder may still be
         // writing to: it would start over at every rescan.
