@@ -24,7 +24,7 @@ fn a_pane_opened_from_the_library_follows_its_list_when_files_change(cx: &mut Te
     assert_eq!((items.len(), items.contains(&new)), (before, true), "less the deleted file, and with the new one");
     let cur = h.read(|r| r.viewer.panes[0].current());
     assert_eq!(h.name(cur), "img_3.jpg", "the next picture took its place");
-    assert!(h.wait_for(|r| (r.viewer.panes[0].shown == cur).then_some(())).is_some(), "and shows");
+    assert!(h.wait_for(|r| (r.viewer.panes[0].screen.shown == cur).then_some(())).is_some(), "and shows");
 }
 
 #[gpui::test]
@@ -84,13 +84,13 @@ fn one_pane_keeps_the_focused_one(cx: &mut TestAppContext) {
         r.set_focus(1);
         r.viewer.zoom_pane(&mut r.base, 1, 2.0, (10.0, 0.0), cx);
     });
-    let view = h.read(|r| (r.viewer.panes[1].zoom, r.viewer.panes[1].pan));
+    let view = h.read(|r| (r.viewer.panes[1].view.zoom, r.viewer.panes[1].view.pan));
     h.keys("1");
     assert_eq!(
         h.read(|r| (r.viewer.panes.len(), r.viewer.panes.focused(), r.viewer.panes[0].current())),
         (1, 0, Some(b))
     );
-    assert_eq!(h.read(|r| (r.viewer.panes[0].zoom, r.viewer.panes[0].pan)), view);
+    assert_eq!(h.read(|r| (r.viewer.panes[0].view.zoom, r.viewer.panes[0].view.pan)), view);
     // Again, with the second pane still loading its next picture.
     h.keys("2");
     h.update(|r, cx| r.play_in_pane(1, a, cx));
@@ -122,7 +122,7 @@ fn the_wheel_focuses_the_pane_it_moves(cx: &mut TestAppContext) {
     h.update(|r, cx| r.play_in_pane(1, second, cx));
     assert!(h.wait_frame(1));
     h.update(|r, _| r.set_focus(0));
-    let (x, y, w, hgt) = h.read(|r| r.viewer.panes[1].rect);
+    let (x, y, w, hgt) = h.read(|r| r.viewer.panes[1].view.rect);
     let at = point(px(x + w / 2.0), px(y + hgt / 2.0));
     h.cx.simulate_mouse_move(at, None, Modifiers::none());
     let before = h.read(|r| (r.viewer.panes[0].current(), r.viewer.panes[1].current()));
@@ -201,7 +201,7 @@ fn keys_that_play_do_nothing_in_an_empty_pane(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.viewer.panes.focused()), 1);
     let set = |r: &Rosier| {
         let p = &r.viewer.panes[1];
-        (p.slideshow, p.paused, p.muted, p.speed, p.interval, p.order, p.lock_view)
+        (p.play.slideshow, p.play.paused, p.play.muted, p.play.speed, p.play.interval, p.order, p.view.lock_view)
     };
     let before = h.read(set);
     h.keys("space s m > r z = .");
@@ -218,12 +218,12 @@ fn a_note_goes_after_its_pane_moved_to_the_front(cx: &mut TestAppContext) {
     open_named(&mut h, "img_1.jpg");
     assert_eq!(h.read(|r| r.viewer.panes.focused()), 1);
     h.keys("home left");
-    assert!(h.read(|r| r.viewer.panes[1].note.is_some()));
+    assert!(h.read(|r| r.viewer.panes[1].notes.note.is_some()));
     h.keys("1");
-    assert!(h.read(|r| r.viewer.panes[0].note.is_some()));
+    assert!(h.read(|r| r.viewer.panes[0].notes.note.is_some()));
     h.cx.executor().advance_clock(Duration::from_secs(2));
     h.settle();
-    assert!(h.read(|r| r.viewer.panes[0].note.is_none()));
+    assert!(h.read(|r| r.viewer.panes[0].notes.note.is_none()));
 }
 
 /// With four panes the bar at the top lies over the upper two, and acts on
@@ -301,7 +301,7 @@ fn two_presses_in_the_info_panel_do_not_go_full_screen(cx: &mut TestAppContext) 
     let mut h = Harness::open(cx, true);
     h.keys("right enter i");
     assert!(h.wait_frame(0));
-    let (x0, y0, w, _) = h.read(|r| r.viewer.panes[0].rect);
+    let (x0, y0, w, _) = h.read(|r| r.viewer.panes[0].view.rect);
     let at = point(px(x0 + w - 100.0), px(h.read(|r| r.base.window.titlebar_h()) + y0 + 90.0));
     h.cx.simulate_mouse_move(at, None, Modifiers::none());
     let full = |h: &mut Harness| h.cx.update(|window, _| window.is_fullscreen());
@@ -325,7 +325,7 @@ fn the_magnifier_goes_with_its_pane(cx: &mut TestAppContext) {
         r.play_in_pane(1, i, cx);
     });
     assert!(h.wait_for(|r| r.viewer.panes[1].on_screen().then_some(())).is_some());
-    let (x, y, w, ph) = h.read(|r| r.viewer.panes[1].rect);
+    let (x, y, w, ph) = h.read(|r| r.viewer.panes[1].view.rect);
     let top = h.read(|r| r.base.window.titlebar_h());
     let at = point(px(x + w / 2.0), px(y + ph / 2.0 + top));
     h.update(|r, cx| r.loupe_at(at, crate::viewer::loupe::HeldBy::Key, cx));
@@ -353,7 +353,7 @@ fn settings_in_sync_go_to_every_pane(cx: &mut TestAppContext) {
         r.set_focus(0);
         r.set_fit(0, Fit::Cover, cx);
     });
-    let fits = |h: &mut Harness| h.read(|r| r.viewer.panes.iter().map(|p| p.fit).collect::<Vec<_>>());
+    let fits = |h: &mut Harness| h.read(|r| r.viewer.panes.iter().map(|p| p.view.fit).collect::<Vec<_>>());
     assert_eq!(fits(&mut h), [Fit::Cover, Fit::Contain], "each its own at first");
     h.keys("e");
     assert_eq!(fits(&mut h), [Fit::Cover, Fit::Cover], "the chosen pane's");
@@ -362,12 +362,16 @@ fn settings_in_sync_go_to_every_pane(cx: &mut TestAppContext) {
     h.update(|r, cx| r.set_fit(1, Fit::Actual, cx));
     h.keys("m r");
     h.read(|r| {
-        assert!(r.viewer.panes.iter().all(|p| p.fit == Fit::Actual));
-        assert!(r.viewer.panes.iter().all(|p| p.interval == r.viewer.panes[0].interval));
-        assert!(r.viewer.panes[0].interval > crate::pane::Pane::empty().interval);
+        assert!(r.viewer.panes.iter().all(|p| p.view.fit == Fit::Actual));
+        assert!(r.viewer.panes.iter().all(|p| p.play.interval == r.viewer.panes[0].play.interval));
+        assert!(r.viewer.panes[0].play.interval > crate::pane::Pane::empty().play.interval);
         assert!(r.viewer.panes.iter().all(|p| p.mode(false) == r.viewer.panes[0].mode(false)));
         assert_ne!(r.viewer.panes[0].mode(false), crate::pane::Pane::empty().mode(false));
-        assert_eq!(r.viewer.panes.iter().map(|p| p.muted).collect::<Vec<_>>(), [true, false], "sound is each pane's");
+        assert_eq!(
+            r.viewer.panes.iter().map(|p| p.play.muted).collect::<Vec<_>>(),
+            [true, false],
+            "sound is each pane's"
+        );
     });
     // The empty panes of a larger layout take them, not give theirs.
     h.keys("4");
@@ -390,7 +394,7 @@ fn an_empty_pane_does_not_reset_the_others_in_sync(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter e");
     h.update(|r, cx| r.set_fit(0, Fit::Cover, cx));
-    let fits = |h: &mut Harness| h.read(|r| r.viewer.panes.iter().map(|p| p.fit).collect::<Vec<_>>());
+    let fits = |h: &mut Harness| h.read(|r| r.viewer.panes.iter().map(|p| p.view.fit).collect::<Vec<_>>());
     h.keys("2");
     assert_eq!(h.read(|r| r.viewer.panes.focused()), 1, "the empty pane is chosen");
     assert_eq!(fits(&mut h), [Fit::Cover; 2]);
@@ -429,7 +433,7 @@ fn a_step_in_sync_moves_every_pane(cx: &mut TestAppContext) {
     h.update(|r, cx| r.nav_button(true, cx));
     assert_eq!(at(&mut h), (2, 1));
     h.update(|r, cx| {
-        r.viewer.panes[0].state_mut().auto_step_next = true;
+        r.viewer.panes[0].state_mut().reading.auto_step_next = true;
         r.advance(0, 1, cx);
     });
     assert_eq!(at(&mut h), (3, 1), "a slideshow keeps its own time");
@@ -467,7 +471,7 @@ fn a_step_in_sync_keeps_the_zoom_in_sync(cx: &mut TestAppContext) {
             }
         });
         assert!(h.wait_for(|r| r.viewer.panes.iter().all(|p| p.on_screen()).then_some(())).is_some());
-        assert_eq!(h.read(|r| r.viewer.panes.iter().map(|p| p.zoom).collect::<Vec<_>>()), [2.0; 4], "{key}");
+        assert_eq!(h.read(|r| r.viewer.panes.iter().map(|p| p.view.zoom).collect::<Vec<_>>()), [2.0; 4], "{key}");
     }
 }
 
@@ -486,11 +490,11 @@ fn synced_panes_zoom_and_pan_together(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0) && h.wait_frame(1));
     // Apart: zooming one pane leaves the other.
     h.update(|r, cx| r.viewer.zoom_pane(&mut r.base, 0, 2.0, (30.0, 10.0), cx));
-    assert_eq!(h.read(|r| r.viewer.panes[1].zoom), 1.0);
+    assert_eq!(h.read(|r| r.viewer.panes[1].view.zoom), 1.0);
     // Y: the other pane takes the view at once, and follows from then on.
     h.keys("y");
     assert!(h.read(|r| r.viewer.panes.sync_view()));
-    let view = |h: &mut Harness, ix: usize| h.read(|r| (r.viewer.panes[ix].zoom, r.viewer.panes[ix].pan));
+    let view = |h: &mut Harness, ix: usize| h.read(|r| (r.viewer.panes[ix].view.zoom, r.viewer.panes[ix].view.pan));
     assert_eq!(view(&mut h, 1), view(&mut h, 0));
     h.update(|r, cx| r.viewer.zoom_pane(&mut r.base, 1, 1.5, (-50.0, 0.0), cx));
     assert_eq!(view(&mut h, 0), view(&mut h, 1));
@@ -499,7 +503,7 @@ fn synced_panes_zoom_and_pan_together(cx: &mut TestAppContext) {
     let before = view(&mut h, 0);
     h.keys("right");
     let next = h.read(|r| r.viewer.panes[1].generation);
-    assert!(h.wait_for(|r| (r.viewer.panes[1].shown_gen == next).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.viewer.panes[1].screen.shown_gen == next).then_some(())).is_some());
     assert_eq!(view(&mut h, 1), before, "the stepped pane");
     assert_eq!(view(&mut h, 0), before, "the other pane");
     h.keys("0");
@@ -508,7 +512,7 @@ fn synced_panes_zoom_and_pan_together(cx: &mut TestAppContext) {
     // Y again: apart once more.
     h.keys("y");
     h.update(|r, cx| r.viewer.zoom_pane(&mut r.base, 0, 2.0, (0.0, 0.0), cx));
-    assert_eq!(h.read(|r| r.viewer.panes[1].zoom), 1.0);
+    assert_eq!(h.read(|r| r.viewer.panes[1].view.zoom), 1.0);
 }
 
 #[gpui::test]
@@ -536,33 +540,34 @@ fn the_fit_menu_sets_how_the_picture_fills_the_pane(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right right enter");
     assert!(h.wait_frame(0));
-    let (w, hgt) = h.read(|r| (r.viewer.panes[0].rect.2, r.viewer.panes[0].rect.3));
+    let (w, hgt) = h.read(|r| (r.viewer.panes[0].view.rect.2, r.viewer.panes[0].view.rect.3));
     // Stretch: the picture covers the whole pane.
     h.update(|r, cx| r.set_fit(0, crate::pane::Fit::Stretch, cx));
-    let p = h.read(|r| r.viewer.panes[0].placement());
+    let p = h.read(|r| r.viewer.panes[0].view.placement());
     assert_eq!((p.2, p.3), (w, hgt));
     // Actual size: one picture pixel per screen pixel; 0 goes to the whole
     // picture and back.
     h.update(|r, cx| r.set_fit(0, crate::pane::Fit::Actual, cx));
-    let (full, scale) =
-        h.read(|r| (r.viewer.panes[0].full, r.viewer.panes[0].px_size.0 as f32 / r.viewer.panes[0].rect.2));
-    let p = h.read(|r| r.viewer.panes[0].placement());
+    let (full, scale) = h.read(|r| {
+        (r.viewer.panes[0].view.full, r.viewer.panes[0].view.px_size.0 as f32 / r.viewer.panes[0].view.rect.2)
+    });
+    let p = h.read(|r| r.viewer.panes[0].view.placement());
     assert!((p.2 * scale - full.0 as f32).abs() < 1.0, "{p:?} for {full:?}");
     h.keys("0");
-    assert!(h.read(|r| r.viewer.panes[0].zoom) != 1.0);
+    assert!(h.read(|r| r.viewer.panes[0].view.zoom) != 1.0);
     h.keys("0");
-    assert_eq!(h.read(|r| r.viewer.panes[0].zoom), 1.0);
+    assert_eq!(h.read(|r| r.viewer.panes[0].view.zoom), 1.0);
     // Kept for the next picture in that pane.
     h.keys("right");
     assert!(h.wait_frame(0));
-    assert_eq!(h.read(|r| r.viewer.panes[0].fit), crate::pane::Fit::Actual);
+    assert_eq!(h.read(|r| r.viewer.panes[0].view.fit), crate::pane::Fit::Actual);
     // Over a picture, the player's keys and not a video's.
     let titles = h.read(|r| r.help_groups().into_iter().filter_map(|(t, _)| t).collect::<Vec<_>>());
     assert!(titles.contains(&"help.slideshow") && !titles.contains(&"help.video"), "{titles:?}");
     // Over a picture, Up and Down leave the volume (a video's) alone.
-    let volume = h.read(|r| r.viewer.panes[0].volume);
+    let volume = h.read(|r| r.viewer.panes[0].play.volume);
     h.keys("down down up down");
-    assert_eq!(h.read(|r| r.viewer.panes[0].volume), volume);
+    assert_eq!(h.read(|r| r.viewer.panes[0].play.volume), volume);
     // Esc with the menu open closes the menu and stays in the viewer.
     h.update(|r, _| r.shell.menus.open_pane_menu(0, PaneMenu::Fit));
     h.keys("escape");

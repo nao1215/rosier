@@ -52,7 +52,7 @@ impl Viewer {
     /// Why pane `ix` shows nothing, and which file that is, or that it is loading.
     fn why_empty(&self, settings: &Settings, ix: usize, w: f32) -> gpui::Div {
         let pane = &self.panes[ix];
-        match &pane.error {
+        match &pane.notes.error {
             Some(error) => div()
                 .flex()
                 .flex_col()
@@ -77,8 +77,8 @@ impl Viewer {
     /// Says that pane `ix` is in black and white, so that nobody takes the pictures for
     /// gray, and ends that with a press. It is clear of the button to the library.
     fn gray_chip(&self, ix: usize, cx: &mut Context<Rosier>) -> Option<AnyElement> {
-        let pane = self.panes.get(ix).filter(|p| p.gray.is_some())?;
-        let top = if pane.rect.0 == 0.0 && pane.rect.1 == 0.0 { 58.0 } else { 12.0 };
+        let pane = self.panes.get(ix).filter(|p| p.screen.gray.is_some())?;
+        let top = if pane.view.rect.0 == 0.0 && pane.view.rect.1 == 0.0 { 58.0 } else { 12.0 };
         Some(
             crate::ui::menu_surface()
                 .id(SharedString::from(format!("gray-{ix}")))
@@ -132,7 +132,7 @@ impl Viewer {
         cx: &mut Context<Rosier>,
     ) {
         let Some(p) = self.panes.get_mut(ix) else { return };
-        let Some((lx, ly)) = p.drag else { return };
+        let Some((lx, ly)) = p.view.drag else { return };
         if (x, y) == (lx, ly) {
             return;
         }
@@ -146,13 +146,13 @@ impl Viewer {
             log::info!("pane {ix}: drag move at ({x:.0}, {y:.0}) outside the window left out");
             return;
         }
-        p.drag_from((x, y));
+        p.view_mut().drag_from((x, y));
         if p.around.mode.is_some() {
             self.turn_sphere(base, ix, x - lx, y - ly, cx);
             cx.notify();
             return;
         }
-        p.pan_by(x - lx, y - ly);
+        p.view_mut().pan_by(x - lx, y - ly);
         self.update_detail(base, ix, cx);
         self.mirror_view(base, ix, cx);
         cx.notify();
@@ -170,7 +170,7 @@ impl Viewer {
         cx: &mut Context<Rosier>,
     ) {
         let Some(p) = self.panes.get_mut(ix) else { return };
-        match (p.drag, ev.pressed_button) {
+        match (p.view.drag, ev.pressed_button) {
             (Some(_), Some(MouseButton::Left)) => {
                 self.drag_to(base, ix, (f32::from(ev.position.x), f32::from(ev.position.y)), window, cx);
             }
@@ -183,7 +183,7 @@ impl Viewer {
                     f32::from(ev.position.x),
                     f32::from(ev.position.y)
                 );
-                p.end_drag();
+                p.view_mut().end_drag();
             }
             (None, Some(MouseButton::Left)) => {
                 log::info!(
@@ -219,10 +219,10 @@ impl crate::viewer::panes::Panes {
     /// Tells the panes not laid out yet how large they will be. What they show first is
     /// decoded before the viewer is drawn, and picture in picture can show them without it.
     pub(crate) fn foresee(&mut self, base: &mut Base, window: &Window) {
-        if self.list.iter().any(|p| !p.laid_out) {
+        if self.list.iter().any(|p| !p.view.laid_out) {
             let (w, h, phys) = base.window.pane_size(pane::layout(self.list.len(), self.split_side), window);
-            for p in self.list.iter_mut().filter(|p| !p.laid_out) {
-                p.foresee((w, h), phys);
+            for p in self.list.iter_mut().filter(|p| !p.view.laid_out) {
+                p.view_mut().foresee((w, h), phys);
             }
         }
     }
@@ -231,7 +231,11 @@ impl crate::viewer::panes::Panes {
 impl Rosier {
     pub(crate) fn render_split(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         // Keep drawing while a picture fades in.
-        if self.viewer.panes.iter().any(|p| p.fade_from.as_ref().is_some_and(|(_, at)| at.elapsed() < crate::app::FADE))
+        if self
+            .viewer
+            .panes
+            .iter()
+            .any(|p| p.screen.fade_from.as_ref().is_some_and(|(_, at)| at.elapsed() < crate::app::FADE))
         {
             window.request_animation_frame();
         }
@@ -249,7 +253,7 @@ impl Rosier {
             for c in 0..cols {
                 let ix = r * cols + c;
                 if ix < self.viewer.panes.len() {
-                    let (_, _, w, h) = self.viewer.panes[ix].rect;
+                    let (_, _, w, h) = self.viewer.panes[ix].view.rect;
                     row.push(self.render_pane(ix, w, h, cx));
                 }
             }
@@ -277,13 +281,13 @@ impl Rosier {
     /// something, and in an empty pane the row of the ones opened last. Over
     /// another pane they would cover what it shows, or its "Choose from library".
     fn over_chosen(&mut self, tix: usize, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let (rx, ry, rw, rh) = self.viewer.panes[tix].rect;
+        let (rx, ry, rw, rh) = self.viewer.panes[tix].view.rect;
         let has = self.viewer.panes[tix].current().is_some();
         let strip = if has { self.filmstrip(tix, rw, rx, cx) } else { None };
         // Resting on an end of the strip slides it, a frame at a time. A strip
         // gone from under the pointer (a video shown, the pane too small)
         // never hears the pointer leave: it is let go here.
-        if self.viewer.panes[tix].book.is_none() {
+        if self.viewer.panes[tix].reading.book.is_none() {
             self.base.pictures.forget_page_thumbs(cx);
         }
         // The menu of one of its pages goes with it, as with the chosen pane.
@@ -313,7 +317,9 @@ impl Rosier {
                 .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| this.pointer_moved(Some(tix), cx)))
                 // Faded out, the bar is not drawn at all: an invisible seek
                 // bar or button still took clicks and the wheel.
-                .children(self.bar_visible(tix).then(|| self.glass_controls(tix, rw, rh, cx)))
+                .children(self.bar_visible(tix).then(|| {
+                    controls::glass_controls(&self.viewer, &self.browser, &self.shell, &self.base, tix, (rw, rh), cx)
+                }))
                 .children(strip_in_bar)
         });
         let shared_bar = shared_bar.map(IntoElement::into_any_element);
@@ -371,7 +377,7 @@ impl Rosier {
         if let Some((image, b)) =
             self.viewer.magnifier.loupe.as_ref().filter(|l| l.pane == ix).and_then(|l| l.shown.as_ref())
         {
-            root = root.child(magnifier(image, *b, pane.draws_gray()));
+            root = root.child(magnifier(image, *b, pane.screen.draws_gray()));
         }
 
         // Where a step by hand landed, for a moment: below the top bar, so
@@ -385,7 +391,15 @@ impl Rosier {
             root = root.child(panel);
         }
         if self.viewer.panes.len() == 1 && self.bar_visible(ix) {
-            root = root.child(self.glass_controls(ix, w, h, cx));
+            root = root.child(controls::glass_controls(
+                &self.viewer,
+                &self.browser,
+                &self.shell,
+                &self.base,
+                ix,
+                (w, h),
+                cx,
+            ));
         }
         root.children(focused.then(focus_ring)).into_any_element()
     }
@@ -398,15 +412,15 @@ impl Rosier {
     /// little of the page through.
     fn ribbon(&self, ix: usize, w: f32, layers: &[Layer], column: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let pane = &self.viewer.panes[ix];
-        if pane.book.is_none() || !(self.bar_visible(ix) || self.controls_visible(ix)) {
+        if pane.reading.book.is_none() || !(self.bar_visible(ix) || self.controls_visible(ix)) {
             return None;
         }
         let marked = self.viewer.panes.pages(&self.base.lib, ix).is_some_and(|p| p.view_bookmarked());
-        let rtl = pane.layout.is_some_and(|l| l.rtl);
+        let rtl = pane.reading.layout.is_some_and(|l| l.rtl);
         // In vertical scroll, the column's top corner.
         let (left, right, top) =
-            match self.viewer.panes.pages(&self.base.lib, ix).and_then(|p| p.column().visible()).filter(|_| column) {
-                Some((cw, _)) => (((w - cw) / 2.0).max(0.0), f32::midpoint(w, cw).min(w), 0.0),
+            match self.viewer.panes.pages(&self.base.lib, ix).and_then(|p| p.column().rows()).filter(|_| column) {
+                Some((_, _, cw, _)) => (((w - cw) / 2.0).max(0.0), f32::midpoint(w, cw).min(w), 0.0),
                 None => (
                     layers.iter().map(|l| l.rect.0).fold(f32::MAX, f32::min).max(0.0),
                     layers.iter().map(|l| l.rect.0 + l.rect.2).fold(f32::MIN, f32::max).min(w),
@@ -491,7 +505,7 @@ fn pan_drag_follower(ix: usize, cx: &mut Context<Rosier>) -> impl IntoElement {
                 // drag goes on to where the button was let go.
                 this.viewer.drag_to(&mut this.base, ix, at, size, cx);
                 if let Some(p) = this.viewer.panes.get_mut(ix) {
-                    p.end_drag();
+                    p.view_mut().end_drag();
                 }
             });
         });
@@ -626,7 +640,7 @@ fn pane_frame(viewer: &Viewer, ix: usize, w: f32, h: f32, cx: &mut Context<Rosie
                 // A pane just removed (see `set_focus`).
                 let Some(p) = this.viewer.panes.get_mut(ix) else { return };
                 if p.can_pan() {
-                    p.drag_from((f32::from(ev.position.x), f32::from(ev.position.y)));
+                    p.view_mut().drag_from((f32::from(ev.position.x), f32::from(ev.position.y)));
                     log::info!(
                         "pane {ix}: drag from ({:.0}, {:.0})",
                         f32::from(ev.position.x),
@@ -639,7 +653,7 @@ fn pane_frame(viewer: &Viewer, ix: usize, w: f32, h: f32, cx: &mut Context<Rosie
         .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
             // Onto the filmstrip over it is not off the pane.
             if !*hovered && this.viewer.controls.pane == Some(ix) && this.viewer.strip.x.is_none() {
-                this.viewer.controls.off_pane();
+                this.viewer.controls.pane = None;
                 cx.notify();
             }
         }))

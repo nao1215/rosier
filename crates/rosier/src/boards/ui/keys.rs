@@ -139,18 +139,11 @@ impl BoardView {
     }
 
     pub(super) fn find_file(&mut self, id: u64, cx: &mut Context<Self>) {
-        let rx =
-            cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
+        let file = PathPromptOptions { files: true, directories: false, multiple: false, prompt: None };
         let of = (id, self.turn);
         // Rosier waits for it, as the board may move to another window meanwhile.
         self.rosier.update(cx, |_, cx| {
-            jobs::wait(cx, rx, move |r: &mut crate::app::Rosier, picked, cx| {
-                if let Ok(Ok(Some(paths))) = picked
-                    && let Some(path) = paths.first()
-                {
-                    r.boards.file_found(&mut r.base, of, path, cx);
-                }
-            });
+            jobs::pick(cx, file, move |r, paths, cx| r.boards.file_found(&mut r.base, of, &paths[0], cx));
         });
     }
 }

@@ -21,14 +21,14 @@ impl crate::viewer::Viewer {
         let p = &self.panes[ix];
         let pages = self.panes[ix].pages(lib).view().map(|(pages, _)| pages.len());
         let whole = pages.map_or(view_long(p), |n| page_long(p, n)) as f32;
-        let fitted = if p.full.0 > 0 && p.rect.2 > 0.0 {
-            let (.., w, h) = p.base(p.full.0 as f32, p.full.1 as f32);
+        let fitted = if p.view.full.0 > 0 && p.view.rect.2 > 0.0 {
+            let (.., w, h) = p.view.base(p.view.full.0 as f32, p.view.full.1 as f32);
             let across = w / pages.unwrap_or(1).max(1) as f32;
-            (across.max(h) * p.px_size.0 as f32 / p.rect.2).max(whole)
+            (across.max(h) * p.view.px_size.0 as f32 / p.view.rect.2).max(whole)
         } else {
             whole
         };
-        (fitted * p.zoom.max(1.0)).min(crate::pane::WHOLE_MAX as f32) as u32
+        (fitted * p.view.zoom.max(1.0)).min(crate::pane::WHOLE_MAX as f32) as u32
     }
 }
 
@@ -37,14 +37,14 @@ impl crate::viewer::Viewer {
     pub(crate) fn refresh_glass(&mut self, settings: &Settings, ix: usize, cx: &mut Context<Rosier>) {
         let strip = crate::theme::STRIP_GLASS_H * settings.filmstrip_scale();
         let Some(pane) = self.panes.get_mut(ix) else { return };
-        let Some(src) = &pane.glass_src else { return };
+        let Some(src) = &pane.screen.glass_src else { return };
         // The whole bottom strip, stretched under the whole bar: stable while
         // zooming or panning, and frosted edge to edge.
-        let scale = pane.px_size.0 as f32 / pane.rect.2.max(1.0);
+        let scale = pane.view.px_size.0 as f32 / pane.view.rect.2.max(1.0);
         let height = crate::theme::PILL_H.max(strip);
-        let size = glass::target_size((pane.px_size.0 as f32, height * scale), (4096, 256));
+        let size = glass::target_size((pane.view.px_size.0 as f32, height * scale), (4096, 256));
         if let Some(image) = to_render_image(glass::backdrop(src, size)) {
-            pane.swap_glass(image, cx);
+            pane.screen_mut().swap_glass(image, cx);
             cx.notify();
         }
     }
@@ -76,13 +76,13 @@ impl crate::viewer::Viewer {
                 let pane = &mut this.viewer.panes[ix];
                 #[cfg(feature = "devtools")]
                 crate::optrace::sharpen_finished(pane, need, res.is_ok());
-                if pane.sharper_arrived(need) {
+                if pane.screen.sharper_arrived(need) {
                     match res {
                         Ok(image) => {
-                            pane.swap_frame(image, cx);
-                            pane.is_sharper(need);
+                            pane.screen_mut().swap_frame(image, cx);
+                            pane.screen_mut().is_sharper(need);
                         }
-                        Err(_) => pane.no_sharper(),
+                        Err(_) => pane.screen_mut().no_sharper(),
                     }
                     // The rest is cut from the picture at full size.
                     this.viewer.update_detail(&mut this.base, ix, cx);
@@ -105,7 +105,7 @@ impl crate::viewer::Viewer {
         cx: &mut Context<Rosier>,
     ) {
         // A column of pages does not zoom.
-        if self.panes.pages(&base.lib, ix).and_then(|p| p.column().at()).is_some() {
+        if self.panes.in_column(&base.lib, ix) {
             return;
         }
         if let Some(need) = self.panes[ix].zoom_by(factor, at) {
@@ -127,7 +127,7 @@ impl crate::viewer::Viewer {
         cx: &mut Context<Rosier>,
     ) -> Option<Arc<rosier_media::pixels::Bgra>> {
         let pane = self.panes.get_mut(ix)?;
-        let entry = pane.shown?;
+        let entry = pane.screen.shown?;
         match &pane.sharp.whole {
             Some((e, b)) if *e == entry => Some(b.clone()),
             _ => {
@@ -136,9 +136,9 @@ impl crate::viewer::Viewer {
                 // up; there is no one file to decode at full size.
                 let e = base.lib.entries().get(entry)?.clone();
                 if pane.sharp.loading != Some(entry) {
-                    pane.sharp_mut().begin_loading(entry);
-                    let long = crate::pane::full_res_long(pane.full);
-                    let gate = base.gate_once("full_res");
+                    pane.sharp_mut().loading = Some(entry);
+                    let long = crate::pane::full_res_long(pane.view.full);
+                    let gate = base.gate("full_res");
                     let read_from = e.clone();
                     run_for(
                         &self.panes[ix],
@@ -149,11 +149,11 @@ impl crate::viewer::Viewer {
                             let Some(entry) = this.base.lib.same_file(&read_from) else { return };
                             let p = &mut this.viewer.panes[ix];
                             if p.sharp.loading == Some(entry) {
-                                p.sharp_mut().end_loading();
+                                p.sharp_mut().loading = None;
                                 if let Ok(b) = res
-                                    && p.shown == Some(entry)
+                                    && p.screen.shown == Some(entry)
                                 {
-                                    p.sharp_mut().keep_whole(entry, Arc::new(b));
+                                    p.sharp_mut().whole = Some((entry, Arc::new(b)));
                                     this.viewer.update_detail(&mut this.base, ix, cx);
                                     this.viewer.update_sphere(&mut this.base, ix, cx);
                                 }
@@ -181,28 +181,29 @@ impl crate::viewer::Viewer {
         if pane.sharper_comes() {
             return;
         }
-        let Some(entry) = pane.shown else { return };
+        let Some(entry) = pane.screen.shown else { return };
         let Some(full) = self.full_picture(base, ix, cx) else { return };
         let pane = &mut self.panes[ix];
-        if pane.sharp_mut().waits() {
+        if pane.sharp_mut().making.waits() {
             return;
         }
-        let (_, _, w, h) = pane.rect;
-        let px_scale = pane.px_size.0 as f32 / w.max(1.0);
+        let (_, _, w, h) = pane.view.rect;
+        let px_scale = pane.view.px_size.0 as f32 / w.max(1.0);
         let nearest = pane.enlarged();
-        let Some((n, size)) = crate::pane::visible_part(pane.full, pane.placement(), w, h, px_scale, nearest) else {
+        let Some((n, size)) = crate::pane::visible_part(pane.view.full, pane.view.placement(), w, h, px_scale, nearest)
+        else {
             return;
         };
-        pane.sharp_mut().begin();
-        let gate = base.gate_once("detail");
+        pane.sharp_mut().making.begin();
+        let gate = base.gate("detail");
         let Some(read_from) = base.lib.entries().get(entry).cloned() else { return };
         let cut = gate.hold(async move { rosier_media::resize::cut(&full, n, size, nearest) });
         run_for(&self.panes[ix], cx, cut, move |this, ix, res, cx| {
             let image = res.ok().and_then(to_render_image);
             let entry = this.base.lib.unchanged(&read_from);
             let p = &mut this.viewer.panes[ix];
-            p.sharp_mut().end();
-            if entry.is_none() || p.shown != entry {
+            p.sharp_mut().making.end();
+            if entry.is_none() || p.screen.shown != entry {
                 clear_image(image, cx);
                 return;
             }
@@ -210,7 +211,7 @@ impl crate::viewer::Viewer {
                 let old = p.sharp_mut().cut.replace((image, n));
                 clear_image(old.map(|v| v.0), cx);
             }
-            if p.sharp.again {
+            if p.sharp.making.again {
                 this.viewer.update_detail(&mut this.base, ix, cx);
             }
             cx.notify();
@@ -229,16 +230,16 @@ impl crate::viewer::Viewer {
         ix: usize,
         cx: &mut Context<Rosier>,
     ) -> bool {
-        if self.panes.pages(&base.lib, ix).and_then(|p| p.column().at()).is_some() {
+        if self.panes.in_column(&base.lib, ix) {
             self.fill_strip(base, ix, cx);
             return false;
         }
         let p = &self.panes[ix];
-        if p.video.is_some() || p.frame.is_none() || p.error.is_some() {
+        if p.play.video.is_some() || p.screen.frame.is_none() || p.notes.error.is_some() {
             return false;
         }
         let need = self.long_drawn(&base.lib, ix);
-        let again = self.panes[ix].request_sharper(need);
+        let again = self.panes[ix].screen_mut().request_sharper(need);
         if again {
             self.sharpen(&base.lib, ix, need, cx);
         }
@@ -255,12 +256,12 @@ impl Rosier {
         }
         // Stretched, a picture has not its own shape at any zoom.
         let p = &self.viewer.panes[ix];
-        if let Some(fit) = p.stretched {
+        if let Some(fit) = p.view.stretched {
             return self.set_fit(ix, fit, cx);
         }
-        if p.fit == Fit::Stretch && p.zoom == 1.0 && p.video.is_none() {
+        if p.view.fit == Fit::Stretch && p.view.zoom == 1.0 && p.play.video.is_none() {
             self.set_fit(ix, Fit::Actual, cx);
-            self.viewer.panes[ix].was_stretched();
+            self.viewer.panes[ix].view_mut().was_stretched();
             return;
         }
         if let Some(need) = self.viewer.panes[ix].toggle_actual_size() {

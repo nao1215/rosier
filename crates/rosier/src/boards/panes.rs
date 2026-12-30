@@ -123,7 +123,7 @@ impl Rosier {
             self.browser.look_for(crate::query::Query::new("", false));
             if let (Some(main), search) = (self.base.window.main(), self.browser.search.input().clone()) {
                 cx.defer(move |app| {
-                    let _ = main.update(app, |_, window, app| search.update(app, |s, cx| s.clear(window, cx)));
+                    let _ = main.update(app, |_, window, app| search.update(app, |s, cx| s.search_for("", window, cx)));
                 });
             }
         }

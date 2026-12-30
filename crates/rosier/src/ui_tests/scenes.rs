@@ -36,7 +36,7 @@ fn with_scenes(cx: &mut TestAppContext) -> Option<(Harness, Vec<PathBuf>)> {
 fn playing(r: &Rosier) -> Option<(usize, String)> {
     let p = &r.viewer.panes[0];
     let name = p.current().and_then(|i| r.base.lib.path(i))?.file_name()?.to_string_lossy().into_owned();
-    p.on_screen().then_some((p.reel.as_ref()?.reel.at(), name))
+    p.on_screen().then_some((p.play.reel.as_ref()?.reel.at(), name))
 }
 
 /// Waits for `f` while the time of the videos is read, which the clock of a test does not do.
@@ -111,7 +111,7 @@ fn scenes_play_one_after_another(cx: &mut TestAppContext) {
     let turns = [first, 1 - first, first].map(|k| (k, names[k].to_string()));
     assert_eq!(seen, turns);
     h.read(|r| {
-        let (pos, long) = r.viewer.panes[0].bar_time();
+        let (pos, long) = r.viewer.panes[0].play.bar_time();
         assert!((long - 3.0).abs() < 1e-6 && (0.0..=3.0).contains(&pos), "{pos} of {long}");
         assert!(r.viewer.panes[0].pages(&r.base.lib).counter().ends_with(" / 2"));
         for video in &videos {
@@ -136,14 +136,15 @@ fn the_seek_bar_and_the_keys_go_to_another_scene(cx: &mut TestAppContext) {
         r.viewer.controls.set_slider(Some(crate::viewer::Slider::Seek(0)));
         r.viewer.seek_pane(0, 0.75);
         r.settle_scenes(cx);
-        assert_eq!(r.viewer.panes[0].reel.as_ref().unwrap().reel.at(), 0, "still held");
-        assert!((r.viewer.panes[0].bar_time().0 - 2.25).abs() < 1e-6);
+        assert_eq!(r.viewer.panes[0].play.reel.as_ref().unwrap().reel.at(), 0, "still held");
+        assert!((r.viewer.panes[0].play.bar_time().0 - 2.25).abs() < 1e-6);
         r.viewer.controls.let_go_of_slider();
         r.settle_scenes(cx);
-        assert_eq!(r.viewer.panes[0].reel.as_ref().unwrap().reel.at(), 1);
+        assert_eq!(r.viewer.panes[0].play.reel.as_ref().unwrap().reel.at(), 1);
     });
     h.wait_for(|r| playing(r).filter(|now| now.0 == 1)).unwrap();
-    let there = ticked(&mut h, |r| r.viewer.panes[0].reel.as_ref()?.from.is_none().then(|| r.viewer.panes[0].time.0));
+    let there =
+        ticked(&mut h, |r| r.viewer.panes[0].play.reel.as_ref()?.from.is_none().then(|| r.viewer.panes[0].play.time.0));
     assert!((there.unwrap() - 1.25).abs() < 0.26, "{there:?}");
     h.keys("pagedown");
     assert_eq!(h.wait_for(|r| playing(r).filter(|now| now.0 == 0)).map(|now| now.0), Some(0));
@@ -157,17 +158,17 @@ fn enter_leaves_the_scenes_for_the_video(cx: &mut TestAppContext) {
     let Some((mut h, videos)) = with_scenes(cx) else { return };
     h.update(|r, cx| {
         r.open_scenes(2, cx);
-        assert_eq!(r.viewer.panes[0].reel.as_ref().unwrap().reel.len(), 1, "those of one folder");
+        assert_eq!(r.viewer.panes[0].play.reel.as_ref().unwrap().reel.len(), 1, "those of one folder");
         r.viewer.panes[0].play_pause();
     });
     h.wait_for(|r| playing(r).map(|_| ())).unwrap();
     h.keys("enter");
-    ticked(&mut h, |r| (r.viewer.panes[0].on_screen() && r.viewer.panes[0].time.0 > 0.0).then_some(())).unwrap();
+    ticked(&mut h, |r| (r.viewer.panes[0].on_screen() && r.viewer.panes[0].play.time.0 > 0.0).then_some(())).unwrap();
     h.read(|r| {
         let p = &r.viewer.panes[0];
-        assert!(p.reel.is_none() && p.time.0 >= 0.4, "{}", p.time.0);
+        assert!(p.play.reel.is_none() && p.play.time.0 >= 0.4, "{}", p.play.time.0);
         assert_eq!(p.current().and_then(|i| r.base.lib.path(i)), Some(videos[1].as_path()));
-        assert_eq!(p.ab_off, Some((0.5, 2.0)), "its loop is there");
+        assert_eq!(p.play.ab_off, Some((0.5, 2.0)), "its loop is there");
     });
 }
 
@@ -188,7 +189,7 @@ fn a_video_that_went_leaves_no_scene(cx: &mut TestAppContext) {
     h.keys("pagedown");
     h.wait_for(playing).unwrap();
     assert_eq!(
-        h.read(|r| (r.base.scenes.scene_count(), r.viewer.panes[0].reel.as_ref().map(|p| p.reel.len()))),
+        h.read(|r| (r.base.scenes.scene_count(), r.viewer.panes[0].play.reel.as_ref().map(|p| p.reel.len()))),
         (1, Some(1))
     );
 }
@@ -221,11 +222,11 @@ fn a_scene_past_the_end_of_its_video_is_left_out(cx: &mut TestAppContext) {
         r.browser.count_narrowed(&mut r.base);
         r.open_scenes(0, cx);
     });
-    assert!(h.wait_for(|r| r.viewer.panes[0].error.as_ref().map(|_| ())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes[0].notes.error.as_ref().map(|_| ())).is_some());
     let loads = h.read(|r| r.base.test_loads);
     std::thread::sleep(Duration::from_millis(300));
     h.settle();
-    assert!(h.read(|r| r.base.test_loads) <= loads && h.read(|r| r.viewer.panes[0].reel.is_none()));
+    assert!(h.read(|r| r.base.test_loads) <= loads && h.read(|r| r.viewer.panes[0].play.reel.is_none()));
     // Once their lengths are known they are not listed either.
     h.update(|r, _| {
         for video in &videos {
@@ -252,15 +253,15 @@ fn a_pane_set_aside_comes_back_to_its_scene(cx: &mut TestAppContext) {
         r.viewer.seek_pane(1, 0.9);
         r.settle_scenes(cx);
     });
-    ticked(&mut h, |r| r.viewer.panes[1].reel.as_ref()?.from.is_none().then_some(())).unwrap();
-    let before = h.read(|r| r.viewer.panes[1].bar_time().0);
+    ticked(&mut h, |r| r.viewer.panes[1].play.reel.as_ref()?.from.is_none().then_some(())).unwrap();
+    let before = h.read(|r| r.viewer.panes[1].play.bar_time().0);
     h.update(|r, cx| {
         r.set_focus(0);
         r.set_split(1, cx);
         r.set_split(2, cx);
     });
     h.wait_for(|r| r.viewer.panes[1].on_screen().then_some(())).unwrap();
-    let after = h.read(|r| r.viewer.panes[1].bar_time().0);
+    let after = h.read(|r| r.viewer.panes[1].play.bar_time().0);
     assert!((before - after).abs() < 0.3, "{before} before, {after} after");
 }
 
@@ -271,11 +272,11 @@ fn paused_in_the_first(h: &mut Harness) {
         r.viewer.panes[0].play_pause();
     });
     h.wait_for(|r| playing(r).map(|_| ())).unwrap();
-    ticked(h, |r| r.viewer.panes[0].reel.as_ref()?.from.is_none().then_some(())).unwrap();
+    ticked(h, |r| r.viewer.panes[0].play.reel.as_ref()?.from.is_none().then_some(())).unwrap();
 }
 
 fn reel(r: &Rosier) -> Option<(usize, usize)> {
-    r.viewer.panes[0].reel.as_ref().map(|p| (p.reel.at(), p.reel.len()))
+    r.viewer.panes[0].play.reel.as_ref().map(|p| (p.reel.at(), p.reel.len()))
 }
 
 /// A video hidden in the library while its scene is still to come is left out, and so is
@@ -350,7 +351,7 @@ fn the_seek_bar_goes_before_the_next_scene(cx: &mut TestAppContext) {
         let playing = r.viewer.panes[0].generation;
         r.on_video(playing, rosier_media::video::Msg::Ended, cx);
     });
-    let place = |r: &Rosier| r.viewer.panes[0].bar_time().0;
+    let place = |r: &Rosier| r.viewer.panes[0].play.bar_time().0;
     assert!((h.read(place) - 2.7).abs() < 0.01, "{}", h.read(place));
     h.update(|r, cx| {
         r.viewer.seek_pane(0, 0.0);
@@ -395,7 +396,7 @@ fn a_track_picked_stays_with_its_video(cx: &mut TestAppContext) {
     });
     let audio = |r: &Rosier| {
         let of = |t: &&rosier_media::mpv::Track| t.kind == rosier_media::mpv::TrackKind::Audio;
-        r.viewer.panes[0].tracks.iter().filter(of).map(|t| (t.id, t.selected)).collect::<Vec<_>>()
+        r.viewer.panes[0].play.tracks.iter().filter(of).map(|t| (t.id, t.selected)).collect::<Vec<_>>()
     };
     let first = ticked(&mut h, |r| Some(audio(r)).filter(|a| a.iter().any(|t| t.1))).unwrap();
     let other = first.iter().find(|t| !t.1).unwrap().0;
@@ -419,7 +420,7 @@ fn a_loop_just_set_is_listed(cx: &mut TestAppContext) {
         r.viewer.panes[0].play_pause();
     });
     assert_eq!(h.read(|r| r.base.scenes.scene_count()), 0);
-    ticked(&mut h, |r| (r.viewer.panes[0].time.1 > 0.0).then_some(())).unwrap();
+    ticked(&mut h, |r| (r.viewer.panes[0].play.time.1 > 0.0).then_some(())).unwrap();
     h.update(|r, cx| {
         r.viewer.toggle_ab(0, cx);
         r.viewer.drag_ab(&mut r.base, 0, true, 0.5, cx);
@@ -436,18 +437,18 @@ fn in_order_the_last_scene_stays(cx: &mut TestAppContext) {
     let Some((mut h, _)) = with_scenes(cx) else { return };
     h.update(|r, cx| {
         r.open_scenes(0, cx);
-        r.viewer.panes[0].state_mut().order = crate::prefs::PlayOrder::InOrder;
+        r.viewer.panes[0].state_mut().list.order = crate::prefs::PlayOrder::InOrder;
     });
     assert!(
-        h.wait_for(|r| (r.viewer.panes[0].paused && reel(r) == Some((1, 2))).then_some(())).is_some(),
+        h.wait_for(|r| (r.viewer.panes[0].play.paused && reel(r) == Some((1, 2))).then_some(())).is_some(),
         "{:?}",
         h.read(reel)
     );
-    assert!(h.read(|r| r.viewer.panes[0].bar_time().0) > 2.8);
+    assert!(h.read(|r| r.viewer.panes[0].play.bar_time().0) > 2.8);
     h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).unwrap();
     h.update(|r, _| r.viewer.panes[0].play_pause());
     assert!(h.wait_for(|r| playing(r).filter(|now| now.0 == 0)).is_some(), "{:?}", h.read(reel));
-    assert!(!h.read(|r| r.viewer.panes[0].paused));
+    assert!(!h.read(|r| r.viewer.panes[0].play.paused));
 }
 
 /// The seek bar left in a scene still means that scene when one before it goes, and so does
@@ -480,7 +481,7 @@ fn places_follow_their_scene_when_another_goes(cx: &mut TestAppContext) {
         r.toggle_tile_hidden(i, cx);
         r.tick(cx);
         assert_eq!(reel(r), Some((0, 2)));
-        assert!((r.viewer.panes[0].bar_time().0 - 2.25).abs() < 1e-6, "{}", r.viewer.panes[0].bar_time().0);
+        assert!((r.viewer.panes[0].play.bar_time().0 - 2.25).abs() < 1e-6, "{}", r.viewer.panes[0].play.bar_time().0);
     });
     let on = |r: &Rosier| r.base.scenes.at().and_then(|k| r.base.scenes.lists()[k].folder.clone());
     h.update(|r, _| r.browser.count_narrowed(&mut r.base));
@@ -519,6 +520,6 @@ fn a_video_written_over_starts_anew_after_its_scene(cx: &mut TestAppContext) {
     h.update(|r, cx| r.base.rescan(cx));
     assert!(h.wait_for(|r| r.base.lib.find(&videos[1]).filter(|&i| r.base.lib.entries()[i].size == size)).is_some());
     h.update(|r, cx| r.leave_scenes(0, cx));
-    assert!(h.read(|r| r.viewer.panes[0].reel.is_none()));
-    assert!(h.read(|r| r.viewer.panes[0].back_at.as_ref().is_none_or(|b| b.at == 0.0)));
+    assert!(h.read(|r| r.viewer.panes[0].play.reel.is_none()));
+    assert!(h.read(|r| r.viewer.panes[0].reading.back_at.as_ref().is_none_or(|b| b.at == 0.0)));
 }

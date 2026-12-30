@@ -47,9 +47,7 @@ impl crate::viewer::Viewer {
     ///
     /// A video does not zoom, and a column of pages has to scroll.
     pub(crate) fn wheel_zooms(&self, lib: &Library, settings: &Settings, ix: usize) -> bool {
-        settings.wheel_zooms
-            && self.panes[ix].video.is_none()
-            && self.panes.pages(lib, ix).and_then(|p| p.column().at()).is_none()
+        settings.wheel_zooms && self.panes[ix].play.video.is_none() && !self.panes.in_column(lib, ix)
     }
 }
 
@@ -60,12 +58,12 @@ impl Rosier {
         if self.viewer.panes[ix].around.mode.is_some() {
             // A sphere's camera sees narrower (closer) or wider.
             self.viewer.zoom_sphere(&mut self.base, ix, Some(1.0 / factor), cx);
-        } else if self.viewer.panes[ix].video.is_some() {
-        } else if self.viewer.panes.pages(&self.base.lib, ix).and_then(|p| p.column().at()).is_some() {
+        } else if self.viewer.panes[ix].play.video.is_some() {
+        } else if self.viewer.panes.in_column(&self.base.lib, ix) {
             // A column of pages grows or shrinks instead.
             self.zoom_strip(ix, factor, cx);
         } else {
-            let at = from_pane_center(at, self.viewer.panes[ix].rect, self.base.window.titlebar_h());
+            let at = from_pane_center(at, self.viewer.panes[ix].view.rect, self.base.window.titlebar_h());
             self.viewer.zoom_pane(&mut self.base, ix, factor, at, cx);
         }
     }
@@ -108,13 +106,13 @@ impl Rosier {
             return;
         }
         // A column of pages scrolls with the wheel.
-        if self.viewer.panes.pages(&self.base.lib, ix).and_then(|p| p.column().at()).is_some() {
+        if self.viewer.panes.in_column(&self.base.lib, ix) {
             let dy = match ev.delta {
                 gpui::ScrollDelta::Lines(l) => -l.y * STRIP_LINE_PX,
                 gpui::ScrollDelta::Pixels(d) => -f32::from(d.y),
             };
             // Scrolled back from the end, a slideshow glides on.
-            self.viewer.panes[ix].column_mut().go_on();
+            self.viewer.panes[ix].reading_mut().column_mut().stopped = false;
             self.scroll_strip(ix, dy, cx);
             return;
         }

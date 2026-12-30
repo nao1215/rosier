@@ -240,7 +240,6 @@ impl Rosier {
                 f64::from((self.browser.grid.tile_size - theme::TILE_MIN) / range),
                 cx,
                 move |this, f| {
-                    // Larger or smaller tiles, the one at the top left stays.
                     this.browser.grid.size_tiles(theme::TILE_MIN + f as f32 * range);
                 },
             )))

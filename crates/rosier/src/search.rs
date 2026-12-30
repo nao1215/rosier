@@ -97,7 +97,7 @@ impl SearchInput {
         (self.kept, self.lists) = (kept, lists);
     }
 
-    /// Searches for `text`.
+    /// Searches for `text`, or for nothing.
     pub fn search_for(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.edit.unmark();
         self.edit.select_all();
@@ -149,15 +149,6 @@ impl SearchInput {
 
     pub fn set_enabled(&mut self, enabled: bool) {
         self.enabled = enabled;
-    }
-
-    /// Empties the box.
-    pub fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.edit.unmark();
-        self.edit.select_all();
-        self.edit.put(None, "");
-        window.notify_text_input_changed(&self.focus);
-        self.changed(cx);
     }
 
     /// Puts `text` in the box, as if typed (the UI tests).
@@ -238,7 +229,7 @@ impl SearchInput {
                 }
             }
             "down" | "up" if self.lists && !mods.modified() => cx.emit(SearchEvent::Step(key == "down")),
-            "escape" if !self.edit.text().is_empty() => self.clear(window, cx),
+            "escape" if !self.edit.text().is_empty() => self.search_for("", window, cx),
             "escape" => {
                 window.focus(&self.back, cx);
                 cx.emit(SearchEvent::Leave);
@@ -601,7 +592,7 @@ impl Render for SearchInput {
                     crate::ui::round_button("search-clear", 18.0)
                         .hover(|s| s.bg(theme::raised_hover()))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_click(cx.listener(|this, _, window, cx| this.clear(window, cx)))
+                        .on_click(cx.listener(|this, _, window, cx| this.search_for("", window, cx)))
                         .child(crate::ui::icon(crate::assets::Icon::Close, 12.0, theme::text_dim())),
                 )
             })

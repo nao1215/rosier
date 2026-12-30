@@ -318,7 +318,7 @@ impl crate::ingest::Ingest {
     /// The pictures to look in for a prompt. One that could not be opened waits
     /// until the library is read again.
     fn prompts_to_read(&self, lib: &Library) -> Vec<Entry> {
-        let mut todo = lib.without_prompt();
+        let mut todo = lib.unread(crate::library::Unread::Prompt);
         todo.retain(|e| !self.reading.failed.is_away(e));
         todo
     }
@@ -334,7 +334,7 @@ impl crate::app::Base {
         }
         let todo: Vec<Entry> = self
             .lib
-            .without_duration()
+            .unread(crate::library::Unread::Length)
             .into_iter()
             .filter(|e| self.ingest.reading.failed.to_read(Part::Length, e))
             .collect();
@@ -462,7 +462,7 @@ impl crate::app::Base {
         if self.ingest.reading.taken {
             return;
         }
-        let mut todo = self.lib.without_taken();
+        let mut todo = self.lib.unread(crate::library::Unread::Taken);
         todo.retain(|e| !self.ingest.reading.failed.is_away(e));
         if todo.is_empty() {
             return;
@@ -718,7 +718,7 @@ impl crate::app::Base {
         if self.ingest.reading.shapes || !(justified || listing.sifts_shapes()) {
             return;
         }
-        let mut todo = self.lib.without_shape();
+        let mut todo = self.lib.unread(crate::library::Unread::Shape);
         todo.retain(|e| !self.ingest.reading.failed.is_away(e));
         if todo.is_empty() {
             self.read_sizes(listing, cx);
@@ -927,7 +927,7 @@ impl Rosier {
             self.browser.look_for(query);
             self.recompute_shown();
         }
-        for list in self.viewer.panes.all_mut().filter_map(|p| p.list_mut()) {
+        for list in self.viewer.panes.all_mut().filter_map(|p| p.list_mut().opened_from_mut()) {
             list.query = crate::query::Query::new(list.query.typed(), self.base.settings.search_prompts);
         }
         if !self.base.settings.search_prompts {

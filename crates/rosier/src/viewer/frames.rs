@@ -17,17 +17,17 @@ impl crate::viewer::panes::Panes {
     pub(crate) fn show_waiting_frame(&mut self, generation: u64, cx: &mut Context<Rosier>) {
         let Some(ix) = self.pane_of(generation) else { return };
         let pane = &mut self.list[ix];
-        if !pane.next_frame.may_show() {
+        if !pane.screen.next_frame.may_show() {
             return;
         }
-        let Some((came_for, image)) = pane.next_frame_mut().take() else { return };
+        let Some((came_for, image)) = pane.screen_mut().next_frame_mut().take() else { return };
         // A waiting frame was never drawn, so the renderer holds nothing
         // of it: dropped here, not queued like an uploaded image.
         if came_for != generation {
             return;
         }
-        pane.swap_frame(image, cx);
-        pane.next_frame_mut().shown();
+        pane.screen_mut().swap_frame(image, cx);
+        pane.screen_mut().next_frame_mut().shown();
         cx.notify();
     }
 }
@@ -48,7 +48,7 @@ impl Rosier {
     pub(crate) fn on_video(&mut self, generation: u64, msg: Msg, cx: &mut Context<Self>) -> bool {
         let Some(ix) = self.viewer.panes.pane_of(generation) else { return false };
         // A scene that is over before anything of it showed is not there.
-        let nothing_shown = self.viewer.panes[ix].reel.is_some() && !self.viewer.panes[ix].on_screen();
+        let nothing_shown = self.viewer.panes[ix].play.reel.is_some() && !self.viewer.panes[ix].on_screen();
         let msg = if nothing_shown && matches!(msg, Msg::Ended) { Msg::Failed } else { msg };
         // Its seek bar and A-B marks are gone with it: one held lets go,
         // as the button let go is never heard there.
@@ -86,21 +86,24 @@ impl Rosier {
                 // The frame it replaces was never drawn: dropped at once. Put
                 // in the release queue it was held 5 s, and a minimized
                 // player at 30 frames a second held about 1 GiB at 1080p.
-                if pane.shown_gen == pane.generation && pane.frame.is_some() && !pane.next_frame.may_show() {
+                if pane.screen.shown_gen == pane.generation
+                    && pane.screen.frame.is_some()
+                    && !pane.screen.next_frame.may_show()
+                {
                     if let Some(image) = to_render_image(b) {
                         pane.frame_waits(image);
                     }
                     return true;
                 }
                 if let Some(image) = to_render_image(b) {
-                    pane.swap_frame(image, cx);
-                    pane.next_frame_mut().shown();
+                    pane.screen_mut().swap_frame(image, cx);
+                    pane.screen_mut().next_frame_mut().shown();
                     pane.frame_arrived();
                     #[cfg(feature = "devtools")]
                     crate::optrace::video_received(pane, epoch);
                 }
                 if let Some(s) = s {
-                    pane.take_strip(s);
+                    pane.screen_mut().take_strip(s);
                     self.viewer.refresh_glass(&self.base.settings, ix, cx);
                 }
                 cx.notify();
@@ -114,7 +117,7 @@ impl Rosier {
             }
             Msg::Ended => {
                 // Played to the end: next time it starts over.
-                let seen = pane.end_seen;
+                let seen = pane.reading.end_seen;
                 if !self.base.saver.private()
                     && !pane.opened_private
                     && let Some(i) = pane.current()
@@ -126,7 +129,7 @@ impl Rosier {
                     self.base.saver.note((id, w));
                 }
                 // Not a step by hand: in order, the last one stays at its end.
-                self.viewer.panes[ix].next_step_is_auto(true);
+                self.viewer.panes[ix].reading_mut().next_step_is_auto(true);
                 self.advance(ix, 1, cx);
                 false
             }
@@ -138,11 +141,11 @@ impl Rosier {
                     Some(_) => {}
                     None => {
                         let says = crate::pane::PaneError { reason: "pane.reason_format", name: None };
-                        self.viewer.panes[ix].says(says);
+                        self.viewer.panes[ix].notes_mut().fail(says);
                     }
                 }
                 let p = &mut self.viewer.panes[ix];
-                p.end_video();
+                p.play_mut().end_video();
                 cx.notify();
                 false
             }
@@ -151,8 +154,8 @@ impl Rosier {
 
     pub(crate) fn resume_videos(&self) {
         for p in self.viewer.panes.iter() {
-            if let Some(v) = &p.video {
-                v.set_paused(p.paused || self.shell.lock.is_locked());
+            if let Some(v) = &p.play.video {
+                v.set_paused(p.play.paused || self.shell.lock.is_locked());
             }
         }
     }
@@ -165,7 +168,7 @@ impl crate::viewer::Viewer {
             return;
         }
         for p in self.panes.iter() {
-            if let Some(v) = &p.video {
+            if let Some(v) = &p.play.video {
                 v.set_paused(true);
             }
         }

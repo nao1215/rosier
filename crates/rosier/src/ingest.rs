@@ -2,7 +2,6 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::db::Source;
 use crate::library::Library;
 use crate::session::Session;
 use crate::watch;
@@ -85,11 +84,6 @@ impl Ingest {
         self.indexing = false;
     }
 
-    /// Looks no longer at files that the library holds itself, which has `sources`.
-    pub(crate) fn leave_held_to_library(&mut self, sources: &[Source], hidden: &[PathBuf]) {
-        self.looked = self.looked.without_held(sources, hidden);
-    }
-
     /// Takes the files that the library has now. The others wait on.
     fn take_ready(&mut self, lib: &Library) -> Vec<Opening> {
         let (ready, waiting) = std::mem::take(&mut self.opening).into_iter().partition(|o| o.found(lib).is_some());
@@ -104,10 +98,6 @@ impl Ingest {
 
     pub(crate) fn take_last_session(&mut self) -> Option<Session> {
         self.restore.take()
-    }
-
-    pub(crate) fn forget_last_session(&mut self) {
-        self.restore = None;
     }
 
     /// Whether the files the last session showed are all gone.

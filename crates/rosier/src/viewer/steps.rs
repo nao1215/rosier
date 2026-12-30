@@ -19,7 +19,12 @@ impl crate::viewer::Viewer {
     /// books that lead back (see `pane::past_series_behind`).
     fn pass_series_behind(&mut self, lib: &Library, ix: usize, from: usize) {
         let p = &self.panes[ix];
-        if !p.auto_step || p.order != PlayOrder::InOrder || p.went_back || p.pos == from || p.went_round == Some(true) {
+        if !p.reading.auto_step
+            || p.order != PlayOrder::InOrder
+            || p.went_back
+            || p.pos == from
+            || p.went_round == Some(true)
+        {
             return;
         }
         // Went round already.
@@ -32,8 +37,8 @@ impl crate::viewer::Viewer {
         let p = &mut self.panes[ix];
         match to {
             Some(to) if to == p.pos => {}
-            Some(to) => p.go_to(to),
-            None => p.go_round_to(0, true),
+            Some(to) => p.list_mut().go_to(to),
+            None => p.list_mut().go_round_to(0, true),
         }
     }
 }
@@ -50,17 +55,17 @@ impl crate::viewer::Viewer {
             return;
         }
         let pane = &mut self.panes[ix];
-        let Some(next) = pane.peek(&mut self.rng).and_then(|p| pane.items.get(p).copied()) else { return };
+        let Some(next) = pane.list_mut().peek(&mut self.rng).and_then(|p| pane.items.get(p).copied()) else { return };
         let long = view_long(pane);
         let entry = &base.lib.entries()[next];
-        if Some(next) == pane.current() || pane.is_ready(next) || entry.kind != Kind::Image {
+        if Some(next) == pane.current() || pane.ahead.is_ready(next) || entry.kind != Kind::Image {
             return;
         }
         let current = pane.current().and_then(|i| base.lib.path(i)).map(std::path::Path::to_path_buf);
         let entry = entry.clone();
         let read = entry.clone();
         let turn = rosier_media::turn::of(&entry.path);
-        let gate = base.gate_once("prefetch");
+        let gate = base.gate("prefetch");
         let work = gate.hold(async move { decode_ready(&read, long) });
         run_for(&self.panes[ix], cx, work, move |this, ix, res, cx| {
             if let Ok(mut r) = res
@@ -87,32 +92,35 @@ impl Rosier {
         if ix >= self.viewer.panes.len() {
             return;
         }
-        let by_hand = !self.viewer.panes[ix].auto_step_next;
-        if self.viewer.panes[ix].reel.is_some() {
-            self.viewer.panes[ix].next_step_is_auto(false);
+        let by_hand = !self.viewer.panes[ix].reading.auto_step_next;
+        if self.viewer.panes[ix].play.reel.is_some() {
+            self.viewer.panes[ix].reading_mut().next_step_is_auto(false);
             return self.step_scene(ix, delta, by_hand, cx);
         }
-        let (before, before_page, before_scroll) =
-            (self.viewer.panes[ix].pos, self.viewer.panes[ix].page, self.viewer.panes[ix].column.scroll);
+        let (before, before_page, before_scroll) = (
+            self.viewer.panes[ix].pos,
+            self.viewer.panes[ix].reading.page,
+            self.viewer.panes[ix].reading.column.scroll,
+        );
         let item = self.viewer.panes[ix].current();
         // To come back to in a column and in a book, if it stops here.
-        let read = self.viewer.panes.pages(&self.base.lib, ix).and_then(|p| p.column().at()).is_some()
-            || self.viewer.panes[ix].book.is_some();
+        let read = self.viewer.panes.in_column(&self.base.lib, ix) || self.viewer.panes[ix].reading.book.is_some();
         let back = self.viewer.panes[ix].pages(&self.base.lib).place_shown().filter(|_| read);
-        let (private, gray) = (self.viewer.panes[ix].opened_private, self.viewer.panes[ix].gray.clone());
+        let (private, gray) = (self.viewer.panes[ix].opened_private, self.viewer.panes[ix].screen.gray.clone());
         self.step_pane(ix, delta, cx);
         // In order: the slideshow, or a video played to its end, stops
         // after the last item instead of going round to the first.
         // A step from book to book says itself whether it went round:
         // volumes go in name order, not the list's.
-        let volume_round = self.viewer.panes[ix].take_went_round();
+        let volume_round = self.viewer.panes[ix].list_mut().take_went_round();
         let p = &self.viewer.panes[ix];
         // A step forward that ends where it began went round too: the only
         // item of its list (a folder with one video) comes back to itself. One
         // further down the same tall page did not.
         let wrapped = volume_round.map_or(
             delta > 0
-                && (p.pos < before || (p.pos == before && (p.page, p.column.scroll) <= (before_page, before_scroll))),
+                && (p.pos < before
+                    || (p.pos == before && (p.reading.page, p.reading.column.scroll) <= (before_page, before_scroll))),
             |r| r && delta > 0,
         );
         if !by_hand && wrapped && p.order == PlayOrder::InOrder {
@@ -129,17 +137,17 @@ impl Rosier {
             // Loaded again at its end, paused, a video draws no new frame:
             // its last one, still on screen, is this item's.
             let p = &mut self.viewer.panes[ix];
-            if p.frame.is_some() && p.video.is_some() {
+            if p.screen.frame.is_some() && p.play.video.is_some() {
                 p.frame_arrived();
             }
             return;
         }
         let p = &self.viewer.panes[ix];
         // Another item, or another page of a book.
-        if by_hand && (p.pos != before || p.page != before_page) {
+        if by_hand && (p.pos != before || p.reading.page != before_page) {
             // Went round: to an earlier item going forward, or (a lone
             // book) to an earlier page; and the other way back.
-            let (pos, page) = (p.pos, p.page);
+            let (pos, page) = (p.pos, p.reading.page);
             let round = volume_round.unwrap_or_else(|| {
                 !p.steps_at_random()
                     && ((delta > 0 && (pos < before || (pos == before && page < before_page)))
@@ -165,15 +173,15 @@ impl Rosier {
         // The only item, by hand: nowhere to go. Loaded again it lost its
         // zoom, and a video its tracks and A-B loop. One that failed to
         // open is tried again, and a slideshow plays its one video again.
-        let one_page = p.book.as_ref().is_none_or(|b| b.len() == 1);
-        let stays = p.items.len() == 1 && one_page && !p.auto_step && p.error.is_none();
+        let one_page = p.reading.book.as_ref().is_none_or(|b| b.len() == 1);
+        let stays = p.items.len() == 1 && one_page && !p.reading.auto_step && p.notes.error.is_none();
         // A book is entered from its first page, or going back from its last.
         let entered_at = if delta < 0 { usize::MAX } else { 0 };
         // Vertical scroll moves most of a pane down or up; past either end,
         // the next or previous item.
         if let Some((_, n)) = self.viewer.panes.pages(&self.base.lib, ix).and_then(|p| p.column().at()) {
-            let h = self.viewer.panes[ix].rect.3;
-            let at = |p: &Pane| (p.page, p.pos, p.column.scroll);
+            let h = self.viewer.panes[ix].view.rect.3;
+            let at = |p: &Pane| (p.reading.page, p.pos, p.reading.column.scroll);
             let before = at(&self.viewer.panes[ix]);
             // Moved, even if only up to the end: stay there; already at the
             // end: on to the next item.
@@ -182,7 +190,7 @@ impl Rosier {
                 let to = self.viewer.panes[ix].pos;
                 self.viewer.pass_series_behind(&self.base.lib, ix, before.1);
                 if self.viewer.panes[ix].pos != to {
-                    self.viewer.panes[ix].turn_to(entered_at);
+                    self.viewer.panes[ix].reading_mut().turn_to(entered_at);
                     self.load_current(ix, cx);
                 }
                 return;
@@ -192,12 +200,12 @@ impl Rosier {
             }
             let p = &mut self.viewer.panes[ix];
             let from = p.pos;
-            match (p.book.is_some(), delta > 0) {
+            match (p.reading.book.is_some(), delta > 0) {
                 (true, _) => self.viewer.step_book(&self.base.lib, ix, delta),
-                (false, true) => p.go_to(0),
-                (false, false) => p.go_to(n - 1),
+                (false, true) => p.list_mut().go_to(0),
+                (false, false) => p.list_mut().go_to(n - 1),
             }
-            self.viewer.panes[ix].turn_to(entered_at);
+            self.viewer.panes[ix].reading_mut().turn_to(entered_at);
             self.viewer.pass_series_behind(&self.base.lib, ix, from);
             self.load_current(ix, cx);
             return;
@@ -208,10 +216,10 @@ impl Rosier {
         let p = &mut self.viewer.panes[ix];
         let from = p.pos;
         // Book view turns pages: one or two at a time, the cover alone.
-        if let Some(layout) = p.layout
-            && !(p.steps_at_random() && p.book.is_none())
+        if let Some(layout) = p.reading.layout
+            && !(p.steps_at_random() && p.reading.book.is_none())
         {
-            let in_book = p.book.is_some();
+            let in_book = p.reading.book.is_some();
             let (start, n) = p.place();
             let (to, last) = {
                 let alone = self.viewer.panes[ix].pages(&self.base.lib).alone();
@@ -219,25 +227,25 @@ impl Rosier {
             };
             let p = &mut self.viewer.panes[ix];
             match to {
-                Some(s) if in_book => p.turn_to(s),
+                Some(s) if in_book => p.reading_mut().turn_to(s),
                 Some(s) => {
-                    p.go_to(s);
-                    p.turn_to(entered_at);
+                    p.list_mut().go_to(s);
+                    p.reading_mut().turn_to(entered_at);
                 }
                 // Past either end of a book: the next or previous item.
                 None if in_book => {
                     self.viewer.step_book(&self.base.lib, ix, delta);
-                    self.viewer.panes[ix].turn_to(entered_at);
+                    self.viewer.panes[ix].reading_mut().turn_to(entered_at);
                 }
                 // Past either end of a folder: around to the other end.
                 None => {
-                    p.go_to(if delta > 0 { 0 } else { last });
-                    p.turn_to(entered_at);
+                    p.list_mut().go_to(if delta > 0 { 0 } else { last });
+                    p.reading_mut().turn_to(entered_at);
                 }
             }
         } else {
-            p.step(delta, &mut self.viewer.rng);
-            p.turn_to(entered_at);
+            p.list_mut().step(delta, &mut self.viewer.rng);
+            p.reading_mut().turn_to(entered_at);
         }
         self.viewer.pass_series_behind(&self.base.lib, ix, from);
         self.load_current(ix, cx);
@@ -249,8 +257,8 @@ impl Rosier {
     pub(crate) fn go_to_end(&mut self, ix: usize, end: bool, cx: &mut Context<Self>) {
         self.viewer.panes.note_book_pages(&mut self.base, crate::app::now_secs());
         let p = &mut self.viewer.panes[ix];
-        p.begin_step();
-        if self.viewer.panes.pages(&self.base.lib, ix).and_then(|p| p.column().at()).is_some() {
+        p.reading_mut().begin_step();
+        if self.viewer.panes.in_column(&self.base.lib, ix) {
             if end {
                 self.strip_to_end(ix, self.base.saver.private(), cx);
             } else {
@@ -259,12 +267,12 @@ impl Rosier {
             return;
         }
         let p = &self.viewer.panes[ix];
-        if let Some(playing) = &p.reel {
+        if let Some(playing) = &p.play.reel {
             let last = playing.reel.len() - 1;
             return self.go_scene(ix, if end { last } else { 0 }, None, cx);
         }
         // A skipped page looked at goes first, as the pages pair without it.
-        let peeked = p.book.as_ref().is_some_and(|b| b.peeked().is_some());
+        let peeked = p.reading.book.as_ref().is_some_and(|b| b.peeked().is_some());
         self.viewer.peek_at(&mut self.base, ix, None);
         let p = &self.viewer.panes[ix];
         let (_, n) = p.place();
@@ -272,7 +280,7 @@ impl Rosier {
             return;
         }
         // Book view shows the last page with the one beside it.
-        let to = match (end, p.layout) {
+        let to = match (end, p.reading.layout) {
             (false, _) => 0,
             (true, Some(layout)) => layout.view_start_in(n - 1, &self.viewer.panes[ix].pages(&self.base.lib).alone()),
             (true, None) => n - 1,
@@ -280,7 +288,7 @@ impl Rosier {
         let p = &mut self.viewer.panes[ix];
         // There already: loaded again, a video lost its tracks and A-B loop.
         let (at, _) = p.place();
-        if at != to || peeked || p.error.is_some() {
+        if at != to || peeked || p.notes.error.is_some() {
             p.go_to_place(to);
             self.load_current(ix, cx);
         }
@@ -311,14 +319,14 @@ impl Rosier {
     /// Shows what pane `ix` has in the order it was just given (see `cycle_play_order`).
     pub(super) fn order_changed(&mut self, ix: usize, cx: &mut Context<Self>) {
         let p = &mut self.viewer.panes[ix];
-        if p.layout.is_none() || p.book.is_some() {
+        if p.reading.layout.is_none() || p.reading.book.is_some() {
             return;
         }
-        if p.video.is_some() {
+        if p.play.video.is_some() {
             // It plays on as it is: started again it lost its tracks and
             // its A-B loop.
             let shuffled = p.shuffled();
-            p.queue_mut().arrange(shuffled, &mut self.viewer.rng);
+            p.list_mut().queue_mut().arrange(shuffled, &mut self.viewer.rng);
         } else {
             self.reload_current(ix, cx);
         }

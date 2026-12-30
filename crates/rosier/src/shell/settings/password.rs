@@ -453,19 +453,13 @@ fn keep_new_password(new: Option<String>, asked: gpui::EntityId, cx: &mut Contex
 
 /// Has the user pick a file for the lock screen.
 fn ask_for_picture(cx: &mut Context<Rosier>) {
-    let rx = cx.prompt_for_paths(gpui::PathPromptOptions {
+    let file = gpui::PathPromptOptions {
         files: true,
         directories: false,
         multiple: false,
         prompt: Some(t("lock.picture-pick").into()),
-    });
-    jobs::wait(cx, rx, |this: &mut Rosier, picked, cx| {
-        if let Ok(Ok(Some(paths))) = picked
-            && let Some(path) = paths.into_iter().next()
-        {
-            this.shell.lock.take_picture(path, cx);
-        }
-    });
+    };
+    jobs::pick(cx, file, |this: &mut Rosier, mut paths, cx| this.shell.lock.take_picture(paths.remove(0), cx));
 }
 
 impl super::SettingsWindow {

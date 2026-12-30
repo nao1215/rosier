@@ -170,9 +170,9 @@ fn take_out(p: &mut Pane, files: &[EntryIx]) -> Option<Queue> {
         left: false,
         lent: false,
         paired: None,
-        reel: p.reel.as_ref().map(Playing::parked),
+        reel: p.play.reel.as_ref().map(Playing::parked),
         private: p.opened_private,
-        quiet_at: p.noted.quiet_at,
+        quiet_at: p.reading.noted.quiet_at,
         places: places_in,
     };
     // Those before it that go too bring the next one forward.
@@ -237,7 +237,7 @@ impl Rosier {
             .panes
             .pages(&self.base.lib, ix)
             .and_then(|p| p.mark_target())
-            .filter(|_| self.viewer.panes[ix].book.is_none())
+            .filter(|_| self.viewer.panes[ix].reading.book.is_none())
         else {
             return;
         };
@@ -288,13 +288,13 @@ impl Rosier {
             queue.emptied = false;
             queue.lent = *key != aside.pane.place;
             if aside.pane.current() != was {
-                aside.pane.forget_place();
+                aside.pane.reading_mut().forget_place();
                 aside.moved_on = true;
             }
             queues.push(queue);
         }
         let p = &mut self.viewer.panes[ix];
-        p.forget_shown();
+        p.screen_mut().forget_shown();
         if p.items.is_empty() {
             drop_images(p.clear(), cx);
         } else {
@@ -325,7 +325,7 @@ impl Rosier {
         let others = before.is_some() && self.viewer.panes[ix].pages(&self.base.lib).pair_shown() != before;
         if others {
             self.reload_current(ix, cx);
-        } else if self.viewer.panes.pages(&self.base.lib, ix).and_then(|p| p.column().at()).is_some() {
+        } else if self.viewer.panes.in_column(&self.base.lib, ix) {
             // Pages that moved up in a column.
             self.viewer.fill_strip(&mut self.base, ix, cx);
         }
@@ -382,22 +382,23 @@ impl Rosier {
             // The pane it was on screen in shows it again.
             let to = files[0].filter(|_| back).or(here);
             let at = to.and_then(|i| items.iter().position(|&k| k == i));
-            p.list_is_from(queue.source.clone(), queue.listed);
+            p.list_mut().list_is_from(queue.source.clone(), queue.listed);
             p.replace_items(items, order, at, true, Some);
-            if let (Some(playing), Some(was)) = (p.reel_mut(), &queue.reel) {
+            if let (Some(playing), Some(was)) = (p.play_mut().reel_mut(), &queue.reel) {
                 playing.reel.restore(&was.reel);
             } else if back {
-                p.play_scenes(queue.reel.as_ref().map(Playing::parked));
+                p.play_mut().play_scenes(queue.reel.as_ref().map(Playing::parked));
             }
             if back && files[0].is_some() {
-                p.forget_shown();
+                p.screen_mut().forget_shown();
                 let now = files[0].and_then(|i| self.base.lib.entries().get(i));
                 let place = last.place.as_ref().zip(now).filter(|((was, _), now)| was.same_version(now));
-                p.come_back_to(place.map(|((_, place), now)| BackAt { path: now.path.clone(), ..place.clone() }));
+                p.reading_mut()
+                    .come_back_to(place.map(|((_, place), now)| BackAt { path: now.path.clone(), ..place.clone() }));
                 now.into_iter().for_each(|now| p.meet_in_reel(now.id));
                 self.load_current(ix, cx);
                 self.viewer.panes[ix].also_seen_in(queue.private);
-                self.viewer.panes[ix].noted_mut().quiet(queue.quiet_at);
+                self.viewer.panes[ix].reading_mut().noted_mut().quiet_at = queue.quiet_at;
             } else {
                 let _ = self.pair_again(ix, pair, cx);
             }

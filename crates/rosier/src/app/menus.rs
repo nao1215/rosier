@@ -19,12 +19,12 @@ impl Rosier {
         // The speed and track menus show only over a video: left set after
         // the video ended (the next item a picture), they are not open.
         let drawn = |ix: usize, menu| match menu {
-            PaneMenu::Speed => self.viewer.panes.get(ix).is_some_and(|p| p.video.is_some() || p.is_animation()),
-            PaneMenu::Tracks => self.viewer.panes.get(ix).is_some_and(|p| p.video.is_some()),
+            PaneMenu::Speed => self.viewer.panes.get(ix).is_some_and(|p| p.play.video.is_some() || p.is_animation()),
+            PaneMenu::Tracks => self.viewer.panes.get(ix).is_some_and(|p| p.play.video.is_some()),
             // Nor this one over another book, without a table.
-            PaneMenu::Contents => self.viewer.has_contents(ix),
+            PaneMenu::Contents => self.viewer.panes.get(ix).is_some_and(|p| p.reading.has_contents()),
             PaneMenu::Page => {
-                self.base.settings.filmstrip && self.viewer.panes.get(ix).is_some_and(|p| p.book.is_some())
+                self.base.settings.filmstrip && self.viewer.panes.get(ix).is_some_and(|p| p.reading.book.is_some())
             }
             _ => true,
         };
@@ -52,8 +52,8 @@ impl Rosier {
         self.shell.menus.close_pane_menu_if(|ix, menu| {
             let on_screen = self.viewer.panes.get(ix).filter(|p| p.on_screen());
             on_screen.is_some_and(|p| match menu {
-                PaneMenu::Speed => p.video.is_none() && !p.is_animation(),
-                PaneMenu::Tracks => p.video.is_none(),
+                PaneMenu::Speed => p.play.video.is_none() && !p.is_animation(),
+                PaneMenu::Tracks => p.play.video.is_none(),
                 _ => false,
             })
         });

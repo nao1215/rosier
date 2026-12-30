@@ -202,7 +202,8 @@ impl crate::app::Base {
             .child(div().text_xs().text_color(dim).child(t("info.histogram")))
             .on_click(cx.listener(|this, _, _, cx| {
                 cx.stop_propagation();
-                this.base.toggle_histogram(cx);
+                this.base.settings.histogram ^= true;
+                cx.notify();
             }))
     }
 }
@@ -224,7 +225,7 @@ impl crate::viewer::details::Details {
         let exif = pane.info.as_ref().filter(|(at, _)| *at == i).map_or_default(|(_, info)| info.clone());
         let name = e.path.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
         let folder = e.path.parent().map(rosier_media::media::shown);
-        let (fw, fh) = pane.full;
+        let (fw, fh) = pane.view.full;
         let size = if fw > 0 {
             format!("{fw} × {fh}  ·  {}", crate::i18n::human_size(e.size))
         } else {
@@ -250,7 +251,7 @@ impl crate::viewer::details::Details {
             (t("info.canvas"), exif.canvas.map(|(w, h)| tf("info.reduced", &[("size", format!("{w} × {h}"))]))),
         ];
         // Panes along the top keep clear of the top bar.
-        let top = if pane.rect.1 == 0.0 { 52.0 + theme::GUTTER } else { theme::GUTTER };
+        let top = if pane.view.rect.1 == 0.0 { 52.0 + theme::GUTTER } else { theme::GUTTER };
         Some(
             crate::ui::glass(theme::R_PANEL)
                 .id(("info-panel", ix))
@@ -262,7 +263,7 @@ impl crate::viewer::details::Details {
                 // In a short pane (four on a laptop) the prompts and the
                 // histogram run past the bottom: the panel scrolls, and the
                 // wheel over it scrolls the panel, not to the next picture.
-                .max_h(px((pane.rect.3 - top - theme::GUTTER).max(80.0)))
+                .max_h(px((pane.view.rect.3 - top - theme::GUTTER).max(80.0)))
                 .overflow_y_scroll()
                 .on_scroll(|_, _, cx| cx.stop_propagation())
                 .on_pinch(|_, _, cx| cx.stop_propagation())
@@ -319,11 +320,11 @@ impl crate::viewer::details::Details {
         // A column of vertical scroll is not one picture (see refresh_tones),
         // and a file that could not be opened has none: the picture still
         // kept is the one before.
-        if pane.pages(&base.lib).column().at().is_some() || pane.error.is_some() {
+        if pane.pages(&base.lib).column().at().is_some() || pane.notes.error.is_some() {
             return None;
         }
-        let frame = pane.frame.as_ref()?;
-        if pane.video.is_some() {
+        let frame = pane.screen.frame.as_ref()?;
+        if pane.play.video.is_some() {
             return None;
         }
         let open = base.settings.histogram;

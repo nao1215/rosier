@@ -19,51 +19,10 @@ impl Viewer {
         let n = base.input.notches(WheelOver::Volume(ix), &ev.delta);
         if n != 0 {
             let Some(p) = self.panes.get_mut(ix) else { return };
-            p.set_volume(p.volume + 5.0 * f64::from(n));
+            let volume = p.play.volume + 5.0 * f64::from(n);
+            p.play_mut().set_volume(volume);
             cx.notify();
         }
-    }
-}
-
-impl Rosier {
-    /// The speaker: a click mutes; resting on it brings up the volume
-    /// above it (see volume_column), and the wheel over either turns
-    /// it up or down.
-    pub(super) fn speaker(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
-        let pane = &self.viewer.panes[ix];
-        let shown = self.bar_visible(ix);
-        let muted = pane.muted || pane.volume <= 0.0;
-        div()
-            .id(("speaker", ix))
-            .relative()
-            .flex_none()
-            // Moving over it is not moving over the pane, which would
-            // close the volume (see pointer_moved).
-            .occlude()
-            .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
-            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                // Not under an open menu of the bar, which would cover it.
-                let menu = this.shell.menus.pane_menu().is_some_and(|(at, menu)| at == ix && !menu.below_top_bar());
-                if *hovered && !menu && this.viewer.controls.volume != Some(ix) {
-                    this.viewer.controls.volume = Some(ix);
-                    cx.notify();
-                }
-            }))
-            .on_scroll(cx.listener(move |this, ev, _, cx| this.viewer.wheel_volume(&mut this.base, ix, ev, cx)))
-            .child(
-                bar_toggle(
-                    shown,
-                    format!("mute-{ix}").into(),
-                    if muted { Icon::Mute } else { Icon::Volume },
-                    false,
-                    // The volume above it says what it is; the tip
-                    // would cover the seek bar under it.
-                    (self.viewer.controls.volume != Some(ix)).then_some("help.mute"),
-                )
-                .on_click(cx.listener(move |this, _, _, cx| this.viewer.toggle_mute(ix, cx))),
-            )
-            .children((self.viewer.controls.volume == Some(ix)).then(|| volume_column(&self.viewer, ix, cx)))
-            .into_any_element()
     }
 }
 
@@ -98,7 +57,7 @@ fn volume_column(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) -> AnyEle
         .on_scroll(cx.listener(move |this, ev, _, cx| this.viewer.wheel_volume(&mut this.base, ix, ev, cx)))
         .child(slider_along(
             Slider::Volume(ix),
-            viewer.panes[ix].volume / MAX_VOLUME,
+            viewer.panes[ix].play.volume / MAX_VOLUME,
             0.0,
             SliderStyle::on_chrome(),
             Some(mark.into_any_element()),
@@ -106,9 +65,52 @@ fn volume_column(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) -> AnyEle
             cx,
             move |this, f| {
                 if let Some(p) = this.viewer.panes.get_mut(ix) {
-                    p.set_volume(f * MAX_VOLUME);
+                    p.play_mut().set_volume(f * MAX_VOLUME);
                 }
             },
         ))
+        .into_any_element()
+}
+
+/// The speaker: a click mutes; resting on it brings up the volume
+/// above it (see volume_column), and the wheel over either turns
+/// it up or down.
+pub(super) fn speaker(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) -> AnyElement {
+    let pane = &viewer.panes[ix];
+    let muted = pane.play.muted || pane.play.volume <= 0.0;
+    div()
+        .id(("speaker", ix))
+        .relative()
+        .flex_none()
+        // Moving over it is not moving over the pane, which would
+        // close the volume (see pointer_moved).
+        .occlude()
+        .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
+        .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+            // Not under an open menu of the bar, which would cover it.
+            let menu = this.shell.menus.pane_menu().is_some_and(|(at, menu)| at == ix && !menu.below_top_bar());
+            if *hovered && !menu && this.viewer.controls.volume != Some(ix) {
+                this.viewer.controls.volume = Some(ix);
+                cx.notify();
+            }
+        }))
+        .on_scroll(cx.listener(move |this, ev, _, cx| this.viewer.wheel_volume(&mut this.base, ix, ev, cx)))
+        .child(
+            bar_toggle(
+                format!("mute-{ix}").into(),
+                if muted { Icon::Mute } else { Icon::Volume },
+                false,
+                // The volume above it says what it is; the tip
+                // would cover the seek bar under it.
+                (viewer.controls.volume != Some(ix)).then_some("help.mute"),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(p) = this.viewer.panes.get_mut(ix) {
+                    p.play_mut().toggle_mute();
+                    cx.notify();
+                }
+            })),
+        )
+        .children((viewer.controls.volume == Some(ix)).then(|| volume_column(viewer, ix, cx)))
         .into_any_element()
 }

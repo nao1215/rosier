@@ -392,14 +392,11 @@ pub fn counts(conn: &Connection) -> Result<Vec<(&'static str, i64)>> {
 /// The number `sql` gives. The commands that only look read a database as an older rosier left
 /// it, which has no tags.
 fn count(conn: &Connection, name: &str, sql: &str, of: impl rusqlite::Params) -> Result<i64> {
-    if name.starts_with("tag") && !has_table(conn, "item_tag")? {
+    const HAS_TAGS: &str = "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'item_tag')";
+    if name.starts_with("tag") && !conn.query_row(HAS_TAGS, [], |r| r.get::<_, bool>(0))? {
         return Ok(0);
     }
     Ok(conn.query_row(sql, of, |r| r.get(0))?)
-}
-
-fn has_table(conn: &Connection, name: &str) -> Result<bool> {
-    Ok(conn.query_row("SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = ?1)", [name], |r| r.get(0))?)
 }
 
 pub fn removal_counts(conn: &Connection, source: i64) -> Result<Vec<(&'static str, i64)>> {

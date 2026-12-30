@@ -23,7 +23,7 @@ const SAVE_AGAIN: std::time::Duration = std::time::Duration::from_secs(5);
 /// When the file was written over (a new export under its name), the old one
 /// plays on and its place is not the new file's.
 pub(crate) fn plays_listed(lib: &Library, p: &crate::pane::Pane, i: EntryIx) -> bool {
-    match (&p.video_of, lib.entries().get(i)) {
+    match (&p.play.video_of, lib.entries().get(i)) {
         (Some(was), Some(now)) => was.path == now.path && was.same_version(now),
         _ => true,
     }
@@ -32,7 +32,7 @@ pub(crate) fn plays_listed(lib: &Library, p: &crate::pane::Pane, i: EntryIx) -> 
 /// Whether entry `i` is in pane `p` only to be compared, or for scenes of it. Where
 /// it was left stays as it is.
 pub(crate) fn only_looked_into(lib: &Library, p: &crate::pane::Pane, i: EntryIx) -> bool {
-    p.reel.is_some() || lib.path(i).is_some_and(|path| p.compared.as_ref().is_some_and(|c| c.is_of(path)))
+    p.play.reel.is_some() || lib.path(i).is_some_and(|path| p.reading.compared.as_ref().is_some_and(|c| c.is_of(path)))
 }
 
 impl Browser {
@@ -132,10 +132,10 @@ impl Rosier {
             return;
         };
         // Nothing was dragged yet, and any loop looks like the whole of it.
-        if p.video_length() <= 0.0 {
+        if p.play.video_length() <= 0.0 {
             return;
         }
-        let ab = p.ab_marks().filter(|&ab| !p.is_whole(ab));
+        let ab = p.play.ab_marks().filter(|&ab| !p.play.is_whole(ab));
         self.give_loop(i, ab);
     }
 
@@ -278,7 +278,7 @@ impl Rosier {
         // A pane it was asked for in while hidden has it as any other now.
         let path = self.base.lib.path(i).filter(|_| marked.lasts());
         for p in self.viewer.panes.all_mut().filter(|p| path.is_some() && p.asked.as_deref() == path) {
-            p.no_longer_asked();
+            p.list_mut().no_longer_asked();
         }
         self.marked(marked);
         let on = self.base.lib.is_hidden(i);

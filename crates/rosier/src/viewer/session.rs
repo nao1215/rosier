@@ -18,7 +18,7 @@ impl crate::viewer::panes::Panes {
             if on {
                 p.quiet_here();
             } else {
-                p.noted_mut().quiet(None);
+                p.reading_mut().noted_mut().quiet_at = None;
             }
         }
     }
@@ -195,11 +195,11 @@ impl Rosier {
             }
             let pos = at(&items).unwrap_or(0);
             let pane = &mut self.viewer.panes[ix];
-            pane.open_again(source, items, pos, list);
+            pane.list_mut().open_again(source, items, pos, list);
             pane.restore_preferences(state.preferences);
             // What was playing comes back paused: a video starting by itself
             // on launch is a surprise.
-            pane.open_paused(true);
+            pane.play_mut().open_paused(true);
             if let Some(file) = state.file {
                 self.viewer.came_back.files.insert(self.viewer.panes[ix].place, file);
             }
@@ -220,7 +220,7 @@ impl Rosier {
     pub(crate) fn load_waiting_beside(&mut self, loading: Option<usize>, cx: &mut Context<Self>) {
         for ix in (0..self.viewer.panes.len()).filter(|&ix| Some(ix) != loading) {
             let p = &self.viewer.panes[ix];
-            if p.frame.is_none() && p.video.is_none() && p.error.is_none() && p.current().is_some() {
+            if p.screen.frame.is_none() && p.play.video.is_none() && p.notes.error.is_none() && p.current().is_some() {
                 // Opened in private mode or not as it was: one still loading,
                 // back from the last session or from being set aside.
                 self.reload_current(ix, cx);

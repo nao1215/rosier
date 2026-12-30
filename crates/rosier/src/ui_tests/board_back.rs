@@ -131,7 +131,7 @@ fn undoing_a_hide_reaches_the_panes_the_board_has(cx: &mut TestAppContext) {
     b.h.keys("escape");
     b.put(&["trip/img_3.jpg", "trip/img_4.jpg"]);
     b.keys("ctrl-a p");
-    assert!(b.h.wait_for(|r| (r.viewer.panes.len() == 2 && r.boards.before().is_some()).then_some(())).is_some());
+    assert!(b.h.wait_for(|r| (r.viewer.panes.len() == 2 && r.boards.lent_panes().is_some()).then_some(())).is_some());
     b.h.update(|r, cx| {
         r.set_focus(0);
         r.go_browse(Some(0), cx);
@@ -185,7 +185,7 @@ fn undoing_a_hide_tells_the_lent_pane_from_the_one_in_its_place(cx: &mut TestApp
     b.h.keys("escape");
     b.put(&["trip/img_3.jpg", "trip/img_4.jpg"]);
     b.keys("ctrl-a p");
-    assert!(b.h.wait_for(|r| (r.viewer.panes.len() == 2 && r.boards.before().is_some()).then_some(())).is_some());
+    assert!(b.h.wait_for(|r| (r.viewer.panes.len() == 2 && r.boards.lent_panes().is_some()).then_some(())).is_some());
     b.h.update(|r, cx| {
         r.set_focus(0);
         r.go_browse(Some(0), cx);

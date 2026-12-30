@@ -75,15 +75,15 @@ impl crate::viewer::Viewer {
         let Some(now) = p.current() else { return Vec::new() };
         let path = |i: EntryIx| lib.path(i).map(Path::to_path_buf);
         let picture = lib.entries()[now].kind == Kind::Image;
-        let single = p.book.is_none() && p.layout.is_none();
-        if single && p.frame.is_some() && p.shown != Some(now) && (picture || p.shown.is_some()) {
-            let before = p.shown.filter(|&i| lib.entries()[i].kind != Kind::Book).and_then(path);
+        let single = p.reading.book.is_none() && p.reading.layout.is_none();
+        if single && p.screen.frame.is_some() && p.screen.shown != Some(now) && (picture || p.screen.shown.is_some()) {
+            let before = p.screen.shown.filter(|&i| lib.entries()[i].kind != Kind::Book).and_then(path);
             return before.map(|path| Source { path, page: None }).into_iter().collect();
         }
         let Some(path) = path(now) else { return Vec::new() };
-        if let (Some(book), Some(l)) = (&p.book, p.layout) {
-            let shown = l.shown_pages(p.page, book.len(), &self.panes[ix].pages(lib).alone());
-            let mut pages: Vec<usize> = shown.into_iter().map(|k| p.orig_page(k)).collect();
+        if let (Some(book), Some(l)) = (&p.reading.book, p.reading.layout) {
+            let shown = l.shown_pages(p.reading.page, book.len(), &self.panes[ix].pages(lib).alone());
+            let mut pages: Vec<usize> = shown.into_iter().map(|k| p.reading.orig_page(k)).collect();
             pages.dedup();
             return pages.into_iter().map(|page| Source { path: path.clone(), page: Some(page) }).collect();
         }
@@ -92,7 +92,7 @@ impl crate::viewer::Viewer {
             return Vec::new();
         }
         // The row at the top of a column of a folder.
-        if let Some(l) = p.layout.filter(|l| l.vertical && picture) {
+        if let Some(l) = p.reading.layout.filter(|l| l.vertical && picture) {
             let row = l.shown_pages(p.pos, p.items.len(), &self.panes[ix].pages(lib).alone());
             let paths = row.into_iter().filter_map(|k| lib.path(p.items[k]));
             return paths.map(|path| Source { path: path.to_path_buf(), page: None }).collect();
@@ -303,7 +303,7 @@ impl crate::boards::Boards {
             lost: Default::default(),
         });
         self.work.coming.push(coming.clone());
-        let gate = base.gate_once("board");
+        let gate = base.gate("board");
         let to = coming.clone();
         jobs::run(
             cx,

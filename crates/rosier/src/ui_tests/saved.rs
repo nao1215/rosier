@@ -3,7 +3,8 @@
 use super::*;
 use crate::library::{KindFilter, Orientation};
 
-fn press(h: &mut Harness, name: &str, button: gpui::MouseButton) {
+/// Clicks what is drawn as `name`.
+pub(super) fn press(h: &mut Harness, name: &str, button: gpui::MouseButton) {
     h.settle();
     let at = crate::ui::drawn_bounds(name).unwrap_or_else(|| panic!("{name} is drawn")).center();
     h.cx.simulate_mouse_move(at, None, Modifiers::none());

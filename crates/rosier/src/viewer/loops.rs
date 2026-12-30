@@ -12,18 +12,18 @@ impl crate::viewer::Viewer {
     /// did in a note.
     pub(crate) fn toggle_ab(&mut self, ix: usize, cx: &mut Context<Rosier>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
-        let dur = p.video_length();
-        if p.video.is_none() || dur <= 0.0 || p.reel.is_some() {
+        let dur = p.play.video_length();
+        if p.play.video.is_none() || dur <= 0.0 || p.play.reel.is_some() {
             return;
         }
-        if p.ab.is_some() {
-            p.end_ab();
+        if p.play.ab.is_some() {
+            p.play_mut().end_ab();
             self.note_key(ix, i18n::t("note.ab_off").to_string(), cx);
-        } else if let Some(ab) = p.take_loop(|(a, b)| a < b && b <= dur + 0.5) {
-            p.start_ab(ab);
+        } else if let Some(ab) = p.play_mut().take_loop(|(a, b)| a < b && b <= dur + 0.5) {
+            p.play_mut().start_ab(ab);
             self.enter_loop(ix, cx);
         } else {
-            p.start_ab((0.0, dur));
+            p.play_mut().start_ab((0.0, dur));
             self.note_key(ix, i18n::t("note.ab_start").to_string(), cx);
         }
         cx.notify();
@@ -35,8 +35,8 @@ impl crate::viewer::Viewer {
     /// mpv loops only when playback crosses B, so from past it the video played
     /// on to its end.
     fn enter_loop(&mut self, ix: usize, cx: &mut Context<Rosier>) {
-        let Some((a, b)) = self.panes.get(ix).and_then(|p| p.ab) else { return };
-        let now = self.panes[ix].video.as_ref().map(|v| v.status().0);
+        let Some((a, b)) = self.panes.get(ix).and_then(|p| p.play.ab) else { return };
+        let now = self.panes[ix].play.video.as_ref().map(|v| v.status().0);
         if now.is_some_and(|t| t < a || t > b) {
             self.panes[ix].go_to_loop(a);
         }
@@ -57,10 +57,10 @@ impl crate::viewer::Viewer {
         cx: &mut Context<Rosier>,
     ) {
         let Some(p) = self.panes.get_mut(ix) else { return };
-        let Some(marks) = p.ab_marks().filter(|_| p.video.is_some()) else { return };
-        let dur = p.video_length();
+        let Some(marks) = p.play.ab_marks().filter(|_| p.play.video.is_some()) else { return };
+        let dur = p.play.video_length();
         let Some((a, b_)) = crate::pane::drag_ab(marks, b, f * dur, dur) else { return };
-        p.move_ab((a, b_));
+        p.play_mut().move_ab((a, b_));
         let shown = if b { b_ } else { a } / dur;
         self.hover_seek(base, ix, Some(shown as f32), cx);
     }

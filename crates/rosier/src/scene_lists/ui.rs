@@ -3,12 +3,14 @@
 
 use gpui::{AnyElement, Context, div, img, prelude::*, px};
 
-use crate::app::Rosier;
+use crate::app::{Base, Rosier};
 use crate::assets::Icon;
+use crate::browser::Browser;
 use crate::i18n::{clock, t, tn};
 use crate::scene_lists::Listed;
 use crate::theme;
 use crate::ui::{icon, identified};
+use crate::viewer::Viewer;
 
 /// How wide a tile is at least, and how high its picture is for its width.
 const WIDE: f32 = 300.0;
@@ -18,7 +20,7 @@ const GAP: f32 = 12.0;
 const EDGE: f32 = 7.0;
 const LINE: f32 = 28.0;
 
-impl crate::app::Base {
+impl Base {
     fn scene_tile(&self, k: usize, list: &Listed, w: f32, cx: &Context<Rosier>) -> gpui::Stateful<gpui::Div> {
         let (pw, ph) = (w - 2.0 * EDGE, (w - 2.0 * EDGE) * HIGH);
         let (n, folder) = (list.scenes.len(), list.folder.clone());
@@ -78,8 +80,8 @@ impl crate::app::Base {
     }
 }
 
-impl crate::browser::Browser {
-    pub(crate) fn render_scene_list(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) -> AnyElement {
+impl Browser {
+    pub(crate) fn render_scene_list(&mut self, base: &mut Base, cx: &mut Context<Rosier>) -> AnyElement {
         // The sidebar, which does it otherwise, may be hidden.
         if self.counts_are_old() {
             self.count_narrowed(base);
@@ -146,39 +148,35 @@ impl crate::browser::Browser {
     }
 }
 
-impl Rosier {
-    /// Which scene plays in pane `ix` and of what, over the left end of the player bar.
-    /// A click goes on with that video.
-    pub(crate) fn scene_label(&self, ix: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let pane = &self.viewer.panes[ix];
-        pane.reel.as_ref()?;
-        let name =
-            pane.current().and_then(|i| self.base.lib.path(i)).and_then(|path| self.base.names().file_name_of(path));
-        let shown = self.bar_visible(ix);
-        Some(
-            identified(gpui::SharedString::from(format!("scene-label-{ix}")))
-                .absolute()
-                .left(px(8.0))
-                .bottom(px(theme::PILL_H + 8.0))
-                .max_w(gpui::relative(0.7))
-                .px_2()
-                .py_1()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .rounded_full()
-                .bg(theme::scrim())
-                .text_xs()
-                .text_color(gpui::white())
-                .cursor_pointer()
-                .hover(|s| s.bg(theme::scrim_light()))
-                .when(shown, |d| d.tooltip(crate::ui::tip(t("tip.scene-video"))))
-                .child(div().flex_none().child(self.viewer.panes[ix].pages(&self.base.lib).counter()))
-                .children(name.map(|name| div().min_w_0().truncate().text_color(gpui::rgba(0xffffffc8)).child(name)))
-                .child(icon(Icon::External, 12.0, gpui::rgba(0xffffffc8)))
-                .on_click(cx.listener(move |this, _, _, cx| this.leave_scenes(ix, cx)))
-                .into_any_element(),
-        )
-    }
+/// Which scene plays in pane `ix` and of what, over the left end of the player bar.
+/// A click goes on with that video.
+pub(crate) fn scene_label(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Context<Rosier>) -> Option<AnyElement> {
+    let pane = &viewer.panes[ix];
+    pane.play.reel.as_ref()?;
+    let name = pane.current().and_then(|i| base.lib.path(i)).and_then(|path| base.names().file_name_of(path));
+    Some(
+        identified(gpui::SharedString::from(format!("scene-label-{ix}")))
+            .absolute()
+            .left(px(8.0))
+            .bottom(px(theme::PILL_H + 8.0))
+            .max_w(gpui::relative(0.7))
+            .px_2()
+            .py_1()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .rounded_full()
+            .bg(theme::scrim())
+            .text_xs()
+            .text_color(gpui::white())
+            .cursor_pointer()
+            .hover(|s| s.bg(theme::scrim_light()))
+            .tooltip(crate::ui::tip(t("tip.scene-video")))
+            .child(div().flex_none().child(viewer.panes[ix].pages(&base.lib).counter()))
+            .children(name.map(|name| div().min_w_0().truncate().text_color(gpui::rgba(0xffffffc8)).child(name)))
+            .child(icon(Icon::External, 12.0, gpui::rgba(0xffffffc8)))
+            .on_click(cx.listener(move |this, _, _, cx| this.leave_scenes(ix, cx)))
+            .into_any_element(),
+    )
 }

@@ -38,14 +38,16 @@ fn note_place(
     (pos, dur): (f64, f64),
     now: i64,
 ) -> Option<(i64, db::Watch)> {
-    let finished = p.video_finished(pos, dur);
+    let finished = p.reading_mut().video_finished(pos, dur);
     let i = p.current().filter(|&i| {
-        (pos > crate::pane::START || p.noted.sought_start) && !p.opened_private && plays_listed(lib, p, i)
+        (pos > crate::pane::START || p.reading.noted.sought_start) && !p.opened_private && plays_listed(lib, p, i)
     })?;
     if only_looked_into(lib, p, i) {
         return None;
     }
-    if !p.noted_mut().is_at(pos, finished) || still_dropped(dropped, lib.entries().get(i).map(|e| e.id), pos, 1.0) {
+    if !p.reading_mut().noted_mut().is_at(pos, finished)
+        || still_dropped(dropped, lib.entries().get(i).map(|e| e.id), pos, 1.0)
+    {
         return None;
     }
     lib.record(i, pos, dur, finished, now)

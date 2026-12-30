@@ -28,7 +28,7 @@ fn drag(h: &mut Harness, from: Point<Pixels>, to: &[Point<Pixels>]) {
 
 /// Moves the pointer over pane `ix`, which brings up its bars.
 pub(super) fn over_pane(h: &mut Harness, ix: usize) {
-    let ((x, y, w, ph), top) = h.read(|r| (r.viewer.panes[ix].rect, r.base.window.titlebar_h()));
+    let ((x, y, w, ph), top) = h.read(|r| (r.viewer.panes[ix].view.rect, r.base.window.titlebar_h()));
     for dx in [0.0, 4.0] {
         let at = point(px(x + w / 2.0 + dx), px(top + y + ph / 2.0));
         h.cx.simulate_mouse_move(at, None, Modifiers::none());
@@ -58,7 +58,7 @@ fn files_dropped_on_a_pane_open_there(cx: &mut TestAppContext) {
     let (notes, dropped) = (src.join("notes.txt"), src.join("trip/img_4.jpg"));
     std::fs::write(&notes, b"not a picture").unwrap();
     let kept = h.read(|r| r.viewer.panes[0].current());
-    let (rect, top) = h.read(|r| (r.viewer.panes[1].rect, r.base.window.titlebar_h()));
+    let (rect, top) = h.read(|r| (r.viewer.panes[1].view.rect, r.base.window.titlebar_h()));
     h.update(|r, _| r.set_focus(0));
     // The last thing done in the window was a key. What is no picture is
     // passed over, and the first that is one opens.
@@ -143,7 +143,7 @@ fn the_details_show_for_a_video(cx: &mut TestAppContext) {
     assert!(!panel());
     h.keys("1 i");
     h.settle();
-    assert!(h.read(|r| r.viewer.panes[0].video.is_some()) && panel());
+    assert!(h.read(|r| r.viewer.panes[0].play.video.is_some()) && panel());
     h.keys("i");
     h.settle();
     assert!(!panel());
@@ -157,11 +157,11 @@ fn the_playhead_is_dragged_along_the_seek_bar(cx: &mut TestAppContext) {
     let at = |f: f32| point(bar.left() + bar.size.width * f, bar.center().y);
     let near = |h: &mut Harness, f: f64| ticked(h, |r| place(r).is_some_and(|t| (t / 30.0 - f).abs() < 0.07));
     drag(&mut h, at(0.1), &[at(0.3), at(0.6)]);
-    assert!(near(&mut h, 0.6), "{:?}", h.read(|r| r.viewer.panes[1].time));
+    assert!(near(&mut h, 0.6), "{:?}", h.read(|r| r.viewer.panes[1].play.time));
     assert!(h.read(|r| r.viewer.controls.slider().is_none()), "let go");
     // Off the bar on both sides, and up over the picture.
     drag(&mut h, at(0.5), &[at(0.2), point(px(2.0), bar.top() - px(200.0))]);
-    assert!(near(&mut h, 0.0), "{:?}", h.read(|r| r.viewer.panes[1].time));
+    assert!(near(&mut h, 0.0), "{:?}", h.read(|r| r.viewer.panes[1].play.time));
     h.cx.simulate_mouse_move(at(0.9), None, Modifiers::none());
     h.settle();
     assert!(near(&mut h, 0.0), "the pointer alone moves nothing");
@@ -171,10 +171,10 @@ fn the_playhead_is_dragged_along_the_seek_bar(cx: &mut TestAppContext) {
 fn the_speed_and_the_tracks_are_picked_from_their_menus(cx: &mut TestAppContext) {
     let Some(mut h) = beside_a_paused_film(cx) else { return };
     let picked = |r: &Rosier, kind: TrackKind| {
-        r.viewer.panes[1].tracks.iter().find(|t| t.kind == kind && t.selected).map(|t| t.id)
+        r.viewer.panes[1].play.tracks.iter().find(|t| t.kind == kind && t.selected).map(|t| t.id)
     };
     let ids = |r: &Rosier, kind: TrackKind| -> Vec<i64> {
-        r.viewer.panes[1].tracks.iter().filter(|t| t.kind == kind).map(|t| t.id).collect()
+        r.viewer.panes[1].play.tracks.iter().filter(|t| t.kind == kind).map(|t| t.id).collect()
     };
     let open = |h: &mut Harness, menu: PaneMenu| {
         over_pane(h, 1);
@@ -184,12 +184,12 @@ fn the_speed_and_the_tracks_are_picked_from_their_menus(cx: &mut TestAppContext)
         });
         h.settle();
     };
-    let speed = h.read(|r| r.viewer.panes[1].speed);
+    let speed = h.read(|r| r.viewer.panes[1].play.speed);
     open(&mut h, PaneMenu::Speed);
     let rows: Vec<_> = (0..12).filter(|k| drawn_bounds(&format!("speed-1-{k}")).is_some()).collect();
     assert!(rows.len() > 3, "{rows:?}");
     h.click(&format!("speed-1-{}", rows[rows.len() - 1]));
-    let faster = h.read(|r| (r.viewer.panes[0].speed, r.viewer.panes[1].speed));
+    let faster = h.read(|r| (r.viewer.panes[0].play.speed, r.viewer.panes[1].play.speed));
     assert!(faster.1 != speed && faster.0 == speed, "only that pane's: {faster:?}");
 
     let other = h.read(|r| ids(r, TrackKind::Audio).into_iter().find(|&id| Some(id) != picked(r, TrackKind::Audio)));
@@ -261,9 +261,9 @@ fn a_held_key_switches_once(cx: &mut TestAppContext) {
     let favorites = h.read(|r| r.base.lib.favorites().len());
     hold(&mut h, "f");
     assert_eq!(h.read(|r| r.base.lib.favorites().len()), favorites + 1);
-    let muted = h.read(|r| r.viewer.panes[0].muted);
+    let muted = h.read(|r| r.viewer.panes[0].play.muted);
     hold(&mut h, "m");
-    assert_ne!(h.read(|r| r.viewer.panes[0].muted), muted);
+    assert_ne!(h.read(|r| r.viewer.panes[0].play.muted), muted);
     hold(&mut h, "2");
     assert_eq!(h.read(|r| r.viewer.panes.len()), 2);
     hold(&mut h, "i");

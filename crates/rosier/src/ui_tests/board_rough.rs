@@ -365,7 +365,7 @@ fn comparing_is_one_key_and_comes_back_to_the_board(cx: &mut TestAppContext) {
     h.keys("ctrl-a");
     h.keys("p");
     h.settle();
-    assert!(h.read(|r| r.boards.before().is_some() && r.base.screen == Screen::Split));
+    assert!(h.read(|r| r.boards.lent_panes().is_some() && r.base.screen == Screen::Split));
     assert!(h.read(|r| r.viewer.pip.window().is_none() && !r.viewer.pip.opening()), "P opened picture in picture too");
     h.update(|r, cx| r.back_from_board(cx));
     h.settle();

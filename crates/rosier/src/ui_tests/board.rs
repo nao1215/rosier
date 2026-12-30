@@ -715,7 +715,7 @@ fn picked_pictures_open_in_the_panes_and_back(cx: &mut TestAppContext) {
     b.h.update(|r, cx| r.back_from_board(cx));
     b.settle();
     assert_eq!(b.h.read(shown), [Some("img_4.jpg".to_string())]);
-    assert!(b.h.read(|r| r.base.screen == Screen::Split && r.boards.before().is_none()));
+    assert!(b.h.read(|r| r.base.screen == Screen::Split && r.boards.lent_panes().is_none()));
     assert_eq!((b.items(), b.h.read(|r| (r.boards.board().view, r.boards.picked().len()))), (items, (view, 3)));
 }
 
@@ -1120,7 +1120,7 @@ fn comparing_pages_leaves_the_reading_alone(cx: &mut TestAppContext) {
     let mut b = open(cx);
     let book = put_pages(&mut b, "long.cbz", &[7, 8, 20]);
     play(&mut b, 0, "long.cbz");
-    assert!(b.h.wait_for(|r| r.viewer.panes[0].book.as_ref().map(|_| ())).is_some());
+    assert!(b.h.wait_for(|r| r.viewer.panes[0].reading.book.as_ref().map(|_| ())).is_some());
     b.h.update(|r, cx| r.go_to_page(0, 11, cx));
     wait_panes(&mut b, &[&["long.cbz#11", "long.cbz#12"]]);
     b.h.update(|r, cx| {
@@ -1210,7 +1210,7 @@ fn opening_another_file_ends_the_comparison(cx: &mut TestAppContext) {
     b.keys("p");
     wait_panes(&mut b, &[&["img_4.jpg"]]);
     play(&mut b, 0, "trip/img_7.jpg");
-    assert!(b.h.read(|r| r.boards.before().is_none()));
+    assert!(b.h.read(|r| r.boards.lent_panes().is_none()));
     b.h.update(|r, _| r.save_session());
     let mut b = b.restart(cx);
     wait_panes(&mut b, &[&["img_7.jpg"]]);
@@ -1363,7 +1363,7 @@ fn a_hidden_picture_shows_nowhere(cx: &mut TestAppContext) {
     assert!(b.h.read(|r| !r.boards.pictures().contains_key(&1)));
     b.h.update(|r, _| r.boards.pick(HashSet::from([1])));
     b.keys("enter p");
-    assert!(b.h.read(|r| r.boards.looking().is_none() && r.boards.before().is_none()));
+    assert!(b.h.read(|r| r.boards.looking().is_none() && r.boards.lent_panes().is_none()));
     // Going through the others leaves it out.
     b.h.update(|r, _| r.boards.pick(HashSet::from([2])));
     b.keys("enter right right");
@@ -1410,14 +1410,14 @@ fn the_board_follows_its_files(cx: &mut TestAppContext) {
     std::fs::rename(&file, &away).unwrap();
     wait(&mut b, Shows::Missing);
     b.keys("p");
-    assert!(b.h.read(|r| r.boards.before().is_none()));
+    assert!(b.h.read(|r| r.boards.lent_panes().is_none()));
     std::fs::rename(&away, &file).unwrap();
     wait(&mut b, Shows::Picture);
     std::fs::rename(&file, &away).unwrap();
     picture(&file, 44, 30, 9);
     wait(&mut b, Shows::Another);
     b.keys("p");
-    assert!(b.h.read(|r| r.boards.before().is_none()), "it was not asked for");
+    assert!(b.h.read(|r| r.boards.lent_panes().is_none()), "it was not asked for");
     let found = |b: &mut Open, path: &std::path::Path| {
         b.h.update(|r, cx| {
             let turn = r.boards.turn();
@@ -1560,17 +1560,17 @@ fn comparing_a_video_to_its_end_leaves_its_place(cx: &mut TestAppContext) {
     let ended = (0..500).any(|_| {
         b.h.update(|r, cx| {
             let p = &mut r.viewer.panes[0];
-            p.state_mut().order = PlayOrder::InOrder;
-            if p.time.0 < 28.0 {
+            p.state_mut().list.order = PlayOrder::InOrder;
+            if p.play.time.0 < 28.0 {
                 r.viewer.seek_pane(0, 0.95);
             }
             r.tick(cx);
         });
         std::thread::sleep(Duration::from_millis(20));
         b.h.settle();
-        b.h.read(|r| r.viewer.panes[0].paused)
+        b.h.read(|r| r.viewer.panes[0].play.paused)
     });
-    assert!(ended, "{:?}", b.h.read(|r| r.viewer.panes[0].time));
+    assert!(ended, "{:?}", b.h.read(|r| r.viewer.panes[0].play.time));
     assert_eq!(b.h.read(|r| (r.base.lib.resume_at(i), r.base.lib.is_finished(i))), (Some(12.0), false));
 }
 
@@ -1668,7 +1668,7 @@ fn a_smaller_split_ends_the_comparison_too(cx: &mut TestAppContext) {
         r.set_focus(0);
         r.set_split(1, cx);
     });
-    assert!(b.h.read(|r| r.boards.before().is_none()));
+    assert!(b.h.read(|r| r.boards.lent_panes().is_none()));
     b.h.update(|r, cx| r.set_split(2, cx));
     wait_panes(&mut b, &[&["img_1.jpg"], &[]]);
 }
@@ -1810,7 +1810,9 @@ fn a_spread_of_a_folder_goes_on_whole(cx: &mut TestAppContext) {
     b.h.keys("b");
     for _ in 0..200 {
         b.settle();
-        if b.h.read(|r| r.viewer.panes[0].pages(&r.base.lib).view().is_some() && r.viewer.panes[0].frame.is_some()) {
+        if b.h
+            .read(|r| r.viewer.panes[0].pages(&r.base.lib).view().is_some() && r.viewer.panes[0].screen.frame.is_some())
+        {
             break;
         }
         std::thread::sleep(Duration::from_millis(5));
@@ -1955,7 +1957,7 @@ fn nothing_goes_through_to_the_board(cx: &mut TestAppContext) {
     // In the viewer, reached from the board, the keys are the viewer's.
     h.keys("ctrl-a p");
     h.settle();
-    assert!(h.read(|r| r.base.screen == Screen::Split && r.boards.before().is_some()));
+    assert!(h.read(|r| r.base.screen == Screen::Split && r.boards.lent_panes().is_some()));
     h.keys("delete 1");
     assert_eq!(h.read(|r| (r.viewer.panes.len(), r.boards.board().items().len())), (1, 2));
     // A press on the board does nothing to the library under or beside it.

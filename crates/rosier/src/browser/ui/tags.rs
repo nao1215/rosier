@@ -42,7 +42,7 @@ impl crate::browser::tags::Tagging {
                     cx.notify();
                 }))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.browser.tagging.leave_stars();
+                    this.browser.tagging.star_over = None;
                     let stars = if same == n { 0 } else { n };
                     let tiles = this.browser.tiles.tiles_to_mark(&this.base.lib);
                     this.set_ratings(&tiles, stars, cx);
@@ -97,21 +97,12 @@ impl crate::browser::tags::Tagging {
             .child(row("tag-delete", TagMenu::DELETE, delete).when(menu.sure, |d| d.text_color(theme::danger())))
             .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
                 this.shell.menus.menu_closed_by(ev, "tag-menu");
-                this.browser.tagging.close_menu();
+                this.browser.tagging.menu = None;
                 this.keep_from_tiles(ev, cx);
                 cx.notify();
             }));
         let placed = gpui::anchored().snap_to_window_with_margin(px(8.0)).position(menu.at).child(panel);
         Some(div().absolute().left_0().top_0().child(gpui::deferred(placed)))
-    }
-}
-
-impl Rosier {
-    /// Closes the list of tags. A name half written is made a tag, as one in the sidebar is.
-    fn close_tag_list(&mut self, cx: &mut Context<Self>) {
-        self.finish_tag(true, cx);
-        self.browser.tagging.close_list();
-        cx.notify();
     }
 }
 
@@ -310,7 +301,10 @@ pub(crate) fn tag_list(browser: &Browser, base: &Base, chosen: &[EntryIx], cx: &
         .keeps_presses()
         .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
             this.shell.menus.menu_closed_by(ev, "tag-list");
-            this.close_tag_list(cx);
+            // A name half written is made a tag, as one in the sidebar is.
+            this.finish_tag(true, cx);
+            this.browser.tagging.close_list();
+            cx.notify();
             this.keep_from_tiles(ev, cx);
         }))
         .when(last > 0, |d| {
@@ -354,7 +348,10 @@ pub(crate) fn side_tags(browser: &Browser, cx: &mut Context<Rosier>) -> Vec<(Sta
                 row.on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
-                        this.open_tag_menu(asked.clone(), ev.position, cx);
+                        this.close_menus();
+                        let menu = TagMenu { name: asked.clone(), at: ev.position, cursor: None, sure: false };
+                        this.browser.tagging.menu = Some(menu);
+                        cx.notify();
                     }),
                 )
                 .on_hover(unsure_when_left(name, cx))

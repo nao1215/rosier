@@ -29,7 +29,7 @@ impl Lent {
     /// Has pane `ix`, `p`, be as loud as the one that was there, or as the last.
     pub(crate) fn sound(&self, ix: usize, p: &mut Pane) {
         if let Some((_, was)) = self.panes.get(ix).or(self.panes.last()) {
-            p.be_as_loud_as(was);
+            p.play_mut().be_as_loud_as(was);
         }
     }
 }
@@ -49,11 +49,11 @@ impl SetAside {
         let path = p.current().and_then(|i| lib.path(i)).map(|path| path.to_path_buf());
         // Written over since, the old one played on, and its place and loop are
         // not those of the file that opens when the pane is back.
-        let other = p.video.is_some() && p.current().is_some_and(|i| !crate::app::marks::plays_listed(lib, &p, i));
+        let other = p.play.video.is_some() && p.current().is_some_and(|i| !crate::app::marks::plays_listed(lib, &p, i));
         p.put_away(path);
         if other {
-            p.forget_place();
-            p.forget_ab();
+            p.reading_mut().forget_place();
+            p.play_mut().forget_ab();
         }
         Some(Self { pane: p, moved_on: false })
     }
@@ -74,17 +74,17 @@ impl SetAside {
         let on = was.and_then(|i| lib.moved(old, i));
         let to: std::collections::HashMap<EntryIx, EntryIx> =
             p.items.iter().filter_map(|&i| Some((i, super::follow::went_to(p, lib, old, i, raw_with_jpeg)?))).collect();
-        p.queue_mut().follow(|i| to.get(&i).copied());
+        p.list_mut().queue_mut().follow(|i| to.get(&i).copied());
         self.moved_on |= was.is_some() && on.is_none();
         // Written over, it is another video or book.
         let on = on.filter(|&k| was.is_some_and(|i| lib.entries()[k].same_version(&old[i])));
         match on.and_then(|i| lib.path(i)) {
             // Renamed in case only, it is the same file still.
-            Some(path) => p.place_is_in(path),
+            Some(path) => p.reading_mut().place_is_in(path),
             // The place in the file gone or written over is not one in what
             // is there now.
             None => {
-                p.forget_place();
+                p.reading_mut().forget_place();
             }
         }
     }
@@ -98,14 +98,14 @@ impl SetAside {
         let on = p.current();
         let favorites = p.source == Some(PaneSource::Favorites);
         if p.listed && favorites {
-            p.queue_mut().retain(|i| lib.is_favorite(i));
+            p.list_mut().queue_mut().retain(|i| lib.is_favorite(i));
         } else if !p.listed
             && let Some(source) = &p.source
         {
             let now = lib.items_for(source);
             // A folder's list leaves out a hidden file opened from outside.
             if favorites || on.is_none_or(|on| now.contains(&on)) {
-                p.queue_mut().list_again(now);
+                p.list_mut().queue_mut().list_again(now);
             }
         }
         if p.items.is_empty() {
@@ -113,10 +113,11 @@ impl SetAside {
             empty.restore_preferences(p.preferences());
             return empty;
         }
-        p.go_to(on.and_then(|on| p.items.iter().position(|&i| i == on)).unwrap_or(p.pos.min(p.items.len() - 1)));
+        let pos = on.and_then(|on| p.items.iter().position(|&i| i == on)).unwrap_or(p.pos.min(p.items.len() - 1));
+        p.list_mut().go_to(pos);
         if p.current() != on {
             // Taken out of the favorites: the next one has its own place.
-            p.forget_place();
+            p.reading_mut().forget_place();
         }
         if self.moved_on || p.current() != on {
             p.seen_in(private);
@@ -129,13 +130,13 @@ impl SetAside {
     pub(crate) fn dropped(&mut self, i: EntryIx) {
         let p = &mut self.pane;
         if p.current() == Some(i) {
-            p.quiet_at_place();
+            p.reading_mut().quiet_at_place();
         }
     }
 
     /// Has a video wait when the pane is back.
     pub(crate) fn pause(&mut self) {
-        self.pane.pause();
+        self.pane.play_mut().pause();
     }
 
     /// Puts file `i`, made a favorite, at the end of the list, as in a pane on
@@ -143,7 +144,7 @@ impl SetAside {
     pub(crate) fn made_favorite(&mut self, i: EntryIx) {
         let p = &mut self.pane;
         if p.listed && p.source == Some(PaneSource::Favorites) {
-            p.queue_mut().put_last(i);
+            p.list_mut().queue_mut().put_last(i);
         }
     }
 }
@@ -234,13 +235,13 @@ impl Panes {
         drop_images(p.take_images(), cx);
         // Sought in private mode, it stands where nobody is to know, also after
         // the mode.
-        let private = base.saver.private() && p.video.is_some();
+        let private = base.saver.private() && p.play.video.is_some();
         let Some(mut aside) = SetAside::of(p, &base.lib) else {
             self.set_aside.remove(&key);
             return;
         };
         if private {
-            aside.pane.quiet_at_place();
+            aside.pane.reading_mut().quiet_at_place();
         }
         self.set_aside.insert(key, aside);
     }
@@ -325,13 +326,13 @@ impl Rosier {
     /// opened in them since. Private mode gives them back at its end whatever is there.
     pub(crate) fn keep_what_opened(&mut self) {
         let Some(before) = self.boards.lent_panes() else { return };
-        let compares = self.viewer.panes.iter().any(|p| p.compared.is_some()) || self.base.ingest.compares();
+        let compares = self.viewer.panes.iter().any(|p| p.reading.compared.is_some()) || self.base.ingest.compares();
         if compares || before.private() {
             return;
         }
         self.boards.keep_panes();
         // Nor do pictures of the board come back in the places a smaller split took.
-        self.viewer.panes.set_aside.retain(|k, a| *k < LENT && a.pane.compared.is_none());
+        self.viewer.panes.set_aside.retain(|k, a| *k < LENT && a.pane.reading.compared.is_none());
     }
 
     /// Goes up to `n` panes. The chosen one stays so.

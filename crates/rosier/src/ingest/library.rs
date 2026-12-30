@@ -286,7 +286,7 @@ impl Rosier {
         self.base.ingest.begin_read();
         self.base.ingest.index.begun += 1;
         let load = self.base.ingest.index.begun;
-        let gate = self.base.gate_once("library");
+        let gate = self.base.gate("library");
         let saved = self.base.lib.read_started().then(|| self.base.saver.saved());
         let read = Reading {
             db_path: self.base.saver.db_path().clone(),
@@ -386,7 +386,7 @@ impl Rosier {
                 snapshot
                     .tags
                     .retain(|name, _| !others.contains(name) || self.browser.tagging.made_in_private().contains(name));
-                self.base.ingest.index.is_as_of(stamp);
+                self.base.ingest.index.stamp = Some(stamp);
                 // Another file was opened from outside while self
                 // read ran. Its folder's files go in too, or a pane
                 // showing one would lose it.
@@ -403,7 +403,7 @@ impl Rosier {
                 // first screen shows.
                 if first && snapshot.sources.is_empty() && self.base.screen != Screen::Split {
                     self.base.screen = Screen::Onboarding;
-                    self.base.ingest.forget_last_session();
+                    self.base.ingest.restore = None;
                 }
                 let early = self.base.marks_on_looked_at();
                 self.replace_library(Fresh::Read(Box::new(snapshot)), cx);

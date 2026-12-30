@@ -75,11 +75,6 @@ impl Default for Sidebar {
 }
 
 impl Sidebar {
-    /// Takes note that the cursor has been scrolled into view.
-    pub(crate) fn cursor_is_seen(&mut self) {
-        self.cursor_moved = false;
-    }
-
     /// Shows it or hides it.
     pub(crate) fn toggle(&mut self) {
         self.visible = !self.visible;
@@ -116,11 +111,6 @@ impl Sidebar {
     /// Gives the keys back to the tiles.
     pub(crate) fn give_keys_back(&mut self) {
         self.cursor = None;
-    }
-
-    /// Moves the cursor by a key, which scrolls it into view.
-    fn move_cursor(&mut self, to: Option<Scope>) {
-        (self.cursor, self.cursor_moved) = (to, true);
     }
 
     /// Whether the folders in the library folder `dir` are listed under it.
@@ -166,11 +156,6 @@ impl Sidebar {
             .any(|(si, src)| src.path == dir || self.tree_rows(lib, si).iter().any(|(_, f)| f.path == dir))
     }
 
-    /// Whether the folders in the sidebar folder `dir` are listed under it.
-    fn folder_open(&self, lib: &Library, dir: &Path) -> bool {
-        if lib.is_source(dir) { self.source_open(dir) } else { self.open.contains(dir) }
-    }
-
     /// Lists the folders in the sidebar folder `dir` under it, or stops
     /// listing them. Closed, it takes the keys' cursor from a row inside
     /// it, which is no longer listed.
@@ -188,7 +173,8 @@ impl Sidebar {
 
     /// Opens or closes a sidebar folder with its arrow.
     pub(crate) fn toggle_folder(&mut self, lib: &Library, dir: &Path) {
-        self.set_folder_open(lib, dir, !self.folder_open(lib, dir));
+        let open = if lib.is_source(dir) { self.source_open(dir) } else { self.open.contains(dir) };
+        self.set_folder_open(lib, dir, !open);
     }
 
     /// Where the cursor is among `rows`.
@@ -391,7 +377,8 @@ impl Rosier {
             }
             _ => return false,
         };
-        self.browser.sidebar.move_cursor(Some(rows[to].scope.clone()));
+        let sidebar = &mut self.browser.sidebar;
+        (sidebar.cursor, sidebar.cursor_moved) = (Some(rows[to].scope.clone()), true);
         true
     }
 }

@@ -192,7 +192,7 @@ impl Rosier {
     /// The button of the file's details, apart at the right. The panel opens below
     /// it. Private mode shows its eye there too, for videos as well.
     fn details_bar(&self, tix: usize, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        let picture = self.viewer.panes[tix].video.is_none() && self.viewer.panes[tix].current().is_some();
+        let picture = self.viewer.panes[tix].play.video.is_none() && self.viewer.panes[tix].current().is_some();
         (picture || self.base.saver.private()).then(|| {
             self.corner(self.viewer.details.show_info).right(px(theme::GUTTER)).child(
                 corner_bar("private-bar")

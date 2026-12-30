@@ -20,7 +20,7 @@ fn open_comic(h: &mut Harness, name: &str, manga: Option<&str>, chosen: Option<L
 }
 
 fn rtl(h: &mut Harness) -> bool {
-    h.read(|r| r.viewer.panes[0].layout.unwrap().rtl)
+    h.read(|r| r.viewer.panes[0].reading.layout.unwrap().rtl)
 }
 
 #[gpui::test]
@@ -30,7 +30,7 @@ fn a_comic_opens_in_the_direction_it_says(cx: &mut TestAppContext) {
     assert!(!rtl(&mut h), "left to right");
     // Right goes on, from the cover to the first pair.
     h.keys("right");
-    assert_eq!(h.read(|r| r.viewer.panes[0].page), 1);
+    assert_eq!(h.read(|r| r.viewer.panes[0].reading.page), 1);
     open_comic(&mut h, "manga.cbz", Some("YesAndRightToLeft"), None);
     assert!(rtl(&mut h));
     // Neither the one before nor a guess decides for one that does not say.
@@ -89,8 +89,15 @@ fn a_double_page_stands_alone_until_the_user_pairs_it(cx: &mut TestAppContext) {
         for _ in 0..7 {
             let (n, now) = h.read(|r| {
                 let p = &r.viewer.panes[0];
-                let n = p.book.as_ref().unwrap().len();
-                (n, p.layout.unwrap().shown_pages(p.page, n, &r.viewer.panes[0].pages(&r.base.lib).alone()))
+                let n = p.reading.book.as_ref().unwrap().len();
+                (
+                    n,
+                    p.reading.layout.unwrap().shown_pages(
+                        p.reading.page,
+                        n,
+                        &r.viewer.panes[0].pages(&r.base.lib).alone(),
+                    ),
+                )
             });
             let last = now.last() == Some(&(n - 1));
             out.push(now);
@@ -120,7 +127,7 @@ fn a_double_page_stands_alone_until_the_user_pairs_it(cx: &mut TestAppContext) {
     assert_eq!(views(&mut h), as_it_says);
     // Two pages from the first on takes in the cover the comic names.
     h.update(|r, cx| {
-        let now = r.viewer.panes[0].layout.unwrap();
+        let now = r.viewer.panes[0].reading.layout.unwrap();
         r.set_layout(0, Some(Layout { cover: false, ..now }), cx);
     });
     assert_eq!(views(&mut h)[0], [0, 1]);
@@ -137,8 +144,11 @@ fn shift_b_twice_leaves_the_pages_a_comic_has_alone_as_they_were(cx: &mut TestAp
     let names: Vec<String> = (0..7).map(|k| format!("{k:02}.png")).collect();
     let pairs = |r: &Rosier| {
         let p = &r.viewer.panes[0];
-        let (l, n, alone) =
-            (p.layout.unwrap(), p.book.as_ref().unwrap().len(), r.viewer.panes[0].pages(&r.base.lib).alone());
+        let (l, n, alone) = (
+            p.reading.layout.unwrap(),
+            p.reading.book.as_ref().unwrap().len(),
+            r.viewer.panes[0].pages(&r.base.lib).alone(),
+        );
         (1..n).filter(|&k| l.view_start_in(k, &alone) < k).collect::<Vec<_>>()
     };
     for (name, says, at, before, after) in [
@@ -171,12 +181,15 @@ fn shift_b_moves_the_halves_of_a_double_page(cx: &mut TestAppContext) {
     open_archive(&mut h, "halves.cbz", None, |path| rosier_media::book::tests::zip_of(path, &files));
     h.update(|r, cx| r.toggle_split_wide(cx));
     h.settle();
-    assert!(h.wait_for(|r| (r.viewer.panes[0].book.as_ref()?.len() == 7).then_some(())).is_some(), "cut in two");
+    assert!(
+        h.wait_for(|r| (r.viewer.panes[0].reading.book.as_ref()?.len() == 7).then_some(())).is_some(),
+        "cut in two"
+    );
     let shown = |h: &mut Harness| {
         h.update(|r, cx| r.go_to_page(0, 3, cx));
         h.read(|r| {
-            r.viewer.panes[0].layout.unwrap().shown_pages(
-                r.viewer.panes[0].page,
+            r.viewer.panes[0].reading.layout.unwrap().shown_pages(
+                r.viewer.panes[0].reading.page,
                 7,
                 &r.viewer.panes[0].pages(&r.base.lib).alone(),
             )

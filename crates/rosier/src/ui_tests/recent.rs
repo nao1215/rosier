@@ -75,7 +75,7 @@ fn a_click_fills_the_pane_and_goes_to_the_next(cx: &mut TestAppContext) {
     );
     assert_eq!(row(&mut h)[..4], ["f8", "vol.cbz", "f9", "f7"], "in the next pane, in the new order");
     h.cx.simulate_click(item(1), Modifiers::none());
-    assert!(h.wait_for(|r| r.viewer.panes[2].book.is_some().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes[2].reading.book.is_some().then_some(())).is_some());
     h.cx.simulate_click(item(0), Modifiers::none());
     h.settle();
     assert_eq!(h.read(|r| (r.viewer.panes.focused(), r.viewer.recent.row().is_none())), (3, true), "all full");
@@ -284,7 +284,7 @@ fn only_what_the_user_opens_counts(cx: &mut TestAppContext) {
     h.update(|r, cx| r.open(i, cx));
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
-        r.viewer.panes[0].state_mut().auto_step_next = true;
+        r.viewer.panes[0].state_mut().reading.auto_step_next = true;
         r.advance(0, 1, cx);
     });
     assert!(h.read(|r| r.base.lib.path(r.viewer.panes[0].current().unwrap()).unwrap().ends_with("f7/p0.png")));

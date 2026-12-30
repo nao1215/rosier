@@ -1,5 +1,6 @@
 //! Several tiles of the library chosen, and marked together.
 
+use super::saved::press;
 use super::*;
 use crate::entries::nr;
 
@@ -87,16 +88,6 @@ fn the_marks_of_all_chosen_are_kept(cx: &mut TestAppContext) {
         )
     });
     assert_eq!(marked, (4, 4, 4));
-}
-
-/// Clicks what is drawn as `name`.
-fn press(h: &mut Harness, name: &str, button: gpui::MouseButton) {
-    h.settle();
-    let at = crate::ui::drawn_bounds(name).unwrap_or_else(|| panic!("{name} is drawn")).center();
-    h.cx.simulate_mouse_move(at, None, Modifiers::none());
-    h.cx.simulate_mouse_down(at, button, Modifiers::none());
-    h.cx.simulate_mouse_up(at, button, Modifiers::none());
-    h.settle();
 }
 
 fn write(h: &mut Harness, text: &str) {
@@ -363,15 +354,15 @@ fn a_slideshow_waits_for_the_tags(cx: &mut TestAppContext) {
     let late = std::time::Instant::now() - std::time::Duration::from_secs(60);
     let at = h.read(|r| r.viewer.panes[0].pos);
     h.update(|r, cx| {
-        r.viewer.panes[0].state_mut().slideshow = true;
-        r.viewer.panes[0].state_mut().shown_at = late;
+        r.viewer.panes[0].state_mut().play.slideshow = true;
+        r.viewer.panes[0].state_mut().play.shown_at = late;
         r.tick(cx);
     });
     h.settle();
     assert_eq!(h.read(|r| (r.viewer.panes[0].pos, r.browser.tagging.open_for_pane(0))), (at, true));
     h.keys("escape");
     h.update(|r, cx| {
-        r.viewer.panes[0].state_mut().shown_at = late;
+        r.viewer.panes[0].state_mut().play.shown_at = late;
         r.tick(cx);
     });
     assert_ne!(h.read(|r| r.viewer.panes[0].pos), at);

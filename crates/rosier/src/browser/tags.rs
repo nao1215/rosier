@@ -70,10 +70,6 @@ impl Tagging {
         (self.open, self.cursor) = (None, None);
     }
 
-    pub(crate) fn close_menu(&mut self) {
-        self.menu = None;
-    }
-
     /// Takes note that the pointer came on star `n` or left it.
     pub(crate) fn over_star(&mut self, n: u8, on: bool) {
         if on {
@@ -81,10 +77,6 @@ impl Tagging {
         } else {
             self.star_over.take_if(|at| *at == n);
         }
-    }
-
-    pub(crate) fn leave_stars(&mut self) {
-        self.star_over = None;
     }
 
     /// Closes the menus. A name that is written in the sidebar is none.
@@ -133,11 +125,6 @@ impl Tagging {
 }
 
 impl Browser {
-    /// The counts as they are now.
-    pub(crate) fn tag_counts(&self, lib: &Library) -> Vec<(Option<String>, usize)> {
-        lib.count_tags(self.listing.kind, self.listing.orientation)
-    }
-
     /// The files the open list of tags is for.
     fn files_to_tag(&self, lib: &Library) -> Vec<EntryIx> {
         match &self.tagging.open {
@@ -150,7 +137,7 @@ impl Browser {
 impl Browser {
     /// Counts the files of every tag anew, under the filters.
     pub(crate) fn count_tags(&mut self, lib: &Library) {
-        self.tagging.counts = self.tag_counts(lib);
+        self.tagging.counts = lib.count_tags(self.listing.kind, self.listing.orientation);
     }
 }
 
@@ -170,7 +157,7 @@ impl Rosier {
         if self.browser.tiles.picks.files.is_empty() {
             let Some(path) = self.browser.tiles.selected.and_then(|i| self.base.lib.path(i)) else { return };
             self.browser.tiles.picks.files.insert(path.to_path_buf());
-            self.browser.tiles.picks.begin_range(path);
+            self.browser.tiles.picks.from = Some(path.to_path_buf());
         }
         self.open_tag_list(TagsOf::Tiles, window, cx);
     }
@@ -205,7 +192,7 @@ impl Rosier {
 
     /// Has the name of a tag be written.
     pub(crate) fn write_tag(&mut self, what: Writes, window: &mut Window, cx: &mut Context<Self>) {
-        self.browser.tagging.close_menu();
+        self.browser.tagging.menu = None;
         if what != Writes::ForChosen {
             self.close_menus();
         }
@@ -283,7 +270,7 @@ impl Rosier {
             self.browser.sidebar.put_cursor(now.clone());
         }
         let public = self.base.saver.public_scope_mut();
-        let of_panes = self.viewer.panes.all_mut().filter_map(|p| Some(&mut p.list_mut()?.scope));
+        let of_panes = self.viewer.panes.all_mut().filter_map(|p| Some(&mut p.list_mut().opened_from_mut()?.scope));
         public.into_iter().chain(of_panes).filter(|scope| **scope == was).for_each(|scope| *scope = now.clone());
         self.browser.tagging.private.iter_mut().filter(|n| **n == from).for_each(|n| n.clone_from(&to));
         self.change_tag(Change::Rename { from, to });
@@ -357,13 +344,6 @@ impl Rosier {
         }
     }
 
-    /// Opens the menu of the tag `name` where a right-click asked for it.
-    pub(crate) fn open_tag_menu(&mut self, name: String, at: Point<Pixels>, cx: &mut Context<Self>) {
-        self.close_menus();
-        self.browser.tagging.menu = Some(TagMenu { name, at, cursor: None, sure: false });
-        cx.notify();
-    }
-
     /// Does what row `row` of the open tag's menu says. Deleting asks once more.
     pub(crate) fn pick_tag_menu_row(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(menu) = &mut self.browser.tagging.menu else { return };
@@ -429,7 +409,7 @@ impl Rosier {
             self.base.screen == Screen::Browse && !matches!(self.browser.listing.scope, Scope::Boards | Scope::Scenes);
         let chosen = browse && !self.browser.tiles.picks.files.is_empty();
         if !chosen {
-            self.browser.tagging.leave_stars();
+            self.browser.tagging.star_over = None;
         }
         let there = match &self.browser.tagging.open {
             Some(TagsOf::Tiles) => chosen,

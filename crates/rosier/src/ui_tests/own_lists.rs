@@ -1,5 +1,6 @@
 //! Each pane goes through the list it was opened from, whatever the library shows since.
 
+use super::opening::read_again;
 use super::prompts::{found, prompted};
 use super::stacks::{names, taken};
 use super::*;
@@ -30,12 +31,6 @@ fn put(path: &Path, size: u32) {
         }
         _ => picture(path, 30 * size, 40 * size, size as u8),
     }
-}
-
-fn scan(h: &mut Harness) {
-    h.update(|r, cx| r.base.rescan(cx));
-    assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
-    h.settle();
 }
 
 fn at(h: &mut Harness, dir: &Path, name: &str) -> EntryIx {
@@ -190,7 +185,7 @@ fn what_is_not_finished_takes_in_no_picture(cx: &mut TestAppContext) {
     h.update(|r, cx| r.set_scope(Scope::All, cx));
     put(&dir.join("b.jpg"), 2);
     put(&dir.join("d.mp4"), 2);
-    scan(&mut h);
+    read_again(&mut h);
     assert_eq!(list(&mut h, 0), ["a.mp4", "c.mp4", "d.mp4"]);
 }
 
@@ -201,7 +196,7 @@ fn a_raw_file_stays_out_of_a_search_for_jpegs(cx: &mut TestAppContext) {
     look_for(&mut h, ".jpg");
     h.update(|r, cx| r.open(a, cx));
     std::fs::remove_file(dir.join("a.jpg")).unwrap();
-    scan(&mut h);
+    read_again(&mut h);
     assert_eq!(list(&mut h, 0), ["c.jpg"]);
 }
 
@@ -252,7 +247,7 @@ fn a_new_photo_is_where_its_date_puts_it(cx: &mut TestAppContext) {
     h.update(|r, cx| r.open(a, cx));
     let new = dir.join("b.jpg");
     std::fs::write(&new, rosier_media::camera::tests::jpeg_taken_at("2023:01:01 10:00:00")).unwrap();
-    scan(&mut h);
+    read_again(&mut h);
     let known = |r: &Rosier| r.base.lib.learned.taken(r.base.lib.entries()[r.base.lib.find(&new)?].id);
     assert!(h.wait_for(known).is_some());
     h.settle();
@@ -273,7 +268,7 @@ fn a_picture_made_with_a_word_searched_away_leaves_the_pane(cx: &mut TestAppCont
     h.update(|r, cx| r.open(r.browser.tiles.shown()[0], cx));
     prompted(&src.join("b.png"), "a fox");
     prompted(&src.join("d.png"), "a whale");
-    scan(&mut h);
+    read_again(&mut h);
     assert!(h.wait_for(|r| (r.base.ingest.prompts_left().is_none()).then_some(())).is_some());
     h.settle();
     assert_eq!(list(&mut h, 0), ["a.png", "c.png", "d.png"]);

@@ -100,7 +100,11 @@ fn enlarge(
 
 impl crate::viewer::Viewer {
     fn sharp_on(&self, settings: &Settings, ix: usize) -> bool {
-        if self.reads_pages(ix) { settings.sharp_books } else { settings.sharp_photos }
+        if self.panes.get(ix).is_some_and(|p| p.reading.reads_pages()) {
+            settings.sharp_books
+        } else {
+            settings.sharp_photos
+        }
     }
 }
 
@@ -108,12 +112,18 @@ impl crate::viewer::Viewer {
     /// What pane `ix` shows that is to be made sharp, the most wanted first.
     fn crisp_wants(&self, lib: &Library, settings: &Settings, ix: usize) -> Vec<Want> {
         let p = &self.panes[ix];
-        let (lines, on) = (self.reads_pages(ix), self.sharp_on(settings, ix));
-        let (_, _, pane_w, _) = p.rect;
-        if !on || pane_w <= 0.0 || p.video.is_some() || p.around.mode.is_some() || p.error.is_some() || p.enlarged() {
+        let (lines, on) = (self.panes.get(ix).is_some_and(|p| p.reading.reads_pages()), self.sharp_on(settings, ix));
+        let (_, _, pane_w, _) = p.view.rect;
+        if !on
+            || pane_w <= 0.0
+            || p.play.video.is_some()
+            || p.around.mode.is_some()
+            || p.notes.error.is_some()
+            || p.enlarged()
+        {
             return Vec::new();
         }
-        let px = p.px_size.0 as f32 / pane_w;
+        let px = p.view.px_size.0 as f32 / pane_w;
         // `of`, whose picture is `full` large, in `w` by `h` pixels of the
         // screen.
         let want = |of: &Arc<RenderImage>, full: (u32, u32), (w, h): (f32, f32), ahead: bool, again: Option<Again>| {
@@ -145,7 +155,7 @@ impl crate::viewer::Viewer {
                 .chain(further)
                 .filter_map(|(k, ahead)| {
                     let entry = column.entry(k)?;
-                    let page = p.column.pages.iter().find(|s| s.path == entry.path && !s.animated)?;
+                    let page = p.reading.column.pages.iter().find(|s| s.path == entry.path && !s.animated)?;
                     let w = column.width(k, pw);
                     let size = (w * px, column.height(k, w) * px);
                     want(&page.image, page.full, size, ahead, Some(Again::Picture(entry)))
@@ -154,26 +164,26 @@ impl crate::viewer::Viewer {
         }
         let drawn = |image: &RenderImage, zoom: f32| {
             let (w, h) = size_of(image);
-            let base = p.base(w, h);
+            let base = p.view.base(w, h);
             (base.2 * zoom * px, base.3 * zoom * px)
         };
         let mut wants = Vec::new();
-        if let Some(frame) = p.frame.as_ref().filter(|_| !p.partial) {
+        if let Some(frame) = p.screen.frame.as_ref().filter(|_| !p.screen.partial) {
             // The picture before stays while the next is read, whose file is
             // another one.
             let again = match p.pages(lib).view() {
-                _ if p.shown_gen != p.generation => None,
+                _ if p.screen.shown_gen != p.generation => None,
                 Some((pages, rtl)) => Some(Again::Pages { pages, rtl, crop: self.books.crops(lib, &self.panes[ix]) }),
                 None => p.current().and_then(|i| lib.entries().get(i)).cloned().map(Again::Picture),
             };
-            wants.extend(want(frame, p.full, drawn(frame, p.zoom), false, again));
+            wants.extend(want(frame, p.view.full, drawn(frame, p.view.zoom), false, again));
         }
         // Those decoded ahead come fitted. In a view that is kept, or at their
         // own size, how large each will be is not known yet.
-        if !p.lock_view && p.fit != crate::pane::Fit::Actual {
+        if !p.view.lock_view && p.view.fit != crate::pane::Fit::Actual {
             let again = |r: &crate::pane::Ready| lib.entries().get(r.entry?).cloned().map(Again::Picture);
-            let views = p.book_ready.iter().map(|(_, r)| (r, None));
-            let ahead = views.chain(p.ready.iter().rev().map(|r| (r, again(r)))).filter(|(r, _)| !r.partial);
+            let views = p.ahead.book_ready.iter().map(|(_, r)| (r, None));
+            let ahead = views.chain(p.ahead.ready.iter().rev().map(|r| (r, again(r)))).filter(|(r, _)| !r.partial);
             wants.extend(ahead.filter_map(|(r, again)| want(&r.image, r.full, drawn(&r.image, 1.0), true, again)));
         }
         wants
@@ -186,14 +196,6 @@ impl crate::app::Base {
         let on = if pages { &mut self.settings.sharp_books } else { &mut self.settings.sharp_photos };
         *on ^= true;
         cx.notify();
-    }
-}
-
-impl crate::viewer::Viewer {
-    /// Whether pane `ix` shows the pages of a book, or a folder in book view.
-    /// Any other picture counts as a photo.
-    pub(crate) fn reads_pages(&self, ix: usize) -> bool {
-        self.panes.get(ix).is_some_and(|p| p.book.is_some() || p.layout.is_some())
     }
 }
 
@@ -226,9 +228,9 @@ impl crate::viewer::Viewer {
         let leaving = |p: &crate::pane::Pane, of: ImageId| {
             // The one on screen while the next is read, or looked at closely.
             // Shown no larger than it is, it is itself again.
-            let stays = p.shown_gen != p.generation || p.enlarged();
-            let shown = stays && p.frame.as_ref().is_some_and(|f| f.id == of)
-                || p.fade_from.as_ref().is_some_and(|f| f.0.id == of);
+            let stays = p.screen.shown_gen != p.generation || p.enlarged();
+            let shown = stays && p.screen.frame.as_ref().is_some_and(|f| f.id == of)
+                || p.screen.fade_from.as_ref().is_some_and(|f| f.0.id == of);
             shown && !wanted.contains(&of)
         };
         let kept = self.panes.iter().flat_map(|p| p.crisps.iter().filter(|c| leaving(p, c.of)));
@@ -272,7 +274,7 @@ impl crate::viewer::Viewer {
         let Some((_, want)) = next else { return };
         let stop = Arc::new(AtomicBool::new(false));
         self.crisping = Some(Making { of: want.of.id, size: want.size, lines: want.lines, stop: stop.clone() });
-        let gate = base.gate_once("crisp");
+        let gate = base.gate("crisp");
         jobs::run(
             cx,
             gate.hold(async move {
@@ -289,8 +291,11 @@ impl crate::viewer::Viewer {
                 // its pane may have moved.
                 let of = want.of.id;
                 let holds = |p: &crate::pane::Pane| {
-                    let ready = p.ready.iter().chain(p.book_ready.iter().map(|(_, r)| r)).map(|r| &r.image);
-                    ready.chain(&p.frame).chain(p.column.pages.iter().map(|s| &s.image)).any(|i| i.id == of)
+                    let ready = p.ahead.ready.iter().chain(p.ahead.book_ready.iter().map(|(_, r)| r)).map(|r| &r.image);
+                    ready
+                        .chain(&p.screen.frame)
+                        .chain(p.reading.column.pages.iter().map(|s| &s.image))
+                        .any(|i| i.id == of)
                 };
                 match this.viewer.panes.iter().position(holds).filter(|_| !stopped) {
                     Some(ix) => {

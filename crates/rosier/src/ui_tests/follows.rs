@@ -26,8 +26,12 @@ fn spread() -> Layout {
 /// The book's own pages on screen in pane 0, each with a half more for a second half.
 fn pages_shown(r: &Rosier) -> Vec<f64> {
     let p = &r.viewer.panes[0];
-    let book = p.book.as_ref().unwrap();
-    let shown = p.layout.unwrap().shown_pages(p.page, book.len(), &r.viewer.panes[0].pages(&r.base.lib).alone());
+    let book = p.reading.book.as_ref().unwrap();
+    let shown = p.reading.layout.unwrap().shown_pages(
+        p.reading.page,
+        book.len(),
+        &r.viewer.panes[0].pages(&r.base.lib).alone(),
+    );
     let half = |k: usize| k > 0 && book.own_page(k - 1) == book.own_page(k);
     shown.into_iter().map(|k| book.own_page(k) as f64 + if half(k) { 0.5 } else { 0.0 }).collect()
 }
@@ -69,10 +73,11 @@ fn a_row_of_a_column_is_all_that_goes_on_the_board(cx: &mut TestAppContext) {
     h.update(|r, cx| r.set_scope(crate::library::Scope::Folder(long.clone()), cx));
     open_named(&mut h, "2.jpg");
     h.update(|r, cx| r.set_layout(0, Some(Layout { vertical: true, cover: false, ..spread() }), cx));
-    assert!(h.wait_for(|r| (!r.viewer.panes[0].column.pages.is_empty()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.viewer.panes[0].reading.column.pages.is_empty()).then_some(())).is_some());
     h.read(|r| {
         let p = &r.viewer.panes[0];
-        let row = p.layout.unwrap().shown_pages(p.pos, p.items.len(), &r.viewer.panes[0].pages(&r.base.lib).alone());
+        let row =
+            p.reading.layout.unwrap().shown_pages(p.pos, p.items.len(), &r.viewer.panes[0].pages(&r.base.lib).alone());
         let paths: Vec<_> = row.iter().map(|&k| r.base.lib.path(p.items[k]).unwrap()).collect();
         assert_eq!(row.len(), 2);
         let sources = r.viewer.sources_of_pane(&r.base.lib, 0);
@@ -122,7 +127,7 @@ fn a_video_written_over_shows_no_frame_of_the_other(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| r.base.lib.find(&film).filter(|&i| r.base.lib.entries()[i].size == size)).is_some());
     let asked = h.read(|r| r.base.test_seek_requests);
     h.update(|r, cx| r.viewer.hover_seek(&mut r.base, 1, Some(0.8), cx));
-    assert_eq!(h.read(|r| (r.base.test_seek_requests, r.viewer.panes[1].seek_preview.at)), (asked, Some(0.8)));
+    assert_eq!(h.read(|r| (r.base.test_seek_requests, r.viewer.panes[1].play.seek_preview.at)), (asked, Some(0.8)));
 }
 
 /// Where a video was left in private mode is not noted once a hide of it is undone.

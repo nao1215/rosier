@@ -98,17 +98,17 @@ fn frames_w(count: usize) -> f32 {
 impl Viewer {
     /// The number of the frame on screen in pane `ix`, between buttons to the
     /// one before and after it.
-    pub(super) fn frame_steps(&self, ix: usize, shown: bool, cx: &mut Context<Rosier>) -> AnyElement {
+    pub(super) fn frame_steps(&self, ix: usize, cx: &mut Context<Rosier>) -> AnyElement {
         let pane = &self.panes[ix];
         let count = pane.animation().map(|image| image.frame_count());
-        let label = count.map_or_else(|| "…".into(), |n| format!("{} / {n}", pane.frames.at(n) + 1));
+        let label = count.map_or_else(|| "…".into(), |n| format!("{} / {n}", pane.screen.frames.at(n) + 1));
         let step = |forward: bool| {
             let turn = gpui::Transformation::rotate(gpui::percentage(if forward { 0.0 } else { 0.5 }));
             crate::ui::round_button(
                 SharedString::from(format!("frame-{}-{ix}", if forward { "on" } else { "back" })),
                 24.0,
             )
-            .when(shown, |d| d.tooltip(crate::ui::tip(t("help.frame"))))
+            .tooltip(crate::ui::tip(t("help.frame")))
             .hover(|s| s.bg(gpui::rgba(0xffffff24)))
             .child(icon(Icon::Chevron, 14.0, gpui::rgba(0xffffffd0)).with_transformation(turn))
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -226,11 +226,13 @@ fn ab_marks(ix: usize, a: f32, b: f32, cx: &mut Context<Rosier>) -> AnyElement {
 /// chapters, and the frame under the pointer while it hovers.
 pub(super) fn seek_bar(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Context<Rosier>) -> AnyElement {
     let pane = &viewer.panes[ix];
-    let (pos, dur) = pane.bar_time();
+    let (pos, dur) = pane.play.bar_time();
     // Scenes have a notch where each begins, as chapters do.
-    let marks = match &pane.reel {
+    let marks = match &pane.play.reel {
         Some(playing) => seek_marks(None, &playing.reel.cuts(), dur, None),
-        None => seek_marks(pane.current().and_then(|i| base.lib.heat_profile(i)), &pane.chapters, dur, pane.ab),
+        None => {
+            seek_marks(pane.current().and_then(|i| base.lib.heat_profile(i)), &pane.play.chapters, dur, pane.play.ab)
+        }
     };
     let bounds: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds::default()));
     let b1 = bounds.clone();
@@ -238,7 +240,7 @@ pub(super) fn seek_bar(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Context
         let b = bounds.get();
         crate::pane::fraction_at(f32::from(x), f32::from(b.origin.x), f32::from(b.size.width))
     };
-    let preview = pane.seek_preview.at.filter(|_| dur > 0.0).map(|f| {
+    let preview = pane.play.seek_preview.at.filter(|_| dur > 0.0).map(|f| {
         div()
             .absolute()
             .bottom(px(30.0))
@@ -254,7 +256,7 @@ pub(super) fn seek_bar(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Context
             .border_1()
             .border_color(theme::glass_edge())
             .shadow_lg()
-            .children(pane.seek_preview.image.as_ref().map(|(_, image)| {
+            .children(pane.play.seek_preview.image.as_ref().map(|(_, image)| {
                 let (w, h) = crate::render_images::size_of(image);
                 img(image.clone()).w(px(PREVIEW_W)).h(px(PREVIEW_W * h / w)).rounded(px(theme::R_SMALL))
             }))
@@ -271,7 +273,7 @@ pub(super) fn seek_bar(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Context
             Slider::Seek(ix),
             if dur > 0.0 { pos / dur } else { 0.0 },
             // In a loop, what plays starts at A.
-            pane.ab.filter(|_| dur > 0.0).map_or(0.0, |(a, _)| a / dur),
+            pane.play.ab.filter(|_| dur > 0.0).map_or(0.0, |(a, _)| a / dur),
             SliderStyle::on_glass(),
             Some(marks),
             false,
@@ -279,7 +281,7 @@ pub(super) fn seek_bar(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Context
             move |this, f| this.viewer.seek_pane(ix, f),
         ))
         .children(preview)
-        .children(match pane.ab_marks() {
+        .children(match pane.play.ab_marks() {
             Some((a, b)) if dur > 0.0 => Some(ab_marks(ix, (a / dur) as f32, (b / dur) as f32, cx)),
             _ => None,
         })
@@ -320,7 +322,7 @@ pub(super) fn frame_bar(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) ->
         .mx_1()
         .child(slider_along(
             Slider::Frames(ix),
-            pane.frames.at(n) as f64 / (n.max(2) - 1) as f64,
+            pane.screen.frames.at(n) as f64 / (n.max(2) - 1) as f64,
             0.0,
             SliderStyle::on_glass(),
             None,

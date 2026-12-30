@@ -271,13 +271,13 @@ fn a_pane_coming_back_in_sync_takes_the_settings(cx: &mut TestAppContext) {
     four_panes(&mut h);
     h.keys("e 1");
     h.update(|r, cx| {
-        r.viewer.panes[0].state_mut().fit = Fit::Actual;
+        r.viewer.panes[0].state_mut().view.fit = Fit::Actual;
         cx.notify();
     });
     h.settle();
     h.keys("4");
     h.settle();
-    assert!(h.read(|r| r.viewer.panes.iter().all(|p| p.fit == Fit::Actual)));
+    assert!(h.read(|r| r.viewer.panes.iter().all(|p| p.view.fit == Fit::Actual)));
 }
 
 /// A shuffled folder read as pages comes back in the order it was in, and
@@ -288,7 +288,7 @@ fn a_shuffled_pane_comes_back_in_its_order(cx: &mut TestAppContext) {
     four_panes(&mut h);
     let spread = rosier_media::book::Layout { spread: true, vertical: false, ..Default::default() };
     h.update(|r, cx| {
-        r.viewer.panes[1].state_mut().order = PlayOrder::Shuffle;
+        r.viewer.panes[1].state_mut().list.order = PlayOrder::Shuffle;
         r.set_layout(1, Some(spread), cx);
         r.set_focus(0);
     });
@@ -320,7 +320,7 @@ fn a_place_goes_with_its_file(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| r.base.lib.find(&other).and(r.base.lib.find(&path).is_none().then_some(()))).is_some());
     h.keys("2");
     assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
-    assert_eq!(h.read(|r| r.viewer.panes[0].page), 0);
+    assert_eq!(h.read(|r| r.viewer.panes[0].reading.page), 0);
 }
 
 #[gpui::test]
@@ -373,8 +373,8 @@ fn the_last_session_comes_back(cx: &mut TestAppContext) {
     assert!(h.wait_frame(1));
     let cur = h.read(|r| r.viewer.panes[1].current());
     assert_eq!(h.name(cur), "img_3.jpg");
-    assert_eq!(h.read(|r| (r.viewer.panes[1].shuffled(), r.viewer.panes[1].speed)), (true, 1.5));
-    assert!(h.read(|r| r.viewer.panes[1].paused), "nothing starts playing by itself");
+    assert_eq!(h.read(|r| (r.viewer.panes[1].shuffled(), r.viewer.panes[1].play.speed)), (true, 1.5));
+    assert!(h.read(|r| r.viewer.panes[1].play.paused), "nothing starts playing by itself");
     // In the library nothing is lost of it.
     h.keys("escape escape");
     assert_eq!(h.read(|r| (r.base.screen, r.viewer.panes[1].current())), (Screen::Browse, cur));
@@ -399,7 +399,7 @@ fn a_file_renamed_while_closed_comes_back_in_its_pane(cx: &mut TestAppContext) {
     std::fs::rename(src.join("trip/img_3.jpg"), src.join("trip/best.jpg")).unwrap();
     let mut h = Harness::begin_in(cx, dir, Vec::new());
     h.update(|r, _| r.base.hold_rescans = true);
-    assert!(h.wait_for(|r| r.viewer.panes.get(1)?.error.as_ref().map(|_| ())).is_some(), "it waits for the scan");
+    assert!(h.wait_for(|r| r.viewer.panes.get(1)?.notes.error.as_ref().map(|_| ())).is_some(), "it waits for the scan");
     h.update(|r, cx| {
         r.base.hold_rescans = false;
         r.base.rescan(cx);

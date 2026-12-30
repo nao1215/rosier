@@ -27,7 +27,7 @@ fn touch(h: &mut Harness, at: gpui::Point<gpui::Pixels>, pixels: f32, modifiers:
 
 /// The middle of pane `ix` in the window.
 fn middle_of(h: &mut Harness, ix: usize) -> gpui::Point<gpui::Pixels> {
-    let ((x, y, w, ph), top) = h.read(|r| (r.viewer.panes[ix].rect, r.base.window.titlebar_h()));
+    let ((x, y, w, ph), top) = h.read(|r| (r.viewer.panes[ix].view.rect, r.base.window.titlebar_h()));
     point(px(x + w / 2.0), px(top + y + ph / 2.0))
 }
 
@@ -128,9 +128,9 @@ fn a_touchpad_zooms_by_how_far_it_moves(cx: &mut TestAppContext) {
     h.cx.simulate_mouse_move(at, None, Modifiers::none());
     let mut zooms = Vec::new();
     for (moves, each) in [(20, 6.0), (1, 120.0)] {
-        h.update(|r, _| r.viewer.panes[0].reset_view());
+        h.update(|r, _| r.viewer.panes[0].view_mut().reset());
         (0..moves).for_each(|_| touch(&mut h, at, each, shortcut_mods()));
-        zooms.push(h.read(|r| r.viewer.panes[0].zoom));
+        zooms.push(h.read(|r| r.viewer.panes[0].view.zoom));
     }
     assert!(zooms[0] > 1.2 && (zooms[0] - zooms[1]).abs() < 0.01, "{zooms:?}");
 }
@@ -163,11 +163,11 @@ fn the_interval_stands_still_once_the_viewer_is_left(cx: &mut TestAppContext) {
     h.keys("right enter");
     assert!(h.wait_frame(0));
     h.update(|r, cx| r.viewer.controls.hold_interval(0, 1, cx));
-    let was = h.read(|r| r.viewer.panes[0].interval);
+    let was = h.read(|r| r.viewer.panes[0].play.interval);
     h.keys("escape");
     h.cx.executor().advance_clock(Duration::from_secs(2));
     h.settle();
-    assert_eq!(h.read(|r| (r.viewer.panes[0].interval, r.viewer.controls.interval())), (was, None));
+    assert_eq!(h.read(|r| (r.viewer.panes[0].play.interval, r.viewer.controls.interval())), (was, None));
 }
 
 /// A seek bar held does not go on to the next video.
@@ -202,7 +202,7 @@ fn space_in_picture_in_picture_leaves_an_empty_pane(cx: &mut TestAppContext) {
     open_named(&mut h, "img_0.jpg");
     h.keys("2");
     h.update(|r, cx| assert!(!r.pip_key("space", cx)));
-    assert!(!h.read(|r| r.viewer.panes[1].slideshow));
+    assert!(!h.read(|r| r.viewer.panes[1].play.slideshow));
 }
 
 /// The fit menu's own shortcuts work while it is open.
@@ -247,12 +247,13 @@ fn the_only_page_of_the_only_comic_keeps_its_zoom(cx: &mut TestAppContext) {
     comic(&src.join("one.cbz"), std::iter::once(png(60, 90, 90)));
     let mut h = Harness::open_in(cx, dir, vec![src.join("one.cbz")]);
     assert!(
-        h.wait_for(|r| (r.viewer.panes[0].book.is_some() && r.viewer.panes[0].on_screen()).then_some(())).is_some()
+        h.wait_for(|r| (r.viewer.panes[0].reading.book.is_some() && r.viewer.panes[0].on_screen()).then_some(()))
+            .is_some()
     );
     let single = rosier_media::book::Layout { spread: false, rtl: false, vertical: false, cover: true };
     h.update(|r, cx| r.set_layout(0, Some(single), cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
     h.update(|r, cx| r.viewer.zoom_pane(&mut r.base, 0, 3.0, (0.0, 0.0), cx));
     h.keys("pagedown");
-    assert_eq!(h.read(|r| r.viewer.panes[0].zoom), 3.0);
+    assert_eq!(h.read(|r| r.viewer.panes[0].view.zoom), 3.0);
 }

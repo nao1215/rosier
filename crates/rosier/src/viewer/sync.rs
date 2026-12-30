@@ -16,7 +16,8 @@ impl crate::viewer::Viewer {
         if self.panes.sync_view {
             // The focused pane's view, unless it is fitted and another pane
             // was zoomed: that one is what to compare.
-            let zoomed = |p: &crate::pane::Pane| p.video.is_none() && p.frame.is_some() && p.zoom != 1.0;
+            let zoomed =
+                |p: &crate::pane::Pane| p.play.video.is_none() && p.screen.frame.is_some() && p.view.zoom != 1.0;
             let from = if self.panes.get(self.panes.focused).is_some_and(zoomed) {
                 self.panes.focused
             } else {
@@ -33,18 +34,21 @@ impl crate::viewer::Viewer {
         if !self.panes.sync_view || self.panes.len() < 2 {
             return;
         }
-        let Some(src) = self.panes.get(ix).filter(|p| p.video.is_none() && p.frame.is_some()) else { return };
-        let (zoom, pan) = (src.zoom, src.pan);
+        let Some(src) = self.panes.get(ix).filter(|p| p.play.video.is_none() && p.screen.frame.is_some()) else {
+            return;
+        };
+        let (zoom, pan) = (src.view.zoom, src.view.pan);
         for j in 0..self.panes.len() {
             let p = &mut self.panes[j];
-            if j == ix || p.video.is_some() || p.frame.is_none() || (p.zoom, p.pan) == (zoom, pan) {
+            if j == ix || p.play.video.is_some() || p.screen.frame.is_none() || (p.view.zoom, p.view.pan) == (zoom, pan)
+            {
                 continue;
             }
-            p.set_view((zoom, pan));
+            p.view_mut().set((zoom, pan));
             // The same pan, as far as this picture reaches.
-            p.keep_in_view();
+            p.view_mut().keep_in_view();
             let need = ((view_long(p) as f32) * zoom).min(crate::pane::WHOLE_MAX as f32) as u32;
-            if zoom > 1.0 && p.request_sharper(need) {
+            if zoom > 1.0 && p.screen_mut().request_sharper(need) {
                 self.sharpen(&base.lib, j, need, cx);
             }
             self.update_detail(base, j, cx);
@@ -148,14 +152,14 @@ impl crate::viewer::panes::Panes {
     /// The zoom and pan pane `ix` should take with the others when they are in
     /// sync, which are those of another pane showing a picture.
     pub(super) fn synced_view(&self, ix: usize) -> Option<(f32, (f32, f32))> {
-        if !self.sync_view || self.list.len() < 2 || self.list.get(ix).is_some_and(|p| p.video.is_some()) {
+        if !self.sync_view || self.list.len() < 2 || self.list.get(ix).is_some_and(|p| p.play.video.is_some()) {
             return None;
         }
         (0..self.list.len())
             .filter(|&j| j != ix)
             .map(|j| &self.list[j])
-            .find(|p| p.video.is_none() && p.frame.is_some())
-            .map(|p| (p.zoom, p.pan))
+            .find(|p| p.play.video.is_none() && p.screen.frame.is_some())
+            .map(|p| (p.view.zoom, p.view.pan))
     }
 
     /// The panes a step by hand in pane `ix` moves, that one, or every pane

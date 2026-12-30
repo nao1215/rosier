@@ -241,7 +241,7 @@ fn hears_pointer(
             // strip to say where it is (gpui 0.3).
             if *hovered {
                 this.viewer.strip.x = Some(f32::from(window.mouse_position().x) - origin_x);
-                this.viewer.controls.over_pane(ix);
+                this.viewer.controls.pane = Some(ix);
                 cx.notify();
             } else {
                 this.viewer.strip.x = None;
@@ -279,25 +279,25 @@ impl Viewer {
     /// a book still opening or a single picture.
     pub(crate) fn reel(&self, lib: &Library, ix: usize) -> Option<Reel> {
         let p = self.panes.get(ix)?;
-        if p.video.is_some() {
+        if p.play.video.is_some() {
             return None;
         }
         let (at, shown) = p.place();
         // Skipped pages are in the strip, to have them back.
-        let (n, place): (usize, &dyn Fn(usize) -> usize) = match &p.book {
+        let (n, place): (usize, &dyn Fn(usize) -> usize) = match &p.reading.book {
             Some(b) => (b.all_pages().len(), &|k| b.place_of(k)),
             None => (shown, &|k| k),
         };
         if n < 2 || at >= shown {
             return None;
         }
-        let paired = p.layout.filter(|_| p.book.is_some() || !p.steps_at_random());
+        let paired = p.reading.layout.filter(|_| p.reading.book.is_some() || !p.steps_at_random());
         let mut reel = Reel {
             n,
             at: place(at),
             on_screen: Vec::new(),
             rtl: self.panes.pages(lib, ix).is_some_and(|p| p.reads_rtl()),
-            book: p.book.as_ref().map(|b| (b.entry, b.all_pages().clone())),
+            book: p.reading.book.as_ref().map(|b| (b.entry, b.all_pages().clone())),
         };
         let on_screen =
             paired.map_or_else(|| vec![at], |l| l.shown_pages(at, shown, &self.panes[ix].pages(lib).alone()));
@@ -355,7 +355,7 @@ impl Viewer {
         let image = base.pictures.page_thumbs().get(&base.lib.entries()[book], &pages[k]);
         let shape = image.map_or(PAGE_GUESS, |image| crate::render_images::size_of(image));
         let (pw, ph) = whole_in(slot.side, shape);
-        let own = self.panes[ix].book.as_ref().map_or(k, |b| b.own_of_all(k));
+        let own = self.panes[ix].reading.book.as_ref().map_or(k, |b| b.own_of_all(k));
         // As the counter says it, where the halves of a wide page are two.
         let number = k + 1;
         let skipped = self.panes[ix].pages(&base.lib).skips(own);
@@ -494,7 +494,7 @@ impl Rosier {
         let reel = self.viewer.reel(&self.base.lib, ix)?;
         // Not in a small pane: it would cover most of the picture.
         let zoom = self.base.settings.filmstrip_scale();
-        if pane.rect.2 < STRIP_MIN_W * zoom.max(1.0) || pane.rect.3 < STRIP_MIN_H * zoom.max(1.0) {
+        if pane.view.rect.2 < STRIP_MIN_W * zoom.max(1.0) || pane.view.rect.3 < STRIP_MIN_H * zoom.max(1.0) {
             return None;
         }
         // It is laid out at its usual size, and drawn `zoom` times as large.
@@ -504,7 +504,7 @@ impl Rosier {
         let n = reel.n;
         let slots = strip_slots(w, n);
         let (centre, first, last) = strip_window(reel.at, n, slots, self.viewer.strip_shift(&self.base.lib, ix));
-        let density = pane.px_size.0 as f32 / pane.rect.2.max(1.0);
+        let density = pane.view.px_size.0 as f32 / pane.view.rect.2.max(1.0);
         let blur = pane.blur_under_bars();
         self.viewer.strip.slots = slots;
         // The note about a hidden file has its place meanwhile.

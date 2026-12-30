@@ -80,15 +80,6 @@ pub(crate) struct Controls {
 }
 
 impl Controls {
-    /// Takes note that the pointer came over pane `ix`.
-    pub(crate) fn over_pane(&mut self, ix: usize) {
-        self.pane = Some(ix);
-    }
-
-    pub(crate) fn off_pane(&mut self) {
-        self.pane = None;
-    }
-
     /// Takes hold of `slider`, with the pointer at `at`.
     pub(crate) fn hold(&mut self, slider: Slider, at: gpui::Point<gpui::Pixels>) {
         (self.slider, self.slider_at) = (Some(slider), Some(at));
@@ -190,13 +181,6 @@ impl crate::viewer::Viewer {
         }
         cx.notify();
     }
-
-    /// Mutes pane `ix`, or lets it be heard again (the speaker button or M).
-    pub(crate) fn toggle_mute(&mut self, ix: usize, cx: &mut Context<Rosier>) {
-        let Some(p) = self.panes.get_mut(ix) else { return };
-        p.toggle_mute();
-        cx.notify();
-    }
 }
 
 impl Controls {
@@ -217,17 +201,17 @@ impl crate::viewer::Viewer {
     pub(crate) fn cycle_track(&mut self, ix: usize, kind: rosier_media::mpv::TrackKind, cx: &mut Context<Rosier>) {
         use rosier_media::mpv::TrackKind;
         let Some(p) = self.panes.get(ix) else { return };
-        let mut ids: Vec<Option<i64>> = p.tracks.iter().filter(|t| t.kind == kind).map(|t| Some(t.id)).collect();
+        let mut ids: Vec<Option<i64>> = p.play.tracks.iter().filter(|t| t.kind == kind).map(|t| Some(t.id)).collect();
         if kind == TrackKind::Sub {
             ids.push(None);
         }
         if ids.len() < 2 {
             return;
         }
-        let now = p.tracks.iter().find(|t| t.kind == kind && t.selected).map(|t| t.id);
+        let now = p.play.tracks.iter().find(|t| t.kind == kind && t.selected).map(|t| t.id);
         let at = ids.iter().position(|&id| id == now).unwrap_or(ids.len() - 1);
         let next = ids[(at + 1) % ids.len()];
-        let name = match next.and_then(|id| p.tracks.iter().find(|t| t.kind == kind && t.id == id)) {
+        let name = match next.and_then(|id| p.play.tracks.iter().find(|t| t.kind == kind && t.id == id)) {
             Some(tr) => crate::viewer::ui::menus::track_label(tr),
             None => i18n::t("tracks.off").to_string(),
         };
@@ -252,7 +236,7 @@ impl Controls {
                 return None;
             }
             if let Some(p) = this.viewer.panes.get_mut(ix) {
-                p.step_interval(dir);
+                p.play_mut().step_interval(dir);
             }
             this.viewer.controls.interval_repeated = true;
             cx.notify();
@@ -275,24 +259,24 @@ impl crate::viewer::Viewer {
         cx: &mut Context<Rosier>,
     ) {
         let Some(p) = self.panes.get_mut(ix) else { return };
-        p.seek_preview_mut().hover(f);
+        p.play_mut().seek_preview_mut().at = f;
         cx.notify();
         let (Some(f), Some(i)) = (f, p.current()) else { return };
         // The frame would be of the file written over the video that plays.
         if !crate::app::marks::plays_listed(&base.lib, p, i) {
             return;
         }
-        let dur = p.bar_time().1;
-        if dur <= 0.0 || p.seek_preview.busy {
+        let dur = p.play.bar_time().1;
+        if dur <= 0.0 || p.play.seek_preview.making.busy {
             return;
         }
-        let (key, secs) = p.preview_at(f);
-        if p.seek_preview.image.as_ref().is_some_and(|(k, _)| *k == key) {
+        let (key, secs) = p.play.preview_at(f);
+        if p.play.seek_preview.image.as_ref().is_some_and(|(k, _)| *k == key) {
             return;
         }
-        p.seek_preview_mut().begin();
+        p.play_mut().seek_preview_mut().making.begin();
         // A scene is of a video of its own.
-        let of = base.lib.find_id(key.0).filter(|_| p.reel.is_some());
+        let of = base.lib.find_id(key.0).filter(|_| p.play.reel.is_some());
         let path = base.lib.entries()[of.unwrap_or(i)].path.clone();
         #[cfg(test)]
         {
@@ -305,17 +289,17 @@ impl crate::viewer::Viewer {
             gate.hold(async move { rosier_media::mpv::grab_frame(&path, &format!("{secs:.1}"), 240) }),
             move |this, ix, grabbed, cx| {
                 let p = &mut this.viewer.panes[ix];
-                p.seek_preview_mut().end();
+                p.play_mut().seek_preview_mut().making.end();
                 if let Some(image) = grabbed.ok().and_then(to_render_image)
-                    && let Some((_, old)) = p.seek_preview_mut().image.replace((key, image))
+                    && let Some((_, old)) = p.play_mut().seek_preview_mut().image.replace((key, image))
                 {
                     drop_images(vec![old], cx);
                 }
                 // A paused video draws nothing new by itself.
                 cx.notify();
                 // The pointer moved on while this one was grabbed.
-                let now = p.seek_preview.at;
-                if now.is_some_and(|f| p.preview_at(f).0 != key) {
+                let now = p.play.seek_preview.at;
+                if now.is_some_and(|f| p.play.preview_at(f).0 != key) {
                     this.viewer.hover_seek(&mut this.base, ix, now, cx);
                 }
             },
@@ -348,7 +332,7 @@ impl Rosier {
             || self.viewer.controls.on_bar == Some(ix) && self.viewer.controls.pane == Some(ix)
             || self.viewer.controls.pane == Some(ix)
                 && (self.viewer.controls.moved_at.elapsed() < controls_idle()
-                    || self.viewer.panes.get(ix).is_some_and(|p| p.drag.is_some()))
+                    || self.viewer.panes.get(ix).is_some_and(|p| p.view.drag.is_some()))
     }
 
     /// Whether the player bar of pane `ix` shows. With several panes there
@@ -389,7 +373,7 @@ impl Rosier {
             self.viewer.controls.pane = ix;
         }
         // The controls come up: the next frames bring their glass.
-        if let Some(v) = ix.and_then(|i| self.viewer.panes.get(i)).and_then(|p| p.video.as_ref()) {
+        if let Some(v) = ix.and_then(|i| self.viewer.panes.get(i)).and_then(|p| p.play.video.as_ref()) {
             v.want_glass(true);
         }
         if !was {

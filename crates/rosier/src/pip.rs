@@ -80,23 +80,24 @@ fn round(id: &'static str, ic: Icon) -> gpui::Stateful<gpui::Div> {
 /// out yet shows its picture fitted.
 fn pane_media(r: &Rosier, ix: usize, (pw, ph): (f32, f32)) -> Vec<AnyElement> {
     match r.viewer.panes.get(ix) {
-        Some(p) if p.rect.2 > 1.0 && p.rect.3 > 1.0 => {
-            let (rw, rh) = (p.rect.2, p.rect.3);
+        Some(p) if p.view.rect.2 > 1.0 && p.view.rect.3 > 1.0 => {
+            let (rw, rh) = (p.view.rect.2, p.view.rect.3);
             let s = (pw / rw).min(ph / rh);
             let at = ((pw - rw * s) / 2.0, (ph - rh * s) / 2.0);
             r.viewer.pane_layers(&r.base, ix, rw, rh).0.iter().map(|l| l.element(s, at)).collect()
         }
         Some(p) => p
+            .screen
             .frame
             .iter()
             .map(|f| {
                 // Drawn here, as the main window's pane would
                 // say, so the next video frame may go up.
-                p.next_frame.was_drawn();
+                p.screen.next_frame.was_drawn();
                 let (iw, ih) = crate::render_images::size_of(f);
                 let (x, y, dw, dh) = pane::fit_rect(iw, ih, pw, ph);
-                let at = Some(p.frames.at(f.frame_count()));
-                crate::ui::media(f, dw, dh, false, at, p.draws_gray()).left(px(x)).top(px(y)).into_any_element()
+                let at = Some(p.screen.frames.at(f.frame_count()));
+                crate::ui::media(f, dw, dh, false, at, p.screen.draws_gray()).left(px(x)).top(px(y)).into_any_element()
             })
             .collect(),
         None => Vec::new(),

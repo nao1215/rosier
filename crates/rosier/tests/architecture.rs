@@ -304,6 +304,33 @@ fn nobody_outside_reaches_into_a_part() {
     }
 }
 
+/// The parts of a pane, each in a file of its own.
+const PANE_PARTS: [(&str, &str); 7] = [
+    ("list", "List"),
+    ("view", "View"),
+    ("play", "Play"),
+    ("reading", "Reading"),
+    ("screen", "Screen"),
+    ("notes", "Notes"),
+    ("ahead", "Ahead"),
+];
+
+/// A part of a pane is as the pane itself. Everyone may read its state, and outside the folder of
+/// the pane only its methods change it.
+#[test]
+fn the_parts_of_a_pane_are_only_read() {
+    let pane = source("pane.rs");
+    for (file, name) in PANE_PARTS {
+        let text = source(&format!("pane/{file}.rs"));
+        let closed = format!("pub struct {name} {{\n    pub(super) s: {name}State,\n}}\n");
+        assert!(text.contains(&closed), "{name} shows more than its state");
+        assert!(text.contains(&format!("read_through!({name}, {name}State);")), "{name} cannot be read");
+        assert!(pane.contains(&format!("    pub {file}: {name},\n")), "{name} is no part of a pane");
+    }
+    let shipped = std::fs::read_to_string(SHIPPED.join("src/pane.rs")).unwrap();
+    assert!(!shipped.replace("#[cfg(test)]\n        impl std::ops::DerefMut", "").contains("DerefMut"));
+}
+
 /// `Rosier` goes between the owners, so none uses another or `Rosier` itself.
 #[test]
 fn the_owners_do_not_know_each_other() {
@@ -318,13 +345,29 @@ fn the_owners_do_not_know_each_other() {
 
 /// The methods that take `Self` apart to have it follow a change. Each has to name every field,
 /// so that a new one does not compile until it is settled what becomes of it.
-const NAME_EVERY_FIELD: [(&str, &str); 6] = [
+const NAME_EVERY_FIELD: [(&str, &str); 22] = [
     ("browser.rs", "follow"),
     ("pictures.rs", "follow"),
     ("viewer.rs", "follow"),
     ("pane/follow.rs", "follow"),
     ("pane/follow.rs", "forget_item"),
     ("pane/follow.rs", "begin_item"),
+    ("pane/list.rs", "follow"),
+    ("pane/view.rs", "follow"),
+    ("pane/view.rs", "forget_item"),
+    ("pane/view.rs", "begin_item"),
+    ("pane/play.rs", "follow"),
+    ("pane/play.rs", "forget_item"),
+    ("pane/play.rs", "begin_item"),
+    ("pane/reading.rs", "follow"),
+    ("pane/reading.rs", "forget_item"),
+    ("pane/reading.rs", "begin_item"),
+    ("pane/screen.rs", "follow"),
+    ("pane/screen.rs", "forget_item"),
+    ("pane/screen.rs", "begin_item"),
+    ("pane/notes.rs", "follow"),
+    ("pane/notes.rs", "forget_item"),
+    ("pane/notes.rs", "begin_item"),
 ];
 
 fn source(file: &str) -> String {
@@ -338,8 +381,8 @@ fn what_follows_a_change_names_every_field() {
         let body = text.split_once(&format!("fn {method}(")).unwrap().1.split("\n    }\n").next().unwrap();
         let fields = body
             .split_once("let Self {")
-            .or(body.split_once("let State {"))
-            .and_then(|(_, b)| b.split_once("} = "))
+            .or(body.split_once("State {"))
+            .and_then(|(_, b)| b.split_once("} ="))
             .unwrap()
             .0;
         assert!(!fields.contains(".."), "{method} in {file} leaves fields out");
@@ -405,13 +448,13 @@ fn shipped_lines() -> Vec<String> {
 /// a job of its own becomes a struct of its own, so these numbers only fall. Under about 20
 /// fields and 50 methods, a struct can go from this list.
 const SIZES: [(&str, &str, usize, usize); 7] = [
-    ("app.rs", "Rosier", 5, 327),
-    ("viewer.rs", "Viewer", 17, 118),
-    ("pane.rs", "Pane", 82, 213),
-    ("browser.rs", "Browser", 12, 62),
+    ("app.rs", "Rosier", 5, 312),
+    ("viewer.rs", "Viewer", 17, 112),
+    ("pane.rs", "Pane", 18, 96),
+    ("browser.rs", "Browser", 12, 61),
     ("boards.rs", "Boards", 8, 63),
     ("shell.rs", "Shell", 7, 29),
-    ("library.rs", "Library", 5, 81),
+    ("library.rs", "Library", 5, 78),
 ];
 
 /// How many fields the struct `name` of `file` has. A pane keeps its own in its `State`.

@@ -35,7 +35,7 @@ pub(crate) struct RecentRow {
     /// The item the keys chose, until the pointer moves over the row.
     pub(crate) chosen: Option<usize>,
     /// The book under the pointer, whose pages flip.
-    flips: Option<PathBuf>,
+    pub(super) flips: Option<PathBuf>,
     pub(crate) fans: HashMap<PathBuf, Fan>,
 }
 
@@ -67,12 +67,6 @@ impl RecentRow {
         self.chosen.or_else(|| self.pointed())
     }
 
-    /// Takes note that the pages under the pointer stopped, so that its next move starts them
-    /// again.
-    pub(crate) fn flips_stopped(&mut self) {
-        self.flips = None;
-    }
-
     pub(crate) fn sliding(&self) -> bool {
         self.edge.0 != 0
     }
@@ -80,13 +74,6 @@ impl RecentRow {
     /// Whether the pointer rests on a book, or did until its pages stopped.
     pub(crate) fn flipping(&self) -> bool {
         self.flips.is_some()
-    }
-}
-
-impl Base {
-    /// Forgets what was opened in `dir`, which went from the library.
-    pub(crate) fn forget_recent_under(&mut self, dir: &Path) {
-        self.lib.kept.forget_opened_under(dir, crate::app::now_ms());
     }
 }
 

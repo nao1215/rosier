@@ -21,8 +21,10 @@ fn regression_picture_reloaded_after_private_mode_stays_out_of_the_session(cx: &
     picture(&path, 77, 55, 200);
     h.update(|r, cx| r.base.rescan(cx));
     assert!(
-        h.wait_for(|r| (r.viewer.panes[0].full == (77, 55) && r.viewer.panes[0].frame.is_some()).then_some(()))
-            .is_some()
+        h.wait_for(
+            |r| (r.viewer.panes[0].view.full == (77, 55) && r.viewer.panes[0].screen.frame.is_some()).then_some(())
+        )
+        .is_some()
     );
     assert!(h.read(|r| r.session().panes[0].is_none()), "the picture opened in private is not recorded");
 }
@@ -61,10 +63,7 @@ fn regression_picture_scrolled_to_in_private_mode_stays_out_of_the_session(cx: &
     assert!(h.wait_frame(0));
     let vertical = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
-    assert!(
-        h.wait_for(|r| r.viewer.panes.pages(&r.base.lib, 0).and_then(|p| p.column().at()).map(|_| ())).is_some(),
-        "a column of pictures"
-    );
+    assert!(h.wait_for(|r| r.viewer.panes.in_column(&r.base.lib, 0).then_some(())).is_some(), "a column of pictures");
     let start = h.read(|r| r.viewer.panes[0].current());
     h.keys("ctrl-shift-n");
     for _ in 0..400 {
@@ -133,7 +132,9 @@ fn a_book_opened_in_private_keeps_out_of_the_session_when_its_view_changes(cx: &
     let a = h.wait_for(|r| r.base.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
     h.keys("ctrl-shift-n");
     h.update(|r, cx| r.play_in_pane(0, a, cx));
-    assert!(h.wait_for(|r| r.viewer.panes[0].book.as_ref().is_some_and(|b| b.entry == a).then_some(())).is_some());
+    assert!(
+        h.wait_for(|r| r.viewer.panes[0].reading.book.as_ref().is_some_and(|b| b.entry == a).then_some(())).is_some()
+    );
     h.keys("ctrl-shift-n");
     assert!(!h.read(|r| r.base.saver.private()));
     h.update(|r, cx| r.toggle_book(0, cx));
@@ -158,7 +159,9 @@ fn private_mode_keeps_no_history(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.base.saver.private()));
     let _ = std::fs::remove_file(&session);
     h.update(|r, cx| r.play_in_pane(0, a, cx));
-    assert!(h.wait_for(|r| r.viewer.panes[0].book.as_ref().is_some_and(|b| b.entry == a).then_some(())).is_some());
+    assert!(
+        h.wait_for(|r| r.viewer.panes[0].reading.book.as_ref().is_some_and(|b| b.entry == a).then_some(())).is_some()
+    );
     h.keys("left");
     h.keys("left");
     h.update(|r, cx| {
@@ -217,7 +220,9 @@ fn a_pane_opened_in_private_mode_stays_private(cx: &mut TestAppContext) {
     let a = h.wait_for(|r| r.base.lib.find(&dir.join("secret.cbz").canonicalize().ok()?)).unwrap();
     h.keys("ctrl-shift-n");
     h.update(|r, cx| r.play_in_pane(0, a, cx));
-    assert!(h.wait_for(|r| r.viewer.panes[0].book.as_ref().is_some_and(|b| b.entry == a).then_some(())).is_some());
+    assert!(
+        h.wait_for(|r| r.viewer.panes[0].reading.book.as_ref().is_some_and(|b| b.entry == a).then_some(())).is_some()
+    );
     h.keys("left");
     h.keys("left");
     h.keys("escape");
@@ -254,8 +259,8 @@ fn a_folder_opened_in_private_and_shuffled_after_stays_out_of_the_session(cx: &m
         });
         h.keys("ctrl-shift-n");
         assert!(h.read(|r| !r.base.saver.private()
-            && r.viewer.panes[1].layout.is_some()
-            && r.viewer.panes[1].book.is_none()));
+            && r.viewer.panes[1].reading.layout.is_some()
+            && r.viewer.panes[1].reading.book.is_none()));
         assert!(h.read(|r| r.session().panes[1].is_none()));
         let ix = if sync {
             h.keys("e");
@@ -283,13 +288,13 @@ fn panes_come_back_private_and_playing_as_they_were(cx: &mut TestAppContext) {
     four_panes(&mut h);
     h.update(|r, cx| {
         let i = r.viewer.panes[3].current().unwrap();
-        r.viewer.panes[1].state_mut().slideshow = true;
+        r.viewer.panes[1].state_mut().play.slideshow = true;
         r.toggle_private(cx);
         r.play_in_pane(3, i, cx);
         r.set_focus(0);
     });
     h.keys("1 4");
-    let state = |r: &Rosier| r.viewer.panes.iter().map(|p| (p.opened_private, p.slideshow)).collect::<Vec<_>>();
+    let state = |r: &Rosier| r.viewer.panes.iter().map(|p| (p.opened_private, p.play.slideshow)).collect::<Vec<_>>();
     let want = [(false, false), (false, true), (false, false), (true, false)];
     assert_eq!(h.read(state), want, "in private mode");
     h.update(|r, cx| r.toggle_private(cx));
@@ -726,12 +731,12 @@ fn a_book_scrolled_in_private_mode_keeps_its_page_from_before(cx: &mut TestAppCo
     h.update(|r, cx| r.base.rescan(cx));
     let a = h.wait_for(|r| r.base.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, a, cx));
-    assert!(h.wait_for(|r| r.viewer.panes[0].book.is_some().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes[0].reading.book.is_some().then_some(())).is_some());
     let vertical = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
     let down_to = |h: &mut Harness, page: usize| {
         for _ in 0..800 {
-            if h.read(|r| r.viewer.panes[0].page) >= page {
+            if h.read(|r| r.viewer.panes[0].reading.page) >= page {
                 return;
             }
             h.update(|r, cx| r.scroll_strip(0, 20.0, cx));
@@ -763,16 +768,16 @@ fn a_slideshow_stopping_after_private_mode_records_nothing(cx: &mut TestAppConte
     h.update(|r, cx| {
         r.viewer.panes[0].jump(last);
         r.load_current(0, cx);
-        r.viewer.panes[0].state_mut().order = PlayOrder::InOrder;
+        r.viewer.panes[0].state_mut().list.order = PlayOrder::InOrder;
     });
     assert!(h.wait_frame(0));
     h.keys("ctrl-shift-n");
     h.update(|r, cx| {
-        r.viewer.panes[0].state_mut().auto_step_next = true;
+        r.viewer.panes[0].state_mut().reading.auto_step_next = true;
         r.advance(0, 1, cx);
     });
     h.settle();
-    assert!(h.read(|r| r.viewer.panes[0].paused && r.viewer.panes[0].pos == last));
+    assert!(h.read(|r| r.viewer.panes[0].play.paused && r.viewer.panes[0].pos == last));
     assert!(h.read(|r| r.session().panes[0].is_none()));
 }
 
@@ -790,7 +795,7 @@ fn a_column_that_moves_by_itself_stays_private(cx: &mut TestAppContext) {
     let a = h.wait_for(|r| r.base.lib.find(&path.canonicalize().ok()?)).unwrap();
     h.keys("ctrl-shift-n");
     h.update(|r, cx| r.play_in_pane(0, a, cx));
-    assert!(h.wait_for(|r| r.viewer.panes[0].book.is_some().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes[0].reading.book.is_some().then_some(())).is_some());
     let vertical = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
     h.update(|r, cx| r.go_to_page(0, 3, cx));
@@ -799,7 +804,7 @@ fn a_column_that_moves_by_itself_stays_private(cx: &mut TestAppContext) {
     comic(&path, (1..=4).map(|k| png(60, 60, k * 30)));
     h.update(|r, cx| r.base.rescan(cx));
     assert!(
-        h.wait_for(|r| (r.viewer.panes[0].book.as_ref().map(|b| b.len()) == Some(4)).then_some(())).is_some(),
+        h.wait_for(|r| (r.viewer.panes[0].reading.book.as_ref().map(|b| b.len()) == Some(4)).then_some(())).is_some(),
         "its new pages"
     );
     h.settle();
@@ -817,11 +822,11 @@ fn a_page_finished_after_private_mode_is_finished(cx: &mut TestAppContext) {
     h.update(|r, cx| r.base.rescan(cx));
     let a = h.wait_for(|r| r.base.lib.find(&dir.join("t.cbz").canonicalize().ok()?)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, a, cx));
-    assert!(h.wait_for(|r| r.viewer.panes[0].book.is_some().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes[0].reading.book.is_some().then_some(())).is_some());
     let vertical = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
     for _ in 0..200 {
-        if h.read(|r| r.viewer.panes[0].page) == 1 {
+        if h.read(|r| r.viewer.panes[0].reading.page) == 1 {
             break;
         }
         h.update(|r, cx| r.scroll_strip(0, 20.0, cx));
@@ -848,15 +853,15 @@ fn a_column_made_larger_stays_private(cx: &mut TestAppContext) {
     let a = h.wait_for(|r| r.base.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
     h.keys("ctrl-shift-n");
     h.update(|r, cx| r.play_in_pane(0, a, cx));
-    assert!(h.wait_for(|r| r.viewer.panes[0].book.is_some().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes[0].reading.book.is_some().then_some(())).is_some());
     let vertical = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
     h.update(|r, cx| r.go_to_page(0, 1, cx));
     h.settle();
     h.keys("ctrl-shift-n");
-    let before = h.read(|r| r.viewer.panes[0].column.scroll);
+    let before = h.read(|r| r.viewer.panes[0].reading.column.scroll);
     h.update(|r, cx| r.zoom_strip(0, 0.7, cx));
-    assert_ne!(h.read(|r| r.viewer.panes[0].column.scroll), before);
+    assert_ne!(h.read(|r| r.viewer.panes[0].reading.column.scroll), before);
     assert!(h.read(|r| r.session().panes[0].is_none()));
 }
 
@@ -871,7 +876,7 @@ fn home_in_a_book_opened_in_private_mode_notes_nothing(cx: &mut TestAppContext) 
     let i = h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).unwrap();
     h.keys("ctrl-shift-n");
     h.update(|r, cx| r.play_in_pane(0, i, cx));
-    assert!(h.wait_for(|r| r.viewer.panes[0].book.as_ref().map(|_| ())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes[0].reading.book.as_ref().map(|_| ())).is_some());
     h.keys("ctrl-shift-n home");
     assert!(h.read(|r| r.base.lib.kept.recent().all(|p| p != path)));
 }

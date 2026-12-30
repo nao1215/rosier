@@ -553,10 +553,7 @@ const SIDE_W: f32 = 116.0;
 /// How much more those for the sidebar and the board take.
 const PANELS_W: f32 = 64.0;
 
-/// The room at the end of the title bar, with the buttons for the `panels` or without.
-fn titlebar_side(panels: bool) -> f32 {
-    SIDE_W + if panels { PANELS_W } else { 0.0 }
-}
+type OnClick = Box<dyn Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App)>;
 
 /// rosier's title bar, with `title` (a file's name and place) or rosier's own
 /// name, the shortcuts (?), and minimize, maximize and close.
@@ -565,26 +562,8 @@ fn titlebar_side(panels: bool) -> f32 {
 /// Windows each part also tells the system what it is, so snapping and the
 /// system menu work. On macOS the system's traffic lights take the left end and
 /// rosier draws no buttons of its own.
+/// Without `on_help` it has no button for the shortcuts.
 pub fn titlebar(
-    window: &Window,
-    over_backdrop: bool,
-    title: Option<(String, Option<String>)>,
-    search: Option<AnyElement>,
-    panels: Option<gpui::Div>,
-    on_help: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
-) -> AnyElement {
-    titlebar_with(window, over_backdrop, title, search, panels, Some(Box::new(on_help)))
-}
-
-/// The title bar with rosier's name and the window's own buttons, for the lock
-/// screen.
-pub fn titlebar_alone(window: &Window) -> AnyElement {
-    titlebar_with(window, false, None, None, None, None)
-}
-
-type OnClick = Box<dyn Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App)>;
-
-fn titlebar_with(
     window: &Window,
     over_backdrop: bool,
     title: Option<(String, Option<String>)>,
@@ -595,7 +574,7 @@ fn titlebar_with(
     use gpui::WindowControlArea as Area;
     let maximized = window.is_maximized();
     let mac = cfg!(target_os = "macos");
-    let side_w = titlebar_side(panels.is_some());
+    let side_w = SIDE_W + if panels.is_some() { PANELS_W } else { 0.0 };
     let control = |id: &'static str, ic: Icon, area: Option<Area>| {
         round_button(id, 26.0)
             .when_some(area, |d, a| d.window_control_area(a))

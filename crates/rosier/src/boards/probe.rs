@@ -31,10 +31,6 @@ impl Boards {
         &self.desk.name
     }
 
-    pub(crate) fn before(&self) -> Option<&Before> {
-        self.before.as_ref()
-    }
-
     pub(crate) fn at(&self) -> Option<At> {
         self.gallery.at
     }
