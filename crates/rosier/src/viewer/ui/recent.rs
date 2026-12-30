@@ -285,12 +285,12 @@ impl Rosier {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let (rx, ry, rw, rh) = rect;
-        if rw < MIN_W || rh < MIN_H || !self.ready_recent(ix, rw, cx) {
-            self.close_recent(cx);
+        if rw < MIN_W || rh < MIN_H || !self.offers().ready(ix, rw, cx) {
+            self.offers().close(cx);
             return None;
         }
         let scale = window.scale_factor();
-        if self.tick_recent(scale, cx) {
+        if self.offers().tick(scale, cx) {
             window.request_animation_frame();
         }
         let mut row = self.viewer.recent.row.take()?;
@@ -315,7 +315,7 @@ impl Rosier {
             }))
             .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
                 this.viewer.pointer_moved(&mut this.base, Some(ix), cx);
-                this.point_recent(Some(f32::from(ev.position.x) - origin), true, scale, cx);
+                this.offers().point(Some(f32::from(ev.position.x) - origin), true, scale, cx);
             }))
             .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener(move |this, on: &bool, window, cx| {
@@ -324,7 +324,7 @@ impl Rosier {
                 if *on {
                     this.viewer.controls.pane = Some(ix);
                 }
-                this.point_recent(x, false, scale, cx);
+                this.offers().point(x, false, scale, cx);
             }))
             .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| {
                 // The wheel, or two fingers either way: down or to the left
@@ -339,7 +339,7 @@ impl Rosier {
                         if x.abs() > y.abs() { -x } else { -y }
                     }
                 };
-                this.scroll_recent(by, scale, cx);
+                this.offers().scroll(by, scale, cx);
             }))
             .children(items);
         Some(

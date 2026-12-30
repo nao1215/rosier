@@ -2,6 +2,7 @@
 //! place in a video and the page of a book are saved in the order given.
 
 use crate::app::Base;
+use crate::both::Marker;
 use crate::browser::Browser;
 use crate::prefs::Settings;
 use std::path::PathBuf;
@@ -57,110 +58,6 @@ impl Rosier {
             self.viewer.panes.note_video_places(&mut self.base);
         }
         self.browser.save_watch(&mut self.base);
-    }
-
-    pub(crate) fn toggle_favorite(&mut self, i: EntryIx, cx: &mut Context<Self>) {
-        self.set_favorites(&[i], !self.base.lib.is_favorite(i), cx);
-    }
-
-    /// Makes all of `files` favorites, or takes them out.
-    pub(crate) fn set_favorites(&mut self, files: &[EntryIx], on: bool, cx: &mut Context<Self>) {
-        let (mut changed, mut joining) = (false, Vec::new());
-        for &i in files {
-            let Some(marked) = self.base.lib.set_favorite(i, on) else { continue };
-            // Not a file only looked at, nor a hidden one, which the favorites leave out.
-            if on && marked.lasts() && !self.base.lib.is_hidden(i) {
-                joining.push(i);
-            }
-            changed = true;
-            // Saved in the order they were added, which is the list's own.
-            self.base.keep([marked]);
-            for raw in self.browser.raws_with(&self.base.lib, &self.base.settings, i) {
-                let marked = self.base.lib.set_favorite(raw, on);
-                self.base.keep(marked);
-            }
-        }
-        if !changed {
-            return;
-        }
-        if self.browser.listing().scope == Scope::Favorites {
-            self.browser.recompute_keeping_place(&mut self.base);
-            self.browser.count_again();
-        }
-        self.panes_take_favorites(&joining, cx);
-        if self.base.screen == Screen::Split && self.viewer.panes.iter().all(|p| p.current().is_none()) {
-            self.go_browse(None, cx);
-        }
-        cx.notify();
-    }
-
-    /// Hides tile `i` from the library, or shows it again. The tile stays
-    /// where it is until the grid changes list.
-    pub(crate) fn toggle_hidden(&mut self, i: EntryIx, cx: &mut Context<Self>) {
-        let Some(marked) = self.base.lib.toggle_hidden(i) else { return };
-        // A pane it was asked for in while hidden has it as any other now.
-        let path = self.base.lib.path(i).filter(|_| marked.lasts());
-        for p in self.viewer.panes.all_mut().filter(|p| path.is_some() && p.asked.as_deref() == path) {
-            p.list_mut().no_longer_asked();
-        }
-        self.base.keep([marked]);
-        let on = self.base.lib.is_hidden(i);
-        for raw in self.browser.raws_with(&self.base.lib, &self.base.settings, i) {
-            if self.base.lib.is_hidden(raw) != on {
-                let marked = self.base.lib.toggle_hidden(raw);
-                self.base.keep(marked);
-            }
-        }
-        cx.notify();
-    }
-
-    /// Hides all that the tile of entry `i` stands for, or shows it again.
-    pub(crate) fn toggle_tile_hidden(&mut self, i: EntryIx, cx: &mut Context<Self>) {
-        self.set_tiles_hidden(&[i], !self.base.lib.is_hidden(i), cx);
-    }
-
-    /// Hides all that `tiles` stand for, or shows it again.
-    pub(crate) fn set_tiles_hidden(&mut self, tiles: &[EntryIx], hide: bool, cx: &mut Context<Self>) {
-        for k in self.browser.tiles.files_of(tiles) {
-            if self.base.lib.is_hidden(k) != hide {
-                self.toggle_hidden(k, cx);
-            }
-        }
-    }
-
-    /// Takes entry `i` off Continue watching (its button on the tile). The list
-    /// shows without it at once.
-    pub(crate) fn drop_from_continue(&mut self, i: EntryIx, cx: &mut Context<Self>) {
-        let Some((id, mut w)) = self.base.lib.forget_place(i) else { return };
-        w.finished = self.base.saver.take_place(id).is_some_and(|w| w.finished);
-        if let Some(at) = self.viewer.panes.leaves_continue(&self.base.lib, i) {
-            self.base.saver.dropped_at(id, at);
-        }
-        let marked = self.base.lib.place_to_save(id, w);
-        self.base.keep([marked]);
-        if self.browser.listing().scope == Scope::Continue {
-            self.browser.reshow(&mut self.base);
-        }
-        cx.notify();
-    }
-
-    /// Takes the mark of a finished video or book off file `i`. The panes
-    /// that show it do not put it back until another part of it is seen
-    /// there, or it is opened again.
-    pub(crate) fn unfinish(&mut self, i: EntryIx, cx: &mut Context<Self>) {
-        let Some((unfinished, w)) = self.base.lib.unfinish(i) else { return };
-        let id = self.base.lib.entries()[i].id;
-        // Only a place not saved yet. Another rosier may have saved a later one.
-        if self.base.saver.take_place(id).is_some() {
-            let marked = self.base.lib.place_to_save(id, w);
-            self.base.keep([marked]);
-        }
-        self.base.keep([unfinished]);
-        self.viewer.panes.end_of_file_was_seen(i);
-        if self.browser.listing().scope == Scope::Unfinished {
-            self.browser.reshow(&mut self.base);
-        }
-        cx.notify();
     }
 }
 
@@ -375,4 +272,110 @@ pub(crate) fn start_marks(db_path: PathBuf, cx: &mut Context<crate::app::Rosier>
     // view, so it runs even when the view is gone.
     super::wait_at_quit(tx.clone(), done_rx, cx);
     tx
+}
+
+impl Marker<'_> {
+    pub(crate) fn toggle_favorite(&mut self, i: EntryIx, cx: &mut Context<Rosier>) {
+        self.set_favorites(&[i], !self.base.lib.is_favorite(i), cx);
+    }
+
+    /// Makes all of `files` favorites, or takes them out.
+    pub(crate) fn set_favorites(&mut self, files: &[EntryIx], on: bool, cx: &mut Context<Rosier>) {
+        let (mut changed, mut joining) = (false, Vec::new());
+        for &i in files {
+            let Some(marked) = self.base.lib.set_favorite(i, on) else { continue };
+            // Not a file only looked at, nor a hidden one, which the favorites leave out.
+            if on && marked.lasts() && !self.base.lib.is_hidden(i) {
+                joining.push(i);
+            }
+            changed = true;
+            // Saved in the order they were added, which is the list's own.
+            self.base.keep([marked]);
+            for raw in self.browser.raws_with(&self.base.lib, &self.base.settings, i) {
+                let marked = self.base.lib.set_favorite(raw, on);
+                self.base.keep(marked);
+            }
+        }
+        if !changed {
+            return;
+        }
+        if self.browser.listing().scope == Scope::Favorites {
+            self.browser.recompute_keeping_place(self.base);
+            self.browser.count_again();
+        }
+        self.panes_take_favorites(&joining, cx);
+        if self.base.screen == Screen::Split && self.viewer.panes.iter().all(|p| p.current().is_none()) {
+            self.screens().browse(None, cx);
+        }
+        cx.notify();
+    }
+
+    /// Hides tile `i` from the library, or shows it again. The tile stays
+    /// where it is until the grid changes list.
+    pub(crate) fn toggle_hidden(&mut self, i: EntryIx, cx: &mut Context<Rosier>) {
+        let Some(marked) = self.base.lib.toggle_hidden(i) else { return };
+        // A pane it was asked for in while hidden has it as any other now.
+        let path = self.base.lib.path(i).filter(|_| marked.lasts());
+        for p in self.viewer.panes.all_mut().filter(|p| path.is_some() && p.asked.as_deref() == path) {
+            p.list_mut().no_longer_asked();
+        }
+        self.base.keep([marked]);
+        let on = self.base.lib.is_hidden(i);
+        for raw in self.browser.raws_with(&self.base.lib, &self.base.settings, i) {
+            if self.base.lib.is_hidden(raw) != on {
+                let marked = self.base.lib.toggle_hidden(raw);
+                self.base.keep(marked);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Hides all that the tile of entry `i` stands for, or shows it again.
+    pub(crate) fn toggle_tile_hidden(&mut self, i: EntryIx, cx: &mut Context<Rosier>) {
+        self.set_tiles_hidden(&[i], !self.base.lib.is_hidden(i), cx);
+    }
+
+    /// Hides all that `tiles` stand for, or shows it again.
+    pub(crate) fn set_tiles_hidden(&mut self, tiles: &[EntryIx], hide: bool, cx: &mut Context<Rosier>) {
+        for k in self.browser.tiles.files_of(tiles) {
+            if self.base.lib.is_hidden(k) != hide {
+                self.toggle_hidden(k, cx);
+            }
+        }
+    }
+
+    /// Takes entry `i` off Continue watching (its button on the tile). The list
+    /// shows without it at once.
+    pub(crate) fn drop_from_continue(&mut self, i: EntryIx, cx: &mut Context<Rosier>) {
+        let Some((id, mut w)) = self.base.lib.forget_place(i) else { return };
+        w.finished = self.base.saver.take_place(id).is_some_and(|w| w.finished);
+        if let Some(at) = self.viewer.panes.leaves_continue(&self.base.lib, i) {
+            self.base.saver.dropped_at(id, at);
+        }
+        let marked = self.base.lib.place_to_save(id, w);
+        self.base.keep([marked]);
+        if self.browser.listing().scope == Scope::Continue {
+            self.browser.reshow(self.base);
+        }
+        cx.notify();
+    }
+
+    /// Takes the mark of a finished video or book off file `i`. The panes
+    /// that show it do not put it back until another part of it is seen
+    /// there, or it is opened again.
+    pub(crate) fn unfinish(&mut self, i: EntryIx, cx: &mut Context<Rosier>) {
+        let Some((unfinished, w)) = self.base.lib.unfinish(i) else { return };
+        let id = self.base.lib.entries()[i].id;
+        // Only a place not saved yet. Another rosier may have saved a later one.
+        if self.base.saver.take_place(id).is_some() {
+            let marked = self.base.lib.place_to_save(id, w);
+            self.base.keep([marked]);
+        }
+        self.base.keep([unfinished]);
+        self.viewer.panes.end_of_file_was_seen(i);
+        if self.browser.listing().scope == Scope::Unfinished {
+            self.browser.reshow(self.base);
+        }
+        cx.notify();
+    }
 }

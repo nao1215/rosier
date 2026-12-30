@@ -10,6 +10,7 @@ use gpui::Context;
 use super::order_of;
 use super::work::run_for;
 use crate::app::{Base, Rosier, Screen};
+use crate::both::Queues;
 use crate::browser::Browser;
 use crate::entries::{Entries, EntryIx};
 use crate::library::{Before, Fresh, Library, ListOf, Scope};
@@ -28,7 +29,7 @@ pub(crate) enum Seat {
     Aside(usize),
 }
 
-/// Which panes go through the library's lists they were opened from (see `Rosier::following`).
+/// Which panes go through the library's lists they were opened from (see `Queues::following`).
 #[derive(Default)]
 pub(crate) struct Following {
     seats: Vec<Seat>,
@@ -153,132 +154,10 @@ fn as_before(lib: &Library, list: &[EntryIx], queue: &[EntryIx]) -> (Vec<EntryIx
 }
 
 impl Rosier {
-    /// Has the library and the panes stay in the folders `renamed` under their new names.
-    pub(crate) fn follow_folders(&mut self, renamed: &[(PathBuf, PathBuf)]) {
-        if renamed.is_empty() {
-            return;
-        }
-        let rename = |scope: &mut Scope| {
-            if let Scope::Folder(dir) = scope
-                && let Some(now) = folder_now(dir, renamed)
-            {
-                *dir = now;
-            }
-        };
-        self.browser.rename_scope(rename);
-        self.base.saver.public_scope_mut().into_iter().for_each(rename);
-        for p in self.viewer.panes.all_mut() {
-            p.list_mut().folder_renamed(|dir| folder_now(dir, renamed));
-            p.list_mut().opened_from_mut().map(|list| &mut list.scope).into_iter().for_each(rename);
-        }
-        if let Some(hidden) = &mut self.viewer.just_hidden {
-            hidden.folders_renamed(|dir| folder_now(dir, renamed));
-        }
-    }
-
-    /// The panes that go through the library's lists they were opened from. The library may
-    /// show another by now.
-    pub(crate) fn following(&self) -> Following {
-        let mut lists = Lists::default();
-        let mut in_order = Vec::new();
-        let mut follows = |p: &Pane| {
-            let Some(list) = p.list() else { return false };
-            let files = lists.of(&self.base, &self.browser, list);
-            if *files == *p.queue.own_order() {
-                in_order.push(p.place);
-                return true;
-            }
-            // A file may be in the list only since its prompt or shape is known, or be out of it.
-            let (files, order) = as_before(&self.base.lib, &files, p.queue.own_order());
-            if files == order {
-                in_order.push(p.place);
-            }
-            files.len() == order.len() && files.iter().collect::<HashSet<_>>() == order.iter().collect()
-        };
-        let seats = self.viewer.panes.seats().filter(|(_, p)| follows(p)).map(|(seat, _)| seat).collect();
-        Following { seats, in_order }
-    }
-
-    /// Has the panes that went through their lists take in the files new to them. What each
-    /// shows stays.
-    pub(crate) fn take_in_new(&mut self, following: Following, cx: &mut Context<Self>) {
-        // A camera's JPEG that came after its RAW file stands for it now.
-        let swaps = |lib: &Library, p: &Pane, list: &[EntryIx]| -> HashMap<EntryIx, EntryIx> {
-            let jpegs: Vec<_> = p.items.iter().filter_map(|&k| Some((k, lib.jpeg_beside(k)?))).collect();
-            if jpegs.is_empty() {
-                return HashMap::new();
-            }
-            let listed: HashSet<EntryIx> = list.iter().copied().collect();
-            jpegs.into_iter().filter(|(k, jpeg)| !listed.contains(k) && listed.contains(jpeg)).collect()
-        };
-        let mut lists = Lists::default();
-        for &seat in &following.seats {
-            let Some((_, p)) = self.viewer.panes.seats().find(|(at, _)| *at == seat) else { continue };
-            let Some(list) = p.list() else { continue };
-            let to = swaps(&self.base.lib, p, &lists.of(&self.base, &self.browser, list));
-            let swapped = p.current().is_some_and(|i| to.contains_key(&i));
-            let pair = p.pages(&self.base.lib).pair_shown();
-            for (_, p) in self.viewer.panes.seats_mut().filter(|(at, _)| *at == seat) {
-                p.list_mut().queue_mut().swap(|k| to.get(&k).copied());
-            }
-            match seat {
-                Seat::Shown(ix) if swapped => self.viewer.opener_of(&mut self.base, ix).reload(cx),
-                Seat::Shown(ix) => _ = self.viewer.opener_of(&mut self.base, ix).pair_again(pair, cx),
-                Seat::Aside(_) => {}
-            }
-        }
-        let (base, browser) = (&self.base, &self.browser);
-        let grown = self.viewer.relist(&base.lib, |seat, p| {
-            let Some(list) = p.list().filter(|_| following.seats.contains(&seat)) else { return false };
-            let (list, files) = (lists.of(base, browser, list), p.items.len());
-            let in_order = following.in_order.contains(&p.place);
-            p.list_mut().queue_mut().take_in(&list);
-            let moved = in_order && p.list_mut().queue_mut().order_as(&list);
-            moved || p.items.len() != files
-        });
-        for (ix, pair) in grown {
-            if self.viewer.opener_of(&mut self.base, ix).pair_again(pair, cx) {
-                continue;
-            }
-            if !self.viewer.panes[ix].pages(&self.base.lib).starts_a_view() {
-                self.viewer.opener_of(&mut self.base, ix).reload(cx);
-                continue;
-            }
-            if self.viewer.panes.in_column(&self.base.lib, ix) {
-                self.viewer.strip_of(&mut self.base, ix).fill(cx);
-            } else if self.viewer.panes[ix].screen.shown.is_some() {
-                self.viewer.stepper_of(&mut self.base, ix).prefetch(cx);
-            }
-        }
-    }
-
-    /// Has the panes that go through what the library lists now do so in the order it has, as
-    /// stars or favorites given meanwhile changed that.
-    pub(crate) fn go_on_as_listed(&mut self, cx: &mut Context<Self>) {
-        let shown = self.browser.listing().clone();
-        self.order_panes(|list| *list == shown, cx);
-    }
-
-    /// Has the panes that go through the lists `of` picks take the order these have now.
-    pub(crate) fn order_panes(&mut self, of: impl Fn(&ListOf) -> bool, cx: &mut Context<Self>) {
-        let mut lists = Lists::default();
-        let (base, browser) = (&self.base, &self.browser);
-        let moved = self.viewer.relist(&base.lib, |_, p| {
-            let Some(list) = p.list().filter(|list| of(list)) else { return false };
-            let list = lists.of(base, browser, list);
-            p.list_mut().queue_mut().order_as(&list)
-        });
-        for (ix, pair) in moved {
-            if !self.viewer.opener_of(&mut self.base, ix).pair_again(pair, cx) {
-                self.viewer.stepper_of(&mut self.base, ix).prefetch(cx);
-            }
-        }
-    }
-
     /// Gives the library a new list. The selection and the panes keep
     /// pointing at the same files.
     pub(crate) fn replace_library(&mut self, fresh: Fresh, cx: &mut Context<Self>) {
-        self.browser.hover_tile(&mut self.base, None, (0, 0), cx);
+        self.browser.tile_player(&mut self.base).hover(None, (0, 0), cx);
         // The pages under the pointer stop, and its next move starts them again.
         self.viewer.recent.row.iter_mut().for_each(|row| row.flips = None);
         // The file each pane is on, as it was, to tell one written over.
@@ -293,7 +172,7 @@ impl Rosier {
         // where it was instead of back at the top.
         let old_top = self.browser.grid.anchor_at(1.0, 0.0).map(|(i, frac, _)| (i, frac));
         let old_scroll = self.browser.grid.scroll_top();
-        let following = self.following();
+        let following = self.queues().following();
         let pairs: Vec<_> = (0..self.viewer.panes.len())
             .map(|ix| self.viewer.panes[ix].pages(&self.base.lib).pair_versions())
             .collect();
@@ -318,11 +197,11 @@ impl Rosier {
             self.viewer.follower_of(&mut self.base, ix).follow(&old, was, cx);
         }
         self.browser.leave_gone_folder(&mut self.base);
-        self.leave_gone_tag(cx);
+        self.marker().leave_gone_tag(cx);
         // The folder the keys are on may have gone, or been hidden.
         self.settle_side_cursor();
         self.browser.recompute_shown(&mut self.base);
-        self.take_in_new(following, cx);
+        self.queues().take_in_new(following, cx);
         self.base.lib.learned.listed_learned();
         // Every file the viewer showed went and nothing took its place (its
         // folder is empty now): the library, not a pane loading forever.
@@ -331,7 +210,7 @@ impl Rosier {
             && !found
             && self.viewer.panes.iter().all(|p| p.current().is_none())
         {
-            self.go_browse(None, cx);
+            self.screens().browse(None, cx);
         }
         // Once the library is read: before it, the list is the one picture
         // rosier was started on.
@@ -570,6 +449,130 @@ impl Follower<'_> {
         // Those that could not be read are tried again too.
         if self.viewer.panes.in_column(&self.base.lib, self.ix) {
             self.viewer.strip_of(self.base, self.ix).fill(cx);
+        }
+    }
+}
+
+impl Queues<'_> {
+    /// Has the library and the panes stay in the folders `renamed` under their new names.
+    pub(crate) fn follow_folders(&mut self, renamed: &[(PathBuf, PathBuf)]) {
+        if renamed.is_empty() {
+            return;
+        }
+        let rename = |scope: &mut Scope| {
+            if let Scope::Folder(dir) = scope
+                && let Some(now) = folder_now(dir, renamed)
+            {
+                *dir = now;
+            }
+        };
+        self.browser.rename_scope(rename);
+        self.base.saver.public_scope_mut().into_iter().for_each(rename);
+        for p in self.viewer.panes.all_mut() {
+            p.list_mut().folder_renamed(|dir| folder_now(dir, renamed));
+            p.list_mut().opened_from_mut().map(|list| &mut list.scope).into_iter().for_each(rename);
+        }
+        if let Some(hidden) = &mut self.viewer.just_hidden {
+            hidden.folders_renamed(|dir| folder_now(dir, renamed));
+        }
+    }
+
+    /// The panes that go through the library's lists they were opened from. The library may
+    /// show another by now.
+    pub(crate) fn following(&self) -> Following {
+        let mut lists = Lists::default();
+        let mut in_order = Vec::new();
+        let mut follows = |p: &Pane| {
+            let Some(list) = p.list() else { return false };
+            let files = lists.of(self.base, self.browser, list);
+            if *files == *p.queue.own_order() {
+                in_order.push(p.place);
+                return true;
+            }
+            // A file may be in the list only since its prompt or shape is known, or be out of it.
+            let (files, order) = as_before(&self.base.lib, &files, p.queue.own_order());
+            if files == order {
+                in_order.push(p.place);
+            }
+            files.len() == order.len() && files.iter().collect::<HashSet<_>>() == order.iter().collect()
+        };
+        let seats = self.viewer.panes.seats().filter(|(_, p)| follows(p)).map(|(seat, _)| seat).collect();
+        Following { seats, in_order }
+    }
+
+    /// Has the panes that went through their lists take in the files new to them. What each
+    /// shows stays.
+    pub(crate) fn take_in_new(&mut self, following: Following, cx: &mut Context<Rosier>) {
+        // A camera's JPEG that came after its RAW file stands for it now.
+        let swaps = |lib: &Library, p: &Pane, list: &[EntryIx]| -> HashMap<EntryIx, EntryIx> {
+            let jpegs: Vec<_> = p.items.iter().filter_map(|&k| Some((k, lib.jpeg_beside(k)?))).collect();
+            if jpegs.is_empty() {
+                return HashMap::new();
+            }
+            let listed: HashSet<EntryIx> = list.iter().copied().collect();
+            jpegs.into_iter().filter(|(k, jpeg)| !listed.contains(k) && listed.contains(jpeg)).collect()
+        };
+        let mut lists = Lists::default();
+        for &seat in &following.seats {
+            let Some((_, p)) = self.viewer.panes.seats().find(|(at, _)| *at == seat) else { continue };
+            let Some(list) = p.list() else { continue };
+            let to = swaps(&self.base.lib, p, &lists.of(self.base, self.browser, list));
+            let swapped = p.current().is_some_and(|i| to.contains_key(&i));
+            let pair = p.pages(&self.base.lib).pair_shown();
+            for (_, p) in self.viewer.panes.seats_mut().filter(|(at, _)| *at == seat) {
+                p.list_mut().queue_mut().swap(|k| to.get(&k).copied());
+            }
+            match seat {
+                Seat::Shown(ix) if swapped => self.viewer.opener_of(self.base, ix).reload(cx),
+                Seat::Shown(ix) => _ = self.viewer.opener_of(self.base, ix).pair_again(pair, cx),
+                Seat::Aside(_) => {}
+            }
+        }
+        let (base, browser) = (&*self.base, &*self.browser);
+        let grown = self.viewer.relist(&base.lib, |seat, p| {
+            let Some(list) = p.list().filter(|_| following.seats.contains(&seat)) else { return false };
+            let (list, files) = (lists.of(base, browser, list), p.items.len());
+            let in_order = following.in_order.contains(&p.place);
+            p.list_mut().queue_mut().take_in(&list);
+            let moved = in_order && p.list_mut().queue_mut().order_as(&list);
+            moved || p.items.len() != files
+        });
+        for (ix, pair) in grown {
+            if self.viewer.opener_of(self.base, ix).pair_again(pair, cx) {
+                continue;
+            }
+            if !self.viewer.panes[ix].pages(&self.base.lib).starts_a_view() {
+                self.viewer.opener_of(self.base, ix).reload(cx);
+                continue;
+            }
+            if self.viewer.panes.in_column(&self.base.lib, ix) {
+                self.viewer.strip_of(self.base, ix).fill(cx);
+            } else if self.viewer.panes[ix].screen.shown.is_some() {
+                self.viewer.stepper_of(self.base, ix).prefetch(cx);
+            }
+        }
+    }
+
+    /// Has the panes that go through what the library lists now do so in the order it has, as
+    /// stars or favorites given meanwhile changed that.
+    pub(crate) fn go_on_as_listed(&mut self, cx: &mut Context<Rosier>) {
+        let shown = self.browser.listing().clone();
+        self.order(|list| *list == shown, cx);
+    }
+
+    /// Has the panes that go through the lists `of` picks take the order these have now.
+    pub(crate) fn order(&mut self, of: impl Fn(&ListOf) -> bool, cx: &mut Context<Rosier>) {
+        let mut lists = Lists::default();
+        let (base, browser) = (&*self.base, &*self.browser);
+        let moved = self.viewer.relist(&base.lib, |_, p| {
+            let Some(list) = p.list().filter(|list| of(list)) else { return false };
+            let list = lists.of(base, browser, list);
+            p.list_mut().queue_mut().order_as(&list)
+        });
+        for (ix, pair) in moved {
+            if !self.viewer.opener_of(self.base, ix).pair_again(pair, cx) {
+                self.viewer.stepper_of(self.base, ix).prefetch(cx);
+            }
         }
     }
 }

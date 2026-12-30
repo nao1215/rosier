@@ -157,14 +157,14 @@ fn ctrl_r_turns_a_picture_and_keeps_the_turn(cx: &mut TestAppContext) {
     assert!(kept_is(&mut h, None), "back as the file has it");
     // Pressed twice before the first turn shows: both count, upside down.
     h.update(|r, cx| {
-        r.turn_picture(0, 1, cx);
-        r.turn_picture(0, 1, cx);
+        r.marker().turn(0, 1, cx);
+        r.marker().turn(0, 1, cx);
     });
     assert!(kept_is(&mut h, Some(2)), "the second press is not lost");
     assert!(full(&mut h, (80, 40)));
     h.update(|r, cx| {
-        r.turn_picture(0, 3, cx);
-        r.turn_picture(0, 3, cx);
+        r.marker().turn(0, 3, cx);
+        r.marker().turn(0, 3, cx);
     });
     assert!(kept_is(&mut h, None));
     assert_eq!(std::fs::read(&path).unwrap(), bytes, "the file is never written");
@@ -732,9 +732,9 @@ fn marks_of_a_removed_folder_do_not_go_to_a_new_picture(cx: &mut TestAppContext)
             (0..n + 4).filter(|&i| !r.base.lib.entries()[nr(i)].path.starts_with(&src)).collect::<Vec<_>>()
         };
         for i in theirs(r) {
-            r.toggle_favorite(nr(i), cx);
+            r.marker().toggle_favorite(nr(i), cx);
             r.browser.set_rating(&mut r.base, nr(i), 4, cx);
-            r.toggle_hidden(nr(i), cx);
+            r.marker().toggle_hidden(nr(i), cx);
         }
     });
     h.settle();
@@ -1224,7 +1224,7 @@ fn a_menu_no_longer_drawn_gives_the_keys_back(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.viewer.controls.open_menu(0, PaneMenu::More);
         r.viewer.controls.open_menu(0, PaneMenu::Fit);
-        r.go_browse(None, cx);
+        r.screens().browse(None, cx);
     });
     h.settle();
     assert!(!h.read(|r| r.menu_open()));
@@ -1705,7 +1705,7 @@ fn the_pictures_kept_ready_go_in_the_library(cx: &mut TestAppContext) {
     let ready = |r: &Rosier| (!r.viewer.panes[0].ahead.ready.is_empty()).then_some(());
     assert!(h.wait_frame(0) && h.wait_for(ready).is_some());
     h.update(|r, cx| {
-        r.go_browse(None, cx);
+        r.screens().browse(None, cx);
         r.tick(cx);
     });
     assert!(h.read(ready).is_some(), "back in a moment");
@@ -1760,7 +1760,7 @@ fn a_picture_is_mirrored_and_gray(cx: &mut TestAppContext) {
     h.update(|r, _| r.viewer.controls.open_menu(0, crate::app::PaneMenu::Fit));
     h.settle();
     h.update(|r, cx| {
-        r.turn_picture(0, rosier_media::turn::MIRROR, cx);
+        r.marker().turn(0, rosier_media::turn::MIRROR, cx);
         r.viewer.toggle_gray(&r.base.lib, 0, cx);
     });
     assert_eq!(h.wait_for(|r| ends(r).filter(|e| *e == was)), Some(was));
@@ -1796,7 +1796,7 @@ fn a_picture_is_mirrored_and_gray(cx: &mut TestAppContext) {
     h.settle();
     assert_eq!(h.read(|r| r.viewer.panes.iter().map(|p| p.screen.gray.is_some()).collect::<Vec<_>>()), [true, false]);
     // Turned, it stays gray.
-    h.update(|r, cx| r.turn_picture(0, 1, cx));
+    h.update(|r, cx| r.marker().turn(0, 1, cx));
     assert!(h.read(|r| r.viewer.panes[0].screen.draws_gray()));
     let mut h = h.restart(cx);
     open(&mut h);
@@ -1940,7 +1940,7 @@ fn a_picture_read_ahead_does_not_undo_its_turn(cx: &mut TestAppContext) {
         r.viewer.press_picture(&r.base.lib, i, cx);
     });
     h.settle();
-    h.update(|r, cx| r.turn_picture(0, 1, cx));
+    h.update(|r, cx| r.marker().turn(0, 1, cx));
     h.settle();
     let now = h.wait_for(shape).unwrap();
     assert_eq!(now.width > now.height, was.width < was.height);

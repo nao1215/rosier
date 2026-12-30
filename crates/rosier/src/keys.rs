@@ -3,6 +3,7 @@
 use gpui::{Context, KeyDownEvent, Modifiers, Window};
 
 use crate::app::{Over, Rosier, Screen};
+use crate::both::Marker;
 use crate::command::{self, Command, Press};
 use crate::i18n;
 use crate::viewer::loupe::HeldBy;
@@ -231,35 +232,6 @@ impl Rosier {
         false
     }
 
-    /// Gives the file the keys are for `stars`. 0 takes them away.
-    fn rate_by_key(&mut self, stars: u8, cx: &mut Context<Self>) {
-        if self.base.screen != Screen::Split && self.browser.tiles.picked_any() {
-            let tiles = self.browser.tiles.tiles_to_mark(&self.base.lib);
-            return self.browser.set_ratings(&mut self.base, &tiles, stars, cx);
-        }
-        let target = match self.base.screen {
-            Screen::Split => {
-                self.viewer.panes.pages(&self.base.lib, self.viewer.panes.focused()).and_then(|p| p.mark_target())
-            }
-            _ => self.browser.tiles.selected(),
-        };
-        if let Some(i) = target {
-            let had = self.base.lib.rating(i);
-            self.browser.set_rating(&mut self.base, i, stars, cx);
-            // Ctrl+0 is also "actual size" elsewhere: say what it did.
-            if stars == 0 && had > 0 {
-                let text = match self.base.lib.path(i).and_then(|p| self.base.names().file_name_of(p)) {
-                    Some(name) => i18n::tf("note.unrated", &[("name", name)]),
-                    None => i18n::t("note.unrated-unnamed").to_string(),
-                };
-                match self.base.screen {
-                    Screen::Split => self.viewer.note_key(self.viewer.panes.focused(), text, cx),
-                    _ => self.base.flash_note(text, cx),
-                }
-            }
-        }
-    }
-
     /// The keys of the library's list. Whether `press` is one.
     fn key_on_list(&mut self, press: Press, window: &mut Window, cx: &mut Context<Self>) -> bool {
         // Only a pane that asked for a file has something to take back.
@@ -293,7 +265,7 @@ impl Rosier {
             Command::Settings => self.open_settings(cx),
             Command::Search => self.browser.focus_search(window, cx),
             Command::Close => _ = self.close_menus(),
-            Command::Stars(stars) => self.rate_by_key(stars, cx),
+            Command::Stars(stars) => self.marker().rate(stars, cx),
             // What was copied elsewhere goes on the board that is seen, whichever has the keys.
             Command::PasteOnBoard => {
                 self.boards.paste(&mut self.base, None, cx);
@@ -305,7 +277,7 @@ impl Rosier {
                 self.browser.sidebar.toggle_by_key();
                 cx.notify();
             }
-            Command::Unhide => self.unhide_last(cx),
+            Command::Unhide => self.marker().unhide_last(cx),
             Command::Split(n) => {
                 // Pressing 2 again flips stacked / side by side.
                 if n == 2 && self.viewer.panes.len() == 2 && viewing {
@@ -318,7 +290,7 @@ impl Rosier {
             Command::AddToBoard if self.browser.tiles.picked_any() => {
                 self.drop_tiles(&self.browser.tiles.picked_tiles(&self.base.lib), None, cx);
                 if !self.boards.stand.is_open() {
-                    self.bring_board(cx);
+                    self.board_place().bring(cx);
                 }
             }
             Command::AddToBoard => {
@@ -340,7 +312,7 @@ impl Rosier {
                     self.open(i, cx);
                 }
             }
-            Command::FavoritePicked => self.toggle_favorites_picked(cx),
+            Command::FavoritePicked => self.marker().toggle_favorites_picked(cx),
             Command::PickNone => self.browser.tiles.pick_no_tiles(),
             Command::Info => self.viewer.details.toggle_info(&self.viewer.panes, &self.base.lib, cx),
             Command::Clipping => self.viewer.details.toggle_clipping(&mut self.viewer.panes, cx),
@@ -349,20 +321,20 @@ impl Rosier {
             // Up until X is let go.
             Command::Magnifier => self.loupe_at(window.mouse_position(), HeldBy::Key, cx),
             Command::Sphere => self.viewer.sight_of(&mut self.base, f).cycle_sphere(cx),
-            Command::Library => self.go_browse(None, cx),
+            Command::Library => self.screens().browse(None, cx),
             Command::LeaveScenes => self.leave_scenes(f, cx),
             Command::NextPane => self.viewer.set_focus(&mut self.base, (f + 1) % self.viewer.panes.len()),
             // A book read right to left turns its pages the other way.
             Command::Step { right } => self.viewer.stepper_of(&mut self.base, f).sideways(right, cx),
-            Command::Mirror => self.turn_picture(f, rosier_media::turn::MIRROR, cx),
+            Command::Mirror => self.marker().turn(f, rosier_media::turn::MIRROR, cx),
             // A quarter clockwise, or three.
-            Command::Turn { back } => self.turn_picture(f, if back { 3 } else { 1 }, cx),
+            Command::Turn { back } => self.marker().turn(f, if back { 3 } else { 1 }, cx),
             // Over a picture it starts the slideshow, then pauses and resumes it.
             Command::PlayPause => self.viewer.panes.focused_pane_mut().play_pause(),
             Command::ActualSize => self.viewer.sight_of(&mut self.base, f).toggle_actual_size(cx),
             Command::Slideshow => self.viewer.panes.focused_pane_mut().play_mut().toggle_slideshow(),
             Command::Order => self.viewer.stepper_of(&mut self.base, f).cycle_play_order(cx),
-            Command::Hide => self.hide_shown(f, cx),
+            Command::Hide => self.marker().hide_shown(f, cx),
             Command::LockView => {
                 self.viewer.panes[f].view_mut().toggle_lock();
                 cx.notify();
@@ -379,7 +351,7 @@ impl Rosier {
             }
             Command::Favorite => {
                 if let Some(i) = self.viewer.panes.pages(&self.base.lib, f).and_then(|p| p.mark_target()) {
-                    self.toggle_favorite(i, cx);
+                    self.marker().toggle_favorite(i, cx);
                 }
             }
             Command::Scroll { down } => self.viewer.hand_of(&mut self.base, f).scroll(down, cx),
@@ -459,6 +431,37 @@ pub(crate) fn loupe_follower(cx: &mut Context<Rosier>) -> impl gpui::IntoElement
             }
         });
     })
+}
+
+impl Marker<'_> {
+    /// Gives the file the keys are for `stars`. 0 takes them away.
+    fn rate(&mut self, stars: u8, cx: &mut Context<Rosier>) {
+        if self.base.screen != Screen::Split && self.browser.tiles.picked_any() {
+            let tiles = self.browser.tiles.tiles_to_mark(&self.base.lib);
+            return self.browser.set_ratings(self.base, &tiles, stars, cx);
+        }
+        let target = match self.base.screen {
+            Screen::Split => {
+                self.viewer.panes.pages(&self.base.lib, self.viewer.panes.focused()).and_then(|p| p.mark_target())
+            }
+            _ => self.browser.tiles.selected(),
+        };
+        if let Some(i) = target {
+            let had = self.base.lib.rating(i);
+            self.browser.set_rating(self.base, i, stars, cx);
+            // Ctrl+0 is also "actual size" elsewhere: say what it did.
+            if stars == 0 && had > 0 {
+                let text = match self.base.lib.path(i).and_then(|p| self.base.names().file_name_of(p)) {
+                    Some(name) => i18n::tf("note.unrated", &[("name", name)]),
+                    None => i18n::t("note.unrated-unnamed").to_string(),
+                };
+                match self.base.screen {
+                    Screen::Split => self.viewer.note_key(self.viewer.panes.focused(), text, cx),
+                    _ => self.base.flash_note(text, cx),
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]

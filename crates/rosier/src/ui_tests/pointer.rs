@@ -459,7 +459,7 @@ fn only_the_tile_under_the_pointer_has_its_buttons(cx: &mut TestAppContext) {
     };
     on(&mut h, nr(a.row()));
     assert_eq!(hearts(), [format!("tile-fav-{a}")]);
-    h.update(|r, cx| r.toggle_favorite(a, cx));
+    h.update(|r, cx| r.marker().toggle_favorite(a, cx));
     on(&mut h, nr(b.row()));
     let mut both = hearts();
     both.sort();

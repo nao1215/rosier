@@ -98,7 +98,7 @@ fn a_renamed_picture_has_its_new_place_as_the_folder_is_opened_again(cx: &mut Te
     std::fs::rename(trip.join("img_2.jpg"), trip.join("z.jpg")).unwrap();
     h.update(|r, cx| r.base.rescan(cx));
     assert!(h.wait_for(|r| r.base.lib.find(&trip.join("z.jpg"))).is_some());
-    h.update(|r, cx| r.go_browse(None, cx));
+    h.update(|r, cx| r.screens().browse(None, cx));
     let i = h.read(|r| r.base.lib.find(&trip.join("img_1.jpg"))).unwrap();
     h.update(|r, cx| r.open(i, cx));
     h.update(|r, cx| r.viewer.stepper_of(&mut r.base, 0).advance(Step::by_hand(1), cx));
@@ -151,7 +151,7 @@ fn undoing_a_hide_tells_no_private_place(cx: &mut TestAppContext) {
         r.viewer.film_of(&mut r.base, 1).seek_by(5.0);
     });
     assert!(ticked(&mut h, |r| at(r).is_some_and(|at| at > 16.0)));
-    h.update(|r, cx| r.hide_shown(1, cx));
+    h.update(|r, cx| r.marker().hide_shown(1, cx));
     h.update(|r, cx| r.toggle_private(cx));
     h.keys("secondary-z");
     assert!(ticked(&mut h, |r| at(r).is_some_and(|at| at > 15.0)), "{:?}", h.read(at));

@@ -176,7 +176,7 @@ fn a_hidden_file_stays_hidden(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let one = h.read(|r| r.browser.tiles.shown()[1]);
     h.update(|r, cx| {
-        r.toggle_hidden(one, cx);
+        r.marker().toggle_hidden(one, cx);
         r.set_scope(Scope::Hidden, cx);
         r.open(one, cx);
     });
@@ -223,7 +223,7 @@ fn undo_takes_back_what_delete_did_and_no_more(cx: &mut TestAppContext) {
     // By name: Windows keeps the folder under another path than it was given.
     let at = |h: &mut Harness, name: &str| h.read(|r| r.base.lib.entries().named(name).unwrap());
     let (jpeg, cr2, dng) = (at(&mut h, "a.jpg"), at(&mut h, "a.cr2"), at(&mut h, "a.dng"));
-    h.update(|r, cx| r.toggle_hidden(dng, cx));
+    h.update(|r, cx| r.marker().toggle_hidden(dng, cx));
     // From a file manager: the folder's list has the RAW files too.
     h.update(|r, cx| r.open_from_outside_for_test(jpeg, cx));
     assert!(
@@ -402,8 +402,8 @@ fn undo_keeps_the_favorites_to_favorites(cx: &mut TestAppContext) {
     let mut h = mixed(cx, &["a.jpg", "b.jpg", "c.jpg"], &[]);
     let of = h.read(|r| r.browser.tiles.shown().to_vec());
     h.update(|r, cx| {
-        r.toggle_favorite(of[0], cx);
-        r.toggle_favorite(of[1], cx);
+        r.marker().toggle_favorite(of[0], cx);
+        r.marker().toggle_favorite(of[1], cx);
         r.set_scope(Scope::Favorites, cx);
         r.open(of[0], cx);
     });
@@ -459,7 +459,7 @@ fn nothing_of_the_last_file_stays(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.viewer.panes[0].sharp.whole.is_none()
         && r.viewer.panes[0].screen.frame.is_none()
         && r.viewer.panes[0].source.is_none()));
-    h.update(|r, cx| r.unhide_last(cx));
+    h.update(|r, cx| r.marker().unhide_last(cx));
     assert!(hidden(&mut h).is_empty());
 }
 

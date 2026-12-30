@@ -268,7 +268,7 @@ fn unfavoriting_the_shown_picture_shows_the_next_favorite(cx: &mut TestAppContex
     let find = |h: &mut Harness, n: &str| h.read(|r| r.base.lib.find(&r.base.lib.sources()[0].path.join(n)).unwrap());
     let favs = [find(&mut h, "trip/img_0.jpg"), find(&mut h, "trip/img_1.jpg"), find(&mut h, "trip/img_2.jpg")];
     for i in favs {
-        h.update(|r, cx| r.toggle_favorite(i, cx));
+        h.update(|r, cx| r.marker().toggle_favorite(i, cx));
     }
     h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
     h.update(|r, _| r.browser.select(favs[1]));
@@ -487,7 +487,7 @@ fn favorites_opened_with_a_filter_keep_it(cx: &mut TestAppContext) {
     let (a, c) = (find(&mut h, "img_1.jpg"), find(&mut h, "img_3.jpg"));
     h.update(|r, cx| {
         for i in [a, video, c] {
-            r.toggle_favorite(i, cx);
+            r.marker().toggle_favorite(i, cx);
         }
         r.set_scope(Scope::Favorites, cx);
         r.browser.filter_kind(KindFilter::Photos);
@@ -497,9 +497,9 @@ fn favorites_opened_with_a_filter_keep_it(cx: &mut TestAppContext) {
     h.update(|r, cx| r.open(a, cx));
     assert_eq!(h.read(|r| r.viewer.panes[0].items.clone()), vec![a, c], "the photos the grid lists");
     // Taking a favorite out keeps the filter; one put back comes last.
-    h.update(|r, cx| r.toggle_favorite(c, cx));
+    h.update(|r, cx| r.marker().toggle_favorite(c, cx));
     assert_eq!(h.read(|r| r.viewer.panes[0].items.clone()), vec![a]);
-    h.update(|r, cx| r.toggle_favorite(c, cx));
+    h.update(|r, cx| r.marker().toggle_favorite(c, cx));
     assert_eq!(h.read(|r| r.viewer.panes[0].items.clone()), vec![a, c]);
 }
 
@@ -607,7 +607,7 @@ fn enter_goes_back_to_the_panes_as_they_were(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| (r.base.screen, r.viewer.panes[0].view.zoom)), (Screen::Split, 1.0));
     // One that asked for a file takes it back with Esc. An empty one that did
     // not leaves the library there.
-    h.update(|r, cx| r.go_browse(Some(1), cx));
+    h.update(|r, cx| r.screens().browse(Some(1), cx));
     h.keys("escape");
     assert_eq!(h.read(|r| r.base.screen), Screen::Split);
     h.update(|r, cx| r.set_split(4, cx));
@@ -780,7 +780,7 @@ fn unmarking_in_a_filtered_list_keeps_the_place(cx: &mut TestAppContext) {
             .collect()
     });
     for &i in &some {
-        h.update(|r, cx| r.toggle_favorite(i, cx));
+        h.update(|r, cx| r.marker().toggle_favorite(i, cx));
     }
     h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
     assert_eq!(h.read(|r| r.browser.tiles.shown().len()), 5);
@@ -1011,12 +1011,12 @@ fn a_tile_under_a_pointer_that_never_moved_waits_for_it_to_move(cx: &mut TestApp
     let i = h.wait_for(|r| r.base.lib.find(&book)).unwrap();
     h.update(|r, cx| {
         r.browser.pointed_mut().moved = false;
-        r.browser.hover_tile(&mut r.base, Some(i), (96, 96), cx);
+        r.browser.tile_player(&mut r.base).hover(Some(i), (96, 96), cx);
     });
     h.cx.executor().advance_clock(crate::browser::tile_play::TILE_PLAY_DELAY * 2);
     h.settle();
     assert!(h.read(|r| r.browser.pointed().play.is_none()), "nothing starts under a still pointer");
-    h.update(|r, cx| r.browser.pointer_seen(&mut r.base, cx));
+    h.update(|r, cx| r.browser.tile_player(&mut r.base).pointer_seen(cx));
     h.cx.executor().advance_clock(crate::browser::tile_play::TILE_PLAY_DELAY * 2);
     let mut started = false;
     for _ in 0..200 {
@@ -1182,7 +1182,7 @@ fn a_picture_is_read_as_the_button_goes_down(cx: &mut TestAppContext) {
         && r.viewer.panes[0].screen.shown == Some(i)
         && r.viewer.panes[0].current() == Some(i)));
 
-    h.update(|r, cx| r.go_browse(None, cx));
+    h.update(|r, cx| r.screens().browse(None, cx));
     h.settle();
     let other = h
         .read(|r| {
@@ -1234,7 +1234,7 @@ fn a_picture_hidden_since_is_not_in_the_list_opened_again(cx: &mut TestAppContex
     h.update(|r, cx| r.open(first, cx));
     assert!(h.wait_frame(0));
     h.keys("escape");
-    h.update(|r, cx| r.toggle_hidden(second, cx));
+    h.update(|r, cx| r.marker().toggle_hidden(second, cx));
     for scope in [Scope::Favorites, Scope::All] {
         h.update(|r, cx| r.set_scope(scope, cx));
         h.settle();
@@ -1276,11 +1276,11 @@ fn a_hidden_favorite_stays_out_of_the_pane(cx: &mut TestAppContext) {
     let root = h.read(|r| r.base.lib.sources()[0].path.join("trip"));
     let [a, b] = [1, 2].map(|k| h.read(|r| r.base.lib.find(&root.join(format!("img_{k}.jpg"))).unwrap()));
     h.update(|r, cx| {
-        r.toggle_hidden(b, cx);
-        r.toggle_favorite(a, cx);
+        r.marker().toggle_hidden(b, cx);
+        r.marker().toggle_favorite(a, cx);
         r.set_scope(Scope::Favorites, cx);
         r.open(a, cx);
-        r.toggle_favorite(b, cx);
+        r.marker().toggle_favorite(b, cx);
     });
     assert_eq!(h.read(|r| r.viewer.panes[0].items.clone()), [a]);
 }
@@ -1294,7 +1294,7 @@ fn favorites_opened_with_a_search_keep_it(cx: &mut TestAppContext) {
     let find = |h: &mut Harness, name: &str| h.read(|r| r.base.lib.find(&root.join(name)).unwrap());
     let (a, b, c) = (find(&mut h, "img_1.jpg"), find(&mut h, "img_2.jpg"), find(&mut h, "img_3.jpg"));
     h.update(|r, cx| {
-        r.toggle_favorite(a, cx);
+        r.marker().toggle_favorite(a, cx);
         r.set_scope(Scope::Favorites, cx);
     });
     let search = h.read(|r| r.browser.search.input().clone());
@@ -1302,8 +1302,8 @@ fn favorites_opened_with_a_search_keep_it(cx: &mut TestAppContext) {
     h.settle();
     h.update(|r, cx| r.open(a, cx));
     h.update(|r, cx| {
-        r.toggle_favorite(b, cx);
-        r.toggle_favorite(c, cx);
+        r.marker().toggle_favorite(b, cx);
+        r.marker().toggle_favorite(c, cx);
     });
     assert_eq!(h.read(|r| r.viewer.panes[0].items.clone()), vec![a, c]);
 }

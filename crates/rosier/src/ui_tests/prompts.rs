@@ -39,7 +39,7 @@ pub(super) fn found(h: &mut Harness, text: &str) -> Vec<String> {
 }
 
 fn turn(h: &mut Harness, on: bool) {
-    h.update(|r, cx| r.toggle_search_prompts(cx));
+    h.update(|r, cx| r.queues().toggle_search_prompts(cx));
     assert_eq!(h.read(|r| r.base.settings.search_prompts), on);
 }
 
@@ -88,7 +88,7 @@ fn turning_the_prompts_off_and_on_while_they_are_read(cx: &mut TestAppContext) {
     turn(&mut h, true);
     assert_eq!(found(&mut h, "fox"), ["001.png"]);
     let (shown, busy) = h.update(|r, cx| {
-        r.toggle_search_prompts(cx);
+        r.queues().toggle_search_prompts(cx);
         (r.browser.tiles.shown().len(), r.base.ingest.prompts_left().is_some())
     });
     assert_eq!((shown, busy), (0, true), "gone while the database is still at it");
@@ -98,9 +98,9 @@ fn turning_the_prompts_off_and_on_while_they_are_read(cx: &mut TestAppContext) {
 
     // Both while a read is under way.
     let shown = h.update(|r, cx| {
-        r.toggle_search_prompts(cx);
-        r.toggle_search_prompts(cx);
-        r.toggle_search_prompts(cx);
+        r.queues().toggle_search_prompts(cx);
+        r.queues().toggle_search_prompts(cx);
+        r.queues().toggle_search_prompts(cx);
         r.browser.tiles.shown().len()
     });
     assert_eq!(shown, 0);
@@ -211,7 +211,7 @@ fn private_mode_keeps_no_prompts(cx: &mut TestAppContext) {
     let mut h = generated(cx, "prompts-private");
     h.update(|r, cx| {
         r.toggle_private(cx);
-        r.toggle_search_prompts(cx);
+        r.queues().toggle_search_prompts(cx);
     });
     assert_eq!(found(&mut h, "fox"), ["001.png"]);
     assert_eq!(kept(&mut h), 0);

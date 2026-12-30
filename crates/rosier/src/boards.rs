@@ -695,26 +695,6 @@ impl crate::boards::list::Shelf {
 }
 
 impl Rosier {
-    /// Leaves the boards to another rosier once this one shows none and all is saved.
-    /// Nothing is lost here by it, should no other want them.
-    pub(crate) fn let_boards_go(&mut self) {
-        let b = &mut self.boards;
-        let busy = b.stand.window.is_some()
-            || b.stand.dock.is_some()
-            || b.stand.opening
-            || b.work.measuring > 0
-            || b.shelf.aside.is_some()
-            || b.shelf.saving.owes();
-        let locked = self.shell.lock.board_is_behind();
-        if b.shelf.held.is_none() || busy || locked || b.desk.view_unsaved || b.shelf.deleted.is_some() || b.private() {
-            return;
-        }
-        b.put_by();
-        b.shelf.loaded = false;
-        b.desk.turn += 1;
-        b.shelf.held = None;
-    }
-
     /// Private mode has an empty board of its own. The usual one is put aside, and
     /// comes back with the end of the mode.
     pub(crate) fn board_goes_private(&mut self, cx: &mut Context<Self>) {

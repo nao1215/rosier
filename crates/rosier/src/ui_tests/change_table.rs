@@ -254,7 +254,7 @@ fn changes_under_a_spread_of_a_folder(cx: &mut TestAppContext) {
 fn changes_after_a_hide(cx: &mut TestAppContext) {
     check(cx, "hidden", |h, dir| {
         play(h, 0, &dir.join("b.jpg"));
-        h.update(|r, cx| r.hide_shown(0, cx));
+        h.update(|r, cx| r.marker().hide_shown(0, cx));
         assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
     });
 }
@@ -274,7 +274,7 @@ fn mark(h: &mut Harness, dir: &Path) {
         let [a, c, d] = ["a.jpg", "c.jpg", "d.jpg"].map(|n| r.base.lib.find(&dir.join(n)).unwrap());
         r.browser.set_ratings(&mut r.base, &[a, c], 2, cx);
         r.browser.set_rating(&mut r.base, d, 5, cx);
-        r.set_favorites(&[c, d], true, cx);
+        r.marker().set_favorites(&[c, d], true, cx);
     });
 }
 

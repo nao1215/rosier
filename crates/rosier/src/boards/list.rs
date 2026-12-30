@@ -231,7 +231,7 @@ impl Rosier {
         }
         self.boards.gallery.at = Some(At::Board(id));
         self.boards.open_board(&mut self.base, id, cx);
-        self.bring_board(cx);
+        self.board_place().bring(cx);
         cx.notify();
     }
 
@@ -248,7 +248,7 @@ impl Rosier {
             self.boards.new_board(&mut self.base, cx);
         }
         self.boards.gallery.at = self.boards.desk.id.map(At::Board);
-        self.bring_board(cx);
+        self.board_place().bring(cx);
         cx.notify();
     }
 

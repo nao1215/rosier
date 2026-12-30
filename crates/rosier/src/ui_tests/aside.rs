@@ -146,7 +146,7 @@ fn a_place_is_not_kept_for_a_film_written_over(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_film_another_rosier_found_written_over_starts_anew(cx: &mut TestAppContext) {
     let Some((mut h, film)) = beside_a_film(cx) else { return };
-    h.update(|r, cx| r.go_browse(None, cx));
+    h.update(|r, cx| r.screens().browse(None, cx));
     let i = h.read(|r| r.base.lib.find(&film)).unwrap();
     assert!(h.read(|r| r.base.lib.resume_at(i)).is_some());
     h.update(|r, _| r.base.hold_rescans = true);
@@ -175,7 +175,7 @@ fn marks_go_with_a_file_another_rosier_saw_replaced(cx: &mut TestAppContext) {
         let mut conn = crate::db::open(&db).unwrap();
         crate::db::set_favorite(&conn, id, true).unwrap();
         h.update(|r, cx| {
-            r.toggle_favorite(i, cx);
+            r.marker().toggle_favorite(i, cx);
             r.base.hold_rescans = true;
         });
         if replaced {
@@ -204,7 +204,7 @@ fn marks_go_with_a_file_another_rosier_saw_replaced(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_pane_put_away_from_the_library_saves_no_older_place(cx: &mut TestAppContext) {
     let Some((mut h, film)) = beside_a_film(cx) else { return };
-    h.update(|r, cx| r.go_browse(None, cx));
+    h.update(|r, cx| r.screens().browse(None, cx));
     let id = h.read(|r| r.base.lib.entries()[r.base.lib.find(&film).unwrap()].id);
     h.update(|r, _| {
         r.browser.save_watch(&mut r.base);
@@ -272,11 +272,11 @@ fn favorites_added_while_a_pane_is_away_are_in_it(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let i = h.read(|r| r.browser.tiles.shown()[1]);
     h.update(|r, cx| {
-        r.toggle_favorite(i, cx);
-        r.toggle_favorite(i + 1, cx);
+        r.marker().toggle_favorite(i, cx);
+        r.marker().toggle_favorite(i + 1, cx);
         r.set_scope(Scope::Favorites, cx);
         r.set_split(2, cx);
-        r.go_browse(Some(1), cx);
+        r.screens().browse(Some(1), cx);
     });
     h.update(|r, cx| r.play_in_pane(1, i, cx));
     let listed = h.read(|r| r.viewer.panes[1].items.clone());
@@ -286,8 +286,8 @@ fn favorites_added_while_a_pane_is_away_are_in_it(cx: &mut TestAppContext) {
         r.play_in_pane(0, nr(0), cx);
         r.viewer.set_focus(&mut r.base, 0);
         r.set_split(1, cx);
-        r.toggle_favorite(i + 2, cx);
-        r.toggle_favorite(i + 1, cx);
+        r.marker().toggle_favorite(i + 2, cx);
+        r.marker().toggle_favorite(i + 1, cx);
         r.set_split(2, cx);
     });
     assert_eq!(h.read(|r| r.viewer.panes[1].items.clone()), [i, i + 2]);
@@ -300,10 +300,10 @@ fn a_shuffled_pane_keeps_its_way_when_a_favorite_goes(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let i = h.read(|r| r.browser.tiles.shown()[1]);
     h.update(|r, cx| {
-        (0..4).for_each(|k| r.toggle_favorite(i + k, cx));
+        (0..4).for_each(|k| r.marker().toggle_favorite(i + k, cx));
         r.set_scope(Scope::Favorites, cx);
         r.set_split(2, cx);
-        r.go_browse(Some(1), cx);
+        r.screens().browse(Some(1), cx);
     });
     h.update(|r, cx| {
         r.play_in_pane(1, i + 1, cx);
@@ -314,7 +314,7 @@ fn a_shuffled_pane_keeps_its_way_when_a_favorite_goes(cx: &mut TestAppContext) {
         r.play_in_pane(0, nr(0), cx);
         r.viewer.set_focus(&mut r.base, 0);
         r.set_split(1, cx);
-        r.toggle_favorite(i, cx);
+        r.marker().toggle_favorite(i, cx);
         r.set_split(2, cx);
     });
     assert_eq!(h.read(|r| r.viewer.panes[1].items.clone()), [i + 1, i + 2, i + 3]);
@@ -335,9 +335,9 @@ fn the_next_favorite_opens_at_its_own_page(cx: &mut TestAppContext) {
     let b = h.wait_for(|r| r.base.lib.find(&two)).unwrap();
     let a = h.read(|r| r.base.lib.find(&one)).unwrap();
     h.update(|r, cx| {
-        r.toggle_favorite(a, cx);
-        r.toggle_favorite(b, cx);
-        r.go_browse(Some(0), cx);
+        r.marker().toggle_favorite(a, cx);
+        r.marker().toggle_favorite(b, cx);
+        r.screens().browse(Some(0), cx);
         r.set_scope(Scope::Favorites, cx);
         r.play_in_pane(0, a, cx);
     });
@@ -346,7 +346,7 @@ fn the_next_favorite_opens_at_its_own_page(cx: &mut TestAppContext) {
         r.viewer.reader_of(&mut r.base, 0).go_to_page(4, cx);
         r.viewer.set_focus(&mut r.base, 1);
         r.set_split(1, cx);
-        r.toggle_favorite(a, cx);
+        r.marker().toggle_favorite(a, cx);
         r.set_split(2, cx);
     });
     assert!(h.wait_for(|r| r.viewer.panes[0].reading.book.as_ref().filter(|o| o.entry == b).map(|_| ())).is_some());
@@ -606,7 +606,7 @@ fn a_film_copied_while_the_library_shows_keeps_its_place(cx: &mut TestAppContext
     assert!(ticked(&mut h, |r| r.viewer.panes[0].play.video.as_ref().is_some_and(|v| v.status().0 > 11.0)));
     h.update(|r, cx| {
         r.viewer.panes[0].state_mut().play.ab_off = Some((5.0, 15.0));
-        r.go_browse(None, cx);
+        r.screens().browse(None, cx);
     });
     std::fs::write(&film, &whole).unwrap();
     h.update(|r, cx| r.base.rescan(cx));
@@ -707,7 +707,7 @@ fn the_finished_mark_goes_alone(cx: &mut TestAppContext) {
     h.update(|r, _| r.base.lib.watch_mut().insert(id, read));
     let later = crate::db::Watch { position: 4.0, at: 9, ..read };
     saved(&mut h, |c| crate::db::set_position(c, id, &later).unwrap());
-    h.update(|r, cx| r.unfinish(i, cx));
+    h.update(|r, cx| r.marker().unfinish(i, cx));
     let now = saved(&mut h, |c| crate::db::watch(c).unwrap()[&id]);
     assert_eq!(now, crate::db::Watch { finished: false, ..later });
 }

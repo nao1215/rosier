@@ -546,7 +546,7 @@ fn mark_buttons(viewer: &Viewer, base: &Base, ix: usize, with_list: bool, cx: &m
         bar_toggle(format!("fav-{ix}").into(), if fav { Icon::HeartFill } else { Icon::Heart }, fav, Some("help.fav"))
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(i) = this.viewer.panes.pages(&this.base.lib, ix).and_then(|p| p.mark_target()) {
-                    this.toggle_favorite(i, cx);
+                    this.marker().toggle_favorite(i, cx);
                 }
             }))
             .into_any_element(),

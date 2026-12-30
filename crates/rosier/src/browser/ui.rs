@@ -370,9 +370,9 @@ impl Rosier {
             let off = |i: Option<EntryIx>| i.is_some_and(|i| !this.base.pictures.grid().visible.contains(&i));
             if off(this.browser.plays.pointed.tile) || off(this.browser.plays.pointed.play.as_ref().map(|tp| tp.entry))
             {
-                this.browser.hover_tile(&mut this.base, None, (0, 0), cx);
+                this.browser.tile_player(&mut this.base).hover(None, (0, 0), cx);
             }
-            this.browser.tiles_drawn(&mut this.base, cx);
+            this.browser.tile_player(&mut this.base).drawn(cx);
             this.browser.grid.want_rows_ahead(&mut this.base);
             this.base.flush_wanted();
             this.base.count_pages(cx);

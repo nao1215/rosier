@@ -73,7 +73,10 @@ fn the_marks_of_all_chosen_are_kept(cx: &mut TestAppContext) {
     click(&mut h, 0, shortcut_mods());
     click(&mut h, 3, Modifiers::shift());
     h.keys("ctrl-4 f");
-    h.update(|r, cx| r.set_tiles_hidden(&r.browser.tiles.tiles_to_mark(&r.base.lib), true, cx));
+    h.update(|r, cx| {
+        let chosen = r.browser.tiles.tiles_to_mark(&r.base.lib);
+        r.marker().set_tiles_hidden(&chosen, true, cx);
+    });
     let hidden = |r: &Rosier| r.base.lib.entries().numbers().filter(|&i| r.base.lib.is_hidden(i)).count();
     assert_eq!(h.read(hidden), 4);
     h.update(|r, _| r.save_session());
@@ -233,7 +236,7 @@ fn the_sidebar_lists_the_files_of_one_tag(cx: &mut TestAppContext) {
     press(&mut h, "tag-delete", left);
     assert_eq!(tags(&mut h), of(&[("*", 1), ("bear", 1)]));
     assert_eq!(h.read(|r| r.browser.listing().scope.clone()), Scope::Tag(None));
-    h.update(|r, cx| r.delete_tag("bear", cx));
+    h.update(|r, cx| r.marker().delete_tag("bear", cx));
     assert_eq!(h.read(|r| r.browser.listing().scope.clone()), Scope::All);
 }
 
@@ -519,9 +522,9 @@ fn a_file_just_hidden_is_not_counted(cx: &mut TestAppContext) {
             let marked = r.base.lib.change_tags(crate::tags::Change::Put { id, name: "print".into(), on: true });
             r.base.keep(marked);
         }
-        r.set_favorites(&[i], true, cx);
+        r.marker().set_favorites(&[i], true, cx);
         r.browser.count_narrowed(&mut r.base);
-        r.toggle_tile_hidden(i, cx);
+        r.marker().toggle_tile_hidden(i, cx);
         r.browser.count_narrowed(&mut r.base);
         assert!(r.browser.tiles.shown().contains(&i), "it is in the grid still");
         let n = r.base.lib.list_counts(r.browser.listing().kind);

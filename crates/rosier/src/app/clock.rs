@@ -30,7 +30,7 @@ impl Rosier {
         self.base.window.tick();
         self.lock_when_left(cx);
         self.viewer.let_go_of_early();
-        self.let_boards_go();
+        self.board_place().let_go();
         // A page turned or scrolled under the magnifier.
         self.viewer.magnifier.update(&self.viewer.panes, &self.viewer.books, &mut self.base, cx);
         if self.base.window.ticks().is_multiple_of(5) {
@@ -44,8 +44,9 @@ impl Rosier {
         if self.base.window.ticks().is_multiple_of(150) {
             self.base.ingest.look_for_missed_source(cx);
         }
-        self.browser.note_scroll();
-        self.turn_tiles(cx);
+        self.browser.tile_player(&mut self.base).note_scroll();
+        let on = self.shell.tiles_move(&self.base);
+        self.browser.tile_player(&mut self.base).turn(on, cx);
         let away = self.base.screen != Screen::Split && !self.viewer.pip.is_open();
         self.viewer.panes.keep_videos_paused(away);
         if self.boards.plays.any() {
@@ -64,7 +65,7 @@ impl Rosier {
         // A tile preview stops once the library is left.
         let on_row = self.viewer.recent.flipping();
         if self.base.screen != Screen::Browse && self.browser.plays.pointed_plays() && !on_row {
-            self.browser.hover_tile(&mut self.base, None, (0, 0), cx);
+            self.browser.tile_player(&mut self.base).hover(None, (0, 0), cx);
         }
         let now = now_secs();
         let (runs, mut changed) = self.viewer.panes.follow_videos(&mut self.base, now);

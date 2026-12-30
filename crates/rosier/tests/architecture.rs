@@ -21,10 +21,11 @@ use std::sync::LazyLock;
 use archunit::{assert_passes, files_in, layers_in, pattern};
 
 /// The files that draw with gpui or answer its events.
-const SCREEN: [&str; 25] = [
+const SCREEN: [&str; 26] = [
     "src/app.rs",
     "src/assets.rs",
     "src/boards.rs",
+    "src/both.rs",
     "src/browser.rs",
     "src/color_scheme.rs",
     "src/ingest.rs",
@@ -453,10 +454,10 @@ fn shipped_lines() -> Vec<String> {
 /// a job of its own becomes a struct of its own, and what leaves one struct does not pile up in
 /// another. Under about 20 fields and 50 methods, a struct can go from this list.
 const SIZES: [(&str, &str, usize, usize); 7] = [
-    ("app.rs", "Rosier", 5, 198),
+    ("app.rs", "Rosier", 5, 155),
     ("viewer.rs", "Viewer", 17, 108),
     ("pane.rs", "Pane", 18, 101),
-    ("browser.rs", "Browser", 11, 73),
+    ("browser.rs", "Browser", 11, 63),
     ("boards.rs", "Boards", 8, 63),
     ("shell.rs", "Shell", 7, 29),
     ("library.rs", "Library", 5, 78),
@@ -472,11 +473,13 @@ fn fields_of(file: &str, name: &str) -> usize {
     body.filter(field).filter(|line| line[4..].starts_with(|c: char| c.is_ascii_lowercase())).count()
 }
 
-/// How many methods `name` has, with the one each `job!` gives the viewer.
+/// How many methods `name` has, with the one each `job!` gives the viewer and each `both!` the
+/// main object.
 fn methods_of(name: &str) -> usize {
-    let jobs = shipped_lines().iter().filter(|line| name == "Viewer" && line.trim() == "job!(").count();
+    let maker = [("Viewer", "job!("), ("Rosier", "both!(")].into_iter().find(|(whose, _)| *whose == name);
+    let made = maker.map_or(0, |(_, maker)| shipped_lines().iter().filter(|line| line.trim() == maker).count());
     // The loop below counts the one in the macro.
-    let (mut inside, mut methods) = (None, jobs - usize::from(jobs > 0));
+    let (mut inside, mut methods) = (None, made.saturating_sub(1));
     let of_it = |line: &str| {
         let whose = line.trim_start().strip_prefix("impl ").and_then(|line| line.strip_suffix(" {"));
         whose.is_some_and(|whose| !whose.contains(' ') && whose.rsplit("::").next() == Some(name))

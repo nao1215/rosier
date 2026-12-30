@@ -80,7 +80,7 @@ fn a_page_picked_in_the_filmstrip_opens_with_its_pair(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.viewer.reel(&r.base.lib, 0).map(|reel| reel.at)), Some(5));
     assert!(drawn_bounds("strip-number").is_some(), "the page under the pointer says its number");
     // The library lets the pictures go.
-    h.update(|r, cx| r.go_browse(None, cx));
+    h.update(|r, cx| r.screens().browse(None, cx));
     h.settle();
     assert!(!h.read(|r| made(r, 5)));
 }
