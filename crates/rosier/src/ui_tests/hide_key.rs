@@ -362,7 +362,7 @@ fn another_panes_spread_that_stays_is_left_alone(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| r.viewer.panes()[1].on_screen().then_some(())).is_some());
     assert!(h.wait_for(|r| r.viewer.mark_target(&r.lib, 0).filter(|&i| i == of[4])).is_some());
     let before = h.update(|r, _| {
-        r.viewer.panes_mut()[1].zoom = 2.0;
+        r.viewer.panes_mut()[1].state_mut().zoom = 2.0;
         r.viewer.panes()[1].generation
     });
     h.keys("delete");
@@ -403,9 +403,9 @@ fn delete_waits_for_the_picture_in_a_column(cx: &mut TestAppContext) {
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
     assert!(h.wait_for(|r| r.viewer.strip_at(&r.lib, 0).and(r.viewer.mark_target(&r.lib, 0))).is_some());
     let seen = h.update(|r, _| {
-        let strip = std::mem::take(&mut r.viewer.panes_mut()[0].column.pages);
+        let strip = std::mem::take(&mut r.viewer.panes_mut()[0].state_mut().column.pages);
         let before = r.viewer.mark_target(&r.lib, 0);
-        r.viewer.panes_mut()[0].column.pages = strip;
+        r.viewer.panes_mut()[0].state_mut().column.pages = strip;
         (before, r.viewer.mark_target(&r.lib, 0).is_some())
     });
     assert_eq!(seen, (None, true));
@@ -419,8 +419,8 @@ fn nothing_of_the_last_file_stays(cx: &mut TestAppContext) {
     let a = h.wait_for(|r| r.viewer.mark_target(&r.lib, 0)).unwrap();
     h.update(|r, _| {
         let full = rosier_media::pixels::Bgra { width: 1, height: 1, pixels: vec![0; 4] };
-        r.viewer.panes_mut()[0].sharp.whole = Some((a, std::sync::Arc::new(full)));
-        r.viewer.panes_mut()[0].sharp.busy = true;
+        r.viewer.panes_mut()[0].state_mut().sharp.whole = Some((a, std::sync::Arc::new(full)));
+        r.viewer.panes_mut()[0].state_mut().sharp.busy = true;
     });
     h.keys("delete");
     assert!(!h.read(|r| r.viewer.panes()[0].sharp.busy));
@@ -471,7 +471,7 @@ fn a_pane_set_aside_follows_what_is_hidden(cx: &mut TestAppContext) {
         h.update(|r, cx| {
             r.play_in_pane(1, b, cx);
             r.play_in_pane(0, a, cx);
-            r.viewer.panes_mut().iter_mut().for_each(|p| p.listed = true);
+            r.viewer.panes_mut().iter_mut().for_each(|p| p.state_mut().listed = true);
         });
         assert!(h.wait_for(|r| r.viewer.mark_target(&r.lib, 0).and(r.viewer.mark_target(&r.lib, 1))).is_some());
         let list = h.read(|r| r.viewer.panes()[0].items.clone());
@@ -498,7 +498,7 @@ fn a_pane_set_aside_on_the_hidden_file_goes_on(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         for ix in [1, 0] {
             r.play_in_pane(ix, a, cx);
-            r.viewer.panes_mut()[ix].listed = true;
+            r.viewer.panes_mut()[ix].state_mut().listed = true;
         }
         r.set_focus(0);
     });

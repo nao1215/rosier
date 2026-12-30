@@ -247,7 +247,7 @@ impl Rosier {
     /// is fetched once the one in flight is done.
     pub(crate) fn hover_seek(&mut self, ix: usize, f: Option<f32>, cx: &mut Context<Self>) {
         let Some(p) = self.viewer.panes.get_mut(ix) else { return };
-        p.seek_preview.hover(f);
+        p.seek_preview_mut().hover(f);
         cx.notify();
         let (Some(f), Some(i)) = (f, p.current()) else { return };
         // The frame would be of the file written over the video that plays.
@@ -262,7 +262,7 @@ impl Rosier {
         if p.seek_preview.image.as_ref().is_some_and(|(k, _)| *k == key) {
             return;
         }
-        p.seek_preview.begin();
+        p.seek_preview_mut().begin();
         // A scene is of a video of its own.
         let of = self.lib.find_id(key.0).filter(|_| p.reel.is_some());
         let path = self.lib.entries()[of.unwrap_or(i)].path.clone();
@@ -277,9 +277,9 @@ impl Rosier {
             gate.hold(async move { rosier_media::mpv::grab_frame(&path, &format!("{secs:.1}"), 240) }),
             move |this, ix, grabbed, cx| {
                 let p = &mut this.viewer.panes[ix];
-                p.seek_preview.end();
+                p.seek_preview_mut().end();
                 if let Some(image) = grabbed.ok().and_then(to_render_image)
-                    && let Some((_, old)) = p.seek_preview.image.replace((key, image))
+                    && let Some((_, old)) = p.seek_preview_mut().image.replace((key, image))
                 {
                     drop_images(vec![old], cx);
                 }

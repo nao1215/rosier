@@ -10,7 +10,7 @@ use super::decode::decode_pages_zoomed;
 use super::{page_long, view_long};
 use crate::app::Rosier;
 use crate::pane::Fit;
-use crate::render_images::{clear_image, render_shown, swap_image, to_render_image};
+use crate::render_images::{clear_image, render_shown, to_render_image};
 use rosier_media::glass;
 
 impl crate::viewer::Viewer {
@@ -43,7 +43,7 @@ impl crate::viewer::Viewer {
         let height = crate::theme::PILL_H.max(strip);
         let size = glass::target_size((pane.px_size.0 as f32, height * scale), (4096, 256));
         if let Some(image) = to_render_image(glass::backdrop(src, size)) {
-            swap_image(&mut pane.glass, image, cx);
+            pane.swap_glass(image, cx);
             cx.notify();
         }
     }
@@ -84,7 +84,7 @@ impl Rosier {
                 // up; there is no one file to decode at full size.
                 let e = self.lib.entries().get(entry)?.clone();
                 if pane.sharp.loading != Some(entry) {
-                    pane.sharp.begin_loading(entry);
+                    pane.sharp_mut().begin_loading(entry);
                     let long = crate::pane::full_res_long(pane.full);
                     let gate = self.gate_once("full_res");
                     let read_from = e.clone();
@@ -97,11 +97,11 @@ impl Rosier {
                             let Some(entry) = this.lib.same_file(&read_from) else { return };
                             let p = &mut this.viewer.panes[ix];
                             if p.sharp.loading == Some(entry) {
-                                p.sharp.end_loading();
+                                p.sharp_mut().end_loading();
                                 if let Ok(b) = res
                                     && p.shown == Some(entry)
                                 {
-                                    p.sharp.keep_whole(entry, Arc::new(b));
+                                    p.sharp_mut().keep_whole(entry, Arc::new(b));
                                     this.update_detail(ix, cx);
                                     this.update_sphere(ix, cx);
                                 }
@@ -123,7 +123,7 @@ impl Rosier {
     pub(crate) fn update_detail(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(pane) = self.viewer.panes.get_mut(ix) else { return };
         if !pane.wants_detail() {
-            clear_image(pane.sharp.cut.take().map(|v| v.0), cx);
+            clear_image(pane.sharp_mut().cut.take().map(|v| v.0), cx);
             return;
         }
         if pane.sharper_comes() {
@@ -132,7 +132,7 @@ impl Rosier {
         let Some(entry) = pane.shown else { return };
         let Some(full) = self.full_picture(ix, cx) else { return };
         let pane = &mut self.viewer.panes[ix];
-        if pane.sharp.waits() {
+        if pane.sharp_mut().waits() {
             return;
         }
         let (_, _, w, h) = pane.rect;
@@ -141,7 +141,7 @@ impl Rosier {
         let Some((n, size)) = crate::pane::visible_part(pane.full, pane.placement(), w, h, px_scale, nearest) else {
             return;
         };
-        pane.sharp.begin();
+        pane.sharp_mut().begin();
         let gate = self.gate_once("detail");
         let Some(read_from) = self.lib.entries().get(entry).cloned() else { return };
         let cut = gate.hold(async move { rosier_media::resize::cut(&full, n, size, nearest) });
@@ -149,13 +149,13 @@ impl Rosier {
             let image = res.ok().and_then(to_render_image);
             let entry = this.lib.unchanged(&read_from);
             let p = &mut this.viewer.panes[ix];
-            p.sharp.end();
+            p.sharp_mut().end();
             if entry.is_none() || p.shown != entry {
                 clear_image(image, cx);
                 return;
             }
             if let Some(image) = image {
-                let old = p.sharp.cut.replace((image, n));
+                let old = p.sharp_mut().cut.replace((image, n));
                 clear_image(old.map(|v| v.0), cx);
             }
             if p.sharp.again {
@@ -240,7 +240,7 @@ impl Rosier {
                 if pane.sharper_arrived(need) {
                     match res {
                         Ok(image) => {
-                            swap_image(&mut pane.frame, image, cx);
+                            pane.swap_frame(image, cx);
                             pane.is_sharper(need);
                         }
                         Err(_) => pane.no_sharper(),

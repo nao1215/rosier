@@ -26,7 +26,7 @@ fn a_pan_drag_follows_the_pointer_over_the_filmstrip(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     let (x0, y0, w, ph) = h.read(|r| r.viewer.panes()[0].rect);
     h.update(|r, cx| {
-        r.viewer.panes_mut()[0].zoom = 4.0;
+        r.viewer.panes_mut()[0].state_mut().zoom = 4.0;
         cx.notify();
     });
     h.settle();
@@ -94,8 +94,8 @@ fn the_filmstrip_lets_go_of_the_pointer_when_it_goes(cx: &mut TestAppContext) {
     h.settle();
     assert_eq!(h.read(|r| (r.viewer.strip().x.is_some(), r.viewer.strip().edge.0)), (true, 1), "resting on the end");
     h.update(|r, cx| {
-        r.viewer.panes_mut()[0].queue.items.truncate(1);
-        r.viewer.panes_mut()[0].queue.pos = 0;
+        r.viewer.panes_mut()[0].state_mut().queue.items.truncate(1);
+        r.viewer.panes_mut()[0].state_mut().queue.pos = 0;
         cx.notify();
     });
     h.settle();

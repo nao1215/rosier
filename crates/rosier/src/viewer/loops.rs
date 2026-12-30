@@ -19,7 +19,7 @@ impl crate::viewer::Viewer {
         if p.ab.is_some() {
             p.end_ab();
             self.note_key(ix, i18n::t("note.ab_off").to_string(), cx);
-        } else if let Some(ab) = p.ab_off.take().filter(|&(a, b)| a < b && b <= dur + 0.5) {
+        } else if let Some(ab) = p.take_loop(|(a, b)| a < b && b <= dur + 0.5) {
             p.start_ab(ab);
             self.enter_loop(ix, cx);
         } else {

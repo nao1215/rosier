@@ -141,7 +141,6 @@ impl crate::browser::Browser {
             self.packing.flow_anchor = self.packing.anchor;
         }
         self.rows = if self.justified {
-            let lib = lib;
             grid::justify(lib.entries().len(), &self.shown, |i| lib.shape(i), self.grid_w, h, theme::TILE_GAP)
         } else {
             grid::build(lib.entries().len(), &self.shown, self.cols, h)

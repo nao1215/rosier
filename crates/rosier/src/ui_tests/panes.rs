@@ -429,7 +429,7 @@ fn a_step_in_sync_moves_every_pane(cx: &mut TestAppContext) {
     h.update(|r, cx| r.nav_button(true, cx));
     assert_eq!(at(&mut h), (2, 1));
     h.update(|r, cx| {
-        r.viewer.panes_mut()[0].auto_step_next = true;
+        r.viewer.panes_mut()[0].state_mut().auto_step_next = true;
         r.advance(0, 1, cx);
     });
     assert_eq!(at(&mut h), (3, 1), "a slideshow keeps its own time");

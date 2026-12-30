@@ -64,7 +64,7 @@ fn the_info_panel_shows_what_a_comic_says(cx: &mut TestAppContext) {
     assert_eq!((comic.series.as_deref(), comic.title.as_deref()), (Some("S"), Some("T")));
     // Read again for a panel already open when the file changes.
     h.update(|r, cx| {
-        r.viewer.panes_mut()[0].info = None;
+        r.viewer.panes_mut()[0].state_mut().info = None;
         r.read_info(0, cx);
     });
     assert!(h.wait_for(|r| r.viewer.panes()[0].info.as_ref()?.1.comic.clone()).is_some());

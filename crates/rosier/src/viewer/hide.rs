@@ -372,7 +372,7 @@ impl Rosier {
             let at = to.and_then(|i| items.iter().position(|&k| k == i));
             p.list_is_from(queue.source.clone(), queue.listed);
             p.replace_items(items, order, at, true, Some);
-            if let (Some(playing), Some(was)) = (&mut p.reel, &queue.reel) {
+            if let (Some(playing), Some(was)) = (p.reel_mut(), &queue.reel) {
                 playing.reel.restore(&was.reel);
             } else if back {
                 p.play_scenes(queue.reel.as_ref().map(Playing::parked));
@@ -382,12 +382,10 @@ impl Rosier {
                 let now = files[0].and_then(|i| self.lib.entries().get(i));
                 let place = last.place.as_ref().zip(now).filter(|((was, _), now)| was.same_version(now));
                 p.come_back_to(place.map(|((_, place), now)| BackAt { path: now.path.clone(), ..place.clone() }));
-                if let (Some(playing), Some(now)) = (&mut p.reel, now) {
-                    playing.meet(now.id, p.back_at.as_ref().map(|b| b.at));
-                }
+                now.into_iter().for_each(|now| p.meet_in_reel(now.id));
                 self.load_current(ix, cx);
                 self.viewer.panes[ix].also_seen_in(queue.private);
-                self.viewer.panes[ix].noted.quiet(queue.quiet_at);
+                self.viewer.panes[ix].noted_mut().quiet(queue.quiet_at);
             } else {
                 let _ = self.pair_again(ix, pair, cx);
             }

@@ -14,7 +14,7 @@ impl crate::viewer::Viewer {
         // Off, the overlays go: each is as large as the picture.
         if !self.show_clipping {
             for p in &mut self.panes {
-                if let Some(t) = p.tones.as_mut() {
+                if let Some(t) = p.tones_mut() {
                     t.masked = false;
                     let mask = t.mask.take();
                     crate::render_images::clear_image(mask, cx);
@@ -68,13 +68,14 @@ impl Rosier {
             }
             let size = frame.size(0);
             let (w, h) = (i32::from(size.width) as u32, i32::from(size.height) as u32);
-            let old = p.tones.replace(crate::pane::Tones {
+            let tones = crate::pane::Tones {
                 of: Arc::downgrade(&frame),
                 histogram: p.tones.as_ref().filter(|_| same).and_then(|t| t.histogram.clone()),
                 mask: None,
                 masked: false,
                 busy: true,
-            });
+            };
+            let old = p.take_tones(tones);
             crate::render_images::clear_image(old.and_then(|t| t.mask), cx);
             let picture = frame.clone();
             self.run_for_pane(
@@ -102,7 +103,7 @@ impl Rosier {
                         crate::render_images::clear_image(mask, cx);
                         (None, false)
                     };
-                    let Some(t) = this.viewer.panes[ix].tones.as_mut().filter(|t| t.of.upgrade().is_some()) else {
+                    let Some(t) = this.viewer.panes[ix].tones_mut().filter(|t| t.of.upgrade().is_some()) else {
                         crate::render_images::clear_image(mask, cx);
                         return;
                     };

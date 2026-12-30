@@ -12,6 +12,7 @@ use crate::prefs::PlayOrder;
 use crate::queue::{Queue, Rng};
 use rosier_media::video::Video;
 
+mod changes;
 mod fit;
 mod follow;
 mod item;
@@ -95,11 +96,19 @@ pub struct Note {
 }
 
 /// One of the up to four panes of the viewer, with what it goes through and shows.
+///
+/// Everyone may read its `State`, and only the methods here change it, as they know what goes
+/// with each field. There is no way to a `&mut State` from outside.
 pub struct Pane {
+    state: State,
+}
+
+/// What a pane goes through and shows.
+pub struct State {
     #[cfg(feature = "devtools")]
     pub trace: crate::optrace::PaneTrace,
     pub source: Option<PaneSource>,
-    /// The items to step through and the current one. `Pane` derefs to it, so `items` and `pos` can
+    /// The items to step through and the current one. It derefs to this, so `items` and `pos` can
     /// be read directly.
     pub queue: Queue,
     /// Whether `items` is the library's list it was opened from (across
@@ -231,7 +240,7 @@ pub struct Pane {
     /// last view (stepping back into a book).
     pub page: usize,
     /// Where the pane was in its book or video before it was set aside (see
-    /// `app::split`), for when that opens again.
+    /// `viewer::split`), for when that opens again.
     ///
     /// The place the library notes will not do, as it is none near an end, and
     /// none in private mode.
@@ -345,6 +354,14 @@ fn next_generation() -> u64 {
 
 /// To read what the pane goes through.
 impl std::ops::Deref for Pane {
+    type Target = State;
+
+    fn deref(&self) -> &State {
+        &self.state
+    }
+}
+
+impl std::ops::Deref for State {
     type Target = Queue;
 
     fn deref(&self) -> &Queue {
@@ -354,13 +371,13 @@ impl std::ops::Deref for Pane {
 
 impl Pane {
     pub fn invalidate(&mut self) {
-        self.generation = next_generation();
+        self.state.generation = next_generation();
     }
 
     /// Lets go of the book and all that is known of its pages.
     pub fn close_book(&mut self) {
-        self.book = None;
-        self.resumed = false;
+        self.state.book = None;
+        self.state.resumed = false;
     }
 
     /// The generation to put the waiting video frame up for, once the one
@@ -371,12 +388,14 @@ impl Pane {
 
     /// An empty pane, number `place` of a split.
     pub fn at_place(place: usize) -> Self {
-        Pane { place, ..Self::empty() }
+        let mut pane = Self::empty();
+        pane.state.place = place;
+        pane
     }
 
     pub fn empty() -> Self {
         let preferences = PanePreferences::default();
-        Pane {
+        let state = State {
             #[cfg(feature = "devtools")]
             trace: crate::optrace::PaneTrace::default(),
             source: None,
@@ -459,7 +478,8 @@ impl Pane {
             seek_preview: SeekPreview::default(),
             noted: Noted::default(),
             next_frame: NextFrame::default(),
-        }
+        };
+        Pane { state }
     }
 
     pub fn preferences(&self) -> PanePreferences {
@@ -477,14 +497,14 @@ impl Pane {
     /// Takes `preferences` before playback starts. Whether the pane is paused
     /// is up to the session.
     pub fn restore_preferences(&mut self, preferences: PanePreferences) {
-        self.order = preferences.order;
-        self.lock_view = preferences.lock_view;
-        self.fit = preferences.fit;
-        self.stretched = None;
-        self.muted = preferences.muted;
-        self.interval = preferences.interval;
-        self.volume = preferences.volume;
-        self.speed = preferences.speed;
+        self.state.order = preferences.order;
+        self.state.lock_view = preferences.lock_view;
+        self.state.fit = preferences.fit;
+        self.state.stretched = None;
+        self.state.muted = preferences.muted;
+        self.state.interval = preferences.interval;
+        self.state.volume = preferences.volume;
+        self.state.speed = preferences.speed;
     }
 
     /// The settings panes share while they are in sync. Which panes are heard
@@ -500,10 +520,10 @@ impl Pane {
         let fits = (self.preferences().fit == from.fit).then_some((self.fit, self.stretched));
         self.restore_preferences(PanePreferences { muted: self.muted, ..from });
         if let Some(fits) = fits {
-            (self.fit, self.stretched) = fits;
+            (self.state.fit, self.state.stretched) = fits;
         }
         if slides {
-            self.shown_at = Instant::now();
+            self.state.shown_at = Instant::now();
         }
         if let Some(v) = &self.video {
             v.set_volume(self.volume);
@@ -566,10 +586,10 @@ impl Pane {
     pub fn put_away(&mut self, path: Option<PathBuf>) {
         // Without one it is still opening, and goes where it was to go.
         if let Some(place) = self.place_in(path) {
-            if let Some(playing) = &mut self.reel {
+            if let Some(playing) = &mut self.state.reel {
                 playing.put_away(place.at);
             }
-            self.back_at = Some(place);
+            self.state.back_at = Some(place);
         }
         self.forget_item();
     }
@@ -579,17 +599,17 @@ impl Pane {
     pub fn clear(&mut self) -> Vec<Arc<RenderImage>> {
         let images = self.take_images();
         self.forget_item();
-        self.source = None;
-        self.compared = None;
-        self.reel = None;
+        self.state.source = None;
+        self.state.compared = None;
+        self.state.reel = None;
         images
     }
 
     /// Forgets the place noted, as another file took the place of the one put
     /// away.
     pub fn forget_place(&mut self) {
-        self.back_at = None;
-        (self.page, self.column.scroll, self.resumed, self.end_seen) = (0, 0.0, false, false);
+        self.state.back_at = None;
+        (self.state.page, self.state.column.scroll, self.state.resumed, self.state.end_seen) = (0, 0.0, false, false);
     }
 
     /// Whether it goes through `list`, which it was opened from.
@@ -600,7 +620,7 @@ impl Pane {
     /// Goes to `pos`, a place in the list that follows from the one before (a
     /// spread, a row of a column, an end of the folder).
     pub fn go_to(&mut self, pos: usize) {
-        self.queue.pos = pos;
+        self.state.queue.pos = pos;
     }
 
     /// Takes note that `item` loads now. Where the one before stood is no longer
@@ -613,31 +633,31 @@ impl Pane {
         });
         if !same {
             self.forget_begun();
-            self.begun = item.cloned();
+            self.state.begun = item.cloned();
         }
     }
 
     /// Has the next item loaded be one opened anew.
     pub fn forget_begun(&mut self) {
-        self.begun = None;
-        self.noted = Noted::default();
+        self.state.begun = None;
+        self.state.noted = Noted::default();
     }
 
     /// Puts page (or, in a folder, file) `top` at the top of the column,
     /// scrolled `offset` into it.
     pub fn put_at_top(&mut self, top: usize, offset: f32) {
         if self.book.is_some() {
-            self.page = top;
+            self.state.page = top;
         } else {
             self.go_to(top);
         }
-        self.column.scroll = offset;
+        self.state.column.scroll = offset;
     }
 
     /// Notes that End took the column where it is now.
     pub fn note_end(&mut self, private: bool) {
         let place = (self.pos, self.page, self.column.scroll);
-        self.column.sent_to_end = Some(SentToEnd { generation: self.generation, place, private });
+        self.state.column.sent_to_end = Some(SentToEnd { generation: self.generation, place, private });
     }
 
     /// Whether the column is still where End took it, and if so whether that was
@@ -712,19 +732,19 @@ impl Pane {
 
     /// See `Queue::step`.
     pub fn step(&mut self, delta: isize, rng: &mut Rng) {
-        self.queue.step(delta, self.shuffled(), rng);
+        self.state.queue.step(delta, self.shuffled(), rng);
     }
 
     /// Shows item `pos` (a book from its first page), as a jump by the user.
     /// There is no fade, and shuffle picks the next step anew.
     pub fn jump(&mut self, pos: usize) {
-        self.queue.jump(pos);
-        self.page = 0;
-        self.resumed = false;
-        self.went_back = false;
-        self.auto_step = false;
-        self.auto_step_next = false;
-        self.column.stopped = false;
+        self.state.queue.jump(pos);
+        self.state.page = 0;
+        self.state.resumed = false;
+        self.state.went_back = false;
+        self.state.auto_step = false;
+        self.state.auto_step_next = false;
+        self.state.column.stopped = false;
     }
 
     /// The position the next step will most likely go to, which is on in the
@@ -742,13 +762,13 @@ impl Pane {
         let end = crate::library::at_video_end(pos, dur);
         // A video opening again where it was says 0 until it is there: it
         // has not left the end.
-        self.end_seen &= end || pos <= 0.5 || dur <= 0.0;
+        self.state.end_seen &= end || pos <= 0.5 || dur <= 0.0;
         end && !self.end_seen
     }
 
     /// The position one step forward will go to.
     fn peek_next(&mut self, rng: &mut Rng) -> Option<usize> {
-        self.queue.next(self.shuffled(), rng)
+        self.state.queue.next(self.shuffled(), rng)
     }
 
     /// Whether what is on screen is the current item, its picture having
@@ -768,8 +788,8 @@ impl Pane {
 
     /// `frame` is of the current item from now on.
     pub fn frame_arrived(&mut self) {
-        self.shown_gen = self.generation;
-        self.gray_left = None;
+        self.state.shown_gen = self.generation;
+        self.state.gray_left = None;
     }
 
     /// Whether the slideshow should move on now.
@@ -798,18 +818,18 @@ impl Pane {
         moved: impl Fn(EntryIx) -> Option<EntryIx>,
     ) -> bool {
         let pos = found.unwrap_or(self.pos).min(items.len().saturating_sub(1));
-        self.queue.replace(items, unshuffled, moved);
+        self.state.queue.replace(items, unshuffled, moved);
         // A page may have been copied in whole since.
-        self.column.failed.clear();
-        if let Some(book) = self.book.as_mut() {
+        self.state.column.failed.clear();
+        if let Some(book) = self.state.book.as_mut() {
             match found {
-                Some(_) => book.entry = self.queue.items[pos],
-                None => self.book = None,
+                Some(_) => book.entry = self.state.queue.items[pos],
+                None => self.state.book = None,
             }
         }
         if found.is_some() {
-            self.queue.pos = pos;
-            self.queue.upcoming = None;
+            self.state.queue.pos = pos;
+            self.state.queue.upcoming = None;
             false
         } else {
             self.jump(pos);

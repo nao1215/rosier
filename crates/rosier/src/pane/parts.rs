@@ -367,3 +367,54 @@ pub struct Crisp {
     /// None when it could not be made, which is not tried again.
     pub image: Option<Arc<RenderImage>>,
 }
+
+/// The parts of a pane that have methods of their own, for what goes on in one of them alone.
+impl super::Pane {
+    pub fn queue_mut(&mut self) -> &mut crate::queue::Queue {
+        &mut self.state.queue
+    }
+
+    pub fn around_mut(&mut self) -> &mut Around {
+        &mut self.state.around
+    }
+
+    pub fn column_mut(&mut self) -> &mut Column {
+        &mut self.state.column
+    }
+
+    pub fn sharp_mut(&mut self) -> &mut Sharp {
+        &mut self.state.sharp
+    }
+
+    pub fn motion_mut(&mut self) -> &mut Motion {
+        &mut self.state.motion
+    }
+
+    pub fn seek_preview_mut(&mut self) -> &mut SeekPreview {
+        &mut self.state.seek_preview
+    }
+
+    pub fn noted_mut(&mut self) -> &mut Noted {
+        &mut self.state.noted
+    }
+
+    pub fn next_frame_mut(&mut self) -> &mut NextFrame {
+        &mut self.state.next_frame
+    }
+
+    pub fn book_mut(&mut self) -> Option<&mut crate::open_book::OpenBook> {
+        self.state.book.as_mut()
+    }
+
+    pub fn reel_mut(&mut self) -> Option<&mut crate::reel::Playing> {
+        self.state.reel.as_mut()
+    }
+
+    pub fn compared_mut(&mut self) -> Option<&mut super::Compared> {
+        self.state.compared.as_mut()
+    }
+
+    pub fn tones_mut(&mut self) -> Option<&mut super::Tones> {
+        self.state.tones.as_mut()
+    }
+}

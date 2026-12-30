@@ -192,21 +192,17 @@ impl PipView {
             .gap_1()
             .px_2()
             .child(crate::ui::glass_sheen(20.0))
-            .child(
-                round("pip-prev", Icon::Prev).on_click(act(|this, ix, cx| {
-                    this.step_by_hand(ix, this.viewer.screen_step(&this.lib, ix, false), cx)
-                })),
-            )
+            .child(round("pip-prev", Icon::Prev).on_click(act(|this, ix, cx| {
+                this.step_by_hand(ix, this.viewer.screen_step(&this.lib, ix, false), cx);
+            })))
             .child(round("pip-play", if playing { Icon::Pause } else { Icon::Play }).on_click(act(|this, ix, _| {
                 if let Some(p) = this.viewer.pane_mut(ix).filter(|p| p.current().is_some()) {
                     p.play_pause();
                 }
             })))
-            .child(
-                round("pip-next", Icon::Next).on_click(act(|this, ix, cx| {
-                    this.step_by_hand(ix, this.viewer.screen_step(&this.lib, ix, true), cx)
-                })),
-            )
+            .child(round("pip-next", Icon::Next).on_click(act(|this, ix, cx| {
+                this.step_by_hand(ix, this.viewer.screen_step(&this.lib, ix, true), cx);
+            })))
             .children(pane_buttons.map(|b| {
                 div()
                     .flex()

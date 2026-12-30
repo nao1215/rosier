@@ -63,10 +63,6 @@ impl Viewer {
         self.show_info
     }
 
-    pub(crate) fn show_clipping(&self) -> bool {
-        self.show_clipping
-    }
-
     pub(crate) fn sync_view(&self) -> bool {
         self.sync_view
     }
@@ -119,10 +115,6 @@ impl Viewer {
         self.early = early;
     }
 
-    pub(crate) fn set_rng(&mut self, rng: Rng) {
-        self.rng = rng;
-    }
-
     pub(crate) fn set_split_wide(&mut self, split_wide: bool) {
         self.split_wide = split_wide;
     }
@@ -145,5 +137,16 @@ impl Viewer {
 
     pub(crate) fn set_away_since(&mut self, away_since: Option<Instant>) {
         self.away_since = away_since;
+    }
+
+    /// Only the tables of keys and changes ask for it, which are tested on Linux.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn show_clipping(&self) -> bool {
+        self.show_clipping
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn set_rng(&mut self, rng: Rng) {
+        self.rng = rng;
     }
 }

@@ -437,7 +437,7 @@ fn in_order_the_last_scene_stays(cx: &mut TestAppContext) {
     let Some((mut h, _)) = with_scenes(cx) else { return };
     h.update(|r, cx| {
         r.open_scenes(0, cx);
-        r.viewer.panes_mut()[0].order = crate::prefs::PlayOrder::InOrder;
+        r.viewer.panes_mut()[0].state_mut().order = crate::prefs::PlayOrder::InOrder;
     });
     assert!(
         h.wait_for(|r| (r.viewer.panes()[0].paused && reel(r) == Some((1, 2))).then_some(())).is_some(),

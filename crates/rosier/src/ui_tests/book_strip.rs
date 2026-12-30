@@ -214,11 +214,11 @@ fn a_column_glides_in_picture_in_picture(cx: &mut TestAppContext) {
     h.update(|r, cx| r.show_library_for_pip(cx));
     h.update(|r, cx| {
         r.hold_glides = true;
-        r.viewer.panes_mut()[0].slideshow = true;
-        r.viewer.panes_mut()[0].interval = Duration::from_secs(1);
-        r.viewer.panes_mut()[0].paused = false;
-        r.viewer.panes_mut()[0].order = PlayOrder::InOrder;
-        r.viewer.panes_mut()[0].auto_step_next = true;
+        r.viewer.panes_mut()[0].state_mut().slideshow = true;
+        r.viewer.panes_mut()[0].state_mut().interval = Duration::from_secs(1);
+        r.viewer.panes_mut()[0].state_mut().paused = false;
+        r.viewer.panes_mut()[0].state_mut().order = PlayOrder::InOrder;
+        r.viewer.panes_mut()[0].state_mut().auto_step_next = true;
         r.advance(0, 1, cx);
     });
     assert!(h.read(|r| !r.viewer.panes()[0].paused && r.viewer.panes()[0].column.scroll > 0.0), "it went on");

@@ -49,18 +49,18 @@ impl Pane {
     /// pane is paused. Returns whether it plays.
     pub fn play_frames(&mut self) -> bool {
         let Some(image) = self.animation().filter(|_| !self.paused).cloned() else {
-            self.frames.stop();
+            self.state.frames.stop();
             return false;
         };
         let delay = |k| Duration::from(image.delay(k));
-        self.frames.play(Instant::now(), image.frame_count(), self.speed, delay);
+        self.state.frames.play(Instant::now(), image.frame_count(), self.speed, delay);
         true
     }
 
     /// Puts the animation at the fraction `f` of its frames.
     pub fn seek_frame(&mut self, f: f64) {
         if let Some(n) = self.animation().map(|image| image.frame_count()) {
-            self.frames.go((f.clamp(0.0, 1.0) * (n - 1) as f64).round() as usize);
+            self.state.frames.go((f.clamp(0.0, 1.0) * (n - 1) as f64).round() as usize);
         }
     }
 
@@ -70,7 +70,7 @@ impl Pane {
     pub fn play_pause(&mut self) {
         if self.video.is_none() && !self.is_animation() && !self.slideshow {
             self.toggle_slideshow();
-            self.paused = false;
+            self.state.paused = false;
         } else {
             self.toggle_pause();
         }
@@ -82,42 +82,42 @@ impl Pane {
         video.set_target(self.px_size.0, self.px_size.1);
         // Not the size of the picture before. The video's own comes on the next tick, once
         // mpv knows it.
-        self.full = (0, 0);
+        self.state.full = (0, 0);
         video.set_paused(self.paused || hidden);
-        if let Some(back) = &self.back_at {
-            (self.ab, self.ab_off) = (back.ab, back.ab_off);
-            video.set_ab(self.ab);
+        if let Some(back) = &self.state.back_at {
+            (self.state.ab, self.state.ab_off) = (back.ab, back.ab_off);
+            video.set_ab(self.state.ab);
             if let Some([audio, sub]) = back.tracks {
                 video.set_track(TrackKind::Audio, audio);
                 video.set_track(TrackKind::Sub, sub);
             }
         } else if self.reel.is_none() {
             // Off, for A-B to start.
-            self.ab_off = kept_loop;
+            self.state.ab_off = kept_loop;
         }
         // A VR video named as such opens looked around in.
-        self.around.mode = sphere::detect(&of.path, true);
+        self.state.around.mode = sphere::detect(&of.path, true);
         if let Some(degrees) = sphere::bare_number(&of.path) {
-            self.around.named = self.around.mode.take().map(|mode| (mode, degrees));
+            self.state.around.named = self.state.around.mode.take().map(|mode| (mode, degrees));
         }
         if let Some(mode) = self.around.mode {
             let (w, h) = sphere::view_size(self.px_size);
             video.set_sphere(Some(&sphere::video_filter(mode, self.around.view, w, h)));
         }
-        (self.video, self.video_of, self.video_tail) = (Some(video), Some(of), None);
-        self.tracks.clear();
-        self.chapters.clear();
-        self.time = (0.0, 0.0);
+        (self.state.video, self.state.video_of, self.state.video_tail) = (Some(video), Some(of), None);
+        self.state.tracks.clear();
+        self.state.chapters.clear();
+        self.state.time = (0.0, 0.0);
     }
 
     /// At the first frame of a video whose name only hints that it is one to look around in,
     /// does so if the frame has the shape for it. Returns whether it does.
     pub fn look_around_as_named(&mut self) -> bool {
-        let Some((mode, degrees)) = self.around.named.take() else { return false };
+        let Some((mode, degrees)) = self.state.around.named.take() else { return false };
         let size = self.video.as_ref().and_then(Video::decoded_size);
         let fits = size.is_some_and(|size| sphere::shape_fits(degrees, size));
         if fits {
-            self.around.mode = Some(mode);
+            self.state.around.mode = Some(mode);
         }
         fits
     }
@@ -125,25 +125,25 @@ impl Pane {
     /// Takes over what the video says of itself. Returns whether something shown changed besides
     /// its time and volume.
     pub fn is_at(&mut self, (pos, dur, volume): (f64, f64, f64)) -> bool {
-        let Some(v) = &self.video else { return false };
+        let Some(v) = &self.state.video else { return false };
         let mut changed = false;
-        self.time = (pos, dur);
-        self.volume = volume;
-        if let Some(playing) = &mut self.reel {
+        self.state.time = (pos, dur);
+        self.state.volume = volume;
+        if let Some(playing) = &mut self.state.reel {
             playing.is_at(pos);
         }
-        self.back_at.take_if(|b| b.reached(pos, dur));
+        self.state.back_at.take_if(|b| b.reached(pos, dur));
         // The video's own size, not the picture's before it.
         if let Some(size) = v.source_size().filter(|&s| s != self.full) {
-            self.full = size;
+            self.state.full = size;
             changed = true;
         }
         if let Some(tracks) = v.new_tracks() {
-            self.tracks = tracks;
+            self.state.tracks = tracks;
             changed = true;
         }
         if self.chapters.is_empty() {
-            self.chapters = v.chapters();
+            self.state.chapters = v.chapters();
             changed |= !self.chapters.is_empty();
         }
         changed
@@ -153,11 +153,11 @@ impl Pane {
     pub fn pick_track(&mut self, kind: TrackKind, id: Option<i64>) {
         let Some(v) = &self.video else { return };
         v.set_track(kind, id);
-        self.tracks = v.tracks();
-        if let Some(playing) = &mut self.reel {
+        self.state.tracks = v.tracks();
+        if let Some(playing) = &mut self.state.reel {
             playing.pick_track(kind, id);
         }
-        if let Some([audio, sub]) = self.back_at.as_mut().and_then(|b| b.tracks.as_mut()) {
+        if let Some([audio, sub]) = self.state.back_at.as_mut().and_then(|b| b.tracks.as_mut()) {
             *(if kind == TrackKind::Audio { audio } else { sub }) = id;
         }
     }
@@ -165,27 +165,27 @@ impl Pane {
     /// Lets go of the video that failed. Left in place, it kept a slideshow waiting on a video
     /// that never ends. The error shows for the slide's time, then the next item follows.
     pub fn end_video(&mut self) {
-        self.video = None;
+        self.state.video = None;
         self.count_slide_anew();
     }
 
     /// Keeps `tail` of the file that plays, to know it by while it grows.
     pub fn keep_tail(&mut self, tail: Option<Tail>) {
-        self.video_tail = tail;
+        self.state.video_tail = tail;
     }
 
     /// The file that plays was written on, and is `now`. Its place is to be noted again.
     pub fn video_grew(&mut self, now: Entry) {
-        self.video_of = Some(now);
-        self.noted.place = None;
+        self.state.video_of = Some(now);
+        self.state.noted.place = None;
     }
 
     pub fn be_as_loud_as(&mut self, was: &PanePreferences) {
-        (self.volume, self.muted) = (was.volume, was.muted);
+        (self.state.volume, self.state.muted) = (was.volume, was.muted);
     }
 
     pub fn pause(&mut self) {
-        self.paused = true;
+        self.state.paused = true;
         if let Some(v) = &self.video {
             v.set_paused(true);
         }
@@ -193,16 +193,16 @@ impl Pane {
 
     /// Has it wait, or not, once its file is open.
     pub fn open_paused(&mut self, paused: bool) {
-        self.paused = paused;
+        self.state.paused = paused;
     }
 
     pub fn stop_slideshow(&mut self) {
-        self.slideshow = false;
+        self.state.slideshow = false;
     }
 
     pub(super) fn toggle_pause(&mut self) {
-        self.paused = !self.paused;
-        self.shown_at = Instant::now();
+        self.state.paused = !self.paused;
+        self.state.shown_at = Instant::now();
         if let Some(v) = &self.video {
             v.set_paused(self.paused);
         }
@@ -213,11 +213,11 @@ impl Pane {
     /// A video plays to its end and the next item follows either way, unless
     /// the pane repeats one.
     pub fn toggle_slideshow(&mut self) {
-        self.slideshow = !self.slideshow;
-        self.shown_at = Instant::now();
+        self.state.slideshow = !self.slideshow;
+        self.state.shown_at = Instant::now();
         // Paused at one of its frames, an animation would hold it up unseen.
         if self.slideshow && self.is_animation() {
-            self.paused = false;
+            self.state.paused = false;
         }
     }
 
@@ -227,13 +227,13 @@ impl Pane {
     /// round (after the last the first), and, for a video (`video`), that one
     /// again and again. A picture has no "one again", as it would only stay.
     pub fn next_mode(&mut self, video: bool) {
-        self.order = match self.mode(video) {
+        self.state.order = match self.mode(video) {
             PlayOrder::InOrder => PlayOrder::Shuffle,
             PlayOrder::Shuffle => PlayOrder::Loop,
             PlayOrder::Loop if video => PlayOrder::RepeatOne,
             PlayOrder::Loop | PlayOrder::RepeatOne => PlayOrder::InOrder,
         };
-        self.shown_at = Instant::now();
+        self.state.shown_at = Instant::now();
         if let Some(v) = &self.video {
             v.set_looping(self.repeats_video());
         }
@@ -241,8 +241,8 @@ impl Pane {
 
     /// Steps the slideshow interval by one second, within 1 to 60.
     pub fn step_interval(&mut self, dir: i32) {
-        self.interval = crate::prefs::step_interval(self.interval, dir);
-        self.shown_at = Instant::now();
+        self.state.interval = crate::prefs::step_interval(self.interval, dir);
+        self.state.shown_at = Instant::now();
     }
 
     pub fn seek_by(&mut self, secs: f64) {
@@ -252,12 +252,12 @@ impl Pane {
         let (pos, dur) = self.time;
         if let Some(v) = &self.video {
             v.seek(secs);
-            if let Some(back) = &mut self.back_at {
+            if let Some(back) = &mut self.state.back_at {
                 back.at = (back.at + secs).max(0.0);
                 back.sent_back |= secs < 0.0;
             }
-            self.time.0 = (pos + secs).clamp(0.0, dur.max(0.0));
-            self.noted.sought_start = self.time.0 <= START;
+            self.state.time.0 = (pos + secs).clamp(0.0, dur.max(0.0));
+            self.state.noted.sought_start = self.time.0 <= START;
             self.leave_ab_past(self.time.0);
         }
     }
@@ -279,15 +279,15 @@ impl Pane {
     /// Goes to `secs` of the scenes, or notes it for `Rosier::settle_scenes` when that
     /// is in another one.
     pub fn seek_to(&mut self, secs: f64) {
-        if let (Some(playing), Some(video)) = (&mut self.reel, &self.video)
+        if let (Some(playing), Some(video)) = (&mut self.state.reel, &self.state.video)
             && let Some(pos) = playing.seek(secs)
         {
             video.seek_to(pos);
-            if let Some(back) = &mut self.back_at {
+            if let Some(back) = &mut self.state.back_at {
                 back.sent_back |= pos < back.at;
                 back.at = pos;
             }
-            self.time.0 = pos;
+            self.state.time.0 = pos;
         }
     }
 
@@ -300,18 +300,18 @@ impl Pane {
             && dur > 0.0
         {
             v.seek_to(f * dur);
-            if let Some(back) = &mut self.back_at {
+            if let Some(back) = &mut self.state.back_at {
                 back.sent_back |= f * dur < back.at;
                 back.at = f * dur;
             }
-            self.time.0 = f * dur;
-            self.noted.sought_start = self.time.0 <= START;
+            self.state.time.0 = f * dur;
+            self.state.noted.sought_start = self.time.0 <= START;
             self.leave_ab_past(self.time.0);
         }
     }
 
     pub fn start_ab(&mut self, ab: (f64, f64)) {
-        self.ab = Some(ab);
+        self.state.ab = Some(ab);
         if let Some(v) = &self.video {
             v.set_ab(self.ab);
         }
@@ -322,17 +322,17 @@ impl Pane {
         if self.ab.is_some() {
             self.start_ab(ab);
         } else {
-            self.ab_off = Some(ab);
+            self.state.ab_off = Some(ab);
         }
     }
 
     pub fn forget_ab(&mut self) {
-        (self.ab, self.ab_off) = (None, None);
+        (self.state.ab, self.state.ab_off) = (None, None);
     }
 
     /// Forgets the marks of a loop that is off.
     pub fn forget_ab_marks(&mut self) {
-        self.ab_off = None;
+        self.state.ab_off = None;
     }
 
     /// Ends the A-B loop on a seek to `t` past its B.
@@ -351,7 +351,7 @@ impl Pane {
     /// Ends the A-B loop. Its marks stay, unless they are at the ends of the
     /// video.
     pub(crate) fn end_ab(&mut self) {
-        self.ab_off = self.ab.take().filter(|&ab| !self.is_whole(ab));
+        self.state.ab_off = self.state.ab.take().filter(|&ab| !self.is_whole(ab));
         if let Some(v) = &self.video {
             v.set_ab(None);
         }
@@ -375,14 +375,14 @@ impl Pane {
     }
 
     pub fn toggle_mute(&mut self) {
-        self.muted = !self.muted;
+        self.state.muted = !self.muted;
         if let Some(v) = &self.video {
             v.set_muted(self.muted);
         }
     }
 
     pub fn set_volume(&mut self, vol: f64) {
-        self.volume = vol.clamp(0.0, MAX_VOLUME);
+        self.state.volume = vol.clamp(0.0, MAX_VOLUME);
         if let Some(v) = &self.video {
             v.set_volume(self.volume);
         }
@@ -391,7 +391,7 @@ impl Pane {
     /// Plays a video at `speed` (one of `SPEEDS`), here and in the videos
     /// after it.
     pub fn set_speed(&mut self, speed: f64) {
-        self.speed = speed;
+        self.state.speed = speed;
         if let Some(v) = &self.video {
             v.set_speed(self.speed);
         }
@@ -401,7 +401,7 @@ impl Pane {
     /// to normal speed.
     pub fn step_speed(&mut self, dir: i32) {
         let k = SPEEDS.iter().position(|&s| s >= self.speed).unwrap_or(SPEEDS.len() - 1);
-        self.speed = match dir.signum() {
+        self.state.speed = match dir.signum() {
             0 => 1.0,
             1 => SPEEDS[(k + 1).min(SPEEDS.len() - 1)],
             _ => SPEEDS[k.saturating_sub(1)],
@@ -416,12 +416,12 @@ impl Pane {
     pub fn frame_step(&mut self, forward: bool) {
         if let Some(n) = self.animation().map(|image| image.frame_count()) {
             let at = self.frames.at(n);
-            self.frames.go(if forward { (at + 1) % n } else { (at + n - 1) % n });
-            self.paused = true;
+            self.state.frames.go(if forward { (at + 1) % n } else { (at + n - 1) % n });
+            self.state.paused = true;
         }
         if let Some(v) = &self.video {
             v.frame_step(forward);
-            self.paused = true;
+            self.state.paused = true;
         }
     }
 }

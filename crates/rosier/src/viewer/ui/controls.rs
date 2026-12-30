@@ -316,7 +316,7 @@ impl Rosier {
         vec![
             bar_button(shown, format!("prev-{ix}").into(), Icon::Prev, 16.0, left_tip)
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.step_by_hand(ix, this.viewer.screen_step(&this.lib, ix, false), cx)
+                    this.step_by_hand(ix, this.viewer.screen_step(&this.lib, ix, false), cx);
                 }))
                 .into_any_element(),
             bar_button(
@@ -334,7 +334,7 @@ impl Rosier {
             .into_any_element(),
             bar_button(shown, format!("next-{ix}").into(), Icon::Next, 16.0, right_tip)
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.step_by_hand(ix, this.viewer.screen_step(&this.lib, ix, true), cx)
+                    this.step_by_hand(ix, this.viewer.screen_step(&this.lib, ix, true), cx);
                 }))
                 .into_any_element(),
         ]

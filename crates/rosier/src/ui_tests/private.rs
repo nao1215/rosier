@@ -279,7 +279,7 @@ fn panes_come_back_private_and_playing_as_they_were(cx: &mut TestAppContext) {
     four_panes(&mut h);
     h.update(|r, cx| {
         let i = r.viewer.panes()[3].current().unwrap();
-        r.viewer.panes_mut()[1].slideshow = true;
+        r.viewer.panes_mut()[1].state_mut().slideshow = true;
         r.toggle_private(cx);
         r.play_in_pane(3, i, cx);
         r.set_focus(0);
@@ -754,12 +754,12 @@ fn a_slideshow_stopping_after_private_mode_records_nothing(cx: &mut TestAppConte
     h.update(|r, cx| {
         r.viewer.panes_mut()[0].jump(last);
         r.load_current(0, cx);
-        r.viewer.panes_mut()[0].order = PlayOrder::InOrder;
+        r.viewer.panes_mut()[0].state_mut().order = PlayOrder::InOrder;
     });
     assert!(h.wait_frame(0));
     h.keys("ctrl-shift-n");
     h.update(|r, cx| {
-        r.viewer.panes_mut()[0].auto_step_next = true;
+        r.viewer.panes_mut()[0].state_mut().auto_step_next = true;
         r.advance(0, 1, cx);
     });
     h.settle();

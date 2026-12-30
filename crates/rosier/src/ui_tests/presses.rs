@@ -99,7 +99,7 @@ fn zoomed_panes(h: &mut Harness, n: usize) {
     }
     h.update(|r, cx| {
         for p in r.viewer.panes_mut() {
-            p.zoom = 6.0;
+            p.state_mut().zoom = 6.0;
         }
         cx.notify();
     });

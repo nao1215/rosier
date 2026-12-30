@@ -15,7 +15,7 @@ pub(crate) struct OnScreen {
     /// The dialogs and menus that are open.
     open: Open,
     details: bool,
-    /// The tags and the kept searches that are.
+    /// Which of the tags and the kept searches are open.
     lists: [bool; 3],
     /// The rows of the recently opened.
     recent: usize,

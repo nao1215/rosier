@@ -1,7 +1,8 @@
 //! The main view's state and everything the user can do to it.
 //!
-//! Drawing is in the `ui_*` modules and key handling in `keys`. The rules for
-//! what the library shows live in `library`, and pane behavior in `pane`.
+//! `Rosier` holds the parts of the state and does what takes several of them. Each part is a
+//! module (`library`, `browser`, `viewer`, `boards`, `shell` and others) with its state, what is
+//! done to it and, in `ui`, how it is drawn. Its fields are its own.
 
 #[cfg(test)]
 use std::collections::HashMap;

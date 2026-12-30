@@ -181,7 +181,7 @@ fn a_wide_page_stands_alone_and_shift_b_moves_the_pairs(cx: &mut TestAppContext)
     assert_eq!(saved, Some(()));
     // In a column of spreads: the cover alone, then pages side by side.
     let column = rosier_media::book::Layout { spread: true, rtl: true, vertical: true, cover: true };
-    h.update(|r, _| r.viewer.panes_mut()[0].page = 0);
+    h.update(|r, _| r.viewer.panes_mut()[0].state_mut().page = 0);
     h.update(|r, cx| r.set_layout(0, Some(column), cx));
     let rows = h.read(|r| {
         let alone = r.viewer.alone(&r.lib, 0);
@@ -575,7 +575,7 @@ fn stepping_back_into_a_book_from_a_picture_lands_on_its_end(cx: &mut TestAppCon
     for (shuffled, layout) in [(false, None), (true, None), (false, Some(spread))] {
         h.update(|r, cx| {
             r.play_in_pane(0, book, cx);
-            r.viewer.panes_mut()[0].order = if shuffled { PlayOrder::Shuffle } else { PlayOrder::Loop };
+            r.viewer.panes_mut()[0].state_mut().order = if shuffled { PlayOrder::Shuffle } else { PlayOrder::Loop };
         });
         let open = |r: &Rosier| r.viewer.panes()[0].book.as_ref().is_some_and(|b| b.entry == book).then_some(());
         assert!(h.wait_for(open).is_some());
@@ -678,8 +678,8 @@ fn the_next_volume_earlier_in_the_list_is_not_a_wrap(cx: &mut TestAppContext) {
     h.keys("end");
     h.update(|r, cx| {
         let p = &mut r.viewer.panes_mut()[0];
-        p.order = PlayOrder::InOrder;
-        p.auto_step_next = true;
+        p.state_mut().order = PlayOrder::InOrder;
+        p.state_mut().auto_step_next = true;
         r.advance(0, 1, cx);
     });
     assert!(on(&mut h, nr(v2.row())), "the slideshow stopped at vol1's end");
@@ -960,9 +960,9 @@ fn page_keys_step_through_pictures_in_the_viewer(cx: &mut TestAppContext) {
     h.keys("left");
     assert_eq!(h.read(note), "To the last");
     // Gone on to another page of the same book, it is not there any more.
-    h.update(|r, _| r.viewer.panes_mut()[0].page += 1);
+    h.update(|r, _| r.viewer.panes_mut()[0].state_mut().page += 1);
     assert_eq!(h.read(note), "");
-    h.update(|r, _| r.viewer.panes_mut()[0].page = 0);
+    h.update(|r, _| r.viewer.panes_mut()[0].state_mut().page = 0);
     // Moved on another way meanwhile (the filmstrip): it did not go round.
     h.keys("home right");
     h.keys("end right");
@@ -979,8 +979,8 @@ fn page_keys_step_through_pictures_in_the_viewer(cx: &mut TestAppContext) {
     assert!(!h.read(note).starts_with("Back"), "{}", h.read(note));
     // A slideshow's own steps say nothing.
     h.update(|r, cx| {
-        r.viewer.panes_mut()[0].note = None;
-        r.viewer.panes_mut()[0].auto_step_next = true;
+        r.viewer.panes_mut()[0].state_mut().note = None;
+        r.viewer.panes_mut()[0].state_mut().auto_step_next = true;
         r.advance(0, 1, cx);
     });
     assert_eq!(h.read(note), "");
@@ -1614,14 +1614,15 @@ fn a_slideshow_in_order_ends_with_volumes_listed_from_the_last(cx: &mut TestAppC
     let list = ids.unwrap();
     h.update(|r, cx| {
         r.play_in_pane(0, list[0], cx);
-        r.viewer.panes_mut()[0].queue.open(list.clone(), 0);
-        r.viewer.panes_mut()[0].order = PlayOrder::InOrder;
+        r.viewer.panes_mut()[0].state_mut().queue.open(list.clone(), 0);
+        r.viewer.panes_mut()[0].state_mut().order = PlayOrder::InOrder;
     });
     for vertical in [false, true] {
         h.update(|r, cx| {
             r.set_layout(0, Some(rosier_media::book::Layout { spread: false, rtl: false, vertical, cover: true }), cx);
-            r.viewer.panes_mut()[0].queue.open(list.clone(), 0);
-            (r.viewer.panes_mut()[0].paused, r.viewer.panes_mut()[0].order) = (false, PlayOrder::InOrder);
+            r.viewer.panes_mut()[0].state_mut().queue.open(list.clone(), 0);
+            (r.viewer.panes_mut()[0].state_mut().paused, r.viewer.panes_mut()[0].state_mut().order) =
+                (false, PlayOrder::InOrder);
             r.load_current(0, cx);
         });
         let mut seen = vec![0];
@@ -1629,7 +1630,7 @@ fn a_slideshow_in_order_ends_with_volumes_listed_from_the_last(cx: &mut TestAppC
             // A column has its pages in the strip.
             h.wait_for(|r| (vertical || r.viewer.panes()[0].on_screen()).then_some(()));
             h.update(|r, cx| {
-                r.viewer.panes_mut()[0].auto_step_next = true;
+                r.viewer.panes_mut()[0].state_mut().auto_step_next = true;
                 r.advance(0, 1, cx);
             });
             h.settle();
@@ -1892,7 +1893,7 @@ fn a_page_step_from_a_lone_video_moves_the_panes_in_sync(cx: &mut TestAppContext
     // Paused: played to its end on a slow computer, it starts over.
     h.keys("space");
     assert!(h.wait_frame(1));
-    h.update(|r, _| r.viewer.panes_mut()[1].time.1 = 2.0);
+    h.update(|r, _| r.viewer.panes_mut()[1].state_mut().time.1 = 2.0);
     let state = |h: &mut Harness| h.read(|r| (r.viewer.panes()[0].pos, r.viewer.panes()[1].generation));
     let (pos, film) = state(&mut h);
     h.keys("pagedown");
@@ -1925,7 +1926,7 @@ fn a_book_waits_only_for_the_sizes_it_shows_first(cx: &mut TestAppContext) {
     });
     h.settle();
     assert_eq!(h.read(|r| (r.viewer.panes()[0].page, r.sizes_to_open(0, i))), (3, usize::MAX));
-    h.update(|r, _| r.viewer.panes_mut()[0].page = 0);
+    h.update(|r, _| r.viewer.panes_mut()[0].state_mut().page = 0);
     h.update(|r, _| r.lib.watch_mut().clear());
     assert_eq!(h.read(|r| r.sizes_to_open(0, i)), 2, "a pair first");
 }
@@ -2174,7 +2175,7 @@ fn a_slideshow_in_vertical_scroll_glides_down_and_then_moves_on(cx: &mut TestApp
     // slideshow only inside one update.
     let ph = h.read(|r| r.viewer.panes()[0].rect.3);
     let (moved, page, due) = h.update(|r, cx| {
-        r.viewer.panes_mut()[0].interval = std::time::Duration::from_secs(5);
+        r.viewer.panes_mut()[0].state_mut().interval = std::time::Duration::from_secs(5);
         r.viewer.panes_mut()[0].toggle_slideshow();
         assert!(r.gliding(0));
         // Not while the tags of the book are open, which would close.
@@ -2184,7 +2185,7 @@ fn a_slideshow_in_vertical_scroll_glides_down_and_then_moves_on(cx: &mut TestApp
         // The first frame starts the clock; the next moves the column by
         // the time since, a pane's height per interval: 0.1 s of 5 s is 2%.
         assert!(r.glide_strip(0, cx));
-        r.viewer.panes_mut()[0].column.glided_at =
+        r.viewer.panes_mut()[0].state_mut().column.glided_at =
             Some(std::time::Instant::now() - std::time::Duration::from_millis(100));
         assert!(r.glide_strip(0, cx));
         let out = (r.viewer.panes()[0].column.scroll, r.viewer.panes()[0].page, r.viewer.panes()[0].slide_due());
@@ -2199,11 +2200,11 @@ fn a_slideshow_in_vertical_scroll_glides_down_and_then_moves_on(cx: &mut TestApp
     // they would in the app: the end moves as their heights become known.)
     for _ in 0..400 {
         let moved = h.update(|r, cx| {
-            r.viewer.panes_mut()[0].slideshow = true;
-            r.viewer.panes_mut()[0].column.glided_at =
+            r.viewer.panes_mut()[0].state_mut().slideshow = true;
+            r.viewer.panes_mut()[0].state_mut().column.glided_at =
                 Some(std::time::Instant::now() - std::time::Duration::from_millis(100));
             let m = r.glide_strip(0, cx);
-            r.viewer.panes_mut()[0].slideshow = false;
+            r.viewer.panes_mut()[0].state_mut().slideshow = false;
             m
         });
         if !moved {
@@ -2213,12 +2214,12 @@ fn a_slideshow_in_vertical_scroll_glides_down_and_then_moves_on(cx: &mut TestApp
     assert!(h.read(|r| r.viewer.panes()[0].column.stopped && r.viewer.panes()[0].page > 0));
     assert_eq!(h.read(|r| r.viewer.panes()[0].current()), Some(i), "it waits at the end");
     h.update(|r, cx| {
-        r.viewer.panes_mut()[0].slideshow = true;
+        r.viewer.panes_mut()[0].state_mut().slideshow = true;
         assert!(!r.gliding(0));
-        r.viewer.panes_mut()[0].shown_at = std::time::Instant::now() - std::time::Duration::from_secs(6);
+        r.viewer.panes_mut()[0].state_mut().shown_at = std::time::Instant::now() - std::time::Duration::from_secs(6);
         // What the tick does with a slideshow that is due.
         assert!(r.viewer.panes()[0].slide_due());
-        r.viewer.panes_mut()[0].auto_step_next = true;
+        r.viewer.panes_mut()[0].state_mut().auto_step_next = true;
         r.advance(0, 1, cx);
     });
     assert!(h.wait_frame(0));
@@ -2300,7 +2301,7 @@ fn regression_manual_pages_evict_only_unowned_frames(cx: &mut TestAppContext) {
         let old = ready_color(0, 10);
         let id = old.image.id;
         r.show_ready(0, old, cx);
-        r.viewer.panes_mut()[0].shown = None;
+        r.viewer.panes_mut()[0].state_mut().shown = None;
         crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
         r.show_ready(0, ready_color(0, 20), cx);
         id
@@ -2309,8 +2310,8 @@ fn regression_manual_pages_evict_only_unowned_frames(cx: &mut TestAppContext) {
     let id = h.update(|r, cx| {
         let cached = ready_color(0, 30);
         let id = cached.image.id;
-        r.viewer.panes_mut()[0].frame = Some(cached.image.clone());
-        r.viewer.panes_mut()[0].book_ready.push(((vec![], false, 1280, false), cached));
+        r.viewer.panes_mut()[0].state_mut().frame = Some(cached.image.clone());
+        r.viewer.panes_mut()[0].state_mut().book_ready.push(((vec![], false, 1280, false), cached));
         crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
         r.show_ready(0, ready_color(0, 40), cx);
         id
@@ -2384,11 +2385,11 @@ fn regression_budget_limited_strip_stops_after_one_redecode(cx: &mut TestAppCont
     assert_eq!(h.read(|r| r.test_strip_requests), 2, "the memory cap must not cause another request");
     h.update(|r, cx| {
         r.fill_strip(0, cx);
-        r.viewer.panes_mut()[0].px_size = (500, 750);
+        r.viewer.panes_mut()[0].state_mut().px_size = (500, 750);
         r.fill_strip(0, cx);
         assert!(r.viewer.panes()[0].column.loading.is_empty());
         assert_eq!(r.test_strip_requests, 2, "same or smaller requests are already satisfied");
-        r.viewer.panes_mut()[0].px_size = (800, 1200);
+        r.viewer.panes_mut()[0].state_mut().px_size = (800, 1200);
         r.fill_strip(0, cx);
         assert_eq!(r.test_strip_requests, 3, "a larger request still decodes again");
     });
@@ -2403,8 +2404,8 @@ fn regression_vertical_scroll_keeps_ready_image_uploaded(cx: &mut TestAppContext
         let old = ready_color(entry.row(), 10);
         let id = old.image.id;
         let p = &mut r.viewer.panes_mut()[0];
-        p.frame = Some(old.image.clone());
-        p.ready.push(old);
+        p.state_mut().frame = Some(old.image.clone());
+        p.state_mut().ready.push(old);
         prepare_strip(p, entry.row());
         crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
         r.fill_strip(0, cx);
@@ -2547,7 +2548,7 @@ fn stopping_at_the_end_of_a_shuffled_folder_stays_on_the_book(cx: &mut TestAppCo
     assert!(h.wait_frame(0));
     let two = rosier_media::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
     h.update(|r, cx| {
-        r.viewer.panes_mut()[0].order = PlayOrder::Shuffle;
+        r.viewer.panes_mut()[0].state_mut().order = PlayOrder::Shuffle;
         r.set_layout(0, Some(two), cx);
     });
     assert_eq!(h.read(|r| (named(r), r.viewer.panes()[0].pos)), ("b.png".into(), 0), "shuffled, the picture first");
@@ -2555,9 +2556,9 @@ fn stopping_at_the_end_of_a_shuffled_folder_stays_on_the_book(cx: &mut TestAppCo
     assert!(h.wait_for(|r| r.viewer.panes()[0].book.is_some().then_some(())).is_some());
     h.update(|r, cx| {
         let p = &mut r.viewer.panes_mut()[0];
-        p.order = PlayOrder::InOrder;
-        p.page = 2;
-        p.auto_step_next = true;
+        p.state_mut().order = PlayOrder::InOrder;
+        p.state_mut().page = 2;
+        p.state_mut().auto_step_next = true;
         r.advance(0, 1, cx);
     });
     h.settle();
@@ -2614,7 +2615,7 @@ fn playing_in_order_stops_at_the_bottom_of_a_tall_last_page(cx: &mut TestAppCont
     assert_eq!(h.read(|r| r.lib.resume_page(a)), None, "read through");
     h.update(|r, cx| {
         let p = &mut r.viewer.panes_mut()[0];
-        (p.order, p.auto_step_next) = (PlayOrder::InOrder, true);
+        (p.state_mut().order, p.state_mut().auto_step_next) = (PlayOrder::InOrder, true);
         r.advance(0, 1, cx);
     });
     h.settle();
@@ -2639,7 +2640,7 @@ fn shuffle_keeps_its_way_when_another_folder_gets_a_file(cx: &mut TestAppContext
     let first = h.wait_for(|r| r.lib.find(&root.join("zzz/0.jpg"))).unwrap();
     h.update(|r, cx| r.play_in_pane(0, first, cx));
     let on = |h: &mut Harness| h.read(|r| r.lib.path(r.viewer.panes()[0].current().unwrap()).unwrap().to_path_buf());
-    h.update(|r, _| r.viewer.panes_mut()[0].order = PlayOrder::Shuffle);
+    h.update(|r, _| r.viewer.panes_mut()[0].state_mut().order = PlayOrder::Shuffle);
     let mut seen = vec![on(&mut h)];
     for _ in 0..3 {
         h.update(|r, cx| r.advance(0, 1, cx));
@@ -2890,10 +2891,11 @@ fn a_picture_that_cannot_be_read_takes_no_stars_in_a_pair(cx: &mut TestAppContex
     h.update(|r, cx| {
         let p = &mut r.viewer.panes_mut()[0];
         p.toggle_slideshow();
-        p.paused = false;
-        p.shown_at -= 2 * p.interval;
+        p.state_mut().paused = false;
+        let wait = 2 * p.interval;
+        p.state_mut().shown_at -= wait;
         r.tick(cx);
-        r.viewer.panes_mut()[0].paused = true;
+        r.viewer.panes_mut()[0].state_mut().paused = true;
     });
     assert_eq!(h.read(|r| r.viewer.panes()[0].pos), 2);
     shows(&mut h);
@@ -3097,7 +3099,7 @@ fn a_slideshow_ends_on_the_last_page_of_a_book_with_one_skipped(cx: &mut TestApp
     assert_eq!(h.read(|r| r.viewer.panes()[0].orig_page(r.viewer.panes()[0].page)), 4);
     h.update(|r, cx| {
         let p = &mut r.viewer.panes_mut()[0];
-        (p.order, p.auto_step_next) = (PlayOrder::InOrder, true);
+        (p.state_mut().order, p.state_mut().auto_step_next) = (PlayOrder::InOrder, true);
         r.advance(0, 1, cx);
     });
     let last = |r: &Rosier| {

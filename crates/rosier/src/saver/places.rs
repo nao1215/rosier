@@ -45,7 +45,7 @@ fn note_place(
     if only_looked_into(lib, p, i) {
         return None;
     }
-    if !p.noted.is_at(pos, finished) || still_dropped(dropped, lib.entries().get(i).map(|e| e.id), pos, 1.0) {
+    if !p.noted_mut().is_at(pos, finished) || still_dropped(dropped, lib.entries().get(i).map(|e| e.id), pos, 1.0) {
         return None;
     }
     lib.record(i, pos, dur, finished, now)

@@ -195,7 +195,7 @@ pub struct PaneTrace {
     video_epoch: Option<u64>,
 }
 pub fn reset(p: &mut Pane) {
-    p.trace = PaneTrace::default();
+    *p.trace_mut() = PaneTrace::default();
 }
 pub fn decoded(r: &mut Rosier, ix: usize, ready: &Ready) {
     let book = r
@@ -203,10 +203,11 @@ pub fn decoded(r: &mut Rosier, ix: usize, ready: &Ready) {
         .book_view(&r.lib, ix)
         .map(|(pages, rtl)| crate::viewer::pages::book_key(&pages, rtl, ready.long, r.viewer.crops(&r.lib, ix)));
     let p = r.viewer.pane_mut(ix).unwrap();
-    p.trace.generation = Some(p.generation);
-    p.trace.book = book;
-    p.trace.complete = ready.complete;
-    p.trace.long = ready.long;
+    let now = p.generation;
+    p.trace_mut().generation = Some(now);
+    p.trace_mut().book = book;
+    p.trace_mut().complete = ready.complete;
+    p.trace_mut().long = ready.long;
 }
 /// Whether pane `p` is decoding its picture again at a larger size.
 pub fn sharpening(p: &Pane) -> bool {
@@ -214,17 +215,18 @@ pub fn sharpening(p: &Pane) -> bool {
 }
 
 pub fn sharpen_started(p: &mut Pane) {
-    p.trace.sharpening += 1;
+    p.trace_mut().sharpening += 1;
 }
 pub fn sharpen_finished(p: &mut Pane, long: u32, ok: bool) {
-    p.trace.sharpening = p.trace.sharpening.saturating_sub(1);
+    p.trace_mut().sharpening = p.trace.sharpening.saturating_sub(1);
     if ok {
-        p.trace.long = long;
+        p.trace_mut().long = long;
     }
 }
 pub fn video_received(p: &mut Pane, epoch: u64) {
-    p.trace.generation = Some(p.generation);
-    p.trace.video_epoch = Some(epoch);
+    let now = p.generation;
+    p.trace_mut().generation = Some(now);
+    p.trace_mut().video_epoch = Some(epoch);
 }
 
 pub fn no_prefetch() -> bool {
@@ -353,22 +355,22 @@ mod tests {
     #[test]
     fn old_picture_and_requested_sharpen_are_not_ready() {
         let mut p = Pane::empty();
-        p.frame = crate::render_images::to_render_image(rosier_media::pixels::Bgra {
+        p.state_mut().frame = crate::render_images::to_render_image(rosier_media::pixels::Bgra {
             width: 800,
             height: 600,
             pixels: vec![0; 800 * 600 * 4],
         });
-        p.full = (4000, 3000);
-        p.rect = (0.0, 0.0, 800.0, 600.0);
-        p.px_size = (800, 600);
-        p.queue.items = vec![nr(3)];
-        p.shown = Some(nr(2));
-        p.trace.generation = Some(p.generation);
-        p.trace.long = 8000;
+        p.state_mut().full = (4000, 3000);
+        p.state_mut().rect = (0.0, 0.0, 800.0, 600.0);
+        p.state_mut().px_size = (800, 600);
+        p.state_mut().queue.items = vec![nr(3)];
+        p.state_mut().shown = Some(nr(2));
+        p.state_mut().trace.generation = Some(p.generation);
+        p.state_mut().trace.long = 8000;
         assert!(!picture_ready(&p));
-        p.shown = Some(nr(3));
-        p.decoded_long = 8000;
-        p.trace.long = 100;
+        p.state_mut().shown = Some(nr(3));
+        p.state_mut().decoded_long = 8000;
+        p.state_mut().trace.long = 100;
         assert!(!picture_ready(&p));
         sharpen_started(&mut p);
         sharpen_finished(&mut p, 2000, false);
@@ -377,14 +379,14 @@ mod tests {
         sharpen_finished(&mut p, 2000, true);
         assert_eq!(p.trace.long, 2000);
         assert!(picture_ready(&p));
-        p.trace.long = 799;
+        p.state_mut().trace.long = 799;
         assert!(!picture_ready(&p), "below the screen's required size");
-        p.trace.long = 800;
+        p.state_mut().trace.long = 800;
         assert!(picture_ready(&p), "exactly sufficient");
-        p.partial = true;
+        p.state_mut().partial = true;
         assert!(!picture_ready(&p), "animation still decoding");
-        p.partial = false;
-        p.generation += 1;
+        p.state_mut().partial = false;
+        p.state_mut().generation += 1;
         assert!(!picture_ready(&p), "old generation even with same entry");
         reset(&mut p);
         assert_eq!(p.trace.generation, None);
@@ -392,16 +394,16 @@ mod tests {
     #[test]
     fn a_spread_must_match_every_page_and_direction() {
         let mut p = Pane::empty();
-        p.frame = crate::render_images::to_render_image(rosier_media::pixels::Bgra {
+        p.state_mut().frame = crate::render_images::to_render_image(rosier_media::pixels::Bgra {
             width: 2,
             height: 1,
             pixels: vec![0; 8],
         });
         let key = (vec!["one.jpg".into(), "two.jpg".into()], true, 800, false);
-        p.trace.book = Some(key.clone());
-        p.trace.long = 800;
-        p.trace.generation = Some(p.generation);
-        p.trace.complete = true;
+        p.state_mut().trace.book = Some(key.clone());
+        p.state_mut().trace.long = 800;
+        p.state_mut().trace.generation = Some(p.generation);
+        p.state_mut().trace.complete = true;
         assert!(spread_ready(&p, &key));
         let mut next = key.clone();
         next.0[1] = "three.jpg".into();
@@ -415,7 +417,7 @@ mod tests {
         next = key.clone();
         next.3 = true;
         assert!(!spread_ready(&p, &next), "cropped is another spread");
-        p.trace.complete = false;
+        p.state_mut().trace.complete = false;
         assert!(!spread_ready(&p, &key));
     }
 }

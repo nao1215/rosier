@@ -328,7 +328,7 @@ impl crate::app::Ingest {
         self.opening.iter_mut().filter(|o| o.pane == ix).for_each(|o| o.pane = 0);
     }
 
-    /// The panes are other ones: `now` says which place each has, if any.
+    /// The panes changed. `now` says which place each has, if any.
     pub(crate) fn panes_are_now(&mut self, now: impl Fn(usize) -> Option<usize>) {
         self.opening.retain_mut(|o| now(o.pane).inspect(|ix| o.pane = *ix).is_some());
     }

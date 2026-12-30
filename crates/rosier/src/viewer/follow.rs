@@ -116,16 +116,16 @@ impl crate::viewer::Viewer {
             let was = old.find(path);
             was.is_some_and(|i| lib.rewritten(&old[i]))
         };
-        let pages: Vec<_> = p.column.pages.extract_if(.., |s| rewritten(&s.path)).collect();
-        p.column.failed.retain(|path| !rewritten(path));
+        let pages: Vec<_> = p.column_mut().pages.extract_if(.., |s| rewritten(&s.path)).collect();
+        p.column_mut().failed.retain(|path| !rewritten(path));
         for page in pages {
             // Of another shape now, its row is seen from the top.
             let beside = usize::from(p.layout.is_some_and(|l| l.spread));
             let mut row = p.items.iter().skip(p.pos).take(1 + beside);
             if row.any(|&i| lib.entries()[i].path == page.path) {
-                p.column.scroll_to(0.0);
+                p.column_mut().scroll_to(0.0);
             }
-            p.column.aspects.remove(&page.path);
+            p.column_mut().aspects.remove(&page.path);
             drop_images(vec![page.image], cx);
         }
     }
@@ -138,7 +138,7 @@ impl crate::viewer::Viewer {
         // What a column had of its pages. Their shapes stay until the
         // new ones are read, for the place to be found again.
         let was = p.current().and_then(|i| lib.path(i)).map_or_default(PathBuf::from);
-        let pages = p.column.pages.extract_if(.., |s| s.path.starts_with(&was)).map(|s| s.image).collect();
+        let pages = p.column_mut().pages.extract_if(.., |s| s.path.starts_with(&was)).map(|s| s.image).collect();
         drop_images(pages, cx);
     }
 }
@@ -158,12 +158,8 @@ impl Rosier {
         };
         self.browser.rename_scope(rename);
         self.saver.public_scope_mut().into_iter().for_each(rename);
-        for source in self.viewer.panes.iter_mut().chain(self.viewer.set_aside.values_mut().map(|a| &mut a.pane)) {
-            if let Some(PaneSource::Folder(dir)) = &mut source.source
-                && let Some(now) = folder_now(dir, renamed)
-            {
-                *dir = now;
-            }
+        for p in self.viewer.all_panes_mut() {
+            p.folder_renamed(|dir| folder_now(dir, renamed));
         }
         if let Some(hidden) = &mut self.viewer.just_hidden {
             hidden.folders_renamed(|dir| folder_now(dir, renamed));
@@ -205,11 +201,11 @@ impl Rosier {
             in_panes.chain(in_aside).flat_map(|p| &p.items).filter_map(|&k| Some((k, gives_way(k)?))).collect();
         for place in following.aside {
             if let Some(aside) = self.viewer.set_aside.get_mut(&place) {
-                aside.pane.queue.swap(|k| swaps.get(&k).copied());
+                aside.pane.queue_mut().swap(|k| swaps.get(&k).copied());
                 let before = order_of(&aside.pane);
-                aside.pane.queue.take_in(&list);
+                aside.pane.queue_mut().take_in(&list);
                 if following.in_order.contains(&aside.pane.place) {
-                    aside.pane.queue.order_as(&list);
+                    aside.pane.queue_mut().order_as(&list);
                 }
                 if let Some(hidden) = &mut self.viewer.just_hidden {
                     hidden.took_in(place, &before, &order_of(&aside.pane));
@@ -223,7 +219,7 @@ impl Rosier {
             }
             let swapped = p.current().is_some_and(|i| swaps.contains_key(&i));
             let pair = self.viewer.pair_shown(&self.lib, ix);
-            self.viewer.panes[ix].queue.swap(|k| swaps.get(&k).copied());
+            self.viewer.panes[ix].queue_mut().swap(|k| swaps.get(&k).copied());
             if swapped {
                 self.reload_current(ix, cx);
             } else {
@@ -233,8 +229,8 @@ impl Rosier {
             let (pair, files) = (self.viewer.pair_shown(&self.lib, ix), p.items.len());
             let before = self.viewer.just_hidden.is_some().then(|| order_of(p));
             let p = &mut self.viewer.panes[ix];
-            p.queue.take_in(&list);
-            let moved = following.in_order.contains(&p.place) && p.queue.order_as(&list);
+            p.queue_mut().take_in(&list);
+            let moved = following.in_order.contains(&p.place) && p.queue_mut().order_as(&list);
             if let (Some(hidden), Some(before)) = (&mut self.viewer.just_hidden, before) {
                 hidden.took_in(p.place, &before, &order_of(p));
             }
@@ -383,10 +379,10 @@ impl Rosier {
         if let Some(order) = &random {
             // The order made stays, the files new to the folder at its
             // end; shuffle off goes back to the folder's order now.
-            self.viewer.panes[ix].queue.keep_order(order);
+            self.viewer.panes[ix].queue_mut().keep_order(order);
         }
         if let Some(order) = unshuffled {
-            self.viewer.panes[ix].queue.set_unshuffled(order);
+            self.viewer.panes[ix].queue_mut().set_unshuffled(order);
         }
         let p = &mut self.viewer.panes[ix];
         // Its last file went (the other panes may still show theirs):
@@ -397,12 +393,8 @@ impl Rosier {
         }
         // Renamed, the file that plays has its place kept under its
         // new name.
-        let on = p.current().and_then(|i| self.lib.entries().get(i));
-        if let (Some(was), Some(now)) = (&mut p.video_of, on)
-            && was.id == now.id
-            && was.same_version(now)
-        {
-            was.path.clone_from(&now.path);
+        if let Some(now) = p.current().and_then(|i| self.lib.entries().get(i)) {
+            p.video_is_of(now);
         }
         self.follow_a_growing_file(ix, cx);
         self.viewer.drop_rewritten_pages(&self.lib, ix, old, cx);

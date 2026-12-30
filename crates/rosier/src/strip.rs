@@ -2,7 +2,7 @@
 //! scrolled continuously, as comics made for phones are read.
 //!
 //! This works out where each page sits. `viewer::column` decodes them and
-//! `ui_split` draws them.
+//! `viewer::ui` draws them.
 
 /// Space between pages, in layout pixels.
 pub const GAP: f32 = 6.0;

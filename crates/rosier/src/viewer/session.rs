@@ -12,7 +12,11 @@ impl super::Viewer {
     /// Has the videos note no place until they moved on from where they are, if `on`.
     pub(crate) fn quiet_places(&mut self, on: bool) {
         for p in &mut self.panes {
-            p.noted.quiet(p.video.as_ref().filter(|_| on).map(|video| video.status().0));
+            if on {
+                p.quiet_here();
+            } else {
+                p.noted_mut().quiet(None);
+            }
         }
     }
 

@@ -277,7 +277,7 @@ fn only_what_the_user_opens_counts(cx: &mut TestAppContext) {
     h.update(|r, cx| r.open(i, cx));
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
-        r.viewer.panes_mut()[0].auto_step_next = true;
+        r.viewer.panes_mut()[0].state_mut().auto_step_next = true;
         r.advance(0, 1, cx);
     });
     assert!(h.read(|r| r.lib.path(r.viewer.panes()[0].current().unwrap()).unwrap().ends_with("f7/p0.png")));

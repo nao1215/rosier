@@ -1,5 +1,5 @@
 //! The geometry and drawing of the row of folders and books opened last, at the
-//! bottom of an empty pane. What it does is in `app::recent`.
+//! bottom of an empty pane. What it does is in `viewer::recent`.
 
 use std::path::Path;
 

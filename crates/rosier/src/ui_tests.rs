@@ -147,7 +147,7 @@ impl Harness {
         let Harness { cx: mut old, _dir: dir, view } = self;
         // Quitting ends the process, and picture in picture with it. Left open, its
         // window kept this rosier, which went on saving beside the next.
-        if let Some(pip) = view.update(&mut old, |r, _| r.viewer.pip().take()) {
+        if let Some(pip) = view.update(&mut old, |r, _| r.viewer.take_pip()) {
             let _ = pip.update(&mut old, |_, window, _| window.remove_window());
         }
         if let Some(board) = view.update(&mut old, |r, cx| r.board_ends(cx)) {
@@ -396,7 +396,7 @@ fn four_panes(h: &mut Harness) {
         for (ix, fit) in [Fit::Contain, Fit::Cover, Fit::Stretch, Fit::Actual].into_iter().enumerate() {
             // Past trip/day2/late.jpg, which is alone in its folder.
             r.play_in_pane(ix, items[ix + 1], cx);
-            r.viewer.panes_mut()[ix].fit = fit;
+            r.viewer.panes_mut()[ix].state_mut().fit = fit;
         }
         r.set_focus(2);
     });
@@ -502,20 +502,20 @@ fn ready_color(entry: usize, value: u8) -> crate::pane::Ready {
 }
 
 fn prepare_detail(p: &mut crate::pane::Pane, entry: usize) {
-    p.shown = Some(nr(entry));
-    p.frame = Some(ready_color(entry, 10).image);
-    p.full = (64, 64);
-    p.rect = (0.0, 0.0, 64.0, 64.0);
-    (p.px_size, p.laid_out) = ((64, 64), true);
-    p.zoom = 2.0;
+    p.state_mut().shown = Some(nr(entry));
+    p.state_mut().frame = Some(ready_color(entry, 10).image);
+    p.state_mut().full = (64, 64);
+    p.state_mut().rect = (0.0, 0.0, 64.0, 64.0);
+    (p.state_mut().px_size, p.state_mut().laid_out) = ((64, 64), true);
+    p.state_mut().zoom = 2.0;
     assert!(p.wants_detail());
 }
 
 fn prepare_strip(p: &mut crate::pane::Pane, entry: usize) {
-    p.queue.items = vec![nr(entry)];
-    p.layout = Some(rosier_media::book::Layout { spread: false, vertical: true, ..Default::default() });
-    p.rect = (0.0, 0.0, 600.0, 900.0);
-    (p.px_size, p.laid_out) = ((600, 900), true);
+    p.state_mut().queue.items = vec![nr(entry)];
+    p.state_mut().layout = Some(rosier_media::book::Layout { spread: false, vertical: true, ..Default::default() });
+    p.state_mut().rect = (0.0, 0.0, 600.0, 900.0);
+    (p.state_mut().px_size, p.state_mut().laid_out) = ((600, 900), true);
 }
 
 /// Presses the left button at `at`, then lets it go right after a rescan

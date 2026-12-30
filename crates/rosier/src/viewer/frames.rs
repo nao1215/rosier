@@ -7,7 +7,7 @@ use gpui::Context;
 use super::controls::Slider;
 use crate::app::marks::{only_looked_into, plays_listed};
 use crate::app::{Rosier, now_secs};
-use crate::render_images::{swap_image, to_render_image};
+use crate::render_images::to_render_image;
 use crate::shell::PaneMenu;
 use rosier_media::video::Msg;
 
@@ -20,14 +20,14 @@ impl crate::viewer::Viewer {
         if !pane.next_frame.may_show() {
             return;
         }
-        let Some((came_for, image)) = pane.next_frame.take() else { return };
+        let Some((came_for, image)) = pane.next_frame_mut().take() else { return };
         // A waiting frame was never drawn, so the renderer holds nothing
         // of it: dropped here, not queued like an uploaded image.
         if came_for != generation {
             return;
         }
-        swap_image(&mut pane.frame, image, cx);
-        pane.next_frame.shown();
+        pane.swap_frame(image, cx);
+        pane.next_frame_mut().shown();
         cx.notify();
     }
 }
@@ -88,13 +88,13 @@ impl Rosier {
                 // player at 30 frames a second held about 1 GiB at 1080p.
                 if pane.shown_gen == pane.generation && pane.frame.is_some() && !pane.next_frame.may_show() {
                     if let Some(image) = to_render_image(b) {
-                        pane.next_frame.wait(pane.generation, image);
+                        pane.frame_waits(image);
                     }
                     return true;
                 }
                 if let Some(image) = to_render_image(b) {
-                    swap_image(&mut pane.frame, image, cx);
-                    pane.next_frame.shown();
+                    pane.swap_frame(image, cx);
+                    pane.next_frame_mut().shown();
                     pane.frame_arrived();
                     #[cfg(feature = "devtools")]
                     crate::optrace::video_received(pane, epoch);
@@ -137,8 +137,8 @@ impl Rosier {
                     // It says why.
                     Some(_) => {}
                     None => {
-                        self.viewer.panes[ix].error =
-                            Some(crate::pane::PaneError { reason: "pane.reason_format", name: None });
+                        let says = crate::pane::PaneError { reason: "pane.reason_format", name: None };
+                        self.viewer.panes[ix].says(says);
                     }
                 }
                 let p = &mut self.viewer.panes[ix];
