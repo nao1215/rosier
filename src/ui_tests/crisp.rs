@@ -241,7 +241,7 @@ fn a_very_small_picture_is_made_sharp_ahead(cx: &mut TestAppContext) {
     h.update(|r, cx| r.toggle_sharp(false, cx));
     let ahead = |r: &Rosier| {
         let p = &r.panes[0];
-        p.ready.iter().any(|r| r.entry == 1 && p.crisps.iter().any(|c| c.is_of(r.image.id))).then_some(())
+        p.ready.iter().any(|r| r.entry == 1 && p.crisps.iter().any(|c| c.of == r.image.id)).then_some(())
     };
     assert!(h.wait_for(ahead).is_some());
 }

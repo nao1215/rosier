@@ -18,8 +18,6 @@ mod tile;
 
 pub(crate) use tile::tile_badge;
 
-/// The most the search box is wide.
-pub(crate) const SEARCH_W: f32 = 240.0;
 /// The row the search box takes above the tiles when rosier draws no title
 /// bar, which is its 8 px margin and its 26 px height (`search.rs`).
 /// The least width of the board beside the library, and of the library then.
@@ -92,7 +90,9 @@ impl Rosier {
                         .px(px(theme::GRID_PAD))
                         .pt_2()
                         .child(self.panel_buttons(cx))
-                        .child(div().w(px(SEARCH_W)).min_w(px(120.0)).flex_shrink_1().child(self.search_box(cx))),
+                        .child(
+                            div().w(px(theme::SEARCH_W)).min_w(px(120.0)).flex_shrink_1().child(self.search_box(cx)),
+                        ),
                 )
             })
             .child(grid)

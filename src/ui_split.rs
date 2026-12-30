@@ -585,7 +585,7 @@ impl Rosier {
     /// does not move away from a pointer on its way to it. The filmstrip stays
     /// away meanwhile (see `filmstrip`).
     fn hidden_note(&self, ix: usize, w: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
-        (self.hidden_from() == Some(ix)).then(|| self.hidden_note_at(16.0 + crate::ui_controls::PILL_H + 10.0, w, cx))
+        (self.hidden_from() == Some(ix)).then(|| self.hidden_note_at(16.0 + theme::PILL_H + 10.0, w, cx))
     }
 
     /// The note that Delete hid a file, with the button and the key that bring

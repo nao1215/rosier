@@ -627,7 +627,7 @@ fn titlebar_with(
         // As wide as what is on the other side, so the name stays in the middle of the window.
         // It is the first to go in a narrow one.
         .child({
-            let search = if search.is_some() { crate::ui_browse::SEARCH_W } else { 0.0 };
+            let search = if search.is_some() { theme::SEARCH_W } else { 0.0 };
             let mut room = div().w(px(side_w + search)).min_w_0();
             room.style().flex_shrink = Some(1000.0);
             room
@@ -653,7 +653,7 @@ fn titlebar_with(
         )
         // The library's search box, left of the buttons. It gives up width
         // first in a narrow window.
-        .children(search.map(|s| div().w(px(crate::ui_browse::SEARCH_W)).min_w(px(120.0)).flex_shrink_1().child(s)))
+        .children(search.map(|s| div().w(px(theme::SEARCH_W)).min_w(px(120.0)).flex_shrink_1().child(s)))
         .child(
             div()
                 .w(px(side_w))

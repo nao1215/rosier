@@ -95,6 +95,9 @@ impl Rosier {
         // Opened in private mode, it is not for what comes after that.
         if !self.private {
             self.opening.clear();
+            // The search box has what was typed there too.
+            let search = self.search.clone();
+            cx.defer(move |app| search.update(app, |s, _| s.forget_steps()));
         }
         // What is looked at in private mode leaves no thumbnail on disk.
         self.thumbs.keep = !self.private;

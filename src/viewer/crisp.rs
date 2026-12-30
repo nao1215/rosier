@@ -24,28 +24,6 @@ const MOST: u64 = 64_000_000;
 /// that counts what runs for the coverage takes minutes for a page.
 const MOST_LINES: u64 = if cfg!(coverage) { 20_000 } else { 4_000_000 };
 
-/// The sharp picture made for another one.
-pub(crate) struct Crisp {
-    of: ImageId,
-    size: (u32, u32),
-    /// With the network for the lines of comics.
-    lines: bool,
-    /// None when it could not be made, which is not tried again.
-    pub(crate) image: Option<Arc<RenderImage>>,
-}
-
-impl Crisp {
-    /// Whether it was made of `image`.
-    pub(crate) fn is_of(&self, image: ImageId) -> bool {
-        self.of == image
-    }
-
-    /// Whether it does for `want`. A little larger or smaller is not made anew.
-    fn is_for(&self, want: &Want) -> bool {
-        does_for((self.of, self.size, self.lines), want)
-    }
-}
-
 /// Whether the picture `of` made at `size`, with the network for `lines`, does
 /// for `want`.
 fn does_for((of, size, lines): (ImageId, (u32, u32), bool), want: &Want) -> bool {
@@ -269,7 +247,9 @@ impl Rosier {
             }
             return;
         }
-        let next = wants.into_iter().find(|(ix, w)| !self.panes[*ix].crisps.iter().any(|c| c.is_for(w)));
+        let next = wants
+            .into_iter()
+            .find(|(ix, w)| !self.panes[*ix].crisps.iter().any(|c| does_for((c.of, c.size, c.lines), w)));
         let Some((_, want)) = next else { return };
         let stop = Arc::new(AtomicBool::new(false));
         self.crisping = Some(Making { of: want.of.id, size: want.size, lines: want.lines, stop: stop.clone() });
@@ -296,7 +276,7 @@ impl Rosier {
                 };
                 match this.panes.iter().position(holds).filter(|_| !stopped) {
                     Some(ix) => {
-                        let crisp = Crisp { of: want.of.id, size: want.size, lines: want.lines, image };
+                        let crisp = crate::pane::Crisp { of: want.of.id, size: want.size, lines: want.lines, image };
                         let p = &mut this.panes[ix];
                         let old = p.crisps.extract_if(.., |c| c.of == crisp.of).filter_map(|c| c.image).collect();
                         p.crisps.push(crisp);

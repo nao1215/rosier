@@ -64,7 +64,7 @@ impl Rosier {
             .drawn_as(|| "kept-searches".into())
             .floats_as(|| "kept-searches".into())
             .occlude()
-            .w(px(crate::ui_browse::SEARCH_W))
+            .w(px(theme::SEARCH_W))
             .p_1()
             .text_sm()
             .keeps_presses()

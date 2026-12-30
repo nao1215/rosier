@@ -392,7 +392,7 @@ impl Rosier {
         }
         // With names hidden, by the number it has now.
         if let Some((s, issue)) = unsaid {
-            let name = self.folder_alias(&s.path).unwrap_or_else(|| crate::grid::source_name(&s));
+            let name = self.folder_alias(&s.path).unwrap_or_else(|| crate::library::source_name(&s));
             self.flash_note(issue.note(name), cx);
         }
     }

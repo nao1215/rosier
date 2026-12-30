@@ -7,8 +7,8 @@ use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::i18n::{human_size, t, tf, thousands};
 use crate::library::{Scope, SortBy, Subfolders};
+use crate::theme;
 use crate::ui::{icon, segment, segmented};
-use crate::{grid, theme};
 
 /// The message key naming a list's own order, the first of the sort buttons. It
 /// is by path for folders, when added for favorites, stars for rated, and most
@@ -69,7 +69,7 @@ impl Rosier {
             Scope::Folder(p) => {
                 // By number, only those the sidebar numbers: one it leaves out,
                 // as it holds nothing but the next, has none.
-                let crumbs = grid::folder_crumbs(p, &self.lib.sources).into_iter();
+                let crumbs = crate::library::folder_crumbs(p, &self.lib.sources).into_iter();
                 let crumbs =
                     crumbs.filter(|(_, path)| path == p || !self.settings.hide_folder_names || self.numbered(path));
                 crumbs.map(|(name, path)| (self.folder_alias(&path).unwrap_or(name), Some(path))).collect()

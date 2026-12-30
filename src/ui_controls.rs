@@ -21,8 +21,6 @@ mod sound;
 use slider::pill_geometry;
 pub(crate) use slider::{SliderStyle, follow_drag};
 
-pub(crate) const PILL_H: f32 = 48.0;
-
 /// How far from the right edge of a pane `w` wide LIVE sits, which is left of
 /// the info panel when that shows. None when that leaves no room for it.
 fn live_right(w: f32, info: bool) -> Option<f32> {
@@ -266,7 +264,7 @@ impl Rosier {
             .relative()
             .when(moves, |d| d.w(px(pill_w)))
             .max_w(px(w - 16.0))
-            .h(px(PILL_H))
+            .h(px(theme::PILL_H))
             .when(!self.bar_visible(ix), |d| d.opacity(0.0))
             .child(row)
             .children(self.scene_label(ix, cx))

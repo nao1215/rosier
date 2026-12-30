@@ -8,7 +8,6 @@ use gpui::{
     AnyElement, Bounds, Context, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, SharedString, canvas, div, px,
 };
 
-use super::PILL_H;
 use crate::app::Rosier;
 use crate::theme;
 use crate::ui::DrawnAs as _;
@@ -29,7 +28,7 @@ pub(crate) struct SliderStyle {
 /// the user zooms or pans.
 pub(super) fn pill_geometry(w: f32, h: f32) -> (f32, f32) {
     let pill_w = (w - 24.0).clamp(120.0, 840.0);
-    let top = (h - PILL_H - 16.0).max(8.0);
+    let top = (h - theme::PILL_H - 16.0).max(8.0);
     (top, pill_w)
 }
 

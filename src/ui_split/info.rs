@@ -6,8 +6,8 @@ use gpui::{AnyElement, Context, SharedString, div, px};
 use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::i18n::{t, tf};
+use crate::theme;
 use crate::ui::{DrawnAs as _, FloatsOver as _, icon};
-use crate::{grid, theme};
 
 /// A line of the info panel, `value` under its `label`.
 fn info_line(label: SharedString, value: String) -> gpui::Div {
@@ -89,7 +89,7 @@ impl Rosier {
         // nothing sits over the picture unasked).
         let source = match &pane.source {
             Some(crate::pane::PaneSource::Favorites) => t("side.favorites").to_string(),
-            Some(crate::pane::PaneSource::Folder(p)) => grid::folder_title(p, &self.lib.sources),
+            Some(crate::pane::PaneSource::Folder(p)) => crate::library::folder_title(p, &self.lib.sources),
             None => String::new(),
         };
         let place = if source.is_empty() { self.counter(ix) } else { format!("{source}  ·  {}", self.counter(ix)) };

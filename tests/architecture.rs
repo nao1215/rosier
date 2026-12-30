@@ -146,3 +146,43 @@ fn the_parts_do_not_depend_on_each_other_in_a_circle() {
     let rule = files_in(&*SHIPPED).in_path(parts()).should().have_no_cycles();
     assert_passes!(rule);
 }
+
+/// Checks that no file at `from` uses one at `to`.
+fn stays_off(from: &str, to: &[&str]) {
+    for to in to {
+        let rule = files_in(&*SHIPPED).in_path(from).should_not().depend_on_files().in_path(*to);
+        assert_passes!(rule);
+    }
+}
+
+/// The state of a pane is told what to show, and asks nothing of what drives it.
+#[test]
+fn a_pane_does_not_depend_on_what_drives_it() {
+    stays_off("src/pane.rs", &["src/viewer.rs", "src/app.rs", "src/ui.rs", "src/ui_*.rs"]);
+}
+
+#[test]
+fn the_viewer_does_not_depend_on_how_it_is_drawn() {
+    stays_off("src/viewer.rs", &["src/ui.rs", "src/ui_*.rs"]);
+}
+
+/// What is drawn comes from the state in memory. The database is read and written by
+/// the app, off the thread that draws.
+#[test]
+fn what_draws_does_not_use_the_database() {
+    for from in ["src/ui.rs", "src/ui_*.rs"] {
+        stays_off(from, &["src/db.rs"]);
+        let rule = files_in(&*SHIPPED).in_path(from).should_not().depend_on_external_modules().matching("rusqlite*");
+        assert_passes!(rule);
+    }
+}
+
+#[test]
+fn the_shared_parts_of_the_screen_do_not_depend_on_one_of_it() {
+    stays_off("src/ui.rs", &["src/ui_*.rs"]);
+}
+
+#[test]
+fn the_grid_lays_out_files_without_the_database() {
+    stays_off("src/grid.rs", &["src/db.rs"]);
+}

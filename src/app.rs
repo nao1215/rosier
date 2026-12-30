@@ -227,19 +227,54 @@ pub(crate) enum WheelOver {
     Volume(usize),
 }
 
+/// What a mark is about.
+enum About<'a> {
+    /// A file of the library, by its number there.
+    File(i64),
+    /// What is in that file, which another written over it does not have.
+    Content(i64),
+    /// A file or folder, by its path.
+    Path(&'a std::path::Path),
+    /// No file, so it is saved whatever is open.
+    Nothing,
+}
+
 impl Mark {
-    /// The file of the library it is about, by its number there.
-    fn id(&self) -> Option<i64> {
+    /// What it is about. Each kind of mark is named here, so that a new one is not
+    /// saved for a file it does not belong to.
+    fn about(&self) -> About<'_> {
         match self {
+            Self::Watch(id, _) | Self::Heat(id, _) | Self::Loop(id, _) => About::Content(*id),
             Self::Rating(id, _)
             | Self::Favorite(id, _)
             | Self::Hidden(id, _)
-            | Self::Watch(id, _)
             | Self::Unfinished(id)
-            | Self::Heat(id, _)
-            | Self::Loop(id, _)
-            | Self::Tag(crate::tags::Change::Put { id, .. }) => Some(*id),
-            _ => None,
+            | Self::Tag(crate::tags::Change::Put { id, .. }) => About::File(*id),
+            Self::Turn(p, _)
+            | Self::Bookmarks(p, _)
+            | Self::Shift(p, ..)
+            | Self::Layout(p, _)
+            | Self::Crop(p, _)
+            | Self::Recent(p, _) => About::Path(p),
+            Self::Tag(_)
+            | Self::Search(_)
+            | Self::Board(..)
+            | Self::BoardView(..)
+            | Self::BoardName(..)
+            | Self::BoardGone(_)
+            | Self::BoardBack(..)
+            | Self::ForgetPrivate(..)
+            | Self::ForgetPrompts
+            | Self::Saved(_)
+            | Self::Again => About::Nothing,
+        }
+    }
+
+    /// The file of the library it is about, by its number there.
+    fn id(&self) -> Option<i64> {
+        match self.about() {
+            About::File(id) | About::Content(id) => Some(id),
+            About::Path(_) | About::Nothing => None,
         }
     }
 

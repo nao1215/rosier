@@ -297,6 +297,13 @@ pub fn folder_color(c: crate::folder_colors::Color) -> Rgba {
 
 // ---- Sizes (logical pixels, 4px grid) ---------------------------------------
 
+pub const PILL_H: f32 = 48.0;
+/// The most the search box is wide.
+pub const SEARCH_W: f32 = 240.0;
+/// Side of a filmstrip thumbnail at rest. `STRIP_GAP` is the gap between two.
+pub const STRIP_SIDE: f32 = 56.0;
+pub const STRIP_GLASS_H: f32 = STRIP_SIDE + 12.0;
+
 /// Gap between floating panels and the window edge.
 pub const GUTTER: f32 = 8.0;
 pub const SIDEBAR_W: f32 = 240.0;

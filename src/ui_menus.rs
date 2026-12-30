@@ -11,7 +11,6 @@ use crate::mpv::{Track, TrackKind};
 use crate::pane;
 use crate::theme;
 use crate::ui::{DrawnAs as _, icon};
-use crate::ui_controls::PILL_H;
 
 /// How wide the menu of a page of the filmstrip is.
 pub(crate) const PAGE_MENU_W: f32 = 220.0;
@@ -88,7 +87,7 @@ impl Rosier {
         let d = if menu.below_top_bar() {
             d.top(px(52.0)).right(px(0.0))
         } else {
-            d.right(px(48.0)).bottom(px(PILL_H + 8.0))
+            d.right(px(48.0)).bottom(px(theme::PILL_H + 8.0))
         };
         d.w(px(w)).p_1().flex().flex_col().on_mouse_down_out(cx.listener(move |this, ev, _, cx| {
             this.menu_closed_by(ev, menu.id());
@@ -103,7 +102,7 @@ impl Rosier {
     fn list_max_h(&self, ix: usize) -> gpui::Pixels {
         let (_, y, _, h) = self.panes[ix].rect;
         let top = if y == 0.0 { 52.0 + theme::GUTTER } else { theme::GUTTER };
-        px((h - 16.0 - PILL_H - 8.0 - top).clamp(96.0, 320.0))
+        px((h - 16.0 - theme::PILL_H - 8.0 - top).clamp(96.0, 320.0))
     }
 
     /// The "…" menu of a narrow player bar. It has the controls the bar has no

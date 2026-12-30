@@ -654,7 +654,7 @@ impl Rosier {
             let Some((o, _)) = p.fade_from.take_if(|(_, at)| at.elapsed() >= FADE) else { continue };
             // Its sharp picture goes with the next frame, and may have kept
             // another from being made.
-            if p.crisps.iter().any(|c| c.is_of(o.id)) {
+            if p.crisps.iter().any(|c| c.of == o.id) {
                 cx.notify();
             }
             if !p.retains_image(&o) {

@@ -18,8 +18,8 @@ mod ready;
 mod volumes;
 
 pub use fit::{WHOLE_MAX, fit_rect, full_res_long, visible_part, zoomed};
-pub use parts::StripPage;
 use parts::{Around, Column, Motion, NextFrame, Noted, SeekPreview, SentToEnd, Sharp};
+pub use parts::{Crisp, StripPage};
 #[cfg(test)]
 pub use playback::AB_MIN;
 pub use playback::drag_ab;
@@ -266,7 +266,7 @@ pub struct Pane {
     /// Book views decoded ahead, at most two.
     pub book_ready: Vec<(BookKey, Ready)>,
     /// The sharp pictures made for those above and the one on screen.
-    pub crisps: Vec<crate::viewer::crisp::Crisp>,
+    pub crisps: Vec<Crisp>,
     /// Looking around in what is on screen, when it is a 360° or 180° picture or video.
     pub around: Around,
     /// The pages in vertical scroll.

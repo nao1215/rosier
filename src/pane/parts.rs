@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
-use gpui::RenderImage;
+use gpui::{ImageId, RenderImage};
 
 use crate::pixels::Bgra;
 use crate::sphere;
@@ -167,4 +167,14 @@ impl Default for NextFrame {
     fn default() -> Self {
         Self { drawn: Cell::new(true), waiting: None }
     }
+}
+
+/// The sharp picture made for another one.
+pub struct Crisp {
+    pub of: ImageId,
+    pub size: (u32, u32),
+    /// With the network for the lines of comics.
+    pub lines: bool,
+    /// None when it could not be made, which is not tried again.
+    pub image: Option<Arc<RenderImage>>,
 }

@@ -10,12 +10,11 @@ use gpui::{
 
 use crate::app::{FolderMenu, Rosier};
 use crate::assets::Icon;
-use crate::db::Source;
 use crate::folder_colors::Color;
 use crate::i18n::{t, thousands};
 use crate::library::{Scope, SideFolder};
+use crate::theme;
 use crate::ui::{DrawnAs, button, glass, glass_sheen, icon};
-use crate::{grid, theme};
 
 /// The room between two rows.
 const ROW_GAP: f32 = 2.0;
@@ -371,8 +370,9 @@ impl Rosier {
             .child(self.filter_buttons(cx))
     }
 
-    /// The row of the library folder `src`, the `si`th.
-    fn source_row(&self, si: usize, src: &Source, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// The row of the `si`th library folder.
+    fn source_row(&self, si: usize, cx: &mut Context<Self>) -> Stateful<Div> {
+        let src = &self.lib.sources[si];
         let (id, path) = (src.id, src.path.clone());
         let count = match &self.narrowed {
             Some(n) => n.source(si),
@@ -381,7 +381,7 @@ impl Rosier {
         SideRow {
             id: format!("side-src-{si}").into(),
             icon: Icon::Folder,
-            name: grid::source_name(src),
+            name: crate::library::source_name(src),
             alias: self.row_alias(si, None),
             colors: self.lib.colors_of(&src.path),
             count: Some(count),
@@ -573,7 +573,7 @@ impl Rosier {
     /// The row of the hidden folder `x`, the `k`th.
     fn hidden_row(&self, k: usize, x: &Path, cx: &mut Context<Self>) -> Stateful<Div> {
         let path = x.to_path_buf();
-        let name = grid::folder_title(x, &self.lib.sources);
+        let name = crate::library::folder_title(x, &self.lib.sources);
         div()
             .id(("side-hidden", k))
             .group("side-hidden")
@@ -680,7 +680,7 @@ impl Rosier {
         rows.push(section(t("side.sources")).into_any_element());
         let on_folder = |dir: &Path| matches!(&self.sidebar.cursor, Some(Scope::Folder(d)) if d == dir);
         for (si, src) in self.lib.sources.iter().enumerate() {
-            push(&mut rows, self.source_row(si, src, cx), on_folder(&src.path));
+            push(&mut rows, self.source_row(si, cx), on_folder(&src.path));
             rows.extend(self.source_issue(si, src.id).map(IntoElement::into_any_element));
             rows.extend(self.folder_rows(si, cx));
         }
