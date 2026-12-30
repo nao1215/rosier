@@ -96,7 +96,7 @@ impl SliderStyle {
         }
     }
     /// Accent on chrome, for toolbars.
-    pub fn on_chrome() -> Self {
+    pub(super) fn on_chrome() -> Self {
         SliderStyle {
             track: theme::raised_hover(),
             fill: theme::accent(),

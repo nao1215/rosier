@@ -91,7 +91,7 @@ impl Rosier {
     }
 
     /// Lets go of a selected tile that the filters have left out. Enter opened it all the same.
-    pub(crate) fn select_only_shown(&mut self) {
+    fn select_only_shown(&mut self) {
         self.selected.take_if(|i| !self.shown.contains(i));
     }
 

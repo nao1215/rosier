@@ -11,7 +11,7 @@ pub(super) const REACH: f32 = 120.0;
 
 /// Where the window opens. It is where it was, when its bar can be reached there, or
 /// beside the main window, or in the middle where there is no room.
-pub(super) fn place(
+fn place(
     at: Option<Bounds<Pixels>>,
     beside: Option<Bounds<Pixels>>,
     screens: &[Bounds<Pixels>],

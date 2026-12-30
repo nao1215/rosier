@@ -813,7 +813,7 @@ impl Rosier {
     ///
     /// Threads of its own do it. Opening a file can take seconds, and what is
     /// saved as rosier quits waits for the shared ones.
-    pub(crate) fn read_sizes(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn read_sizes(&mut self, cx: &mut Context<Self>) {
         // Another filter asks for other files.
         if let Some((kind, stop)) = &self.reading.size_reader {
             if *kind == self.kind && self.orientation != crate::library::Orientation::All {

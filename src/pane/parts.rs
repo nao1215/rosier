@@ -177,7 +177,7 @@ impl NextFrame {
     }
 
     /// Whether a waiting frame may go on screen now.
-    pub fn is_due(&self) -> bool {
+    pub(super) fn is_due(&self) -> bool {
         self.waiting.is_some() && self.may_show()
     }
 
