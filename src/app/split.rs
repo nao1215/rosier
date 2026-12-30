@@ -6,7 +6,7 @@ use std::path::Path;
 use gpui::Context;
 
 use super::{Rosier, Screen};
-use crate::entries::{Entries, EntryIx};
+use crate::entries::EntryIx;
 use crate::library::{Library, PaneSource};
 use crate::pane::{Compared, Pane, PanePreferences};
 use crate::render_images::drop_images;
@@ -65,8 +65,9 @@ impl SetAside {
         }
     }
 
-    /// Points the pane at the same files after the library changed from `old`.
-    pub(super) fn follow(&mut self, lib: &Library, old: &Entries, raw_with_jpeg: bool) {
+    /// Points the pane at the same files after the library was replaced.
+    pub(super) fn follow(&mut self, to: &crate::library::Replaced, raw_with_jpeg: bool) {
+        let (lib, old) = (to.lib, to.old);
         let p = &mut self.pane;
         let was = p.current();
         let on = was.and_then(|i| lib.moved(old, i));

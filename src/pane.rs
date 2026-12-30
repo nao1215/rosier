@@ -13,6 +13,7 @@ use crate::queue::{Queue, Rng};
 use crate::video::Video;
 
 mod fit;
+mod follow;
 mod parts;
 mod playback;
 mod ready;
@@ -580,32 +581,6 @@ impl Pane {
         images
     }
 
-    /// Lets go of all that belongs to the file on screen but its images, and of
-    /// what is still being read for it.
-    fn forget_item(&mut self) {
-        self.video = None;
-        (self.video_of, self.video_tail) = (None, None);
-        self.motion.video = None;
-        self.book = None;
-        self.shown = None;
-        self.shown_gen = 0;
-        self.glass_src = None;
-        // What is still under way ends without saying so to this pane.
-        self.sharp = Sharp::default();
-        (self.around.busy, self.around.again) = (false, false);
-        self.seek_preview.busy = false;
-        #[cfg(feature = "devtools")]
-        crate::optrace::reset(self);
-        self.info = None;
-        self.error = None;
-        self.note = None;
-        self.key_note = None;
-        self.seek_preview.at = None;
-        self.drag = None;
-        self.turning = None;
-        self.invalidate();
-    }
-
     /// Forgets the place noted, as another file took the place of the one put
     /// away.
     pub fn forget_place(&mut self) {
@@ -642,59 +617,6 @@ impl Pane {
     pub fn forget_begun(&mut self) {
         self.begun = None;
         self.noted = Noted::default();
-    }
-
-    /// Begins loading the selected item without changing the queue or book page.
-    /// Returns uploaded images that the caller must release.
-    pub fn begin_item(&mut self, video_next: bool) -> Vec<Arc<RenderImage>> {
-        let mut gone = Vec::new();
-        // Keep the picture leaving the screen, for stepping back to it.
-        if let (Some(entry), Some(image), Some(strip)) = (self.shown.take(), &self.frame, &self.glass_src)
-            && !self.is_ready(entry)
-        {
-            let r = Ready {
-                sphere: self.around.told,
-                complete: true,
-                first_missing: false,
-                entry: Some(entry),
-                // Not what is asked for: a sharper one on the way is
-                // dropped with the step.
-                long: self.frame_long,
-                image: image.clone(),
-                strip: strip.clone(),
-                full: self.full,
-                partial: self.partial,
-            };
-            let evicted = self.keep(r);
-            gone.extend(evicted);
-        }
-        // The full-size picture and its cut-outs belong to the one leaving.
-        gone.extend(std::mem::take(&mut self.sharp).cut.map(|v| v.0));
-        // Each item says for itself whether it is a sphere.
-        gone.extend(std::mem::take(&mut self.around).image);
-        self.video = None;
-        self.noted.sought_start = false;
-        gone.extend(std::mem::take(&mut self.motion).frame);
-        gone.extend(self.tones.take().and_then(|t| t.mask));
-        self.error = None;
-        self.time = (0.0, 0.0);
-        (self.first_missing, self.page_missing) = (false, false);
-        self.ab = None;
-        self.ab_off = None;
-        // A locked view keeps zoom and pan for the next picture; videos
-        // always start fitted.
-        if !self.lock_view || video_next {
-            self.reset_view();
-            self.fit = self.stretched.take().unwrap_or(self.fit);
-        }
-        self.drag = None;
-        self.column.begin();
-        self.invalidate();
-        self.seek_preview.busy = false;
-        #[cfg(feature = "devtools")]
-        crate::optrace::reset(self);
-        self.shown_at = Instant::now();
-        gone
     }
 
     /// Puts page (or, in a folder, file) `top` at the top of the column,

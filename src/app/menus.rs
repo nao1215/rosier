@@ -45,6 +45,21 @@ impl PaneMenu {
     }
 }
 
+/// What lies over the screen, from the top down.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Over {
+    /// The question before a folder is taken out.
+    Remove,
+    Help,
+    /// The menu of a folder in the sidebar.
+    Folder,
+    /// The list of tags, or the menu of one.
+    Tags,
+    /// Any other menu.
+    Menu,
+    Nothing,
+}
+
 impl Rosier {
     /// Opens `menu` for pane `ix` from its button, or closes it (also when this
     /// very press already closed it).
@@ -58,6 +73,28 @@ impl Rosier {
     /// Whether `menu` is open for pane `ix`.
     pub(crate) fn menu_of(&self, ix: usize, menu: PaneMenu) -> bool {
         self.shell.pane_menu == Some((ix, menu))
+    }
+
+    /// What lies over the screen and has the keys, the topmost of it. The settings, which have a
+    /// window of their own, come before it all.
+    pub(crate) fn over(&self) -> Over {
+        if self.shell.confirm_remove.is_some() {
+            Over::Remove
+        } else if self.shell.show_help {
+            Over::Help
+        } else if self.shell.folder_menu.is_some() {
+            Over::Folder
+        } else if self.browser.tagging.open.is_some() || self.browser.tagging.menu.is_some() {
+            Over::Tags
+        } else if self.menu_open() {
+            Over::Menu
+        } else {
+            Over::Nothing
+        }
+    }
+
+    pub(crate) fn fit_menu_open(&self) -> bool {
+        self.shell.pane_menu.is_some_and(|(_, menu)| menu == PaneMenu::Fit)
     }
 
     /// Whether a menu that has the keys is open: folder, recently

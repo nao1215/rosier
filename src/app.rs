@@ -64,7 +64,7 @@ pub(crate) use busy::report_busy;
 
 pub(crate) use controls::Slider;
 pub(crate) use marks::plays_listed;
-pub(crate) use menus::PaneMenu;
+pub(crate) use menus::{Over, PaneMenu};
 pub(crate) use recent::{Fan, RecentRow};
 
 pub(crate) use folder_colors::FolderMenu;
@@ -485,6 +485,53 @@ impl Rosier {
         self.close_over_panes(|ix| ix != focused);
     }
 
+    /// Settles what has changed since the last frame, before the window is drawn.
+    fn before_drawn(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.blur_thumbs(cx);
+        self.take_thumbs(None, cx);
+        self.rest_board_plays();
+        // rosier draws its own title bar (see ui::decorations).
+        self.window.titlebar_h = if ui::own_titlebar(window) { ui::TITLEBAR_H } else { 0.0 };
+        self.foresee_panes(window);
+        self.window.scale = window.scale_factor();
+        self.settle_viewer_thumbs(self.window.scale, cx);
+        if self.screen != Screen::Split {
+            self.close_recent(cx);
+            self.let_go_of_strip();
+        }
+        self.let_go_with_the_window(window, cx);
+        if std::mem::take(&mut self.shell.keys_back) {
+            window.focus(&self.window.focus, cx);
+        }
+        self.stop_unwanted_tiles(cx);
+        if self.shell.locked.is_some() {
+            return self.name_window(window);
+        }
+        self.give_keys_back(window, cx);
+        if self.screen == Screen::Split {
+            self.refresh_tones(cx);
+        }
+        self.name_window(window);
+        // The language may have changed since the box was made. A dialog
+        // over the library keeps the box from taking clicks and text.
+        let covered = self.dialog_open();
+        self.browser.search.update(cx, |s, _| {
+            s.set_placeholder(i18n::t("search.placeholder").into());
+            s.set_enabled(!covered);
+        });
+    }
+
+    /// Settles what goes by the places the library or the panes were just drawn at.
+    fn after_body_drawn(&mut self, cx: &mut Context<Self>) {
+        if self.screen != Screen::Browse {
+            self.drop_faces(cx);
+        }
+        // Picture in picture shows the panes over the library.
+        if self.screen == Screen::Split || self.viewer.pip.is_some() {
+            self.refresh_crisps(cx);
+        }
+    }
+
     /// Whether a dialog covers the window: the shortcuts, the settings or
     /// the question before a folder is taken out.
     pub(crate) fn dialog_open(&self) -> bool {
@@ -744,54 +791,18 @@ impl Render for Rosier {
         theme::set_light(self.screen != Screen::Split && light);
         #[cfg(feature = "devtools")]
         crate::optrace::frame(window, cx);
-        self.blur_thumbs(cx);
-        self.take_thumbs(None, cx);
-        self.rest_board_plays();
-        // rosier draws its own title bar (see ui::decorations).
-        let csd = ui::own_titlebar(window);
-        self.window.titlebar_h = if csd { ui::TITLEBAR_H } else { 0.0 };
-        self.foresee_panes(window);
-        self.window.scale = window.scale_factor();
-        self.settle_viewer_thumbs(self.window.scale, cx);
-        if self.screen != Screen::Split {
-            self.close_recent(cx);
-            self.let_go_of_strip();
-        }
-        self.let_go_with_the_window(window, cx);
-        if std::mem::take(&mut self.shell.keys_back) {
-            window.focus(&self.window.focus, cx);
-        }
+        self.before_drawn(window, cx);
         if self.shell.locked.is_some() {
-            self.stop_unwanted_tiles(cx);
-            self.name_window(window);
             return self.render_locked(window, cx);
         }
-        self.stop_unwanted_tiles(cx);
-        self.give_keys_back(window, cx);
-        if self.screen == Screen::Split {
-            self.refresh_tones(cx);
-        }
-        self.name_window(window);
         let browse = self.screen == Screen::Browse;
-        // The language may have changed since the box was made. A dialog
-        // over the library keeps the box from taking clicks and text.
-        let covered = self.dialog_open();
-        self.browser.search.update(cx, |s, _| {
-            s.set_placeholder(i18n::t("search.placeholder").into());
-            s.set_enabled(!covered);
-        });
+        let csd = ui::own_titlebar(window);
         let body = match self.screen {
             Screen::Onboarding => self.render_onboarding(cx),
             Screen::Browse => self.render_browse(window, cx),
             Screen::Split => self.render_split(window, cx),
         };
-        if self.screen != Screen::Browse {
-            self.drop_faces(cx);
-        }
-        // With the panes laid out. Picture in picture shows them over the library.
-        if self.screen == Screen::Split || self.viewer.pip.is_some() {
-            self.refresh_crisps(cx);
-        }
+        self.after_body_drawn(cx);
         let help = self.shell.show_help.then(|| self.render_help(f32::from(window.viewport_size().width), cx));
         let settings = self.render_settings(window, cx);
         let confirm = self.render_confirm_remove(cx);
@@ -807,7 +818,7 @@ impl Render for Rosier {
             .on_key_down(cx.listener(Self::on_key))
             .on_key_up(cx.listener(|this, ev: &gpui::KeyUpEvent, _, cx| {
                 this.key_went_up();
-                if ev.keystroke.key == "x" {
+                if crate::command::is_magnifier(&ev.keystroke.key) {
                     this.loupe_down(HeldBy::Key, cx);
                 }
             }))

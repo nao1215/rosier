@@ -205,11 +205,90 @@ fn the_main_object_holds_only_the_owners() {
 #[test]
 fn the_owners_do_not_know_each_other() {
     for owner in OWNERS {
-        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("src/app/{owner}.rs"));
-        let text = std::fs::read_to_string(&file).unwrap();
+        let text = source(&format!("app/{owner}.rs"));
         let known =
             |other: &&str| text.contains(&format!("super::{other}::")) || text.contains(&format!("app::{other}::"));
         assert_eq!(OWNERS.iter().find(|o| **o != owner && known(o)), None, "in {owner}");
         assert!(!text.contains("Rosier"), "{owner} knows the main object");
     }
+}
+
+/// The methods that take `Self` apart to have it follow a change. Each has to name every field,
+/// so that a new one does not compile until it is settled what becomes of it.
+const NAME_EVERY_FIELD: [(&str, &str); 6] = [
+    ("app/browser.rs", "follow"),
+    ("app/pictures.rs", "follow"),
+    ("app/viewer.rs", "follow"),
+    ("pane/follow.rs", "follow"),
+    ("pane/follow.rs", "forget_item"),
+    ("pane/follow.rs", "begin_item"),
+];
+
+fn source(file: &str) -> String {
+    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join(file)).unwrap()
+}
+
+#[test]
+fn what_follows_a_change_names_every_field() {
+    for (file, method) in NAME_EVERY_FIELD {
+        let text = source(file);
+        let body = text.split_once(&format!("fn {method}(")).unwrap().1.split("\n    }\n").next().unwrap();
+        let fields = body.split_once("let Self {").and_then(|(_, b)| b.split_once("} = self;")).unwrap().0;
+        assert!(!fields.contains(".."), "{method} in {file} leaves fields out");
+    }
+}
+
+/// An owner that keeps the number of a file has it follow the file.
+#[test]
+fn owners_with_numbers_of_files_follow_them() {
+    for owner in OWNERS {
+        let text = source(&format!("app/{owner}.rs"));
+        assert!(!text.contains("EntryIx") || text.contains("fn follow("), "{owner} does not follow its files");
+    }
+}
+
+/// `command.rs` says which key asks for what, and the window goes by its commands.
+#[test]
+fn only_the_commands_know_the_names_of_keys() {
+    let names = |file: &str| -> Vec<String> {
+        let text = without_tests(&source(file));
+        let code: Vec<&str> = text.lines().filter(|l| !l.trim_start().starts_with("//")).collect();
+        // `("n", …)` fills in a message.
+        let code = code.join("\n").replace("(\"n\", ", "");
+        code.split('"').skip(1).step_by(2).map(String::from).collect()
+    };
+    let keys = names("command.rs");
+    assert!(keys.iter().any(|k| k == "escape"));
+    for file in ["keys.rs", "app.rs"] {
+        assert_eq!(names(file).iter().find(|n| keys.contains(n)), None, "in {file}");
+    }
+}
+
+/// What a frame needs settled goes into `before_drawn` or `after_body_drawn`. A call added to
+/// this list has to be one that changes nothing.
+#[test]
+fn drawing_the_window_settles_nothing_itself() {
+    let text = source("app.rs");
+    let body = text.split_once("fn render(").unwrap().1.split("\n    }\n").next().unwrap();
+    let calls = body.split("self.").skip(1).filter_map(|rest| {
+        let name = rest.split(|c: char| !c.is_alphanumeric() && c != '_').next()?;
+        rest[name.len()..].starts_with('(').then_some(name)
+    });
+    let calls: Vec<&str> = calls.filter(|name| !name.starts_with("render_")).collect();
+    let known = [
+        "light_scheme",
+        "before_drawn",
+        "after_body_drawn",
+        "save_alert",
+        "hidden_note_at",
+        "second_press",
+        "side_buttons",
+        "tile_let_go",
+        "loupe_follower",
+        "browse_backdrop",
+        "search_box",
+        "panel_buttons",
+        "title",
+    ];
+    assert_eq!(calls, known);
 }

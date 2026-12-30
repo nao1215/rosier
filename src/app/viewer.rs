@@ -1,7 +1,7 @@
 //! The panes, and how the pictures, videos and books in them are shown.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -9,6 +9,7 @@ use gpui::RenderImage;
 
 use super::recent::RecentRow;
 use super::{controls, split};
+use crate::library::Replaced;
 use crate::pane::Pane;
 use crate::pip;
 use crate::queue::Rng;
@@ -128,5 +129,60 @@ impl Viewer {
             pip: None,
             pip_opening: false,
         }
+    }
+
+    /// Points the panes set aside at the same files after the library was replaced, and lets go of
+    /// the pictures of books written over.
+    pub(super) fn follow(&mut self, to: &Replaced, raw_with_jpeg: bool) -> Vec<Arc<RenderImage>> {
+        let Self {
+            panes,
+            set_aside,
+            bookmark_thumbs,
+            early,
+            // These hold no number of a file.
+            focused: _,
+            panes_before: _,
+            not_back: _,
+            fade: _,
+            show_info: _,
+            show_clipping: _,
+            menu_page: _,
+            contents_scroll: _,
+            sync_view: _,
+            sync_settings: _,
+            settings_shared: _,
+            crop_margins: _,
+            split_wide: _,
+            picking_for: _,
+            pick_asked: _,
+            loupe: _,
+            loupe_zoom: _,
+            crisping: _,
+            early_page: _,
+            comparing: _,
+            split_side: _,
+            split_chosen: _,
+            strip: _,
+            controls: _,
+            rng: _,
+            away_since: _,
+            recent: _,
+            recent_clicked: _,
+            copied: _,
+            pip: _,
+            pip_opening: _,
+        } = self;
+        // The panes shown follow one by one, as each may have to load another file. What was
+        // decoded early is known by its file.
+        let _ = (panes, early);
+        for aside in set_aside.values_mut() {
+            aside.follow(to, raw_with_jpeg);
+        }
+        // The small pictures of a book's pages go with the book.
+        let written_over = |page: &Path| {
+            let book = page.ancestors().skip(1).find_map(|book| to.old.find(book));
+            book.is_some_and(|i| to.unchanged(i).is_none())
+        };
+        bookmark_thumbs.extract_if(|page, _| written_over(page)).filter_map(|(_, image)| image).collect()
     }
 }

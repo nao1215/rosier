@@ -1,13 +1,14 @@
 //! What the library screen lists, and what is chosen in it.
 
+use std::sync::Arc;
 use std::time::Instant;
 
-use gpui::{Entity, ListAlignment, ListState, px};
+use gpui::{Entity, ListAlignment, ListState, RenderImage, px};
 
 use super::playing::ListShown;
 use super::{folder_colors, hide, picks, saved, sidebar, tags, tile_play, tiles};
 use crate::entries::EntryIx;
-use crate::library::{KindFilter, Orientation, Scope, SortBy, Subfolders};
+use crate::library::{KindFilter, Orientation, Replaced, Scope, SortBy, Subfolders};
 use crate::{grid, theme};
 
 pub(crate) struct Browser {
@@ -114,5 +115,70 @@ impl Browser {
             pointed: tile_play::PointedTile::new(),
             moving_tiles: tile_play::MovingTiles::default(),
         }
+    }
+
+    /// Points everything at the same files after the library was replaced. `top` is the tile at the
+    /// top of the grid, scrolled down `scrolled` px. Returns the pictures let go.
+    pub(super) fn follow(
+        &mut self,
+        to: &Replaced,
+        top: Option<(EntryIx, f32)>,
+        scrolled: f32,
+    ) -> Vec<Arc<RenderImage>> {
+        let Self {
+            shown,
+            stacks,
+            rows,
+            selected,
+            packing,
+            picks,
+            pointed,
+            moving_tiles,
+            // These hold no number of a file.
+            scope: _,
+            kind: _,
+            orientation: _,
+            narrowed: _,
+            narrowed_stale: _,
+            over_filters: _,
+            sort: _,
+            sort_dir: _,
+            tile_size: _,
+            justified: _,
+            subfolders: _,
+            grid_w: _,
+            list: _,
+            selected_first: _,
+            cols: _,
+            cell_w: _,
+            grid_h: _,
+            grid_motion: _,
+            month_shown: _,
+            reveal_again: _,
+            query: _,
+            search: _,
+            sidebar: _,
+            colors: _,
+            tagging: _,
+            keeping: _,
+            left_at: _,
+            just_hidden: _,
+        } = self;
+        // The caller lists the files anew, and drawing them builds the rows. The tile pointed at
+        // was let go of.
+        let _ = (shown, stacks, rows, pointed);
+        // The tile to keep in place is the one the tiles were just resized around, if the
+        // rows are still to be built for that, or else the topmost.
+        packing.anchor = packing.anchor.or(top.map(|(i, frac)| (i, frac, 0.0)));
+        packing.follow(|i| to.now(i));
+        if packing.anchor.is_none() {
+            packing.scroll_keep = Some(scrolled);
+        }
+        packing.of_old_list = true;
+        *selected = selected.and_then(|i| to.now(i));
+        // The tiles picked are known by their paths.
+        picks.files = picks.files.iter().filter_map(|p| to.path(p)).collect();
+        picks.from = picks.from.as_deref().and_then(|p| to.path(p));
+        moving_tiles.remap(|i| to.unchanged(i))
     }
 }

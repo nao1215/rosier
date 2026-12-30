@@ -248,6 +248,29 @@ fn note_end(ended: &mut HashSet<i64>, id: i64, at_end: bool) -> bool {
     at_end && ended.insert(id)
 }
 
+/// The library whose list was replaced, with the list before.
+pub struct Replaced<'a> {
+    pub lib: &'a Library,
+    pub old: &'a Entries,
+}
+
+impl Replaced<'_> {
+    /// Where the file at `i` of the list before is now.
+    pub fn now(&self, i: EntryIx) -> Option<EntryIx> {
+        self.lib.moved(self.old, i)
+    }
+
+    /// The same, unless the file was written over.
+    pub fn unchanged(&self, i: EntryIx) -> Option<EntryIx> {
+        self.now(i).filter(|&k| self.lib.entries[k].same_version(&self.old[i]))
+    }
+
+    /// What the file at `path` is called now.
+    pub fn path(&self, path: &Path) -> Option<PathBuf> {
+        Some(self.lib.path(self.now(self.old.find(path)?)?)?.to_path_buf())
+    }
+}
+
 impl Library {
     /// Takes note that a database read is under way, until `apply` takes what
     /// it gave or `read_ended` says it failed.
