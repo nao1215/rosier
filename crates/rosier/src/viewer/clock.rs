@@ -8,6 +8,7 @@ use gpui::Context;
 
 use crate::app::marks::plays_listed;
 use crate::app::{Base, FULL_KEPT, Rosier, Screen};
+use crate::pane::Step;
 
 /// Whether a video's place, length or volume moved since the last tick,
 /// so the window has something new to draw.
@@ -49,7 +50,7 @@ impl crate::viewer::Viewer {
         match self.pip.away_since {
             None if away => self.pip.away_since = Some(Instant::now()),
             Some(since) if away && since.elapsed() >= FULL_KEPT => {
-                crate::render_images::drop_images(self.panes.clear_ready(), cx);
+                self.panes.iter_mut().for_each(|p| p.clear_ready(cx));
             }
             Some(since) if !away => {
                 self.pip.away_since = None;
@@ -151,8 +152,7 @@ impl Rosier {
             })
             .collect();
         for i in due {
-            self.viewer.panes[i].reading_mut().next_step_is_auto(true);
-            self.advance(i, 1, cx);
+            self.advance(i, Step::AUTO, cx);
         }
     }
 }

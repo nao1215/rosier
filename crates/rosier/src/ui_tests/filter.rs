@@ -157,19 +157,19 @@ fn a_mark_in_its_own_list_has_the_sidebar_count_again(cx: &mut TestAppContext) {
     lists(&mut h, &["tall.png", "tall.webp", "book.cbz"]);
     let i = h.read(|r| r.browser.tiles.shown()[0]);
     h.update(|r, cx| {
-        r.set_rating(i, 3, cx);
+        r.browser.set_rating(&mut r.base, i, 3, cx);
         r.toggle_favorite(i, cx);
     });
     for scope in [Scope::Rated, Scope::Favorites] {
         h.update(|r, cx| r.set_scope(scope.clone(), cx));
         h.update(|r, cx| {
-            assert!(!r.browser.counts_are_old(), "drawn since");
+            assert!(!r.browser.counts_are_old(&r.base), "drawn since");
             if scope == Scope::Rated {
-                r.set_rating(i, 4, cx);
+                r.browser.set_rating(&mut r.base, i, 4, cx);
             } else {
                 r.toggle_favorite(i, cx);
             }
-            assert!(r.browser.counts_are_old(), "{scope:?}");
+            assert!(r.browser.counts_are_old(&r.base), "{scope:?}");
         });
     }
 }
@@ -188,7 +188,7 @@ fn the_first_file_stays_selected_as_others_come_in(cx: &mut TestAppContext) {
             let id = r.base.lib.entries()[first].id;
             let shape = r.base.lib.shapes_mut().remove(&id).unwrap();
             r.browser.tiles.deselect();
-            r.recompute_shown();
+            r.browser.recompute_shown(&mut r.base);
             shape
         });
         let second = h.read(|r| r.browser.tiles.shown()[0]);
@@ -224,7 +224,7 @@ fn a_book_begun_is_counted_with_an_orientation_chosen(cx: &mut TestAppContext) {
         let place = crate::db::Watch { duration: Some(9.0), position: 3.0, at: 5, finished: false };
         r.base.lib.watch_mut().insert(id, place);
         r.base.saver.places_mut().insert(id, place);
-        r.save_watch();
+        r.browser.save_watch(&mut r.base);
         cx.notify();
     });
     h.settle();
@@ -237,7 +237,7 @@ fn a_book_begun_is_counted_with_an_orientation_chosen(cx: &mut TestAppContext) {
         let read = crate::db::Watch { duration: Some(9.0), position: 0.0, at: 6, finished: true };
         r.base.lib.watch_mut().insert(id, read);
         r.base.saver.places_mut().insert(id, read);
-        r.save_watch();
+        r.browser.save_watch(&mut r.base);
         cx.notify();
     });
     let before = unfinished(&mut h);

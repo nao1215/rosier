@@ -41,6 +41,7 @@ mod zoom;
 pub(crate) use asked::Look;
 #[cfg(test)]
 pub(crate) use clock::video_moved;
+pub(crate) use controls::PaneMenu;
 pub(crate) use controls::Slider;
 pub(crate) use early::{Early, EarlyPage};
 pub(crate) use hide::order_of;

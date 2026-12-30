@@ -125,7 +125,7 @@ impl crate::viewer::books::Books {
                         })),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.shell.menus.close_pane_menu();
+                    this.viewer.controls.close_menu();
                     this.go_to_orig_page(ix, page, cx);
                 }))
                 .into_any_element()
@@ -217,7 +217,7 @@ fn menu_panel(menu: PaneMenu, ix: usize, w: f32, cx: &mut Context<Rosier>) -> gp
     };
     d.w(px(w)).p_1().flex().flex_col().on_mouse_down_out(cx.listener(move |this, ev, _, cx| {
         this.shell.menus.menu_closed_by(ev, menu.id());
-        this.shell.menus.close_pane_menu_if(|at, open| (at, open) == (ix, menu));
+        this.viewer.controls.close_menu_if(|at, open| (at, open) == (ix, menu));
         cx.notify();
     }))
 }
@@ -305,7 +305,7 @@ pub(crate) fn book_menu_el(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Con
         let on = viewer.panes[ix].pages(&base.lib).shifted();
         drawn_menu_row(format!("book.shift-{ix}").into(), Icon::PageShift, "book.shift", on).on_click(cx.listener(
             move |this, _, _, cx| {
-                this.shell.menus.close_pane_menu();
+                this.viewer.controls.close_menu();
                 this.shift_pages(ix, cx);
             },
         ))
@@ -320,7 +320,7 @@ pub(crate) fn book_menu_el(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Con
             viewer.books.crops(&base.lib, &viewer.panes[ix]),
         )
         .on_click(cx.listener(move |this, _, _, cx| {
-            this.shell.menus.close_pane_menu();
+            this.viewer.controls.close_menu();
             this.crop_book(ix, cx);
         }))
     });
@@ -329,14 +329,14 @@ pub(crate) fn book_menu_el(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Con
     let split = (pane.reading.book.is_some() && cur.is_some_and(|l| !l.vertical)).then(|| {
         drawn_menu_row(format!("book.split-{ix}").into(), Icon::PageHalves, "book.split", viewer.books.split_wide)
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.shell.menus.close_pane_menu();
+                this.viewer.controls.close_menu();
                 this.toggle_split_wide(cx);
             }))
     });
     menu_panel(PaneMenu::Book, ix, 220.0, cx)
         .children(rows.into_iter().map(|(ic, key, on, layout)| {
             drawn_menu_row(format!("{key}-{ix}").into(), ic, key, on).on_click(cx.listener(move |this, _, _, cx| {
-                this.shell.menus.close_pane_menu();
+                this.viewer.controls.close_menu();
                 this.set_layout(ix, layout, cx);
             }))
         }))
@@ -414,7 +414,7 @@ pub(crate) fn contents_menu_el(
             )
             .child(div().flex_none().text_color(theme::text_faint()).child(number(page).to_string()))
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.shell.menus.close_pane_menu();
+                this.viewer.controls.close_menu();
                 this.go_to_orig_page(ix, page, cx);
             }))
     });
@@ -454,7 +454,7 @@ pub(crate) fn page_menu_el(
         .child(icon(mark, 15.0, theme::text_dim()))
         .child(div().flex_grow_1().min_w_0().truncate().child(t(label)))
         .on_click(cx.listener(move |this, _, _, cx| {
-            this.shell.menus.close_pane_menu();
+            this.viewer.controls.close_menu();
             this.toggle_skip(ix, page, cx);
         }));
     menu_panel(PaneMenu::Page, ix, PAGE_MENU_W, cx).right_auto().child(row)
@@ -470,7 +470,7 @@ pub(crate) fn speed_menu_el(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>
         .children(pane::SPEEDS.into_iter().enumerate().map(|(k, s)| {
             menu_row(format!("speed-{ix}-{k}").into(), crate::i18n::times(s), s == current).on_click(cx.listener(
                 move |this, _, _, cx| {
-                    this.shell.menus.close_pane_menu();
+                    this.viewer.controls.close_menu();
                     if let Some(p) = this.viewer.panes.get_mut(ix) {
                         p.play_mut().set_speed(s);
                     }

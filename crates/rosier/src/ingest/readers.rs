@@ -894,7 +894,7 @@ impl Rosier {
     /// them came in.
     fn list_by_dates(&mut self, cx: &mut Context<Self>) {
         if self.browser.listing().sort == SortBy::Taken || self.base.settings.stack_bursts {
-            self.reshow();
+            self.browser.reshow(&mut self.base);
         }
         let bursts = self.base.settings.stack_bursts;
         self.order_panes(|list| bursts || list.sort == SortBy::Taken, cx);
@@ -906,7 +906,7 @@ impl Rosier {
             // As in `list_sizes`, a picture made meanwhile is found now.
             let following = self.following();
             if listed {
-                self.reshow();
+                self.browser.reshow(&mut self.base);
             }
             // The search may leave out one that it let through before its prompt was known.
             self.leave_out_unfit(&following, cx);
@@ -925,7 +925,7 @@ impl Rosier {
             crate::query::Query::new(&self.browser.search.input().read(cx).text(), self.base.settings.search_prompts);
         if query != self.browser.listing().query {
             self.browser.look_for(query);
-            self.recompute_shown();
+            self.browser.recompute_shown(&mut self.base);
         }
         for list in self.viewer.panes.all_mut().filter_map(|p| p.list_mut().opened_from_mut()) {
             list.query = crate::query::Query::new(list.query.typed(), self.base.settings.search_prompts);
@@ -958,10 +958,10 @@ impl Rosier {
             // before it. That is where a new list starts.
             if self.browser.tiles.is_on_first() {
                 let first = self.browser.tiles.selected();
-                self.recompute_shown();
+                self.browser.recompute_shown(&mut self.base);
                 self.browser.tiles.stay_on_first(first);
             } else {
-                self.reshow();
+                self.browser.reshow(&mut self.base);
             }
             self.take_in_new(following, cx);
             self.base.lib.learned.listed_learned();

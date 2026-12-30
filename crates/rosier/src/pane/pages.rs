@@ -1,6 +1,7 @@
 //! What a pane has on screen of the files, the pages of a book or the pictures
 //! of a folder it goes through, as the library knows them.
 
+use rosier_media::book::Together;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -48,6 +49,12 @@ impl<'a> Pages<'a> {
         p.items.get(k).and_then(|&i| lib.entries().get(i)).is_some_and(|e| e.kind == Kind::Image)
     }
 
+    /// The pages of the book on screen, or the places in the list, in the order they are drawn.
+    pub(crate) fn shown(self) -> Together {
+        let (at, n) = self.pane.place();
+        self.pane.reading.layout.map_or(Together::one(at), |l| l.shown_pages(at, n, &self.alone()))
+    }
+
     /// The pictures shown side by side in book view, and whether right to left. None
     /// outside book view (and for a video).
     pub(crate) fn view(self) -> Option<(Vec<Entry>, bool)> {
@@ -58,27 +65,23 @@ impl<'a> Pages<'a> {
     /// position in the folder).
     pub(crate) fn view_at(self, start: usize) -> Option<(Vec<Entry>, bool)> {
         let Self { pane: p, lib } = self;
+        let entry = |k: usize| match &p.reading.book {
+            Some(book) => rosier_media::book::page_entry(&lib.entries()[book.entry], &book.pages()[k]),
+            None => lib.entries()[p.items[k]].clone(),
+        };
+        Some((self.side_by_side(start)?.into_iter().map(entry).collect(), p.reading.layout?.rtl))
+    }
+
+    /// Which pages, or positions in the folder, those are.
+    pub(crate) fn side_by_side(self, start: usize) -> Option<Together> {
+        let p = self.pane;
         let layout = p.reading.layout?;
-        if let Some(book) = &p.reading.book {
-            let entry = &lib.entries()[book.entry];
-            let pics = layout
-                .view_in(start, book.len(), &self.alone())
-                .into_iter()
-                .map(|k| rosier_media::book::page_entry(entry, &book.pages()[k]));
-            return Some((pics.collect(), layout.rtl));
-        }
         // A shuffled folder still stepping at random (not yet put in a
         // random order, see Pane::unshuffled) shows one picture at a time.
-        if p.steps_at_random() {
+        if p.reading.book.is_none() && (p.steps_at_random() || !self.is_picture(start)) {
             return None;
         }
-        let first = &lib.entries()[*p.items.get(start)?];
-        if first.kind != Kind::Image {
-            return None;
-        }
-        let pics =
-            layout.view_in(start, p.items.len(), &self.alone()).into_iter().map(|k| lib.entries()[p.items[k]].clone());
-        Some((pics.collect(), layout.rtl))
+        Some(layout.view_in(start, p.place().1, &self.alone()))
     }
 
     /// The pictures of a folder read as pages on screen, two side by side or one. None
@@ -168,8 +171,8 @@ impl<'a> Pages<'a> {
     pub(crate) fn view_bookmarked(self) -> bool {
         let p = self.pane;
         let Some(marks) = self.bookmarks() else { return false };
-        let (Some(book), Some(l)) = (&p.reading.book, p.reading.layout) else { return false };
-        l.shown_pages(p.reading.page, book.len(), &self.alone()).iter().any(|&k| marks.contains(&book.own_page(k)))
+        let (Some(book), Some(_)) = (&p.reading.book, p.reading.layout) else { return false };
+        self.shown().iter().any(|&k| marks.contains(&book.own_page(k)))
     }
 
     /// The book's own page numbers (see `OpenBook`) on screen, halves of a wide page each
@@ -179,7 +182,7 @@ impl<'a> Pages<'a> {
         let Some(book) = &p.reading.book else { return Vec::new() };
         let shown = match p.reading.layout {
             Some(l) => l.shown_pages(p.reading.page.min(book.len().saturating_sub(1)), book.len(), &self.alone()),
-            None => vec![p.reading.page],
+            None => Together::one(p.reading.page),
         };
         shown.into_iter().map(|k| (book.own_page(k), book.half(k))).collect()
     }
@@ -187,9 +190,8 @@ impl<'a> Pages<'a> {
     /// The line of its table of contents that the book is at, by the last page on screen.
     pub(crate) fn chapter_shown(self) -> Option<usize> {
         let p = self.pane;
-        let (book, layout) = (p.reading.book.as_ref()?, p.reading.layout?);
-        let shown = layout.shown_pages(p.reading.page, book.len(), &self.alone());
-        book.chapter_at(book.own_page(shown.into_iter().max()?))
+        let (book, _) = (p.reading.book.as_ref()?, p.reading.layout?);
+        book.chapter_at(book.own_page(self.shown().into_iter().max()?))
     }
 }
 
@@ -203,17 +205,11 @@ impl<'a> Pages<'a> {
             return format!("{} / {}", playing.reel.at() + 1, playing.reel.len());
         }
         let (start, n) = pane.place();
-        let alone = self.alone();
-        let shown = pane.reading.layout.map(|l| {
-            let mut v = l.shown_pages(start, n, &alone);
-            v.sort_unstable();
-            v
-        });
         // Skipped pages keep their numbers.
         let number = |k: usize| pane.reading.book.as_ref().map_or(k, |b| b.place_of(k)) + 1;
         let n = pane.reading.book.as_ref().map_or(n, |b| b.all_pages().len());
-        match shown {
-            Some(v) if v.len() == 2 => format!("{}-{} / {n}", number(v[0]), number(v[1])),
+        match *self.shown().in_reading_order() {
+            [a, b] => format!("{}-{} / {n}", number(a), number(b)),
             _ => format!("{} / {n}", number(start)),
         }
     }

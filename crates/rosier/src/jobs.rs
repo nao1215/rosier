@@ -46,6 +46,12 @@ pub fn pick<V: 'static>(
     });
 }
 
+/// Does `then` once the event handled now is done.
+pub fn next<V: 'static>(cx: &mut Context<V>, then: impl FnOnce(&mut V, &mut Context<V>) + 'static) {
+    let this = cx.entity().downgrade();
+    cx.defer(move |cx| _ = this.update(cx, then));
+}
+
 /// Does `then` after `time`.
 pub fn later<V: 'static>(cx: &Context<V>, time: Duration, then: impl FnOnce(&mut V, &mut Context<V>) + 'static) {
     wait(cx, cx.background_executor().timer(time), |this, (), cx| then(this, cx));

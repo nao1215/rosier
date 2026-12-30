@@ -22,36 +22,14 @@ fn strip_long(width_px: f32, aspect: f32) -> u32 {
 }
 
 impl crate::viewer::Viewer {
-    /// Lets go of the pages decoded for vertical scroll.
-    pub(super) fn clear_strip(&mut self, ix: usize, cx: &mut Context<Rosier>) {
-        let p = &mut self.panes[ix];
-        let gone: Vec<_> = std::mem::take(&mut p.reading_mut().column_mut().pages)
-            .into_iter()
-            .map(|s| s.image)
-            .filter(|i| !p.retains_image(i))
-            .collect();
-        drop_images(gone, cx);
-    }
-}
-
-impl crate::viewer::Viewer {
     /// Lets go of the pages of pane `ix`'s column that are not in `want`, and
     /// puts the first of `want` under the glass controls.
     fn trim_strip(&mut self, settings: &Settings, ix: usize, want: &[(Entry, f32)], cx: &mut Context<Rosier>) {
         let p = &mut self.panes[ix];
-        let mut gone = Vec::new();
-        p.reading_mut().column_mut().pages.retain(|s| {
-            let keep = want.iter().any(|(e, _)| e.path == s.path);
-            if !keep {
-                gone.push(s.image.clone());
-            }
-            keep
-        });
+        p.leave_pages(|s| want.iter().all(|(e, _)| e.path != s.path), cx);
         // Scrolling within the top page reuses the uploaded backdrop; only a
         // different frame needs expansion.
-        let glass_changed = want.first().is_some_and(|(e, _)| p.put_up_page(&e.path, &mut gone));
-        gone.retain(|g| !p.retains_image(g));
-        drop_images(gone, cx);
+        let glass_changed = want.first().is_some_and(|(e, _)| p.put_up_page(&e.path, cx));
         if glass_changed {
             self.refresh_glass(settings, ix, cx);
         }
@@ -347,11 +325,10 @@ impl Rosier {
         };
         let dt = now.duration_since(last).as_secs_f32().min(0.1);
         let dy = p.view.rect.3 * dt / p.play.interval.as_secs_f32().max(1.0);
-        let at = |p: &Pane| (p.reading.page, p.pos, p.reading.column.scroll);
-        let before = at(p);
+        let before = p.cursor();
         self.scroll_strip(ix, dy, cx);
         let p = &mut self.viewer.panes[ix];
-        if at(p) == before {
+        if p.cursor() == before {
             // At the end: the beat counts from here.
             p.reading_mut().column_mut().stopped = true;
             return false;
@@ -388,17 +365,7 @@ impl Rosier {
             drop_images(vec![page.image], cx);
             return;
         }
-        let p = &mut self.viewer.panes[ix];
-        match p.reading_mut().column_mut().pages.iter_mut().find(|s| s.path == page.path) {
-            // A sharper decode of a page already shown.
-            Some(s) => {
-                let old = std::mem::replace(s, page).image;
-                if !p.retains_image(&old) {
-                    drop_images(vec![old], cx);
-                }
-            }
-            None => p.reading_mut().column_mut().pages.push(page),
-        }
+        self.viewer.panes[ix].take_page(page, cx);
         match end {
             Some(private) => self.strip_to_end(ix, private, cx),
             // Shorter than was thought, it may leave the column past its end.

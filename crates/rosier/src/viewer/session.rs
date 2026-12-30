@@ -135,7 +135,7 @@ impl Rosier {
             && !self.base.lib.sources().iter().any(|src| p.starts_with(&src.path))
         {
             self.browser.list(Scope::All);
-            self.recompute_shown();
+            self.browser.recompute_shown(&mut self.base);
         }
         if let Scope::Folder(dir) = self.browser.listing().scope.clone() {
             self.browser.sidebar.reveal_folder(&self.base.lib, &dir);

@@ -223,7 +223,7 @@ fn favorite_pictures_take_no_video(cx: &mut TestAppContext) {
         pictures.iter().for_each(|&i| r.toggle_favorite(i, cx));
         r.set_scope(Scope::Favorites, cx);
         r.browser.filter_kind(KindFilter::Photos);
-        r.recompute_shown();
+        r.browser.recompute_shown(&mut r.base);
         r.open(r.browser.tiles.shown()[1], cx);
         r.set_split(2, cx);
         r.toggle_favorite(video, cx);
@@ -251,7 +251,7 @@ fn wide_favorites_take_no_tall_one_after_a_restart(cx: &mut TestAppContext) {
         r.toggle_favorite(wide, cx);
         r.set_scope(Scope::Favorites, cx);
         r.browser.filter_orientation(crate::library::Orientation::Wide);
-        r.recompute_shown();
+        r.browser.recompute_shown(&mut r.base);
         r.base.read_shapes(r.browser.listing(), r.browser.grid.is_justified(), cx);
     });
     // Once its shape is read.
@@ -408,7 +408,7 @@ fn two_raw_files_give_way_to_one_jpeg(cx: &mut TestAppContext) {
     let mut h = taken(cx, &[("a.JPG", at), ("b.CR2", at), ("b.DNG", at)]);
     h.update(|r, cx| {
         r.base.settings.stack_bursts = false;
-        r.reshow();
+        r.browser.reshow(&mut r.base);
         r.open(r.browser.tiles.shown()[1], cx);
     });
     h.settle();
@@ -512,7 +512,7 @@ fn a_spread_shows_the_jpeg_that_comes_after_its_raw(cx: &mut TestAppContext) {
     let mut h = taken(cx, &[("a.jpg", at), ("b.CR2", at), ("c.jpg", at)]);
     h.update(|r, cx| {
         r.base.settings.stack_bursts = false;
-        r.reshow();
+        r.browser.reshow(&mut r.base);
         r.open(r.browser.tiles.shown()[0], cx);
     });
     let two = rosier_media::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
@@ -746,7 +746,7 @@ fn a_column_reads_the_jpeg_that_takes_a_raws_place(cx: &mut TestAppContext) {
     let mut h = taken(cx, &[("a.jpg", at), ("b.CR2", at), ("c.jpg", at)]);
     h.update(|r, cx| {
         r.base.settings.stack_bursts = false;
-        r.reshow();
+        r.browser.reshow(&mut r.base);
         r.open(r.browser.tiles.shown()[0], cx);
         r.set_layout(0, column(), cx);
     });

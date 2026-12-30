@@ -45,7 +45,7 @@ impl crate::browser::tags::Tagging {
                     this.browser.tagging.star_over = None;
                     let stars = if same == n { 0 } else { n };
                     let tiles = this.browser.tiles.tiles_to_mark(&this.base.lib);
-                    this.set_ratings(&tiles, stars, cx);
+                    this.browser.set_ratings(&mut this.base, &tiles, stars, cx);
                 }))
         }))
     }
@@ -277,7 +277,7 @@ pub(crate) fn tag_list(browser: &Browser, base: &Base, chosen: &[EntryIx], cx: &
                         .child(name),
                 )
                 .child(delete)
-                .on_click(cx.listener(move |this, _, _, cx| this.pick_tag(&picked, cx)))
+                .on_click(cx.listener(move |this, _, _, cx| this.browser.pick_tag(&mut this.base, &picked, cx)))
         })
         .collect();
     let new = match browser.tagging.writing.as_ref().filter(|(what, _)| *what == Writes::ForChosen) {

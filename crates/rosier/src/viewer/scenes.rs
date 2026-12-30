@@ -11,7 +11,7 @@ use gpui::Context;
 
 use crate::app::Rosier;
 use crate::library::Library;
-use crate::pane::{BackAt, Pane};
+use crate::pane::{BackAt, Pane, Step};
 use crate::prefs::PlayOrder;
 use crate::viewer::Slider;
 use rosier_media::video::INTO_CHAPTER;
@@ -127,24 +127,25 @@ impl Rosier {
 
     /// Goes `delta` scenes on in pane `ix`. Back from well into one is to its start.
     ///
-    /// Past either end it goes round. Not `by_hand`, it stops after the last if
-    /// the pane plays in order.
-    pub(super) fn step_scene(&mut self, ix: usize, delta: isize, by_hand: bool, cx: &mut Context<Self>) {
+    /// Past either end it goes round. By itself, it stops after the last if the
+    /// pane plays in order.
+    pub(super) fn step_scene(&mut self, ix: usize, step: Step, cx: &mut Context<Self>) {
+        let Step { delta, auto } = step;
         let pane = &mut self.viewer.panes[ix];
         keep_scenes(pane, &self.base.lib, true);
         let Some(playing) = &pane.play.reel else { return };
         // Over while the seek bar was held in another one, or before that was opened.
-        if let Some(secs) = playing.sought.filter(|_| !by_hand) {
+        if let Some(secs) = playing.sought.filter(|_| auto) {
             let (k, pos) = playing.reel.find(secs);
             return self.go_scene(ix, k, Some(pos), cx);
         }
         let (at, n) = (playing.reel.at() as isize, playing.reel.len() as isize);
         let into = pane.play.time.0 - playing.reel.scene().from;
-        if by_hand && delta < 0 && playing.from.is_none() && into > INTO_CHAPTER {
+        if !auto && delta < 0 && playing.from.is_none() && into > INTO_CHAPTER {
             return self.go_scene(ix, at as usize, None, cx);
         }
         let round = !(0..n).contains(&(at + delta));
-        if round && !by_hand && pane.order == PlayOrder::InOrder && !playing.over {
+        if round && auto && pane.order == PlayOrder::InOrder && !playing.over {
             if let Some(playing) = pane.play_mut().reel_mut() {
                 playing.end();
             }
@@ -153,7 +154,7 @@ impl Rosier {
             return self.load_current(ix, cx);
         }
         self.go_scene(ix, (at + delta).rem_euclid(n) as usize, None, cx);
-        if round && by_hand && n > 1 {
+        if round && !auto && n > 1 {
             self.viewer.note(ix, Some(delta > 0), cx);
         }
     }

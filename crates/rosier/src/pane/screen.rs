@@ -92,16 +92,6 @@ impl Screen {
         swap_image(&mut self.s.glass, image, cx);
     }
 
-    /// Fades `from` out from its moment on, or nothing. Returns what still did.
-    pub fn fade_out(&mut self, from: Option<(Arc<RenderImage>, Instant)>) -> Option<Arc<RenderImage>> {
-        std::mem::replace(&mut self.s.fade_from, from).map(|(image, _)| image)
-    }
-
-    /// The picture that faded out, once `over` says so of when it began.
-    pub fn take_faded(&mut self, over: impl Fn(Instant) -> bool) -> Option<Arc<RenderImage>> {
-        self.s.fade_from.take_if(|(_, at)| over(*at)).map(|(image, _)| image)
-    }
-
     /// Starts an animation at its first frame.
     pub fn restart_frames(&mut self) {
         self.s.frames.restart();

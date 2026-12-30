@@ -170,7 +170,7 @@ impl Rosier {
             self.base.screen = Screen::Split;
         }
         self.set_focus(ix);
-        self.resume_videos();
+        self.viewer.resume_videos(self.shell.lock.is_locked());
         self.load_current(ix, cx);
         // The others too, not shown since rosier started in the library.
         if self.base.screen == Screen::Split {

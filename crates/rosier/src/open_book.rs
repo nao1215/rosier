@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use crate::entries::EntryIx;
 use crate::page_shift::BookShift;
-use rosier_media::book::{Layout, Says};
+use rosier_media::book::{Layout, Says, Together};
 use rosier_media::contents::Chapter;
 
 #[derive(Clone, Debug)]
@@ -251,7 +251,7 @@ impl OpenBook {
         let (at, page) = (page, own(page));
         let says = &self.says().alone;
         // Those of the pair on screen that the book has alone, by their place.
-        let pair = if shown.len() == 2 { shown } else { Vec::new() };
+        let pair = if shown.len() == 2 { shown } else { Together::NONE };
         let paired: Vec<usize> = pair.into_iter().filter(|&k| !half(k) && shift.paired.contains(&own(k))).collect();
         let mut on = start;
         if let Some(&first) = paired.first() {
@@ -358,7 +358,7 @@ mod tests {
                 let Some(on) = book.move_pairs(spread, start, &mut shift) else { continue };
                 let moved = views(&shift);
                 assert_ne!(moved, before, "from {start}");
-                assert_eq!(moved.concat(), (0..8).collect::<Vec<_>>());
+                assert_eq!(moved.into_iter().flatten().collect::<Vec<_>>(), (0..8).collect::<Vec<_>>());
                 book.move_pairs(spread, on, &mut shift).expect("a page set alone");
                 assert_eq!(views(&shift), before, "from {start}");
             }

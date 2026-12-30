@@ -17,12 +17,12 @@ fn over_the_comic(cx: &mut TestAppContext) -> Harness {
 /// The row `name` of pane 0's book menu, clicked.
 fn in_book_menu(h: &mut Harness, name: &str) {
     h.update(|r, cx| {
-        r.shell.menus.open_pane_menu(0, PaneMenu::Book);
+        r.viewer.controls.open_menu(0, PaneMenu::Book);
         cx.notify();
     });
     h.settle();
     h.click(name);
-    assert!(h.read(|r| r.shell.menus.pane_menu().is_none()), "{name} closes the menu");
+    assert!(h.read(|r| r.viewer.controls.menu().is_none()), "{name} closes the menu");
 }
 
 /// The rows of the book menu say how the pages lie, and only that: the book
@@ -99,13 +99,13 @@ fn a_bookmarks_cross_takes_it_away_and_stays_on_the_page(cx: &mut TestAppContext
     };
     assert_eq!((h.read(|r| r.viewer.panes[0].reading.page), marks(&mut h)), (3, Some(vec![1, 3])));
     h.update(|r, cx| {
-        r.shell.menus.open_pane_menu(0, PaneMenu::Book);
+        r.viewer.controls.open_menu(0, PaneMenu::Book);
         cx.notify();
     });
     h.settle();
     h.click("bookmark-remove-0-1");
     assert_eq!((h.read(|r| r.viewer.panes[0].reading.page), marks(&mut h)), (3, Some(vec![3])));
-    assert!(h.read(|r| r.shell.menus.pane_menu().is_some()), "the menu stays, for the next one");
+    assert!(h.read(|r| r.viewer.controls.menu().is_some()), "the menu stays, for the next one");
 }
 
 /// The star of the rating a file has takes the rating away.

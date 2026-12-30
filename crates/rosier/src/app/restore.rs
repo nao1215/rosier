@@ -69,7 +69,7 @@ impl Rosier {
     pub(crate) fn toggle_private(&mut self, cx: &mut Context<Self>) {
         if !self.base.saver.private() {
             self.viewer.panes.note_video_places(&mut self.base);
-            self.save_watch();
+            self.browser.save_watch(&mut self.base);
             self.save_session();
         }
         // A video sought in private mode stands where nobody is to know. It is

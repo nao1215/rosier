@@ -47,40 +47,6 @@ impl Browser {
 }
 
 impl Rosier {
-    /// Gives the writer the places and watched parts not saved yet, after the
-    /// stars and favorites given before them.
-    ///
-    /// A save that fails says so like theirs. Returns whether the grid lists
-    /// them in a new order.
-    pub(crate) fn save_watch(&mut self) -> bool {
-        let (saved, watched) = self.base.saver.take_places();
-        if saved.is_empty() && watched.is_empty() {
-            return false;
-        }
-        // Not finished loses the files seen to their end, and the places in
-        // the others change nothing in it.
-        let listed = match &self.browser.listing().scope {
-            Scope::Continue => true,
-            Scope::Unfinished => {
-                let id = |&i: &EntryIx| self.base.lib.entries().get(i).map(|e| e.id);
-                saved.iter().any(|(k, w)| w.finished && self.browser.tiles.shown().iter().any(|i| id(i) == Some(*k)))
-            }
-            _ => false,
-        };
-        for (id, w) in saved {
-            self.marked(self.base.lib.place_to_save(id, w));
-        }
-        for id in watched {
-            if let Some(heat) = self.base.lib.heat_to_save(id) {
-                self.marked(heat);
-            }
-        }
-        if listed {
-            self.reshow();
-        }
-        listed
-    }
-
     /// Saves where the videos are, if they show (the player, or picture in
     /// picture), as rosier quits or the window closes.
     ///
@@ -90,34 +56,7 @@ impl Rosier {
         if self.base.screen == Screen::Split || self.viewer.pip.is_open() {
             self.viewer.panes.note_video_places(&mut self.base);
         }
-        self.save_watch();
-    }
-
-    pub(crate) fn set_rating(&mut self, i: EntryIx, stars: u8, cx: &mut Context<Self>) {
-        self.set_ratings(&[i], stars, cx);
-    }
-
-    /// Gives all of `files` `stars`, and the list its order once after.
-    pub(crate) fn set_ratings(&mut self, files: &[EntryIx], stars: u8, cx: &mut Context<Self>) {
-        let mut rated = false;
-        for &i in files {
-            let Some(marked) = self.base.lib.set_rating(i, stars) else { continue };
-            rated = true;
-            self.marked(marked);
-            for raw in self.browser.raws_with(&self.base.lib, &self.base.settings, i) {
-                if let Some(marked) = self.base.lib.set_rating(raw, stars) {
-                    self.marked(marked);
-                }
-            }
-        }
-        if !rated {
-            return;
-        }
-        if self.browser.listing().scope == Scope::Rated {
-            self.recompute_keeping_place();
-            self.browser.count_again();
-        }
-        cx.notify();
+        self.browser.save_watch(&mut self.base);
     }
 
     /// Keeps the A-B loop of the video in pane `ix` with its file, as its marks
@@ -136,14 +75,8 @@ impl Rosier {
             return;
         }
         let ab = p.play.ab_marks().filter(|&ab| !p.play.is_whole(ab));
-        self.give_loop(i, ab);
-    }
-
-    /// Keeps `ab` as the loop of the video at entry `i`, or that it has none.
-    pub(crate) fn give_loop(&mut self, i: EntryIx, ab: Option<(f64, f64)>) {
-        if let Some(marked) = self.base.lib.set_loop(i, ab) {
-            self.marked(marked);
-        }
+        let marked = self.base.lib.set_loop(i, ab);
+        self.base.keep(marked);
     }
 
     /// Starts the one writer of what the user marks or sets: stars, favorites,
@@ -222,19 +155,6 @@ impl Rosier {
         tx
     }
 
-    /// Sends a change of the library on, to be saved and to the parts that list what it is about.
-    pub(crate) fn marked(&mut self, marked: Marked) {
-        self.browser.marked(&marked);
-        self.boards.gallery.marked(&marked);
-        self.base.saver.save(marked);
-    }
-
-    /// Makes `mark` without the library having it, as if another rosier had.
-    #[cfg(test)]
-    pub(crate) fn save(&mut self, mark: crate::library::Mark) {
-        self.marked(self.base.lib.as_marked(mark));
-    }
-
     pub(crate) fn toggle_favorite(&mut self, i: EntryIx, cx: &mut Context<Self>) {
         self.set_favorites(&[i], !self.base.lib.is_favorite(i), cx);
     }
@@ -250,18 +170,17 @@ impl Rosier {
             }
             changed = true;
             // Saved in the order they were added, which is the list's own.
-            self.marked(marked);
+            self.base.keep([marked]);
             for raw in self.browser.raws_with(&self.base.lib, &self.base.settings, i) {
-                if let Some(marked) = self.base.lib.set_favorite(raw, on) {
-                    self.marked(marked);
-                }
+                let marked = self.base.lib.set_favorite(raw, on);
+                self.base.keep(marked);
             }
         }
         if !changed {
             return;
         }
         if self.browser.listing().scope == Scope::Favorites {
-            self.recompute_keeping_place();
+            self.browser.recompute_keeping_place(&mut self.base);
             self.browser.count_again();
         }
         self.panes_take_favorites(&joining, cx);
@@ -280,13 +199,12 @@ impl Rosier {
         for p in self.viewer.panes.all_mut().filter(|p| path.is_some() && p.asked.as_deref() == path) {
             p.list_mut().no_longer_asked();
         }
-        self.marked(marked);
+        self.base.keep([marked]);
         let on = self.base.lib.is_hidden(i);
         for raw in self.browser.raws_with(&self.base.lib, &self.base.settings, i) {
-            if self.base.lib.is_hidden(raw) != on
-                && let Some(marked) = self.base.lib.toggle_hidden(raw)
-            {
-                self.marked(marked);
+            if self.base.lib.is_hidden(raw) != on {
+                let marked = self.base.lib.toggle_hidden(raw);
+                self.base.keep(marked);
             }
         }
         cx.notify();
@@ -306,15 +224,6 @@ impl Rosier {
         }
     }
 
-    /// Shows entry `i` again if it is hidden, and nothing with it.
-    pub(crate) fn show_again(&mut self, i: EntryIx) {
-        if self.base.lib.is_hidden(i)
-            && let Some(marked) = self.base.lib.toggle_hidden(i)
-        {
-            self.marked(marked);
-        }
-    }
-
     /// Takes entry `i` off Continue watching (its button on the tile). The list
     /// shows without it at once.
     pub(crate) fn drop_from_continue(&mut self, i: EntryIx, cx: &mut Context<Self>) {
@@ -323,9 +232,10 @@ impl Rosier {
         if let Some(at) = self.viewer.panes.leaves_continue(&self.base.lib, i) {
             self.base.saver.dropped_at(id, at);
         }
-        self.marked(self.base.lib.place_to_save(id, w));
+        let marked = self.base.lib.place_to_save(id, w);
+        self.base.keep([marked]);
         if self.browser.listing().scope == Scope::Continue {
-            self.reshow();
+            self.browser.reshow(&mut self.base);
         }
         cx.notify();
     }
@@ -338,18 +248,34 @@ impl Rosier {
         let id = self.base.lib.entries()[i].id;
         // Only a place not saved yet. Another rosier may have saved a later one.
         if self.base.saver.take_place(id).is_some() {
-            self.marked(self.base.lib.place_to_save(id, w));
+            let marked = self.base.lib.place_to_save(id, w);
+            self.base.keep([marked]);
         }
-        self.marked(unfinished);
+        self.base.keep([unfinished]);
         self.viewer.panes.end_of_file_was_seen(i);
         if self.browser.listing().scope == Scope::Unfinished {
-            self.reshow();
+            self.browser.reshow(&mut self.base);
         }
         cx.notify();
     }
 }
 
 impl Base {
+    /// Has what the library just changed saved, and counted for those that list it.
+    pub(crate) fn keep(&mut self, marked: impl IntoIterator<Item = Marked>) {
+        for marked in marked {
+            self.revisions.count(marked.mark());
+            self.saver.save(marked);
+        }
+    }
+
+    /// Makes `mark` without the library having it, as if another rosier had.
+    #[cfg(test)]
+    pub(crate) fn save(&mut self, mark: crate::library::Mark) {
+        let marked = self.lib.as_marked(mark);
+        self.keep([marked]);
+    }
+
     /// Says that a save failed, in the library's status bar and over the
     /// viewer.
     pub(crate) fn save_failed(&mut self, note: String, cx: &mut Context<crate::app::Rosier>) {
@@ -400,5 +326,79 @@ impl Browser {
             base.lib.marks.settle_hidden();
         }
         base.change_db(move |conn| db::set_excluded(conn, &path, hidden), |_, ()| (), cx);
+    }
+}
+
+impl Browser {
+    /// Gives the writer the places and watched parts not saved yet, after the
+    /// stars and favorites given before them.
+    ///
+    /// A save that fails says so like theirs. Returns whether the grid lists
+    /// them in a new order.
+    pub(crate) fn save_watch(&mut self, base: &mut crate::app::Base) -> bool {
+        let (saved, watched) = base.saver.take_places();
+        if saved.is_empty() && watched.is_empty() {
+            return false;
+        }
+        // Not finished loses the files seen to their end, and the places in
+        // the others change nothing in it.
+        let listed = match &self.listing().scope {
+            Scope::Continue => true,
+            Scope::Unfinished => {
+                let id = |&i: &EntryIx| base.lib.entries().get(i).map(|e| e.id);
+                saved.iter().any(|(k, w)| w.finished && self.tiles.shown().iter().any(|i| id(i) == Some(*k)))
+            }
+            _ => false,
+        };
+        for (id, w) in saved {
+            let marked = base.lib.place_to_save(id, w);
+            base.keep([marked]);
+        }
+        for id in watched {
+            let heat = base.lib.heat_to_save(id);
+            base.keep(heat);
+        }
+        if listed {
+            self.reshow(base);
+        }
+        listed
+    }
+
+    pub(crate) fn set_rating(
+        &mut self,
+        base: &mut crate::app::Base,
+        i: EntryIx,
+        stars: u8,
+        cx: &mut Context<crate::app::Rosier>,
+    ) {
+        self.set_ratings(base, &[i], stars, cx);
+    }
+
+    /// Gives all of `files` `stars`, and the list its order once after.
+    pub(crate) fn set_ratings(
+        &mut self,
+        base: &mut crate::app::Base,
+        files: &[EntryIx],
+        stars: u8,
+        cx: &mut Context<crate::app::Rosier>,
+    ) {
+        let mut rated = false;
+        for &i in files {
+            let Some(marked) = base.lib.set_rating(i, stars) else { continue };
+            rated = true;
+            base.keep([marked]);
+            for raw in self.raws_with(&base.lib, &base.settings, i) {
+                let marked = base.lib.set_rating(raw, stars);
+                base.keep(marked);
+            }
+        }
+        if !rated {
+            return;
+        }
+        if self.listing().scope == Scope::Rated {
+            self.recompute_keeping_place(base);
+            self.count_again();
+        }
+        cx.notify();
     }
 }

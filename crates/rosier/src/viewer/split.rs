@@ -10,7 +10,6 @@ use crate::app::{Rosier, Screen};
 use crate::entries::EntryIx;
 use crate::library::{Library, PaneSource};
 use crate::pane::{Pane, PanePreferences};
-use crate::render_images::drop_images;
 
 /// What is added to the numbers of the panes set aside while others have their
 /// places. They follow the library as the rest of those set aside do.
@@ -206,7 +205,7 @@ impl Panes {
     /// Lets go of the pictures of the board, with an empty pane in their place.
     fn empty_lent(&mut self, cx: &mut Context<Rosier>) {
         for mut p in std::mem::take(&mut self.list) {
-            drop_images(p.take_images(), cx);
+            p.drop_every_image(cx);
         }
         self.set_aside.retain(|k, _| *k >= LENT);
         self.list = vec![Pane::at_place(0)];
@@ -232,7 +231,7 @@ impl Panes {
 
     /// Closes pane `p` and keeps it as number `key` of those set aside.
     fn put_aside(&mut self, base: &mut crate::app::Base, mut p: Pane, key: usize, cx: &mut Context<Rosier>) {
-        drop_images(p.take_images(), cx);
+        p.drop_every_image(cx);
         // Sought in private mode, it stands where nobody is to know, also after
         // the mode.
         let private = base.saver.private() && p.play.video.is_some();

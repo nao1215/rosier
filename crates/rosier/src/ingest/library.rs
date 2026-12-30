@@ -341,14 +341,15 @@ impl Rosier {
                 continue;
             };
             if stars > 0 {
-                self.set_rating(i, stars, cx);
+                self.browser.set_rating(&mut self.base, i, stars, cx);
             }
             if favorite && !self.base.lib.is_favorite(i) {
                 self.toggle_favorite(i, cx);
             }
             let id = self.base.lib.entries()[i].id;
             for name in tags {
-                self.change_tag(crate::tags::Change::Put { id, name, on: true });
+                let marked = self.base.lib.change_tags(crate::tags::Change::Put { id, name, on: true });
+                self.base.keep(marked);
             }
         }
     }

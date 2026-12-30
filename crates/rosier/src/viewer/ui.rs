@@ -292,7 +292,7 @@ impl Rosier {
         }
         // The menu of one of its pages goes with it, as with the chosen pane.
         let gone = strip.is_none();
-        self.shell.menus.close_pane_menu_if(|ix, menu| menu == PaneMenu::Page && (gone || ix != tix));
+        self.viewer.controls.close_menu_if(|ix, menu| menu == PaneMenu::Page && (gone || ix != tix));
         if strip.is_none() {
             self.base.pictures.page_thumbs_mut().rest();
             self.viewer.let_go_of_strip();
@@ -317,9 +317,10 @@ impl Rosier {
                 .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| this.pointer_moved(Some(tix), cx)))
                 // Faded out, the bar is not drawn at all: an invisible seek
                 // bar or button still took clicks and the wheel.
-                .children(self.bar_visible(tix).then(|| {
-                    controls::glass_controls(&self.viewer, &self.browser, &self.shell, &self.base, tix, (rw, rh), cx)
-                }))
+                .children(
+                    self.bar_visible(tix)
+                        .then(|| controls::glass_controls(&self.viewer, &self.browser, &self.base, tix, (rw, rh), cx)),
+                )
                 .children(strip_in_bar)
         });
         let shared_bar = shared_bar.map(IntoElement::into_any_element);
@@ -391,15 +392,7 @@ impl Rosier {
             root = root.child(panel);
         }
         if self.viewer.panes.len() == 1 && self.bar_visible(ix) {
-            root = root.child(controls::glass_controls(
-                &self.viewer,
-                &self.browser,
-                &self.shell,
-                &self.base,
-                ix,
-                (w, h),
-                cx,
-            ));
+            root = root.child(controls::glass_controls(&self.viewer, &self.browser, &self.base, ix, (w, h), cx));
         }
         root.children(focused.then(focus_ring)).into_any_element()
     }

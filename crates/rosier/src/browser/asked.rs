@@ -27,13 +27,13 @@ impl Browser {
     }
 
     /// Whether the counts of the sidebar are from before a file was marked.
-    pub(crate) fn counts_are_old(&self) -> bool {
-        self.narrowed_stale
+    pub(crate) fn counts_are_old(&self, base: &crate::app::Base) -> bool {
+        self.counted_at != Some(base.revisions.lists())
     }
 
     /// Has the sidebar count its lists again as it is drawn.
     pub(crate) fn count_again(&mut self) {
-        self.narrowed_stale = true;
+        self.counted_at = None;
     }
 
     /// Notes that the player was left at the file `id` of the database, whose tile is in view once

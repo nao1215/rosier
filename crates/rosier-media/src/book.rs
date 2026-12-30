@@ -40,7 +40,7 @@ mod wide;
 
 pub use wide::{half_of, join_pages, split_wide, wide_pages, wide_pages_rest};
 
-pub use layout::{FirstBook, FirstView, Layout, Rows};
+pub use layout::{FirstBook, FirstView, Layout, Rows, Together};
 
 pub use epub::percent_decode;
 use epub::{CONTAINER, Side, Spine, epub_order, epub_spine, join};

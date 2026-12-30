@@ -179,7 +179,7 @@ fn the_speed_and_the_tracks_are_picked_from_their_menus(cx: &mut TestAppContext)
     let open = |h: &mut Harness, menu: PaneMenu| {
         over_pane(h, 1);
         h.update(|r, cx| {
-            r.shell.menus.open_pane_menu(1, menu);
+            r.viewer.controls.open_menu(1, menu);
             cx.notify();
         });
         h.settle();
@@ -219,7 +219,7 @@ fn esc_unwinds_the_full_screen_last(cx: &mut TestAppContext) {
     for open in ["?", "menu"] {
         if open == "menu" {
             h.update(|r, cx| {
-                r.shell.menus.open_pane_menu(0, PaneMenu::Fit);
+                r.viewer.controls.open_menu(0, PaneMenu::Fit);
                 cx.notify();
             });
         } else {
@@ -477,7 +477,7 @@ fn stars_taken_away_with_a_held_key_are_one_pictures(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.update(|r, cx| {
         let all: Vec<_> = r.base.lib.entries().numbers().collect();
-        r.set_ratings(&all, 4, cx);
+        r.browser.set_ratings(&mut r.base, &all, 4, cx);
         r.set_scope(Scope::Rated, cx);
         r.browser.tiles.start_on(r.browser.tiles.shown().first().copied());
     });
@@ -495,9 +495,9 @@ fn escape_held_closes_the_menu_alone(cx: &mut TestAppContext) {
     h.keys("right enter");
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
-        r.shell.menus.open_pane_menu(0, crate::app::PaneMenu::Fit);
+        r.viewer.controls.open_menu(0, crate::app::PaneMenu::Fit);
         cx.notify();
     });
     hold(&mut h, "escape");
-    assert_eq!(h.read(|r| (r.shell.menus.pane_menu().is_none(), r.base.screen)), (true, Screen::Split));
+    assert_eq!(h.read(|r| (r.viewer.controls.menu().is_none(), r.base.screen)), (true, Screen::Split));
 }

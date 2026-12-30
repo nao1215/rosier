@@ -130,7 +130,7 @@ pub(super) fn state(h: &mut Harness) -> BTreeMap<String, String> {
         put("folder menu", format!("{:?}", r.shell.menus.folder_menu().map(|m| (m.top, m.colors, m.cursor))));
         put("filter menu", r.shell.menus.filter_menu().is_some().to_string());
         put("tags", format!("{} {}", r.browser.tagging().open.is_some(), r.browser.tagging().menu.is_some()));
-        put("pane menu", format!("{:?}", r.shell.menus.pane_menu()));
+        put("pane menu", format!("{:?}", r.viewer.controls.menu()));
         put("layout menu", r.shell.menus.layouts_open().to_string());
         put("more menu", r.shell.menus.more_open().to_string());
         put("locked", r.shell.lock.is_locked().to_string());
@@ -338,8 +338,8 @@ under! {
     keys_under_the_settings, "library-settings", library_open, |r, cx| r.open_settings(cx);
     keys_under_the_settings_of_the_viewer, "picture-settings", viewer_open, |r, cx| r.open_settings(cx);
     keys_under_the_help_of_the_viewer, "picture-help", viewer_open, |r, cx| r.toggle_help(cx);
-    keys_under_the_fit_menu, "picture-fit-menu", viewer_open, |r, _| r.shell.menus.open_pane_menu(0, PaneMenu::Fit);
-    keys_under_the_book_menu, "picture-book-menu", viewer_open, |r, _| r.shell.menus.open_pane_menu(0, PaneMenu::Book);
+    keys_under_the_fit_menu, "picture-fit-menu", viewer_open, |r, _| r.viewer.controls.open_menu(0, PaneMenu::Fit);
+    keys_under_the_book_menu, "picture-book-menu", viewer_open, |r, _| r.viewer.controls.open_menu(0, PaneMenu::Book);
     keys_under_the_layout_menu, "picture-layout-menu", viewer_open, |r, _| r.shell.menus.open_layouts();
     keys_under_the_lock, "picture-lock", viewer_open, |r, cx| r.lock(cx);
 }

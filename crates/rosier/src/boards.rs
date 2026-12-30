@@ -182,7 +182,7 @@ use crate::app::{Base, Rosier, Screen, now_ms};
 use crate::board::{Board, New, Source, Stamp};
 use crate::db::boards::{self, Listed};
 use crate::jobs;
-use crate::library::{Mark, Marked, Scope};
+use crate::library::Scope;
 use crate::pane::Compared;
 use crate::render_images::{drop_images, render_shown};
 use crate::saver::Order;
@@ -387,21 +387,6 @@ impl crate::boards::pictures::Work {
     #[cfg(test)]
     pub(crate) fn came_so_far(&self) -> usize {
         self.coming.iter().map(|c| c.read.lock().unwrap().len()).sum()
-    }
-}
-
-impl crate::boards::list::Gallery {
-    /// Has the pictures of the boards in the list looked at again if `marked` hides one or shows
-    /// it.
-    pub(crate) fn marked(&mut self, marked: &Marked) {
-        if matches!(marked.mark(), Mark::Hidden(..)) {
-            self.library_changed();
-        }
-    }
-
-    /// Has them looked at again, as files of the library may have been hidden or shown.
-    pub(crate) fn library_changed(&mut self) {
-        self.library += 1;
     }
 }
 

@@ -18,8 +18,6 @@ pub(crate) struct Gallery {
     /// The boards in the list that has the library's place, while that is shown.
     pub(in crate::boards) faces: HashMap<i64, Face>,
     pub(in crate::boards) face_reading: bool,
-    /// Counts the times a file of the library may have been hidden or shown again.
-    pub(in crate::boards) library: u64,
     /// Counts the times the list was left.
     pub(in crate::boards) face_time: u64,
     /// The tile there that the keys are on, and whether they just moved.
@@ -172,7 +170,7 @@ impl crate::boards::Boards {
         }
         let stale = |id: &i64| match (b.gallery.faces.get(id), b.items_of(*id)) {
             // What was hidden may be shown again.
-            (Some(face), _) if face.blank_in.is_some_and(|list| list != b.gallery.library) => true,
+            (Some(face), _) if face.blank_in.is_some_and(|list| list != base.revisions.hidden()) => true,
             (None, _) => true,
             (Some(face), Some(items)) => !face.is_of(items),
             (Some(_), None) => false,
@@ -187,7 +185,7 @@ impl crate::boards::Boards {
         // It goes on showing what it did.
         b.gallery.faces.insert(id, Face { items: was.items.clone(), images: was.images.clone(), blank_in: None });
         let (db_path, known, this_time) = (base.saver.db_path().clone(), self.known(base), self.gallery.face_time);
-        let (library, blur) = (self.gallery.library, base.settings.blur());
+        let (library, blur) = (base.revisions.hidden(), base.settings.blur());
         jobs::run(
             cx,
             async move {

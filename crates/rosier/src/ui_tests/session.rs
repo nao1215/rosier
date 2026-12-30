@@ -125,7 +125,7 @@ fn files_hide_one_by_one_and_come_back_from_the_hidden_list(cx: &mut TestAppCont
     assert_eq!(h.read(|r| r.browser.tiles.shown().to_vec()), vec![i]);
     // Shown again: it stays in the hidden list until that changes.
     h.update(|r, cx| r.toggle_hidden(i, cx));
-    h.update(|r, _| r.recompute_shown());
+    h.update(|r, _| r.browser.recompute_shown(&mut r.base));
     assert_eq!(h.read(|r| r.browser.tiles.shown().to_vec()), vec![i]);
     assert!(!h.read(|r| r.base.lib.is_hidden(i)));
     h.update(|r, cx| r.set_scope(Scope::All, cx));
@@ -144,7 +144,7 @@ fn quick_changes_are_saved_in_order(cx: &mut TestAppContext) {
     // All in one go, before anything runs in the background.
     h.update(|r, cx| {
         for stars in [3, 5, 1, 4, 2, 5] {
-            r.set_rating(i, stars, cx);
+            r.browser.set_rating(&mut r.base, i, stars, cx);
         }
         for _ in 0..3 {
             r.toggle_favorite(i, cx);
@@ -163,7 +163,7 @@ fn quick_changes_are_saved_in_order(cx: &mut TestAppContext) {
     });
     assert!(saved.is_some(), "the last stars (5), favorite and hidden (each toggled three times: on) are saved");
     // A save that fails says so, in the library and over the viewer.
-    h.update(|r, _| r.save(crate::library::Mark::Rating(i64::MAX, 3)));
+    h.update(|r, _| r.base.save(crate::library::Mark::Rating(i64::MAX, 3)));
     assert!(h.wait_for(|r| r.base.saver.save_error().cloned()).is_some());
     assert!(h.read(|r| r.base.ingest.note().is_some()));
 }
@@ -306,7 +306,7 @@ fn a_shuffled_pane_comes_back_in_its_order(cx: &mut TestAppContext) {
 fn a_place_goes_with_its_file(cx: &mut TestAppContext) {
     let mut h = a_comic_and_a_picture(cx);
     h.update(|r, cx| {
-        r.advance(0, 2, cx);
+        r.advance(0, Step::by_hand(2), cx);
         r.set_focus(1);
         r.set_split(1, cx);
     });
@@ -440,7 +440,7 @@ fn a_pane_opened_from_the_library_keeps_its_list_after_a_restart(cx: &mut TestAp
     // through img_3's folder in name order.
     h.update(|r, cx| {
         r.browser.set_sort(SortBy::Size);
-        r.recompute_shown();
+        r.browser.recompute_shown(&mut r.base);
         r.open(img, cx);
     });
     let list =
@@ -632,7 +632,7 @@ fn stars_do_not_go_to_a_file_with_the_same_number(cx: &mut TestAppContext) {
     let other = crate::db::sources(&conn).unwrap().remove(0);
     crate::db::sync_source(&mut conn, &other).unwrap();
     assert_eq!(crate::db::present_items(&conn).unwrap()[0].id, id);
-    h.update(|r, cx| r.set_rating(nr(0), 5, cx));
+    h.update(|r, cx| r.browser.set_rating(&mut r.base, nr(0), 5, cx));
     h.settle();
     let saved = h.update(|r, _| r.base.saver.saved());
     h.settle();

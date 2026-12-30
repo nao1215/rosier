@@ -5,10 +5,11 @@ use std::path::PathBuf;
 use gpui::Context;
 
 use super::controls::Slider;
+use crate::app::PaneMenu;
 use crate::app::marks::{only_looked_into, plays_listed};
 use crate::app::{Rosier, now_secs};
+use crate::pane::Step;
 use crate::render_images::to_render_image;
-use crate::shell::PaneMenu;
 use rosier_media::video::Msg;
 
 impl crate::viewer::panes::Panes {
@@ -65,7 +66,7 @@ impl Rosier {
             self.viewer.controls.slider.take_if(|held| *held == Slider::Volume(ix));
             self.viewer.controls.volume.take_if(|open| *open == ix);
             let of_video = [PaneMenu::More, PaneMenu::Speed, PaneMenu::Tracks];
-            self.shell.menus.close_pane_menu_if(|at, menu| at == ix && of_video.contains(&menu));
+            self.viewer.controls.close_menu_if(|at, menu| at == ix && of_video.contains(&menu));
         }
         match msg {
             Msg::Frame {
@@ -129,8 +130,7 @@ impl Rosier {
                     self.base.saver.note((id, w));
                 }
                 // Not a step by hand: in order, the last one stays at its end.
-                self.viewer.panes[ix].reading_mut().next_step_is_auto(true);
-                self.advance(ix, 1, cx);
+                self.advance(ix, Step::AUTO, cx);
                 false
             }
             Msg::Failed => {
@@ -151,17 +151,18 @@ impl Rosier {
             }
         }
     }
-
-    pub(crate) fn resume_videos(&self) {
-        for p in self.viewer.panes.iter() {
-            if let Some(v) = &p.play.video {
-                v.set_paused(p.play.paused || self.shell.lock.is_locked());
-            }
-        }
-    }
 }
 
 impl crate::viewer::Viewer {
+    /// Has the videos go on that the user did not pause, unless rosier is `locked`.
+    pub(crate) fn resume_videos(&self, locked: bool) {
+        for p in self.panes.iter() {
+            if let Some(v) = &p.play.video {
+                v.set_paused(p.play.paused || locked);
+            }
+        }
+    }
+
     pub(crate) fn pause_videos(&self) {
         // Picture in picture keeps everything playing.
         if self.pip.window.is_some() {

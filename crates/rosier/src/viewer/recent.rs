@@ -114,15 +114,14 @@ impl Rosier {
         let Some(p) = self.viewer.panes.get(ix).filter(|p| !self.base.saver.private() && !p.opened_private) else {
             return;
         };
-        if let Some(marked) = p.current().and_then(|i| self.base.lib.opened(i, crate::app::now_ms())) {
-            self.marked(marked);
-        }
+        let marked = p.current().and_then(|i| self.base.lib.opened(i, crate::app::now_ms()));
+        self.base.keep(marked);
     }
 
     /// Takes `path` off the folders and books opened last.
     pub(crate) fn forget_recent(&mut self, path: &Path, cx: &mut Context<Self>) {
         let marked = self.base.lib.forget_opened(path, crate::app::now_ms());
-        self.marked(marked);
+        self.base.keep([marked]);
         if let Some(row) = &mut self.viewer.recent.row {
             row.opened.retain(|p| p != path);
             row.items.retain(|p| p != path);

@@ -15,7 +15,7 @@ pub(crate) mod settings;
 
 pub(crate) use folder_menu::FolderMenu;
 pub(crate) use lock_screen::Lock;
-pub(crate) use menus::{Filter, Menus, Open, Over, PaneMenu};
+pub(crate) use menus::{Filter, Menus, Open, Over};
 
 pub(crate) struct Shell {
     /// Whether the shortcut sheet (?) is open.

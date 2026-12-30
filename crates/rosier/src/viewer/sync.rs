@@ -6,6 +6,7 @@ use gpui::Context;
 use super::view_long;
 use crate::app::Rosier;
 use crate::i18n;
+use crate::pane::Step;
 use crate::prefs::PlayOrder;
 
 impl crate::viewer::Viewer {
@@ -126,7 +127,7 @@ impl Rosier {
     /// `advance`, as each pane keeps its own time.
     pub(crate) fn step_by_hand(&mut self, ix: usize, delta: isize, cx: &mut Context<Self>) {
         for i in self.viewer.panes.stepped_with(ix) {
-            self.advance(i, delta, cx);
+            self.advance(i, Step::by_hand(delta), cx);
         }
     }
 

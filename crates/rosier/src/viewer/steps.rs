@@ -9,37 +9,30 @@ use super::decode::decode_ready;
 use super::view_long;
 use super::work::run_for;
 use crate::app::Rosier;
-use crate::pane::Pane;
+use crate::pane::{Cursor, Round, Step};
 use crate::prefs::PlayOrder;
-use crate::render_images::drop_images;
 use rosier_media::media::Kind;
 
 impl crate::viewer::Viewer {
     /// Has pane `ix`, played in order and just gone on from `from`, pass over the
-    /// books that lead back (see `pane::past_series_behind`).
-    fn pass_series_behind(&mut self, lib: &Library, ix: usize, from: usize) {
+    /// books that lead back (see `pane::past_series_behind`). `round` says whether
+    /// the step went round so far. Returns whether it did after that.
+    fn pass_series_behind(&mut self, lib: &Library, ix: usize, from: usize, round: Round) -> Round {
         let p = &self.panes[ix];
         if !p.reading.auto_step
             || p.order != PlayOrder::InOrder
             || p.went_back
             || p.pos == from
-            || p.went_round == Some(true)
+            // Went round already.
+            || round.unwrap_or(p.pos < from)
         {
-            return;
-        }
-        // Went round already.
-        if p.went_round.is_none() && p.pos < from {
-            return;
+            return round;
         }
         let paths: Option<Vec<&Path>> = p.items.iter().map(|&i| lib.path(i)).collect();
-        let Some(paths) = paths else { return };
+        let Some(paths) = paths else { return round };
         let to = crate::pane::past_series_behind(from, p.pos, &paths);
-        let p = &mut self.panes[ix];
-        match to {
-            Some(to) if to == p.pos => {}
-            Some(to) => p.list_mut().go_to(to),
-            None => p.list_mut().go_round_to(0, true),
-        }
+        self.panes[ix].list_mut().go_to(to.unwrap_or(0));
+        if to.is_none() { Some(true) } else { round }
     }
 }
 
@@ -76,59 +69,48 @@ impl crate::viewer::Viewer {
                     && let Some(next) = this.base.lib.unchanged(&entry).filter(|i| this.viewer.panes[ix].items.contains(i))
             {
                 r.entry = Some(next);
-                let evicted = this.viewer.panes[ix].keep(r);
-                drop_images(evicted, cx);
+                this.viewer.panes[ix].keep(r, cx);
             }
         });
     }
 }
 
 impl Rosier {
-    /// Steps pane `ix` `delta` items (pages, a screen in vertical scroll). A
+    /// Has pane `ix` take `step` (items, pages, or a screen in vertical scroll). A
     /// step by hand that lands on another item says where it landed, and
     /// whether it went round from the last to the first (or back).
-    pub(crate) fn advance(&mut self, ix: usize, delta: isize, cx: &mut Context<Self>) {
+    pub(crate) fn advance(&mut self, ix: usize, step: Step, cx: &mut Context<Self>) {
         // A pane just removed (see `set_focus`).
         if ix >= self.viewer.panes.len() {
             return;
         }
-        let by_hand = !self.viewer.panes[ix].reading.auto_step_next;
         if self.viewer.panes[ix].play.reel.is_some() {
-            self.viewer.panes[ix].reading_mut().next_step_is_auto(false);
-            return self.step_scene(ix, delta, by_hand, cx);
+            return self.step_scene(ix, step, cx);
         }
-        let (before, before_page, before_scroll) = (
-            self.viewer.panes[ix].pos,
-            self.viewer.panes[ix].reading.page,
-            self.viewer.panes[ix].reading.column.scroll,
-        );
+        let Step { delta, auto } = step;
+        let before = self.viewer.panes[ix].cursor();
         let item = self.viewer.panes[ix].current();
         // To come back to in a column and in a book, if it stops here.
         let read = self.viewer.panes.in_column(&self.base.lib, ix) || self.viewer.panes[ix].reading.book.is_some();
         let back = self.viewer.panes[ix].pages(&self.base.lib).place_shown().filter(|_| read);
         let (private, gray) = (self.viewer.panes[ix].opened_private, self.viewer.panes[ix].screen.gray.clone());
-        self.step_pane(ix, delta, cx);
-        // In order: the slideshow, or a video played to its end, stops
-        // after the last item instead of going round to the first.
         // A step from book to book says itself whether it went round:
         // volumes go in name order, not the list's.
-        let volume_round = self.viewer.panes[ix].list_mut().take_went_round();
+        let volume_round = self.step_pane(ix, step, cx);
+        // In order: the slideshow, or a video played to its end, stops
+        // after the last item instead of going round to the first.
         let p = &self.viewer.panes[ix];
+        let now = p.cursor();
         // A step forward that ends where it began went round too: the only
         // item of its list (a folder with one video) comes back to itself. One
         // further down the same tall page did not.
-        let wrapped = volume_round.map_or(
-            delta > 0
-                && (p.pos < before
-                    || (p.pos == before && (p.reading.page, p.reading.column.scroll) <= (before_page, before_scroll))),
-            |r| r && delta > 0,
-        );
-        if !by_hand && wrapped && p.order == PlayOrder::InOrder {
+        let wrapped = delta > 0 && volume_round.unwrap_or(now <= before);
+        if auto && wrapped && p.order == PlayOrder::InOrder {
             let p = &mut self.viewer.panes[ix];
             // By the item: a shuffled folder read as pages went back to its
             // own order as the next one loaded.
-            let at = p.items.iter().position(|&k| Some(k) == item).unwrap_or(before);
-            p.stop_at_end(at, (before_page, before_scroll), back);
+            let at = p.items.iter().position(|&k| Some(k) == item).unwrap_or(before.pos);
+            p.stop_at_end(Cursor { pos: at, ..before }, back);
             self.load_current(ix, cx);
             // The same item, seen in the mode it was, and in its colors or not.
             if self.viewer.panes[ix].current() == item {
@@ -142,16 +124,14 @@ impl Rosier {
             }
             return;
         }
-        let p = &self.viewer.panes[ix];
         // Another item, or another page of a book.
-        if by_hand && (p.pos != before || p.reading.page != before_page) {
+        let ((from, from_page), (pos, page)) = ((before.pos, before.page), (now.pos, now.page));
+        if !auto && (pos, page) != (from, from_page) {
             // Went round: to an earlier item going forward, or (a lone
             // book) to an earlier page; and the other way back.
-            let (pos, page) = (p.pos, p.reading.page);
             let round = volume_round.unwrap_or_else(|| {
-                !p.steps_at_random()
-                    && ((delta > 0 && (pos < before || (pos == before && page < before_page)))
-                        || (delta < 0 && (pos > before || (pos == before && page > before_page))))
+                let back = (pos, page) < (from, from_page);
+                !p.steps_at_random() && delta != 0 && back == (delta > 0)
             });
             if round {
                 self.viewer.note(ix, Some(delta > 0), cx);
@@ -160,15 +140,17 @@ impl Rosier {
         }
     }
 
-    fn step_pane(&mut self, ix: usize, delta: isize, cx: &mut Context<Self>) {
+    /// Takes `step` in pane `ix`. Returns whether it went round, where the order of the list
+    /// cannot tell.
+    fn step_pane(&mut self, ix: usize, step: Step, cx: &mut Context<Self>) -> Round {
+        let delta = step.delta;
         // The page a book is left at is noted before the step, which can
         // take the pane on to another item before the next tick would.
         self.viewer.panes.note_book_pages(&mut self.base, crate::app::now_secs());
         let p = &mut self.viewer.panes[ix];
-        // Set by the slideshow just before; any other step is the user's.
-        p.begin_step_by(delta);
+        p.begin_step(step);
         if p.items.is_empty() {
-            return;
+            return None;
         }
         // The only item, by hand: nowhere to go. Loaded again it lost its
         // zoom, and a video its tracks and A-B loop. One that failed to
@@ -181,40 +163,41 @@ impl Rosier {
         // the next or previous item.
         if let Some((_, n)) = self.viewer.panes.pages(&self.base.lib, ix).and_then(|p| p.column().at()) {
             let h = self.viewer.panes[ix].view.rect.3;
-            let at = |p: &Pane| (p.reading.page, p.pos, p.reading.column.scroll);
-            let before = at(&self.viewer.panes[ix]);
+            let before = self.viewer.panes[ix].cursor();
             // Moved, even if only up to the end: stay there; already at the
             // end: on to the next item.
-            if !self.scroll_strip(ix, delta as f32 * h * 0.85, cx) || at(&self.viewer.panes[ix]) != before {
+            if !self.scroll_strip(ix, delta as f32 * h * 0.85, cx) || self.viewer.panes[ix].cursor() != before {
                 // On to a book of the same folder, maybe.
                 let to = self.viewer.panes[ix].pos;
-                self.viewer.pass_series_behind(&self.base.lib, ix, before.1);
+                let round = self.viewer.pass_series_behind(&self.base.lib, ix, before.pos, None);
                 if self.viewer.panes[ix].pos != to {
                     self.viewer.panes[ix].reading_mut().turn_to(entered_at);
                     self.load_current(ix, cx);
                 }
-                return;
+                return round;
             }
             if stays {
-                return;
+                return None;
             }
             let p = &mut self.viewer.panes[ix];
             let from = p.pos;
-            match (p.reading.book.is_some(), delta > 0) {
-                (true, _) => self.viewer.step_book(&self.base.lib, ix, delta),
-                (false, true) => p.list_mut().go_to(0),
-                (false, false) => p.list_mut().go_to(n - 1),
-            }
+            let round = if p.reading.book.is_some() {
+                self.viewer.step_book(&self.base.lib, ix, delta)
+            } else {
+                p.list_mut().go_to(if delta > 0 { 0 } else { n - 1 });
+                None
+            };
             self.viewer.panes[ix].reading_mut().turn_to(entered_at);
-            self.viewer.pass_series_behind(&self.base.lib, ix, from);
+            let round = self.viewer.pass_series_behind(&self.base.lib, ix, from, round);
             self.load_current(ix, cx);
-            return;
+            return round;
         }
         if stays {
-            return;
+            return None;
         }
         let p = &mut self.viewer.panes[ix];
         let from = p.pos;
+        let mut round = None;
         // Book view turns pages: one or two at a time, the cover alone.
         if let Some(layout) = p.reading.layout
             && !(p.steps_at_random() && p.reading.book.is_none())
@@ -234,7 +217,7 @@ impl Rosier {
                 }
                 // Past either end of a book: the next or previous item.
                 None if in_book => {
-                    self.viewer.step_book(&self.base.lib, ix, delta);
+                    round = self.viewer.step_book(&self.base.lib, ix, delta);
                     self.viewer.panes[ix].reading_mut().turn_to(entered_at);
                 }
                 // Past either end of a folder: around to the other end.
@@ -247,8 +230,9 @@ impl Rosier {
             p.list_mut().step(delta, &mut self.viewer.rng);
             p.reading_mut().turn_to(entered_at);
         }
-        self.viewer.pass_series_behind(&self.base.lib, ix, from);
+        let round = self.viewer.pass_series_behind(&self.base.lib, ix, from, round);
         self.load_current(ix, cx);
+        round
     }
 
     /// Goes to the first or last item of pane `ix`'s folder, or the first or
@@ -257,7 +241,7 @@ impl Rosier {
     pub(crate) fn go_to_end(&mut self, ix: usize, end: bool, cx: &mut Context<Self>) {
         self.viewer.panes.note_book_pages(&mut self.base, crate::app::now_secs());
         let p = &mut self.viewer.panes[ix];
-        p.reading_mut().begin_step();
+        p.reading_mut().begin_step(false);
         if self.viewer.panes.in_column(&self.base.lib, ix) {
             if end {
                 self.strip_to_end(ix, self.base.saver.private(), cx);

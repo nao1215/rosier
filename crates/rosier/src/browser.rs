@@ -25,7 +25,7 @@ use std::sync::Arc;
 use gpui::{Entity, RenderImage};
 
 use crate::entries::EntryIx;
-use crate::library::{KindFilter, ListOf, Mark, Marked, Orientation, Replaced, Scope, SortBy, Subfolders};
+use crate::library::{KindFilter, ListOf, Orientation, Replaced, Scope, SortBy, Subfolders};
 use crate::query::Query;
 use crate::session::Session;
 use crate::theme;
@@ -36,7 +36,7 @@ pub(crate) struct Browser {
     /// The counts of the sidebar while an orientation is chosen.
     narrowed: Option<crate::library::Narrowed>,
     /// The counts in `narrowed` are from before a file was marked.
-    narrowed_stale: bool,
+    counted_at: Option<u64>,
     /// The pointer is on the filter buttons.
     over_filters: bool,
     pub(crate) tiles: Tiles,
@@ -98,23 +98,6 @@ impl Browser {
         self.listing.subfolders = choice;
     }
 
-    /// Has the narrowed lists counted again if `marked` moves a file from one to another.
-    pub(crate) fn marked(&mut self, marked: &Marked) {
-        self.narrowed_stale |= match marked.mark() {
-            Mark::Rating(..) | Mark::Favorite(..) | Mark::Hidden(..) | Mark::Tag(_) => true,
-            // Files begun or finished do, and a loop is a scene.
-            Mark::Watch(..) | Mark::Unfinished(_) | Mark::Loop(..) => true,
-            Mark::Search(_)
-            | Mark::Heat(..)
-            | Mark::Turn(..)
-            | Mark::Bookmarks(..)
-            | Mark::Shift(..)
-            | Mark::Layout(..)
-            | Mark::Crop(..)
-            | Mark::Recent(..) => false,
-        };
-    }
-
     pub(crate) fn new(search: Entity<crate::search::SearchInput>, colors: folder_colors::Colors) -> Self {
         Self {
             listing: ListOf {
@@ -127,7 +110,7 @@ impl Browser {
                 query: Query::default(),
             },
             narrowed: None,
-            narrowed_stale: false,
+            counted_at: Some(0),
             over_filters: false,
             tiles: Tiles::default(),
             grid: Grid::new(),
@@ -155,7 +138,7 @@ impl Browser {
             // These hold no number of a file.
             listing: _,
             narrowed: _,
-            narrowed_stale: _,
+            counted_at: _,
             over_filters: _,
             search: _,
             sidebar: _,

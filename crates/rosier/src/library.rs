@@ -132,7 +132,7 @@ use learned::Learned;
 use marks::Marks;
 use since::Since;
 
-pub use marked::{Mark, Marked};
+pub use marked::{Mark, Marked, Revisions};
 pub use marks::at_video_end;
 pub use names::{folder_crumbs, folder_title, source_name};
 pub use others::add_found_by_another;

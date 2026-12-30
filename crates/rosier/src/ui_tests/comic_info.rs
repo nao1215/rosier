@@ -92,11 +92,11 @@ fn a_double_page_stands_alone_until_the_user_pairs_it(cx: &mut TestAppContext) {
                 let n = p.reading.book.as_ref().unwrap().len();
                 (
                     n,
-                    p.reading.layout.unwrap().shown_pages(
-                        p.reading.page,
-                        n,
-                        &r.viewer.panes[0].pages(&r.base.lib).alone(),
-                    ),
+                    p.reading
+                        .layout
+                        .unwrap()
+                        .shown_pages(p.reading.page, n, &r.viewer.panes[0].pages(&r.base.lib).alone())
+                        .to_vec(),
                 )
             });
             let last = now.last() == Some(&(n - 1));
@@ -188,11 +188,12 @@ fn shift_b_moves_the_halves_of_a_double_page(cx: &mut TestAppContext) {
     let shown = |h: &mut Harness| {
         h.update(|r, cx| r.go_to_page(0, 3, cx));
         h.read(|r| {
-            r.viewer.panes[0].reading.layout.unwrap().shown_pages(
-                r.viewer.panes[0].reading.page,
-                7,
-                &r.viewer.panes[0].pages(&r.base.lib).alone(),
-            )
+            r.viewer.panes[0]
+                .reading
+                .layout
+                .unwrap()
+                .shown_pages(r.viewer.panes[0].reading.page, 7, &r.viewer.panes[0].pages(&r.base.lib).alone())
+                .to_vec()
         })
     };
     for want in [vec![3, 4], vec![3], vec![3, 4]] {

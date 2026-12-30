@@ -31,7 +31,8 @@ pub(crate) use crate::window::MainWindow;
 #[cfg(feature = "devtools")]
 pub(crate) use busy::report_busy;
 
-pub(crate) use crate::shell::{Over, PaneMenu};
+pub(crate) use crate::shell::Over;
+pub(crate) use crate::viewer::PaneMenu;
 pub(crate) use marks::plays_listed;
 
 #[cfg(test)]
@@ -39,7 +40,7 @@ pub(crate) use crate::viewer::video_moved;
 
 use crate::boards::Boards;
 use crate::jobs;
-use crate::library::Library;
+use crate::library::{Library, Revisions};
 use crate::viewer::loupe::HeldBy;
 use crate::{i18n, theme, thumbpool, ui};
 
@@ -162,6 +163,7 @@ pub(crate) struct Base {
     pub(crate) window: MainWindow,
     pub(crate) ingest: Ingest,
     pub(crate) saver: Saver,
+    pub(crate) revisions: Revisions,
     /// How many times the grid's files were listed.
     #[cfg(test)]
     pub(crate) test_recomputed: usize,
@@ -289,7 +291,7 @@ impl Rosier {
         let focus = cx.focus_handle();
         let search =
             cx.new(|cx| crate::search::SearchInput::new(i18n::t("search.placeholder").into(), focus.clone(), cx));
-        cx.subscribe(&search, |this, _, ev, cx| this.on_search(ev, cx)).detach();
+        cx.subscribe(&search, |this, _, ev, cx| this.browser.on_search(&mut this.base, ev, cx)).detach();
         Self::watch_keys(cx);
         let mut this = Self {
             base: Base {
@@ -302,6 +304,7 @@ impl Rosier {
                 window: MainWindow::new(lang_system, focus),
                 ingest: Ingest::new(),
                 saver: Saver::new(db_path, marks),
+                revisions: Default::default(),
                 #[cfg(test)]
                 test_recomputed: 0,
                 #[cfg(test)]
@@ -352,7 +355,7 @@ impl Rosier {
     /// picture in picture open they play on.
     pub(crate) fn leave_player(&mut self) {
         self.viewer.panes.note_video_places(&mut self.base);
-        self.save_watch();
+        self.browser.save_watch(&mut self.base);
         self.viewer.pause_videos();
     }
 
@@ -459,7 +462,7 @@ impl Rosier {
         self.load_waiting_panes(cx);
         // One zoomed in may have let go of its full size.
         (0..self.viewer.panes.len()).for_each(|ix| self.viewer.update_detail(&mut self.base, ix, cx));
-        self.resume_videos();
+        self.viewer.resume_videos(self.shell.lock.is_locked());
         cx.notify();
     }
 }

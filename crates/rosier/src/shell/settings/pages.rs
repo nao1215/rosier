@@ -422,11 +422,11 @@ impl SettingsWindow {
         );
         let pairs = switch("settings-raw-jpeg", settings.raw_with_jpeg, cx, |this, _| {
             this.base.settings.raw_with_jpeg ^= true;
-            this.reshow();
+            this.browser.reshow(&mut this.base);
         });
         let bursts = switch("settings-bursts", settings.stack_bursts, cx, |this, _| {
             this.base.settings.stack_bursts ^= true;
-            this.reshow();
+            this.browser.reshow(&mut this.base);
         });
         div()
             .child(heading(t("settings.video-tiles")).pt_0())

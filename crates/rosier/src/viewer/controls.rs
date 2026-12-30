@@ -46,8 +46,50 @@ impl Slider {
     }
 }
 
-/// What the pointer holds or rests on in the controls over the panes. Panes are given by index.
+/// A menu that belongs to one pane. Only one is open at a time, and a press
+/// outside it closes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PaneMenu {
+    /// How the picture fills the pane.
+    Fit,
+    /// Book view and bookmarks.
+    Book,
+    /// A book's table of contents.
+    Contents,
+    /// A page of the filmstrip.
+    Page,
+    /// A video's speed.
+    Speed,
+    /// A video's audio and subtitles.
+    Tracks,
+    /// The "…" of a narrow player bar.
+    More,
+}
+
+impl PaneMenu {
+    pub(crate) fn id(self) -> &'static str {
+        match self {
+            PaneMenu::Fit => "fit-menu",
+            PaneMenu::Book => "book-menu",
+            PaneMenu::Contents => "contents-menu",
+            PaneMenu::Page => "page-menu",
+            PaneMenu::Speed => "speed-menu",
+            PaneMenu::Tracks => "track-menu",
+            PaneMenu::More => "more-menu",
+        }
+    }
+
+    /// Whether it hangs from the top bar, not over the player bar.
+    pub(crate) fn below_top_bar(self) -> bool {
+        matches!(self, PaneMenu::Fit | PaneMenu::Book)
+    }
+}
+
+/// What the pointer holds or rests on in the controls over the panes, and the menu open there.
+/// Panes are given by index.
 pub(crate) struct Controls {
+    /// The menu of a pane.
+    menu: Option<(usize, PaneMenu)>,
     /// The pane under the pointer. The controls and the cursor hide when
     /// `moved_at` is `CONTROLS_IDLE` ago.
     pub(super) pane: Option<usize>,
@@ -136,8 +178,32 @@ impl Controls {
         self.slider == Some(Slider::Blur)
     }
 
-    /// Closes the stars and the volume of the panes `goes` picks.
+    pub(crate) fn open_menu(&mut self, ix: usize, menu: PaneMenu) {
+        self.menu = Some((ix, menu));
+    }
+
+    /// Closes the menu if `goes` says so of it.
+    pub(crate) fn close_menu_if(&mut self, goes: impl Fn(usize, PaneMenu) -> bool) {
+        self.menu.take_if(|(ix, menu)| goes(*ix, *menu));
+    }
+
+    pub(crate) fn close_menu(&mut self) {
+        self.menu = None;
+    }
+
+    /// The menu that is open, with the number of its pane.
+    pub(crate) fn menu(&self) -> Option<(usize, PaneMenu)> {
+        self.menu
+    }
+
+    /// Whether `menu` is open for pane `ix`.
+    pub(crate) fn menu_of(&self, ix: usize, menu: PaneMenu) -> bool {
+        self.menu == Some((ix, menu))
+    }
+
+    /// Closes the menu, the stars and the volume of the panes `goes` picks.
     pub(crate) fn close_over_panes(&mut self, goes: impl Fn(usize) -> bool) {
+        self.close_menu_if(|ix, _| goes(ix));
         self.stars.take_if(|ix| goes(*ix));
         self.volume.take_if(|ix| goes(*ix));
     }
@@ -151,6 +217,7 @@ impl Controls {
 impl Default for Controls {
     fn default() -> Self {
         Self {
+            menu: None,
             pane: None,
             moved_at: Instant::now(),
             shown: false,
@@ -319,7 +386,7 @@ impl Rosier {
             return false;
         }
         // An open menu keeps its controls up.
-        self.shell.menus.pane_has_menu(ix)
+        self.viewer.controls.menu.is_some_and(|(at, _)| at == ix)
             || self.viewer.controls.stars == Some(ix)
             || self.browser.tagging.open_for_pane(ix)
             || self.viewer.controls.volume == Some(ix)
@@ -344,7 +411,7 @@ impl Rosier {
             return false;
         }
         if self.viewer.panes.len() > 1 {
-            self.viewer.controls.shown || self.shell.menus.pane_has_menu(ix)
+            self.viewer.controls.shown || self.viewer.controls.menu.is_some_and(|(at, _)| at == ix)
         } else {
             self.controls_visible(ix)
         }

@@ -126,9 +126,9 @@ fn pages_that_stand_alone_are_never_paired() {
     // A folder of pictures with a video at 1: 0 | 1 | 2-3 | 4.
     let two = Layout { spread: true, rtl: false, vertical: false, cover: false };
     let alone = |k: usize| k == 1;
-    assert_eq!(two.view_in(0, 5, &alone), vec![0]);
-    assert_eq!(two.view_in(1, 5, &alone), vec![1]);
-    assert_eq!(two.view_in(2, 5, &alone), vec![2, 3]);
+    assert_eq!(two.view_in(0, 5, &alone).to_vec(), vec![0]);
+    assert_eq!(two.view_in(1, 5, &alone).to_vec(), vec![1]);
+    assert_eq!(two.view_in(2, 5, &alone).to_vec(), vec![2, 3]);
     assert_eq!(two.view_start_in(1, &alone), 1);
     assert_eq!(two.view_start_in(3, &alone), 2);
     assert_eq!(two.step_in(0, 1, 5, &alone), Some(1));
@@ -139,8 +139,8 @@ fn pages_that_stand_alone_are_never_paired() {
     // The same rows in a column.
     let column = Layout { vertical: true, ..two };
     assert_eq!(column.rows_in(5, &alone).to_vec(), vec![0, 1, 2, 4]);
-    assert_eq!(column.row_pages_in(2, 5, &alone), vec![2, 3]);
-    assert_eq!(column.row_pages_in(0, 5, &alone), vec![0]);
+    assert_eq!(column.row_pages_in(2, 5, &alone).to_vec(), vec![2, 3]);
+    assert_eq!(column.row_pages_in(0, 5, &alone).to_vec(), vec![0]);
 }
 
 /// A picture `w` x `h` in `format`.
@@ -215,13 +215,13 @@ fn pairing_starts_again_after_a_page_alone() {
     let wide = |k: usize| k == 3;
     let starts: Vec<usize> = (0..8).map(|p| comic.view_start_in(p, &wide)).collect();
     assert_eq!(starts, vec![0, 1, 1, 3, 4, 4, 6, 6]);
-    assert_eq!(comic.view_in(4, 8, &wide), vec![4, 5]);
+    assert_eq!(comic.view_in(4, 8, &wide).to_vec(), vec![4, 5]);
     assert_eq!(comic.step_in(3, 1, 8, &wide), Some(4));
     assert_eq!(comic.step_in(4, -1, 8, &wide), Some(3));
     assert_eq!(comic.step_in(6, -2, 8, &wide), Some(3));
     let column = Layout { vertical: true, ..comic };
     assert_eq!(column.rows_in(8, &wide).to_vec(), vec![0, 1, 3, 4, 6]);
-    assert_eq!(column.row_pages_in(4, 8, &wide), vec![5, 4]);
+    assert_eq!(column.row_pages_in(4, 8, &wide).to_vec(), vec![5, 4]);
     // A shifted page (marked to stand alone) moves the pairs after it.
     let shifted = |k: usize| k == 1;
     let starts: Vec<usize> = (0..6).map(|p| comic.view_start_in(p, &shifted)).collect();

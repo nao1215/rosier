@@ -86,6 +86,37 @@ pub struct Ready {
     pub sphere: Option<rosier_media::sphere::Mode>,
 }
 
+/// Where a pane is in what it goes through. A place further on compares as greater.
+#[derive(Clone, Copy, PartialEq, PartialOrd)]
+pub struct Cursor {
+    /// The item of its list.
+    pub pos: usize,
+    /// The page of its book.
+    pub page: usize,
+    /// How far down that page its column is.
+    pub scroll: f32,
+}
+
+/// A step of a pane by `delta` items or pages.
+#[derive(Clone, Copy)]
+pub struct Step {
+    pub delta: isize,
+    /// The slideshow or a video that ended took it, and not the user.
+    pub auto: bool,
+}
+
+impl Step {
+    pub const AUTO: Self = Self { delta: 1, auto: true };
+
+    pub fn by_hand(delta: isize) -> Self {
+        Self { delta, auto: false }
+    }
+}
+
+/// Whether a step went round the end of the list. It is None where the order of the list tells
+/// that. It does not tell for a step from book to book, as volumes go in the order of their names.
+pub type Round = Option<bool>;
+
 pub use crate::library::PaneSource;
 pub use crate::prefs::{Fit, PanePreferences};
 pub use rosier_media::video::MAX_VOLUME;
@@ -389,15 +420,13 @@ impl Pane {
         self.forget_item();
     }
 
-    /// Empties the pane, and returns its images to let go of. How it shows and
-    /// plays stays.
-    pub fn clear(&mut self) -> Vec<Arc<RenderImage>> {
-        let images = self.take_images();
+    /// Empties the pane. How it shows and plays stays.
+    pub fn clear(&mut self, cx: &mut gpui::App) {
+        self.drop_every_image(cx);
         self.forget_item();
         self.state.list.s.source = None;
         self.state.reading.s.compared = None;
         self.state.play.s.reel = None;
-        images
     }
 
     /// Puts page (or, in a folder, file) `top` at the top of the column,
@@ -413,17 +442,20 @@ impl Pane {
 
     /// Notes that End took the column where it is now.
     pub fn note_end(&mut self, private: bool) {
-        let place = (self.pos, self.reading.page, self.reading.column.scroll);
-        self.state.reading.s.column.sent_to_end = Some(SentToEnd { generation: self.generation, place, private });
+        let at = self.cursor();
+        self.state.reading.s.column.sent_to_end = Some(SentToEnd { generation: self.generation, at, private });
     }
 
     /// Whether the column is still where End took it, and if so whether that was
     /// in private mode.
     pub fn at_end_since(&self) -> Option<bool> {
         let end = self.reading.column.sent_to_end.as_ref()?;
-        let here =
-            end.generation == self.generation && end.place == (self.pos, self.reading.page, self.reading.column.scroll);
-        here.then_some(end.private)
+        (end.generation == self.generation && end.at == self.cursor()).then_some(end.private)
+    }
+
+    /// Where it is now.
+    pub fn cursor(&self) -> Cursor {
+        Cursor { pos: self.pos, page: self.reading.page, scroll: self.reading.column.scroll }
     }
 
     /// Where it is and out of how many. That is in the book on screen, or else
@@ -450,7 +482,6 @@ impl Pane {
         self.state.reading.s.resumed = false;
         self.state.list.s.went_back = false;
         self.state.reading.s.auto_step = false;
-        self.state.reading.s.auto_step_next = false;
         self.state.reading.s.column.stopped = false;
     }
 

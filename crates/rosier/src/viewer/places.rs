@@ -10,7 +10,6 @@ use crate::app::{Base, Rosier, now_secs};
 use crate::browser::Browser;
 use crate::entries::EntryIx;
 use crate::pane::{Pane, PaneSource};
-use crate::render_images::drop_images;
 
 impl crate::viewer::panes::Panes {
     /// Has no pane note its place in file `i` until it moved on from there, as the file is on
@@ -128,7 +127,7 @@ impl Rosier {
         // Its list may be sorted by size, say, which goes before the order they were added in.
         let of_them = |p: &Pane| p.source == Some(PaneSource::Favorites);
         for (key, aside) in self.viewer.panes.set_aside.iter_mut().filter(|(_, a)| of_them(&a.pane)) {
-            let was = order_of(&aside.pane);
+            let was = self.viewer.just_hidden.is_some().then(|| order_of(&aside.pane));
             for &i in joining {
                 if fits(&self.base.lib, &aside.pane, i) {
                     aside.made_favorite(i);
@@ -137,14 +136,14 @@ impl Rosier {
             if let Some(list) = own_list(&self.base, &self.browser, &aside.pane) {
                 aside.pane.list_mut().queue_mut().order_as(&list);
             }
-            if let Some(hidden) = &mut self.viewer.just_hidden {
+            if let (Some(hidden), Some(was)) = (&mut self.viewer.just_hidden, was) {
                 hidden.took_in(*key, &was, &order_of(&aside.pane));
             }
         }
         for ix in 0..self.viewer.panes.len() {
             if self.viewer.panes[ix].source == Some(PaneSource::Favorites) {
                 let cur = self.base.current_path(&self.viewer.panes[ix]);
-                let was = order_of(&self.viewer.panes[ix]);
+                let was = self.viewer.just_hidden.is_some().then(|| order_of(&self.viewer.panes[ix]));
                 // Opened from the grid, the pane keeps the grid's filter and
                 // order: a favorite taken out leaves it, one put back comes
                 // last, as it does in the favorites.
@@ -186,13 +185,13 @@ impl Rosier {
                     }
                 }
                 let p = &self.viewer.panes[ix];
-                if let Some(hidden) = &mut self.viewer.just_hidden {
+                if let (Some(hidden), Some(was)) = (&mut self.viewer.just_hidden, was) {
                     hidden.took_in(p.place, &was, &order_of(p));
                 }
                 // The last favorite taken out: nothing is left to show, and
                 // its picture does not stay on as if still listed.
                 if self.viewer.panes[ix].items.is_empty() {
-                    drop_images(self.viewer.panes[ix].clear(), cx);
+                    self.viewer.panes[ix].clear(cx);
                 }
             }
         }

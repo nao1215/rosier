@@ -249,13 +249,12 @@ impl crate::viewer::Viewer {
             let p = &mut self.panes[ix];
             let stays: Vec<bool> = p.crisps.iter().map(|c| on && leaving(p, c.of)).collect();
             let mut stays = stays.into_iter();
-            let gone = p.drop_crisps(|c| {
+            let went = |c: &mut crate::pane::Crisp| {
                 let wanted = wants.iter().any(|(k, w)| *k == ix && w.of.id == c.of);
                 !(stays.next().unwrap_or(false) || on && wanted)
-            });
+            };
             // This frame was laid out with them.
-            again |= !gone.is_empty();
-            drop_images(gone, cx);
+            again |= p.drop_crisps(went, cx);
         }
         if again {
             let view = cx.entity();
@@ -300,8 +299,7 @@ impl crate::viewer::Viewer {
                 match this.viewer.panes.iter().position(holds).filter(|_| !stopped) {
                     Some(ix) => {
                         let crisp = crate::pane::Crisp { of: want.of.id, size: want.size, lines: want.lines, image };
-                        let p = &mut this.viewer.panes[ix];
-                        drop_images(p.take_crisp(crisp), cx);
+                        this.viewer.panes[ix].take_crisp(crisp, cx);
                     }
                     None => drop_images(image.into_iter().collect(), cx),
                 }

@@ -3,6 +3,7 @@
 
 use crate::library::Library;
 use crate::viewer::Viewer;
+use rosier_media::book::Together;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -14,8 +15,7 @@ use super::work::{run_for, wait_for};
 use crate::app::{Base, PaneMenu, Rosier};
 use crate::entries::EntryIx;
 use crate::jobs;
-use crate::pane::{Pane, PaneError};
-use crate::render_images::drop_images;
+use crate::pane::{Pane, PaneError, Round};
 use rosier_media::media::{Entry, Kind};
 
 /// What a decoded book view shows, as its pages, direction, size and whether
@@ -29,9 +29,9 @@ impl Viewer {
     /// volume of its folder by name, whatever order the list is in (see
     /// `pane::book_step`).
     ///
-    /// With shuffle on, it goes to the list's next item. It notes on the pane
-    /// whether the step went round, as the list order cannot tell.
-    pub(super) fn step_book(&mut self, lib: &Library, ix: usize, delta: isize) {
+    /// With shuffle on, it goes to the list's next item. Returns whether the
+    /// step went round, where the list order cannot tell.
+    pub(super) fn step_book(&mut self, lib: &Library, ix: usize, delta: isize) -> Round {
         let p = &self.panes[ix];
         let step = (!p.shuffled())
             .then(|| {
@@ -43,9 +43,13 @@ impl Viewer {
         match step {
             Some((pos, round)) => {
                 p.list_mut().queue_mut().forget_history();
-                p.list_mut().go_round_to(pos, round);
+                p.list_mut().go_to(pos);
+                Some(round)
             }
-            None => p.list_mut().step(delta.signum(), &mut self.rng),
+            None => {
+                p.list_mut().step(delta.signum(), &mut self.rng);
+                None
+            }
         }
     }
 }
@@ -167,8 +171,7 @@ impl Viewer {
                 && turns(&pages) == turned
             {
                 let p = &mut this.viewer.panes[ix];
-                let evicted = p.keep_book_ready(key, r);
-                drop_images(evicted, cx);
+                p.keep_book_ready(key, r, cx);
             }
         });
     }
@@ -185,7 +188,7 @@ impl Rosier {
             self.keep_strip_within(ix, cx);
             return true;
         }
-        self.viewer.clear_strip(ix, cx);
+        self.viewer.panes[ix].leave_pages(|_| true, cx);
         let Some((pages, rtl)) = self.viewer.panes[ix].pages(&self.base.lib).view() else { return false };
         let long = page_long(&self.viewer.panes[ix], pages.len());
         self.viewer.panes[ix].screen_mut().forget_shown();
@@ -312,9 +315,8 @@ impl Rosier {
             .map(|ix| self.viewer.books.crops(&self.base.lib, &self.viewer.panes[ix]))
             .collect();
         let crop = !self.viewer.books.crops(&self.base.lib, &self.viewer.panes[ix]);
-        if let Some(marked) = self.base.lib.set_crop(book, crop) {
-            self.marked(marked);
-        }
+        let marked = self.base.lib.set_crop(book, crop);
+        self.base.keep(marked);
         self.show_cropped(&before, cx);
     }
 
@@ -358,9 +360,9 @@ impl Rosier {
         let Some(page) = self.viewer.panes.get(ix).and_then(|p| p.reading.bookmark_page()) else { return };
         let Some(book) = &self.viewer.panes[ix].reading.book else { return };
         let b = book.entry;
-        let shown: Vec<usize> = match self.viewer.panes[ix].reading.layout {
+        let shown = match self.viewer.panes[ix].reading.layout {
             Some(l) => l.shown_pages(page, book.len(), &self.viewer.panes[ix].pages(&self.base.lib).alone()),
-            None => vec![page],
+            None => Together::one(page),
         };
         // Kept in the book's own page numbers.
         let page = book.own_page(page);
@@ -373,18 +375,16 @@ impl Rosier {
             if on_screen.is_empty() { vec![(page, true)] } else { on_screen.into_iter().map(|k| (k, false)).collect() };
         // Through the one writer: in order, so a bookmark set and taken
         // away in quick succession does not come back after a restart.
-        if let Some(marked) = self.base.lib.bookmark(b, changes) {
-            self.marked(marked);
-        }
+        let marked = self.base.lib.bookmark(b, changes);
+        self.base.keep(marked);
         cx.notify();
     }
 
     /// Takes the bookmark off page `page` of pane `ix`'s book.
     pub(crate) fn remove_bookmark(&mut self, ix: usize, page: usize, cx: &mut Context<Self>) {
         let Some(b) = self.viewer.panes.get(ix).and_then(|p| p.reading.book.as_ref()).map(|b| b.entry) else { return };
-        if let Some(marked) = self.base.lib.bookmark(b, vec![(page, false)]) {
-            self.marked(marked);
-        }
+        let marked = self.base.lib.bookmark(b, vec![(page, false)]);
+        self.base.keep(marked);
         cx.notify();
     }
 
@@ -460,7 +460,7 @@ impl Rosier {
                 self.viewer.panes[k].also_seen_in(self.base.saver.private());
             }
         }
-        marked.into_iter().for_each(|m| self.marked(m));
+        self.base.keep(marked);
     }
 
     /// Goes to the book's own page `orig` (a bookmark), whichever way its
@@ -524,7 +524,7 @@ impl Rosier {
                 self.reload_current(k, cx);
             }
         }
-        marked.into_iter().for_each(|m| self.marked(m));
+        self.base.keep(marked);
         self.reload_current(ix, cx);
     }
 
@@ -566,9 +566,9 @@ impl Rosier {
                 p.reading_mut().close_book();
                 p.reading_mut().read_as(None);
                 // Its menus were of the book before.
-                self.shell
-                    .menus
-                    .close_pane_menu_if(|k, menu| k == ix && matches!(menu, PaneMenu::Contents | PaneMenu::Page));
+                self.viewer
+                    .controls
+                    .close_menu_if(|k, menu| k == ix && matches!(menu, PaneMenu::Contents | PaneMenu::Page));
                 return false;
             };
             let says = book.says().clone();
@@ -663,7 +663,7 @@ impl Rosier {
             self.viewer.panes[ix].reading_mut().read_as(layout);
             self.viewer.split_book(&mut self.base, ix);
         }
-        marked.into_iter().for_each(|m| self.marked(m));
+        self.base.keep(marked);
         // A video has no pages, and started again it lost its tracks and its A-B loop.
         let p = &mut self.viewer.panes[ix];
         if p.play.video.is_some() && !in_book {

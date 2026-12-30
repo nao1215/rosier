@@ -48,7 +48,7 @@ impl Pip {
                         // Panes restored from the session and not shown yet
                         // load now, for picture in picture to show.
                         this.load_waiting_panes(cx);
-                        this.resume_videos();
+                        this.viewer.resume_videos(this.shell.lock.is_locked());
                         cx.notify();
                     }
                 });

@@ -6,45 +6,6 @@ use gpui::{Pixels, Point};
 
 use super::{FolderMenu, Shell, settings};
 
-/// A menu that belongs to one pane. Only one is open at a time, and a press
-/// outside it closes it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PaneMenu {
-    /// How the picture fills the pane.
-    Fit,
-    /// Book view and bookmarks.
-    Book,
-    /// A book's table of contents.
-    Contents,
-    /// A page of the filmstrip.
-    Page,
-    /// A video's speed.
-    Speed,
-    /// A video's audio and subtitles.
-    Tracks,
-    /// The "…" of a narrow player bar.
-    More,
-}
-
-impl PaneMenu {
-    pub(crate) fn id(self) -> &'static str {
-        match self {
-            PaneMenu::Fit => "fit-menu",
-            PaneMenu::Book => "book-menu",
-            PaneMenu::Contents => "contents-menu",
-            PaneMenu::Page => "page-menu",
-            PaneMenu::Speed => "speed-menu",
-            PaneMenu::Tracks => "track-menu",
-            PaneMenu::More => "more-menu",
-        }
-    }
-
-    /// Whether it hangs from the top bar, not over the player bar.
-    pub(crate) fn below_top_bar(self) -> bool {
-        matches!(self, PaneMenu::Fit | PaneMenu::Book)
-    }
-}
-
 /// A button of the library that has a menu of filters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Filter {
@@ -77,7 +38,6 @@ pub(crate) struct Open {
     recent: bool,
     layouts: bool,
     more: bool,
-    pane: bool,
     settings: Option<settings::Shown>,
 }
 
@@ -91,7 +51,6 @@ impl Shell {
             recent: self.menus.recent_menu.is_some(),
             layouts: self.menus.layout_open,
             more: self.menus.top_more,
-            pane: self.menus.pane_menu.is_some(),
             settings: self.settings_window.as_ref().map(|w| w.shown()),
         }
     }
@@ -117,12 +76,11 @@ impl Shell {
     /// What is open, for the log of a key.
     pub(crate) fn in_words(&self) -> String {
         format!(
-            "help {} settings {} remove {} menus layout {} pane {:?} top {}",
+            "help {} settings {} remove {} menus layout {} top {}",
             self.show_help,
             self.settings_window.is_some(),
             self.confirm_remove.is_some(),
             self.menus.layout_open,
-            self.menus.pane_menu,
             self.menus.top_more
         )
     }
@@ -137,8 +95,6 @@ pub(crate) struct Menus {
     pub(super) folder_menu: Option<FolderMenu>,
     /// The layouts under the top bar's layout button.
     layout_open: bool,
-    /// The menu of a pane, with the number of the pane.
-    pane_menu: Option<(usize, PaneMenu)>,
     /// The narrow top bar's "…".
     top_more: bool,
     /// The menu of a recently opened item, and where it is.
@@ -152,69 +108,19 @@ pub(crate) struct Menus {
 }
 
 impl Menus {
-    /// Whether a menu that has the keys is open. `drawn` tells whether the pane it is of shows
-    /// that menu now.
-    pub(crate) fn any_open(&self, drawn: impl Fn(usize, PaneMenu) -> bool) -> bool {
-        self.folder_menu.is_some()
-            || self.filter_menu.is_some()
-            || self.recent_menu.is_some()
-            || self.top_more
-            || self.pane_menu.is_some_and(|(ix, menu)| drawn(ix, menu))
+    /// Whether a menu that has the keys is open.
+    pub(crate) fn any_open(&self) -> bool {
+        self.folder_menu.is_some() || self.filter_menu.is_some() || self.recent_menu.is_some() || self.top_more
     }
 
     pub(crate) fn close_all(&mut self) {
-        (self.folder_menu, self.filter_menu, self.recent_menu, self.pane_menu) = (None, None, None, None);
+        (self.folder_menu, self.filter_menu, self.recent_menu) = (None, None, None);
         (self.layout_open, self.top_more) = (false, false);
     }
 
     /// Closes the menus of the library, whose filters and sidebar are not on screen.
     pub(crate) fn close_those_of_library(&mut self) {
         (self.folder_menu, self.filter_menu) = (None, None);
-    }
-
-    pub(crate) fn open_pane_menu(&mut self, ix: usize, menu: PaneMenu) {
-        self.pane_menu = Some((ix, menu));
-    }
-
-    pub(crate) fn close_pane_menu(&mut self) {
-        self.pane_menu = None;
-    }
-
-    /// Closes the menu of a pane if `goes` says so of it.
-    pub(crate) fn close_pane_menu_if(&mut self, goes: impl Fn(usize, PaneMenu) -> bool) {
-        self.pane_menu.take_if(|(ix, menu)| goes(*ix, *menu));
-    }
-
-    /// Opens `menu` for pane `ix` from its button, or closes it, also when this very press
-    /// already closed it.
-    pub(crate) fn toggle_pane_menu(&mut self, ev: &gpui::ClickEvent, ix: usize, menu: PaneMenu) {
-        let closed = self.click_closed(ev, menu.id());
-        self.top_more = false;
-        self.pane_menu = if self.menu_of(ix, menu) || closed { None } else { Some((ix, menu)) };
-    }
-
-    /// The menu of a pane that is open, with the number of the pane.
-    pub(crate) fn pane_menu(&self) -> Option<(usize, PaneMenu)> {
-        self.pane_menu
-    }
-
-    /// Whether `menu` is open for pane `ix`.
-    pub(crate) fn menu_of(&self, ix: usize, menu: PaneMenu) -> bool {
-        self.pane_menu == Some((ix, menu))
-    }
-
-    /// Whether a menu of pane `ix` is open.
-    pub(crate) fn pane_has_menu(&self, ix: usize) -> bool {
-        self.pane_menu.is_some_and(|(at, _)| at == ix)
-    }
-
-    /// Whether a menu of the top bar is open, but for the layouts.
-    pub(crate) fn top_menu_open(&self) -> bool {
-        self.top_more || self.pane_menu.is_some_and(|(_, menu)| menu.below_top_bar())
-    }
-
-    pub(crate) fn fit_menu_open(&self) -> bool {
-        self.pane_menu.is_some_and(|(_, menu)| menu == PaneMenu::Fit)
     }
 
     pub(crate) fn more_open(&self) -> bool {
@@ -224,7 +130,6 @@ impl Menus {
     /// Opens or closes the "…" of a narrow top bar with a click on it.
     pub(crate) fn toggle_more(&mut self, ev: &gpui::ClickEvent) {
         let closed = self.click_closed(ev, "top-more");
-        self.close_pane_menu_if(|_, menu| menu.below_top_bar());
         self.top_more = !self.top_more && !closed;
     }
 

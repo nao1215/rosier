@@ -138,8 +138,7 @@ impl Column {
 /// Where End took a column.
 pub struct SentToEnd {
     pub(super) generation: u64,
-    /// The item, the page and how far that is scrolled.
-    pub(super) place: (usize, usize, f32),
+    pub(super) at: super::Cursor,
     pub(super) private: bool,
 }
 

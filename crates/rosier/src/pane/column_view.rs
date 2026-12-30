@@ -187,8 +187,7 @@ impl ColumnView<'_> {
         // The top row, the rest on screen, then ahead; the top row's first page
         // in reading order first of all.
         let alone = self.0.alone();
-        let mut top_pages = layout.row_pages_in(rows.start(row), n, &alone);
-        top_pages.sort_unstable();
+        let top_pages = layout.row_pages_in(rows.start(row), n, &alone).in_reading_order();
         let pages = top_pages
             .into_iter()
             .chain((row + 1..=hi).chain(lo..row).flat_map(|r| layout.row_pages_in(rows.start(r), n, &alone)))

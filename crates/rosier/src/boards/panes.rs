@@ -97,7 +97,7 @@ impl Rosier {
         // Picture in picture shows them over the library too.
         if before.in_player || self.viewer.pip.is_open() {
             self.load_waiting_panes(cx);
-            self.resume_videos();
+            self.viewer.resume_videos(self.shell.lock.is_locked());
         }
         // To the board as well, which the main window may cover. It has the keys again.
         if self.boards.stand.is_open() {
@@ -127,7 +127,7 @@ impl Rosier {
                 });
             }
         }
-        self.recompute_shown();
+        self.browser.recompute_shown(&mut self.base);
         // The tile of a burst that the search left out has the photo now.
         self.browser.select(self.browser.tiles.tile_of(i));
         self.base.window.to_front(cx);
