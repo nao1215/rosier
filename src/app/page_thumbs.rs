@@ -116,7 +116,7 @@ fn make(book: &Entry, name: &str, long: u32) -> Option<crate::pixels::Bgra> {
     if crate::book::starts_over(&book.path, name) {
         return None;
     }
-    crate::thumb::decode_first_for_tile(&crate::book::page_entry(book, name), long).ok().map(|d| d.image)
+    crate::picture::decode_first_for_tile(&crate::book::page_entry(book, name), long).ok().map(|d| d.image)
 }
 
 impl Rosier {

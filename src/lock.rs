@@ -247,7 +247,7 @@ pub fn small(from: &Path, long: u32) -> Result<Bgra> {
     let entry = crate::media::entry(from.to_path_buf(), || from.metadata().ok())
         .filter(|e| e.kind == crate::media::Kind::Image)
         .context("not a picture")?;
-    Ok(crate::thumb::decode_first(&entry, long)?.image)
+    Ok(crate::picture::decode_first(&entry, long)?.image)
 }
 
 /// Keeps what `picture_of` made of `from` for the lock screen.

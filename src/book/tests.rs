@@ -99,7 +99,7 @@ fn a_half_page_reads_and_decodes_as_its_half() {
     assert_eq!(read(&book.join("#left/p.png")).unwrap(), png, "the half reads the page");
     let entry = crate::media::entry(book.clone(), || std::fs::metadata(&book).ok()).unwrap();
     for (half, blue) in [("#left/p.png", false), ("#right/p.png", true)] {
-        let dec = crate::thumb::decode_image(&page_entry(&entry, half), 1000).unwrap();
+        let dec = crate::picture::decode_image(&page_entry(&entry, half), 1000).unwrap();
         assert_eq!(((dec.image.width, dec.image.height), dec.full), ((100, 100), (100, 100)), "{half}");
         // BGRA: blue first.
         assert_eq!(dec.image.pixels[0] > 200, blue, "{half}");
@@ -115,7 +115,7 @@ fn netpbm_pages_are_pages_of_a_book() {
     zip_of(&book, &[("01.ppm", &ppm), ("02.pgm", b"P5\n1 1\n255\n\x80")]);
     assert_eq!(pages(&book).unwrap(), ["01.ppm", "02.pgm"]);
     let entry = crate::media::entry(book.clone(), || std::fs::metadata(&book).ok()).unwrap();
-    let dec = crate::thumb::decode_image(&page_entry(&entry, "01.ppm"), 100).unwrap();
+    let dec = crate::picture::decode_image(&page_entry(&entry, "01.ppm"), 100).unwrap();
     assert_eq!(dec.full, (2, 1));
     // BGRA: the first pixel is red.
     assert_eq!(&dec.image.pixels[..4], &[0, 0, 255, 255]);
@@ -794,15 +794,15 @@ fn a_pdf_page_flipped_in_a_tile_is_drawn_near_its_size() {
     pdf_sized(&pdf, 2, (300, 450));
     let book = crate::library::tests::entry(1, pdf.to_str().unwrap(), crate::media::Kind::Book, 0, 0);
     let page = page_entry(&book, "0002.bmp");
-    let drawn = |f: &dyn Fn() -> crate::thumb::Decoded| {
+    let drawn = |f: &dyn Fn() -> crate::picture::Decoded| {
         let before = PDF_PIXELS.get();
         let d = f();
         (PDF_PIXELS.get() - before, d.image.width.max(d.image.height))
     };
-    let (tile, long) = drawn(&|| crate::thumb::decode_first_for_tile(&page, 192).unwrap());
+    let (tile, long) = drawn(&|| crate::picture::decode_first_for_tile(&page, 192).unwrap());
     assert!(long <= 192);
     assert!(tile <= 192 * 288 * 3, "a tile's page drew {tile} pixels");
-    let (viewer, _) = drawn(&|| crate::thumb::decode_first(&page, 192).unwrap());
+    let (viewer, _) = drawn(&|| crate::picture::decode_first(&page, 192).unwrap());
     assert!(viewer > tile * 10, "the viewer's page drew {viewer} pixels, the tile's {tile}");
 }
 
@@ -846,10 +846,10 @@ fn pdf_viewer_and_cover_match_the_bmp_without_writing_it() {
     let bmp = dir.join("reference.bmp");
     std::fs::write(&bmp, read(&page.path).unwrap()).unwrap();
     let reference = crate::library::tests::entry(2, bmp.to_str().unwrap(), Kind::Image, 0, 0);
-    let expected = thumb::decode_first(&reference, 317).unwrap();
+    let expected = crate::picture::decode_first(&reference, 317).unwrap();
     let tile = thumb::make(&reference, 129).unwrap();
     let writes = BMP_WRITES.get();
-    let actual = thumb::decode_first(&page, 317).unwrap();
+    let actual = crate::picture::decode_first(&page, 317).unwrap();
     let cover = thumb::make(&book, 129).unwrap();
     assert_eq!(actual.full, expected.full);
     assert_eq!((actual.image.width, actual.image.height), (expected.image.width, expected.image.height));

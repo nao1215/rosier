@@ -189,12 +189,12 @@ fn check(id: i64, path: &Path) -> Option<String> {
     crate::mpv::helper::TEST_DEADLINE.set(Some(Duration::from_secs(1)));
     let started = Instant::now();
     let mut problems = Vec::new();
-    if let Err(err) = thumb::decode_first(&e, 256)
+    if let Err(err) = crate::picture::decode_first(&e, 256)
         && let Some(p) = panicked(&err)
     {
         problems.push(format!("viewer first frame: {p}"));
     }
-    if let Err(err) = thumb::decode_image(&e, 256)
+    if let Err(err) = crate::picture::decode_image(&e, 256)
         && let Some(p) = panicked(&err)
     {
         problems.push(format!("viewer: {p}"));

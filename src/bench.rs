@@ -31,7 +31,7 @@ fn generic(e: &Entry) -> Result<()> {
 }
 
 fn turbo_path(e: &Entry) -> Result<()> {
-    thumb::decode_image(e, THUMB_PX)?;
+    crate::picture::decode_image(e, THUMB_PX)?;
     Ok(())
 }
 
@@ -53,7 +53,7 @@ fn bench(root: &Path, n: usize) -> Result<()> {
         .collect();
     let s = sample(&imgs, n);
     fn viewer(e: &Entry) -> Result<()> {
-        thumb::decode_image(e, 2560)?;
+        crate::picture::decode_image(e, 2560)?;
         Ok(())
     }
     for (name, f) in [
@@ -139,14 +139,14 @@ fn decode(long: u32, files: &[String]) -> Result<()> {
             // A video's frame as the player draws it, 1 s in.
             Kind::Video => {
                 let (image, full) = crate::mpv::grab(path, "1", long, true)?;
-                thumb::Decoded { image, full, frames: Vec::new(), more: false }
+                crate::picture::Decoded { image, full, frames: Vec::new(), more: false }
             }
             // What the viewer shows first: an animation's first frame.
-            Kind::Image => thumb::decode_first(&e, long)?,
+            Kind::Image => crate::picture::decode_first(&e, long)?,
             // A book: its cover.
             Kind::Book => {
                 let pages = crate::book::pages(path)?;
-                thumb::decode_image(&crate::book::page_entry(&e, &pages[0]), long)?
+                crate::picture::decode_image(&crate::book::page_entry(&e, &pages[0]), long)?
             }
         };
         let view = t.elapsed();

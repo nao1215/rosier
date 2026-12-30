@@ -1,8 +1,5 @@
 //! How many decodes run at once, by the memory they take.
 
-#[cfg(test)]
-use super::ENTERED;
-
 /// Caps the memory of the non-JPEG images decoding at once.
 ///
 /// PNGs cannot be decoded at reduced size, and a burst of 32 full-size 8K PNGs
@@ -12,7 +9,7 @@ use super::ENTERED;
 ///
 /// They go in the order they came, so small ones do not keep passing a big one
 /// that waits. What the viewer shows goes before the thumbnails that wait.
-pub(crate) struct Gate {
+pub struct Gate {
     state: std::sync::Mutex<GateState>,
     free: std::sync::Condvar,
     budget: u64,
@@ -26,34 +23,47 @@ struct GateState {
 }
 
 /// The ticket of the next to come, and of the next to go in.
-pub(super) struct Line {
+pub struct Line {
     next: u64,
     serving: u64,
 }
 
 /// Which line a decode waits in at a `Gate`.
 #[derive(Clone, Copy)]
-pub(super) enum Turn {
+pub enum Turn {
     /// The viewer's, which someone is waiting to see.
     First,
     Thumbnail,
 }
 
+pub static HEAVY: Gate = Gate::new(HEAVY_BUDGET);
+
+#[cfg(test)]
+thread_local! {
+    static ENTERED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// The gate for mpv's grabs for thumbnails (video frames, and the HEIC, AVIF
+/// and PFM pictures it decodes). Each costs one, and as many go at once as the
+/// decoder helpers set aside for thumbnails.
+pub static MPV: std::sync::LazyLock<Gate> =
+    std::sync::LazyLock::new(|| Gate::new(crate::mpv::thumbnail_helpers() as u64));
+
 /// About the bytes four full-size 8K decodes hold.
-pub(super) const HEAVY_BUDGET: u64 = 1536 << 20;
+pub const HEAVY_BUDGET: u64 = 1536 << 20;
 
 /// How many decodes fit at once when their size is not known up front (a
 /// Photoshop file, an animation, a header this does not read). Each takes this
 /// share of `HEAVY_BUDGET`.
-pub(super) const HEAVY_SLOTS: u64 = 4;
+pub const HEAVY_SLOTS: u64 = 4;
 
-pub(crate) struct Slot(&'static Gate, u64);
+pub struct Slot(&'static Gate, u64);
 
 /// What decoding `data` at full size holds in memory, for the gate.
 ///
 /// That is its pixels in the three buffers a decode keeps (the decoder's, RGBA
 /// and BGRA), from the size its header gives.
-pub(super) fn decode_cost(data: &[u8]) -> u64 {
+pub fn decode_cost(data: &[u8]) -> u64 {
     // JPEG 2000 is read here from the bytes rosier already holds. Through
     // the image crate, hayro's hook would copy the whole file first.
     if data.starts_with(b"\x00\x00\x00\x0CjP  ") || data.starts_with(&[0xFF, 0x4F, 0xFF, 0x51]) {
@@ -74,7 +84,7 @@ pub(super) fn decode_cost(data: &[u8]) -> u64 {
 }
 
 impl Gate {
-    pub(crate) const fn new(budget: u64) -> Self {
+    pub const fn new(budget: u64) -> Self {
         const EMPTY: Line = Line { next: 0, serving: 0 };
         let state = GateState { busy: 0, lines: [EMPTY; 2] };
         Gate { state: std::sync::Mutex::new(state), free: std::sync::Condvar::new(), budget }
@@ -82,24 +92,24 @@ impl Gate {
 
     /// How many decodes this thread took through a gate, for the tests.
     #[cfg(test)]
-    pub(super) fn entered_here() -> u64 {
+    pub fn entered_here() -> u64 {
         ENTERED.get()
     }
 
     /// How many have come to the gate, for the tests.
     #[cfg(test)]
-    pub(super) fn tickets(&self) -> u64 {
+    pub fn tickets(&self) -> u64 {
         self.state.lock().unwrap_or_else(|e| e.into_inner()).lines.iter().map(|l| l.next).sum()
     }
 
     /// Waits for the decodes that came before, then until `cost` bytes fit
     /// beside the decodes running, or until none run.
-    pub(crate) fn enter(&'static self, cost: u64) -> Slot {
+    pub fn enter(&'static self, cost: u64) -> Slot {
         self.enter_as(Turn::Thumbnail, cost)
     }
 
     /// `enter`, in the line of `turn`.
-    pub(super) fn enter_as(&'static self, turn: Turn, cost: u64) -> Slot {
+    pub fn enter_as(&'static self, turn: Turn, cost: u64) -> Slot {
         let cost = cost.clamp(1, self.budget);
         #[cfg(test)]
         ENTERED.set(ENTERED.get() + 1);

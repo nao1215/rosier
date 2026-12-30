@@ -380,7 +380,7 @@ fn measured(mut source: Source) -> Option<New> {
         let still = thumb::make_kept(&e, SMALL | thumb::WHOLE, false).ok()?;
         (still.width, still.height)
     } else {
-        thumb::header_shape(&e).or_else(|| thumb::decoded_shape(&e).ok())?
+        crate::picture::header_shape(&e).or_else(|| thumb::decoded_shape(&e).ok())?
     };
     Some(New { source, pixels, turn: viewer_turn(&e), stamp: Some(stamp) })
 }

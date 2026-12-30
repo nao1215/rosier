@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use gpui::RenderImage;
 
-use crate::{pixels::Bgra, thumb};
+use crate::pixels::Bgra;
 
 pub(crate) fn to_render_image(b: Bgra) -> Option<Arc<RenderImage>> {
     let buf = image::RgbaImage::from_raw(b.width, b.height, b.pixels)?;
@@ -21,7 +21,7 @@ pub(crate) fn size_of(image: &RenderImage) -> (f32, f32) {
 
 /// A decoded picture for the renderer, as one frame, or every frame of an
 /// animation with its delay (gpui plays those by itself).
-fn render_decoded(d: thumb::Decoded) -> Option<Arc<RenderImage>> {
+fn render_decoded(d: crate::picture::Decoded) -> Option<Arc<RenderImage>> {
     if d.frames.is_empty() {
         return to_render_image(d.image);
     }
@@ -42,7 +42,7 @@ const ROOMY_FRAMES: usize = 64 << 20;
 /// `render_decoded` for a picture shown at `long` on its longer side (see
 /// `resize::roomy`). A long animation is left as it is, as all its frames
 /// are kept.
-pub(crate) fn render_shown(mut d: thumb::Decoded, long: u32) -> Option<Arc<RenderImage>> {
+pub(crate) fn render_shown(mut d: crate::picture::Decoded, long: u32) -> Option<Arc<RenderImage>> {
     if d.frames.is_empty() {
         d.image = crate::resize::roomy(d.image, d.full, long);
     } else {
@@ -193,7 +193,7 @@ mod tests {
     fn a_small_animation_is_enlarged_unless_it_is_long() {
         let frame = || crate::pixels::Bgra { width: 100, height: 50, pixels: vec![9; 20_000] };
         for (frames, width) in [(3, 1000), (400, 100)] {
-            let d = thumb::Decoded {
+            let d = crate::picture::Decoded {
                 image: frame(),
                 full: (100, 50),
                 frames: (0..frames).map(|_| (frame(), std::time::Duration::from_millis(50))).collect(),

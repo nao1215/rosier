@@ -63,6 +63,7 @@ mod open_book;
 mod optrace;
 mod orient;
 mod pane;
+mod picture;
 mod pip;
 mod pixels;
 mod pngfast;

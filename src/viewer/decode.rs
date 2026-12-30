@@ -1,13 +1,13 @@
 //! Synchronous pixel preparation for the viewer.
 
+use crate::glass;
 use crate::pane::Ready;
 use crate::render_images::{render_shown, to_render_image};
-use crate::{glass, thumb};
 
 /// Decodes entry `i` for the viewer, with its glass strip. An animation comes
 /// as its first frame (`partial`), and `show_ready` decodes the rest.
 pub(super) fn decode_ready(e: &crate::media::Entry, i: usize, long: u32) -> anyhow::Result<Ready> {
-    let d = thumb::decode_first(e, long)?;
+    let d = crate::picture::decode_first(e, long)?;
     let strip = glass::strip(&d.image);
     let (full, partial) = (d.full, d.more);
     // Only 2:1 pictures are read for it.
@@ -19,7 +19,7 @@ pub(super) fn decode_ready(e: &crate::media::Entry, i: usize, long: u32) -> anyh
 /// Decodes the pages of a book view and puts them side by side, each
 /// without its margins when `crop`.
 pub(crate) fn decode_pages(pages: &[crate::media::Entry], rtl: bool, long: u32, crop: bool) -> anyhow::Result<Ready> {
-    decode_pages_with(pages, rtl, long, crop, thumb::decode_image)
+    decode_pages_with(pages, rtl, long, crop, crate::picture::decode_image)
 }
 
 /// `decode_pages` for pages zoomed in on. A PDF's are drawn anew at `long`.
@@ -29,7 +29,7 @@ pub(super) fn decode_pages_zoomed(
     long: u32,
     crop: bool,
 ) -> anyhow::Result<Ready> {
-    decode_pages_with(pages, rtl, long, crop, thumb::decode_zoomed)
+    decode_pages_with(pages, rtl, long, crop, crate::picture::decode_zoomed)
 }
 
 fn decode_pages_with(
@@ -37,7 +37,7 @@ fn decode_pages_with(
     rtl: bool,
     long: u32,
     crop: bool,
-    decode: fn(&crate::media::Entry, u32) -> anyhow::Result<thumb::Decoded>,
+    decode: fn(&crate::media::Entry, u32) -> anyhow::Result<crate::picture::Decoded>,
 ) -> anyhow::Result<Ready> {
     join_decoded_pages(read_all(pages, long, crop, decode), rtl, long)
 }
@@ -46,8 +46,8 @@ fn read_all(
     pages: &[crate::media::Entry],
     long: u32,
     crop: bool,
-    decode: fn(&crate::media::Entry, u32) -> anyhow::Result<thumb::Decoded>,
-) -> Vec<anyhow::Result<thumb::Decoded>> {
+    decode: fn(&crate::media::Entry, u32) -> anyhow::Result<crate::picture::Decoded>,
+) -> Vec<anyhow::Result<crate::picture::Decoded>> {
     use rayon::prelude::*;
     // The pages of a spread decode side by side. A page that cannot be
     // read leaves the other shown; only when none can is it an error.
@@ -66,12 +66,16 @@ pub(super) fn read_pages(
     long: u32,
     crop: bool,
 ) -> anyhow::Result<crate::pixels::Bgra> {
-    let (image, _, complete) = join(read_all(pages, long, crop, thumb::decode_image), rtl)?;
+    let (image, _, complete) = join(read_all(pages, long, crop, crate::picture::decode_image), rtl)?;
     anyhow::ensure!(complete, "a page cannot be read");
     Ok(image)
 }
 
-fn join_decoded_pages(results: Vec<anyhow::Result<thumb::Decoded>>, rtl: bool, long: u32) -> anyhow::Result<Ready> {
+fn join_decoded_pages(
+    results: Vec<anyhow::Result<crate::picture::Decoded>>,
+    rtl: bool,
+    long: u32,
+) -> anyhow::Result<Ready> {
     let first_missing = results.first().is_some_and(Result::is_err);
     let (image, full, complete) = join(results, rtl)?;
     let strip = glass::strip(&image);
@@ -83,7 +87,7 @@ fn join_decoded_pages(results: Vec<anyhow::Result<thumb::Decoded>>, rtl: bool, l
 /// The pages in `results` side by side, how large they are at full size, and
 /// whether all of them are there.
 fn join(
-    results: Vec<anyhow::Result<thumb::Decoded>>,
+    results: Vec<anyhow::Result<crate::picture::Decoded>>,
     rtl: bool,
 ) -> anyhow::Result<(crate::pixels::Bgra, (u32, u32), bool)> {
     let mut decoded = Vec::with_capacity(results.len());
@@ -118,8 +122,8 @@ fn join(
 mod tests {
     use super::*;
 
-    fn page(full: (u32, u32)) -> anyhow::Result<thumb::Decoded> {
-        Ok(thumb::Decoded {
+    fn page(full: (u32, u32)) -> anyhow::Result<crate::picture::Decoded> {
+        Ok(crate::picture::Decoded {
             image: crate::pixels::Bgra { width: 1, height: 1, pixels: vec![0; 4] },
             full,
             frames: Vec::new(),

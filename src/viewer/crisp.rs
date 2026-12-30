@@ -65,7 +65,7 @@ fn size_of(image: &RenderImage) -> (f32, f32) {
 fn make(want: &Want, wanted: &(dyn Fn() -> bool + Sync)) -> anyhow::Result<Option<Bgra>> {
     let long = want.size.0.max(want.size.1);
     let small = match &want.again {
-        Some(Again::Picture(e)) => crate::thumb::decode_image(e, long)?.image,
+        Some(Again::Picture(e)) => crate::picture::decode_image(e, long)?.image,
         Some(Again::Pages { pages, rtl, crop }) => super::decode::read_pages(pages, *rtl, long, *crop)?,
         None => {
             let (w, h) = size_of(&want.of);

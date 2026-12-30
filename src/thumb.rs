@@ -1,8 +1,5 @@
 //! Thumbnails. Each is made once, kept in a disk cache and handed to the UI as
 //! BGRA pixels.
-//!
-//! libjpeg-turbo decodes JPEG, libmpv video, AVIF, HEIC and PFM, the jxl crate
-//! JPEG XL, and the image crate most other pictures.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -11,22 +8,14 @@ use anyhow::Result;
 
 use crate::dirs::cache_root;
 use crate::media::{Entry, Kind};
+use crate::picture::{MPV, checker_under, decode_for_square, may_be_transparent};
 use crate::pixels::Bgra;
 use crate::resize::{cut, square};
 use crate::turbo;
 
-mod decode;
-mod gate;
 mod shape;
 
-pub use shape::{decoded_shape, header_shape};
-
-pub(crate) use decode::tiff_rows;
-pub use decode::{Decoded, decode_first, decode_first_for_tile, decode_image, decode_zoomed};
-use decode::{checker_under, decode_for_square, may_be_transparent};
-
-pub(crate) use gate::Gate;
-use gate::HEAVY_BUDGET;
+pub use shape::decoded_shape;
 
 /// Smallest side of the square grid thumbnails on the disk, used for tiles up
 /// to this many pixels wide. Larger tiles get 512 or 768 (see `side_for`).
@@ -71,16 +60,6 @@ pub fn remove_old_cache() {
         let _ = fs::remove_dir_all(root.join(format!("square-{side}")));
     }
 }
-
-static HEAVY: Gate = Gate::new(HEAVY_BUDGET);
-#[cfg(test)]
-thread_local! {
-    static ENTERED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-/// The gate for mpv's grabs for thumbnails (video frames, and the HEIC, AVIF
-/// and PFM pictures it decodes). Each costs one, and as many go at once as the
-/// decoder helpers set aside for thumbnails.
-static MPV: std::sync::LazyLock<Gate> = std::sync::LazyLock::new(|| Gate::new(crate::mpv::thumbnail_helpers() as u64));
 
 /// The FNV-1a hash of `bytes`, going on from `h`. It is stable across Rust
 /// versions, unlike `DefaultHasher`.
@@ -370,7 +349,6 @@ pub fn side_for(tile_px: f32) -> u32 {
 }
 
 #[cfg(test)]
-mod tests;
-
-#[cfg(test)]
 mod orientation_tests;
+#[cfg(test)]
+mod tests;

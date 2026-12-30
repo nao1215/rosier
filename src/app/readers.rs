@@ -695,7 +695,7 @@ impl Rosier {
                     cx,
                     &path,
                     batch,
-                    |e| told(e, || thumb::header_shape(e), (0, 0)),
+                    |e| told(e, || crate::picture::header_shape(e), (0, 0)),
                     |conn, e, wh| wh.map_or(Ok(false), |wh| db::set_shape_if_unchanged(conn, e, wh)),
                 )
                 .await;
