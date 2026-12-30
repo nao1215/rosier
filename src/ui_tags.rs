@@ -273,7 +273,7 @@ impl Rosier {
         let mut rows = Vec::new();
         for (k, (name, count)) in self.tagging.counts.iter().enumerate() {
             let scope = Scope::Tag(name.clone());
-            let on_it = self.side_cursor.as_ref() == Some(&scope);
+            let on_it = self.sidebar.cursor.as_ref() == Some(&scope);
             let renamed = self
                 .tagging
                 .writing

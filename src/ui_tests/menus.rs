@@ -103,7 +103,7 @@ fn the_star_clicked_again_takes_the_rating_away(cx: &mut TestAppContext) {
         over_pane(&mut h, 0);
         h.cx.simulate_mouse_move(middle("stars-0"), None, Modifiers::none());
         h.settle();
-        assert_eq!(h.read(|r| r.stars_open), Some(0), "it opens under the pointer");
+        assert_eq!(h.read(|r| r.controls.stars), Some(0), "it opens under the pointer");
         // The row opens over a few frames, and the stars it cuts off take no
         // click.
         let whole = || drawn_bounds("stars-0").is_some_and(|row| row.contains(&middle("star-0-5")));

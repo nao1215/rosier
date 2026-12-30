@@ -134,7 +134,7 @@ fn check(r: &Rosier) {
             assert!(set.all(|s| s == first), "in sync, but the settings differ");
         }
     }
-    for menu in [r.pane_menu.map(|m| m.0), r.stars_open, r.vol_open] {
+    for menu in [r.pane_menu.map(|m| m.0), r.controls.stars, r.controls.volume] {
         assert!(menu.is_none_or(|ix| ix < r.panes.len()), "the menu of a pane that went");
     }
     assert!(r.lib.loops.values().all(|(a, b)| 0.0 <= *a && a < b), "{:?}", r.lib.loops);

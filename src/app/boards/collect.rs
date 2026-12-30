@@ -87,7 +87,7 @@ pub(super) struct Known {
     sources: Vec<crate::db::Source>,
     excluded: Vec<PathBuf>,
     hidden: HashSet<PathBuf>,
-    of_private: [Vec<PathBuf>; 4],
+    of_private: super::super::private::PrivateFiles,
 }
 
 /// What came, sorted by what is done with it.
@@ -142,8 +142,7 @@ impl Known {
     fn sort(&self, source: Source, out: &mut Sorted) {
         let path = &source.path;
         let of_own = self.own.as_ref().is_some_and(|own| path.starts_with(own));
-        let private =
-            || super::super::private_source(self.of_private.each_ref().map(Vec::as_slice), path, || self.has(path));
+        let private = || self.of_private.has(path, || self.has(path));
         if !self.private && private() {
             out.private = true;
         } else if self.private || of_own || self.has(path) || self.is_hidden(path) {
@@ -416,14 +415,13 @@ impl Rosier {
     /// What decides where something from elsewhere goes, as it is now.
     pub(super) fn known(&self) -> Known {
         let hidden = self.lib.entries.iter().enumerate().filter(|(i, _)| self.lib.is_hidden(*i));
-        let of_private = [&self.private_sources, &self.kept_in_private, &self.private_looked, &self.private_given];
         Known {
             private: self.boards.private(),
             own: self.boards.folder(),
             sources: self.lib.sources.clone(),
             excluded: self.lib.excluded.clone(),
             hidden: hidden.map(|(_, e)| e.path.clone()).collect(),
-            of_private: of_private.map(Clone::clone),
+            of_private: self.private_files.clone(),
         }
     }
 }

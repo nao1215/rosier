@@ -645,21 +645,19 @@ impl Rosier {
     /// thread.
     pub(super) fn reflow_soon(&mut self, cx: &mut Context<Self>) {
         const EVERY: Duration = Duration::from_millis(500);
-        let since = self.last_reflow.map_or(EVERY, |t| t.elapsed());
+        let since = self.packing.last.map_or(EVERY, |t| t.elapsed());
         if since >= EVERY {
-            self.rows_dirty = true;
-            self.reflow = true;
+            self.packing.pack_again();
             return;
         }
-        if std::mem::replace(&mut self.reflow_waiting, true) {
+        if std::mem::replace(&mut self.packing.waiting, true) {
             return;
         }
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(EVERY - since).await;
             let _ = this.update(cx, |this, cx| {
-                this.reflow_waiting = false;
-                this.rows_dirty = true;
-                this.reflow = true;
+                this.packing.waiting = false;
+                this.packing.pack_again();
                 cx.notify();
             });
         })
@@ -729,8 +727,7 @@ impl Rosier {
                         // nothing, leaves the rows as they are.
                         owed |= moved;
                         if owed && this.justified && (last || packed.elapsed() >= Duration::from_millis(500)) {
-                            this.rows_dirty = true;
-                            this.reflow = true;
+                            this.packing.pack_again();
                             owed = false;
                             packed = Instant::now();
                             cx.notify();

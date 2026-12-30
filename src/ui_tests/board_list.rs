@@ -139,9 +139,9 @@ fn a_board_clicked_in_the_list_has_the_keys(cx: &mut TestAppContext) {
     let ids: Vec<i64> = h.read(|r| r.boards.listed().iter().map(|b| b.id).collect());
     for (tile, boards) in [(format!("board-tile-{}", ids[0]), 2), ("board-tile-new".into(), 3)] {
         h.keys("tab");
-        assert!(h.read(|r| r.side_cursor.is_some()));
+        assert!(h.read(|r| r.sidebar.cursor.is_some()));
         h.click(&tile);
-        assert!(h.read(|r| r.side_cursor.is_none()), "{tile}");
+        assert!(h.read(|r| r.sidebar.cursor.is_none()), "{tile}");
         assert_eq!(h.read(|r| (r.boards.list.len(), r.scope.clone())), (boards, Scope::Boards));
         h.update(|r, cx| r.toggle_board(cx));
         h.settle();

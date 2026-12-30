@@ -80,7 +80,7 @@ fn nothing_behind_the_settings_hears_a_key_or_a_press(cx: &mut TestAppContext) {
         h.read(|r| {
             let pane = &r.panes[0];
             let shown = (pane.current(), pane.zoom, pane.slideshow, pane.layout, pane.lock_view);
-            let library = (r.selected, r.scope.clone(), r.sidebar_visible, r.lib.ratings.len(), r.private);
+            let library = (r.selected, r.scope.clone(), r.sidebar.visible, r.lib.ratings.len(), r.private);
             (r.screen, r.panes.len(), shown, library, r.loupe.is_some(), r.show_help)
         })
     };
@@ -313,14 +313,14 @@ fn tiles_move_under_the_pointer_unless_turned_off(cx: &mut TestAppContext) {
     let hovered = |h: &mut Harness, i| {
         h.update(|r, cx| {
             r.hover_tile(Some(i), (96, 96), cx);
-            r.tile_hovered
+            r.pointed.tile
         })
     };
     assert_eq!(hovered(&mut h, video), Some(video));
     let set = |h: &mut Harness| h.read(|r| (r.settings.video_tiles, r.settings.book_tiles));
     open_page(&mut h, Page::Library);
     h.click("settings-video-tiles-0");
-    assert_eq!((set(&mut h), h.read(|r| r.tile_hovered)), ((TileMotion::Never, TileMotion::Pointed), None));
+    assert_eq!((set(&mut h), h.read(|r| r.pointed.tile)), ((TileMotion::Never, TileMotion::Pointed), None));
     h.keys("escape");
     assert_eq!(hovered(&mut h, video), None, "no video plays in its tile");
     assert_eq!(hovered(&mut h, book), Some(book), "a book still flips");

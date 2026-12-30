@@ -211,7 +211,7 @@ fn hears_pointer(
         .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
             // In the area's own x (it starts at origin_x).
             let x = f32::from(ev.position.x) - origin_x;
-            this.strip_x = Some(x);
+            this.strip.x = Some(x);
             this.pointer_moved(Some(ix), cx);
             // At the very ends of the strip: slide that way.
             // Only the outer edge, so moving over the end
@@ -233,17 +233,39 @@ fn hears_pointer(
             // which then leaves the pane with no move over the
             // strip to say where it is (gpui 0.3).
             if *hovered {
-                this.strip_x = Some(f32::from(window.mouse_position().x) - origin_x);
-                this.hover_pane = Some(ix);
+                this.strip.x = Some(f32::from(window.mouse_position().x) - origin_x);
+                this.controls.pane = Some(ix);
                 cx.notify();
             } else {
-                this.strip_x = None;
+                this.strip.x = None;
                 this.rest_on_strip_edge(0);
                 // Left alone, the strip centres on the picture again.
-                this.strip_shift = (0, 0, 0.0);
+                this.strip.shift = (0, 0, 0.0);
                 cx.notify();
             }
         }))
+}
+
+/// The pointer over the filmstrip, and how far that has scrolled it.
+pub(crate) struct Strip {
+    /// Where the pointer is over it (window x), for its magnification. None
+    /// when it is elsewhere.
+    pub(crate) x: Option<f32>,
+    /// How far it has been scrolled past the current picture (by resting on
+    /// its ends), as (pane, position, shift).
+    pub(crate) shift: (usize, usize, f32),
+    /// The end of it the pointer rests on (-1 left, 1 right, 0 none), since
+    /// when, and the last frame it moved on.
+    pub(crate) edge: (i8, Instant, Instant),
+    /// How many thumbnails it last had room for.
+    pub(crate) slots: usize,
+}
+
+impl Default for Strip {
+    fn default() -> Self {
+        let now = Instant::now();
+        Self { x: None, shift: (0, 0, 0.0), edge: (0, now, now), slots: 1 }
+    }
 }
 
 impl Rosier {
@@ -280,16 +302,16 @@ impl Rosier {
     /// The filmstrip's scroll for pane `ix`, in pictures. It is kept while its
     /// picture stays, and 0 otherwise.
     pub(crate) fn strip_shift(&self, ix: usize) -> f32 {
-        let (pane, pos, shift) = self.strip_shift;
+        let (pane, pos, shift) = self.strip.shift;
         if pane == ix && self.reel(ix).is_some_and(|r| r.at == pos) { shift } else { 0.0 }
     }
 
     /// Takes note that the pointer rests on an end of the filmstrip (`edge` -1
     /// or 1), or on neither (0).
     pub(crate) fn rest_on_strip_edge(&mut self, edge: i8) {
-        if self.strip_edge.0 != edge {
+        if self.strip.edge.0 != edge {
             let now = Instant::now();
-            self.strip_edge = (edge, now, now);
+            self.strip.edge = (edge, now, now);
         }
     }
 
@@ -299,8 +321,8 @@ impl Rosier {
     /// It goes smoothly, a frame at a time, slow at first and faster the longer
     /// it rests, up to the ends of the folder.
     pub(crate) fn tick_strip(&mut self, ix: usize) -> bool {
-        let (edge, since, last) = self.strip_edge;
-        if edge == 0 || self.strip_x.is_none() {
+        let (edge, since, last) = self.strip.edge;
+        if edge == 0 || self.strip.x.is_none() {
             return false;
         }
         let Some(reel) = self.reel(ix) else { return false };
@@ -310,17 +332,17 @@ impl Rosier {
         let speed = crate::ui_recent::slide_speed(held);
         // Kept where the strip can show it, so going back moves at once.
         let shift = self.strip_shift(ix) + f32::from(edge) * speed * dt;
-        let (centre, _, _) = strip_window(reel.at, reel.n, self.strip_slots, shift);
-        self.strip_shift = (ix, reel.at, centre - reel.at as f32);
-        self.strip_edge.2 = now;
+        let (centre, _, _) = strip_window(reel.at, reel.n, self.strip.slots, shift);
+        self.strip.shift = (ix, reel.at, centre - reel.at as f32);
+        self.strip.edge.2 = now;
         true
     }
 
     /// Forgets the pointer over the filmstrip, for when the strip is no longer
     /// drawn, so it stops sliding and the controls can hide.
     pub(crate) fn let_go_of_strip(&mut self) {
-        self.strip_x = None;
-        self.strip_edge.0 = 0;
+        self.strip.x = None;
+        self.strip.edge.0 = 0;
     }
 
     /// The filmstrip of pane `ix`, just above the player bar in an area `w`
@@ -349,7 +371,7 @@ impl Rosier {
         let (centre, first, last) = strip_window(reel.at, n, slots, self.strip_shift(ix));
         let density = pane.px_size.0 as f32 / pane.rect.2.max(1.0);
         let blur = pane.blur_under_bars();
-        self.strip_slots = slots;
+        self.strip.slots = slots;
         // The note about a hidden file has its place meanwhile.
         let visible = self.bar_visible(ix) && self.just_hidden.is_none();
 
@@ -362,7 +384,7 @@ impl Rosier {
         // Where each shown picture would sit at rest, in the strip's own x.
         let rest = |k: usize| mid - glass_left + (k as f32 - centre) * pitch;
         let half = (slots / 2) as f32;
-        let lens = strip_lens(self.strip_x.map(|x| x / zoom - glass_left), glass_w, {
+        let lens = strip_lens(self.strip.x.map(|x| x / zoom - glass_left), glass_w, {
             if n <= slots {
                 (1.0, 1.0)
             } else {

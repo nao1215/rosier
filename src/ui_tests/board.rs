@@ -1709,7 +1709,7 @@ fn another_rosiers_boards_are_left_alone(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| (r.loaded && !r.indexing).then_some(())).is_some());
     assert!(h.read(|r| r.boards.window.is_none()));
     h.update(|r, _| {
-        r.sidebar_w += 5.0;
+        r.sidebar.width += 5.0;
         r.save_session();
     });
     assert_eq!(board_line(&db), noted);

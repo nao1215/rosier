@@ -228,7 +228,7 @@ impl Rosier {
                 // It can come up under a resting pointer, as the filmstrip.
                 let x = on.then(|| f32::from(window.mouse_position().x) - origin);
                 if *on {
-                    this.hover_pane = Some(ix);
+                    this.controls.pane = Some(ix);
                 }
                 this.point_recent(x, false, scale, cx);
             }))

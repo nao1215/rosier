@@ -193,7 +193,7 @@ fn a_press_on_what_floats_over_a_book_or_a_video_stays_there(cx: &mut TestAppCon
     }
     open(&mut h, "films/a.mkv");
     let menus: [fn(&mut Rosier); 3] = [
-        |r| r.vol_open = Some(0),
+        |r| r.controls.volume = Some(0),
         |r| r.pane_menu = Some((0, PaneMenu::Speed)),
         |r| r.pane_menu = Some((0, PaneMenu::Tracks)),
     ];
@@ -201,7 +201,7 @@ fn a_press_on_what_floats_over_a_book_or_a_video_stays_there(cx: &mut TestAppCon
         pressed.extend(press_all_that_floats(&mut h, "a video", |h| {
             h.update(|r, _| {
                 r.close_menus();
-                r.vol_open = None;
+                r.controls.volume = None;
             });
             show_bars(h, 0);
             h.update(|r, cx| {
@@ -218,7 +218,7 @@ fn a_press_on_what_floats_over_a_book_or_a_video_stays_there(cx: &mut TestAppCon
     // The wheel beside the seek bar went on to the next file.
     h.update(|r, cx| {
         r.close_menus();
-        r.vol_open = None;
+        r.controls.volume = None;
         cx.notify();
     });
     show_bars(&mut h, 0);
@@ -240,21 +240,21 @@ fn a_press_on_or_beside_a_menu_of_the_library_leaves_the_tiles(cx: &mut TestAppC
     press_all_that_floats(&mut h, "the library", |h| h.settle());
     assert!(h.read(|r| r.menu_open()), "a press on it keeps it open");
     let before = under(&mut h);
-    let tile = h.read(|r| point(px(r.sidebar_shown + 90.0), px(r.titlebar_h + 150.0)));
+    let tile = h.read(|r| point(px(r.sidebar.shown_width + 90.0), px(r.titlebar_h + 150.0)));
     press(&mut h, tile, 1);
     assert_eq!((under(&mut h), h.read(|r| r.menu_open())), (before, false));
     // Nor does the wheel with Ctrl over a menu resize them.
     open_color_menu(&mut h);
     let (_, menu) = floating().into_iter().find(|(name, _)| name == "folder-menu").expect("the menu");
     let over_tiles = point(menu.right() - px(8.0), menu.bottom() - px(8.0));
-    let size = h.read(|r| (r.tile_size, r.sidebar_shown));
+    let size = h.read(|r| (r.tile_size, r.sidebar.shown_width));
     assert!(over_tiles.x > px(size.1), "the colors lie over the tiles");
     h.cx.simulate_mouse_move(over_tiles, None, Modifiers::none());
     wheel(&mut h, over_tiles, 2.0, shortcut_mods());
     assert_eq!(h.read(|r| r.tile_size), size.0);
     h.keys("escape");
     // With no menu the same press opens a file.
-    let tile = h.read(|r| point(px(r.sidebar_shown + 90.0), px(r.titlebar_h + 150.0)));
+    let tile = h.read(|r| point(px(r.sidebar.shown_width + 90.0), px(r.titlebar_h + 150.0)));
     press(&mut h, tile, 1);
     assert_eq!(h.read(|r| r.screen), Screen::Split);
 }
@@ -270,7 +270,7 @@ fn the_second_press_of_a_double_click_is_not_for_what_came_up(cx: &mut TestAppCo
         press(h, at, 2);
     };
     // A tile: it opens, and the pane that came up is not made full screen.
-    let tile = h.read(|r| point(px(r.sidebar_shown + 300.0), px(r.titlebar_h + 150.0)));
+    let tile = h.read(|r| point(px(r.sidebar.shown_width + 300.0), px(r.titlebar_h + 150.0)));
     twice(&mut h, tile);
     assert_eq!(h.read(|r| r.screen), Screen::Split);
     assert!(!full(&mut h), "the tile's double click");
@@ -327,7 +327,7 @@ fn a_press_anywhere_takes_the_keys_from_the_search_box(cx: &mut TestAppContext) 
     h.cx.simulate_mouse_move(drawn_bounds(&format!("tile-{i}")).unwrap().center(), None, Modifiers::none());
     h.settle();
     let heart = floating().into_iter().find(|(name, _)| name.starts_with("tile-fav")).expect("a heart").1;
-    let bar = h.read(|r| point(px(r.sidebar_shown + 90.0), px(r.titlebar_h + 150.0)));
+    let bar = h.read(|r| point(px(r.sidebar.shown_width + 90.0), px(r.titlebar_h + 150.0)));
     for at in [heart.center(), bar] {
         h.keys("ctrl-f");
         assert!(has_keys(&mut h));

@@ -176,22 +176,22 @@ impl Rosier {
                 crate::ui_controls::follow_drag(
                     window,
                     view,
-                    |this| this.sidebar_drag.is_some(),
+                    |this| this.sidebar.drag.is_some(),
                     |this, at, _| {
-                        if let Some((from_x, from_w)) = this.sidebar_drag {
-                            this.sidebar_pull = from_w + f32::from(at.x) - from_x;
-                            this.sidebar_w = this.sidebar_pull.clamp(theme::SIDEBAR_MIN, theme::SIDEBAR_MAX);
+                        if let Some((from_x, from_w)) = this.sidebar.drag {
+                            this.sidebar.pull = from_w + f32::from(at.x) - from_x;
+                            this.sidebar.width = this.sidebar.pull.clamp(theme::SIDEBAR_MIN, theme::SIDEBAR_MAX);
                         }
                     },
                     |this, _| {
                         // Pulled well past the narrowest width: the sidebar
                         // closes, as its button closes it, and opens again
                         // at the width it had before the drag.
-                        if let Some((_, from_w)) = this.sidebar_drag.take()
-                            && this.sidebar_pull < theme::SIDEBAR_CLOSE
+                        if let Some((_, from_w)) = this.sidebar.drag.take()
+                            && this.sidebar.pull < theme::SIDEBAR_CLOSE
                         {
-                            this.sidebar_w = from_w;
-                            this.sidebar_visible = false;
+                            this.sidebar.width = from_w;
+                            this.sidebar.visible = false;
                         }
                     },
                 );
@@ -203,7 +203,7 @@ impl Rosier {
             .absolute()
             .top(px(theme::GUTTER))
             .bottom(px(theme::GUTTER))
-            .left(px(theme::GUTTER + self.sidebar_shown))
+            .left(px(theme::GUTTER + self.sidebar.shown_width))
             .w(px(theme::GUTTER))
             .flex()
             .justify_center()
@@ -215,13 +215,13 @@ impl Rosier {
                     .h_full()
                     .rounded_full()
                     .bg(theme::text_faint())
-                    .when(self.sidebar_drag.is_none(), |d| d.opacity(0.0).group_hover("side-edge", |s| s.opacity(1.0))),
+                    .when(self.sidebar.drag.is_none(), |d| d.opacity(0.0).group_hover("side-edge", |s| s.opacity(1.0))),
             )
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, ev: &gpui::MouseDownEvent, _, cx| {
-                    this.sidebar_drag = Some((f32::from(ev.position.x), this.sidebar_shown));
-                    this.sidebar_pull = this.sidebar_shown;
+                    this.sidebar.drag = Some((f32::from(ev.position.x), this.sidebar.shown_width));
+                    this.sidebar.pull = this.sidebar.shown_width;
                     cx.stop_propagation();
                     cx.notify();
                 }),
@@ -307,7 +307,7 @@ impl Rosier {
     /// closed, so the rows of an open library look as they did before it could
     /// close.
     fn source_chevron(&self, si: usize, dir: &Path, cx: &Context<Self>) -> Stateful<Div> {
-        let open = !self.closed_sources.contains(dir);
+        let open = self.sidebar.source_open(dir);
         let chevron = icon(Icon::Chevron, 10.0, theme::text_faint());
         let chevron =
             if open { chevron.with_transformation(Transformation::rotate(percentage(0.25))) } else { chevron };
@@ -472,24 +472,24 @@ impl Rosier {
         (top, step): (Pixels, Pixels),
         cx: &mut Context<Self>,
     ) {
-        let (true, Some(Scope::Folder(dir))) = (self.side_cursor_moved, &self.side_cursor) else { return };
+        let (true, Some(Scope::Folder(dir))) = (self.sidebar.cursor_moved, &self.sidebar.cursor) else { return };
         let all = self.lib.side_folders.get(si);
         let Some(k) = folders.iter().position(|&fi| all.and_then(|all| all.get(fi)).is_some_and(|f| f.path == *dir))
         else {
             return;
         };
-        self.side_cursor_moved = false;
-        let (seen, from) = (self.sidebar_scroll.bounds(), top + step * k as f32);
+        self.sidebar.cursor_moved = false;
+        let (seen, from) = (self.sidebar.scroll.bounds(), top + step * k as f32);
         let by = (seen.top() - from).max(px(0.0)) + (seen.bottom() - from - px(theme::ROW_H)).min(px(0.0));
         if by != px(0.0) {
-            self.sidebar_scroll.set_offset(self.sidebar_scroll.offset() + point(px(0.0), by));
+            self.sidebar.scroll.set_offset(self.sidebar.scroll.offset() + point(px(0.0), by));
             cx.notify();
         }
     }
 
     fn folder_row_at(&self, si: usize, fi: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
         let f = self.lib.side_folders.get(si)?.get(fi)?;
-        let cursor = matches!(&self.side_cursor, Some(Scope::Folder(d)) if *d == f.path);
+        let cursor = matches!(&self.sidebar.cursor, Some(Scope::Folder(d)) if *d == f.path);
         let row = self.folder_row(si, fi, f, cx).when(cursor, |d| d.border_color(theme::accent()));
         // A margin of its own would be left out.
         Some(div().size_full().child(row).into_any_element())
@@ -499,7 +499,7 @@ impl Rosier {
     fn folder_row(&self, si: usize, fi: usize, f: &SideFolder, cx: &mut Context<Self>) -> Stateful<Div> {
         let p = f.path.clone();
         let hide_path = p.clone();
-        let deepest = theme::tree_indent_max(self.sidebar_shown);
+        let deepest = theme::tree_indent_max(self.sidebar.shown_width);
         let indent = theme::tree_indent(f.depth).min(deepest);
         // A line down from each open folder above, under its arrow, as in VS
         // Code.
@@ -543,7 +543,7 @@ impl Rosier {
 
     /// The arrow that shows or hides the folders in `f`.
     fn folder_arrow(&self, si: usize, fi: usize, f: &SideFolder, indent: f32, cx: &mut Context<Self>) -> Stateful<Div> {
-        let open = self.open_folders.contains(&f.path);
+        let open = self.sidebar.open.contains(&f.path);
         let open_path = f.path.clone();
         let chevron = icon(Icon::Chevron, 12.0, theme::text_faint());
         let chevron =
@@ -672,13 +672,13 @@ impl Rosier {
             rows.push(row.when(cursor, |d| d.border_color(theme::accent())).into_any_element());
         };
         for (scope, id, ic, label, count) in self.side_lists() {
-            let cursor = self.side_cursor.as_ref() == Some(&scope);
+            let cursor = self.sidebar.cursor.as_ref() == Some(&scope);
             let row = list_row(id.into(), ic, t(label).into(), Some(count), self.scope == scope, None);
             let row = row.on_click(cx.listener(move |this, _, _, cx| this.set_scope(scope.clone(), cx)));
             push(&mut rows, row, cursor);
         }
         rows.push(section(t("side.sources")).into_any_element());
-        let on_folder = |dir: &Path| matches!(&self.side_cursor, Some(Scope::Folder(d)) if d == dir);
+        let on_folder = |dir: &Path| matches!(&self.sidebar.cursor, Some(Scope::Folder(d)) if d == dir);
         for (si, src) in self.lib.sources.iter().enumerate() {
             push(&mut rows, self.source_row(si, src, cx), on_folder(&src.path));
             rows.extend(self.source_issue(si, src.id).map(IntoElement::into_any_element));
@@ -700,18 +700,18 @@ impl Rosier {
             let row =
                 list_row("side-hidden-files".into(), Icon::EyeOff, t("side.hidden_files").into(), Some(n), on, None);
             let row = row.on_click(cx.listener(|this, _, _, cx| this.set_scope(Scope::Hidden, cx)));
-            push(&mut rows, row, self.side_cursor == Some(Scope::Hidden));
+            push(&mut rows, row, self.sidebar.cursor == Some(Scope::Hidden));
         }
 
         // The row the keys moved to stays in view. A folder's says itself where it is.
         if let Some(k) = cursor_row
-            && std::mem::take(&mut self.side_cursor_moved)
+            && std::mem::take(&mut self.sidebar.cursor_moved)
         {
-            self.sidebar_scroll.scroll_to_item(k);
+            self.sidebar.scroll.scroll_to_item(k);
         }
 
         glass(theme::R_PANEL)
-            .w(px(self.sidebar_shown))
+            .w(px(self.sidebar.shown_width))
             .flex_none()
             .h_full()
             .flex()
@@ -723,7 +723,7 @@ impl Rosier {
                     .id("sidebar-scroll")
                     .flex_grow_1()
                     .overflow_y_scroll()
-                    .track_scroll(&self.sidebar_scroll)
+                    .track_scroll(&self.sidebar.scroll)
                     .pb_2()
                     .children(rows),
             )

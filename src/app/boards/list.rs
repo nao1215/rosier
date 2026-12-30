@@ -155,7 +155,7 @@ impl Rosier {
     /// Opens board `id` of the list, where the board is.
     pub(crate) fn open_listed(&mut self, id: i64, cx: &mut Context<Self>) {
         // One clicked takes the keys from the sidebar.
-        self.side_cursor = None;
+        self.sidebar.cursor = None;
         self.have_board();
         if let Some(why) = self.boards.unread {
             return self.board_note(why, cx);
@@ -168,7 +168,7 @@ impl Rosier {
 
     /// Makes a board from the list, and opens it.
     pub(crate) fn new_listed(&mut self, cx: &mut Context<Self>) {
-        self.side_cursor = None;
+        self.sidebar.cursor = None;
         // The first one is made as a board is looked for.
         let first = self.boards.list.is_empty();
         self.have_board();

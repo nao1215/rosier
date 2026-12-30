@@ -145,12 +145,12 @@ fn the_search_box_keeps_to_the_library_it_narrows(cx: &mut TestAppContext) {
     // With the keys in the sidebar, Enter in the box gives them to the
     // tiles, on the first match.
     h.keys("tab");
-    assert!(h.read(|r| r.side_cursor.is_some()));
+    assert!(h.read(|r| r.sidebar.cursor.is_some()));
     click_box(&mut h);
     h.keys("s h o t");
     assert_eq!(h.read(|r| r.shown.len()), 3);
     h.keys("right enter");
-    assert_eq!(h.read(|r| r.side_cursor.clone()), None);
+    assert_eq!(h.read(|r| r.sidebar.cursor.clone()), None);
     assert_eq!(h.selected_name(), "shot_0.png");
     // Ctrl+F, then Enter on the same words, selects the first match again.
     h.keys("right right ctrl-f enter");
@@ -288,7 +288,7 @@ fn end_reaches_the_last_row_after_a_rebuild(cx: &mut TestAppContext) {
     let dir = TempDir::new("end-after-rebuild");
     let lib = long_library(&dir.0);
     let mut h = Harness::open_in(cx, dir, vec![lib]);
-    h.update(|r, _| r.rows_dirty = true);
+    h.update(|r, _| r.packing.dirty = true);
     h.settle();
     h.keys("end");
     h.settle();
@@ -960,18 +960,18 @@ fn a_tile_under_a_pointer_that_never_moved_waits_for_it_to_move(cx: &mut TestApp
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&book)).unwrap();
     h.update(|r, cx| {
-        r.pointer_moved = false;
+        r.pointed.moved = false;
         r.hover_tile(Some(i), (96, 96), cx);
     });
     h.cx.executor().advance_clock(crate::app::tile_play::TILE_PLAY_DELAY * 2);
     h.settle();
-    assert!(h.read(|r| r.tile_play.is_none()), "nothing starts under a still pointer");
+    assert!(h.read(|r| r.pointed.play.is_none()), "nothing starts under a still pointer");
     h.update(|r, cx| r.pointer_seen(cx));
     h.cx.executor().advance_clock(crate::app::tile_play::TILE_PLAY_DELAY * 2);
     let mut started = false;
     for _ in 0..200 {
         h.settle();
-        started = h.read(|r| r.tile_play.as_ref().is_some_and(|tp| tp.entry == i));
+        started = h.read(|r| r.pointed.play.as_ref().is_some_and(|tp| tp.entry == i));
         if started {
             break;
         }

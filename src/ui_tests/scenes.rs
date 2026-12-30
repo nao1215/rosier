@@ -131,7 +131,7 @@ fn the_seek_bar_and_the_keys_go_to_another_scene(cx: &mut TestAppContext) {
     });
     h.wait_for(|r| playing(r).map(|_| ())).unwrap();
     h.update(|r, cx| {
-        r.slider_held = Some("seek-0".into());
+        r.controls.slider = Some("seek-0".into());
         r.seek_pane(0, 0.75);
         r.settle_scenes(cx);
         assert_eq!(r.panes[0].reel.as_ref().unwrap().reel.at(), 0, "still held");
@@ -340,7 +340,7 @@ fn the_seek_bar_goes_before_the_next_scene(cx: &mut TestAppContext) {
     let Some((mut h, _)) = with_scenes(cx) else { return };
     paused_in_the_first(&mut h);
     h.update(|r, cx| {
-        r.slider_held = Some("seek-0".into());
+        r.controls.slider = Some("seek-0".into());
         r.seek_pane(0, 0.9);
         let playing = r.panes[0].generation;
         r.on_video(playing, crate::video::Msg::Ended, cx);
@@ -468,7 +468,7 @@ fn places_follow_their_scene_when_another_goes(cx: &mut TestAppContext) {
     h.wait_for(|r| playing(r).filter(|now| now.0 == 1)).unwrap();
     h.update(|r, cx| {
         r.scenes.at = Some(3);
-        r.slider_held = Some("seek-0".into());
+        r.controls.slider = Some("seek-0".into());
         // The middle of the last one, of 1, 1.5 and 1.5 seconds.
         r.seek_pane(0, 3.25 / 4.0);
         let i = r.lib.find(&first).unwrap();

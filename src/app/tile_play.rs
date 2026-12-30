@@ -82,6 +82,31 @@ impl TilePlay {
     }
 }
 
+/// The library tile under the pointer, and what it plays.
+#[derive(Default)]
+pub(crate) struct PointedTile {
+    /// The tile, if it is a video or a book.
+    pub(crate) tile: Option<usize>,
+    /// What it plays once the pointer has rested on it, a video muted or a book
+    /// flipping through its pages.
+    pub(crate) play: Option<TilePlay>,
+    /// Whether the pointer has moved over the window since it opened.
+    ///
+    /// Until then a tile it happens to rest on (the window opened under it)
+    /// does not play or flip. `waiting` keeps that tile's size for when it does.
+    pub(crate) moved: bool,
+    waiting: Option<(u32, u32)>,
+    /// Counts the tiles pointed at, so a late start for one already left is dropped.
+    seq: u64,
+}
+
+impl PointedTile {
+    pub(super) fn new() -> Self {
+        // The tests drive the hover by hand, with no pointer.
+        Self { moved: cfg!(test), ..Self::default() }
+    }
+}
+
 /// The tiles that move without the pointer, and what decides on the next.
 pub(crate) struct MovingTiles {
     pub plays: Vec<TilePlay>,
@@ -238,11 +263,11 @@ impl Rosier {
     }
 
     fn tile_plays(&self) -> impl Iterator<Item = &TilePlay> {
-        self.tile_play.iter().chain(&self.moving_tiles.plays)
+        self.pointed.play.iter().chain(&self.moving_tiles.plays)
     }
 
     fn play_of(&mut self, id: u64) -> Option<&mut TilePlay> {
-        self.tile_play.iter_mut().chain(&mut self.moving_tiles.plays).find(|p| p.id == id)
+        self.pointed.play.iter_mut().chain(&mut self.moving_tiles.plays).find(|p| p.id == id)
     }
 
     /// The width of tile `i`, and the size to play or flip it at, in physical
@@ -274,8 +299,8 @@ impl Rosier {
     /// muted, and a book starts flipping. What the tile before played stops,
     /// unless the library's tiles move by themselves.
     pub(crate) fn hover_tile(&mut self, i: Option<usize>, px: (u32, u32), cx: &mut Context<Self>) {
-        self.tile_hover_seq += 1;
-        if let Some(old) = self.tile_play.take()
+        self.pointed.seq += 1;
+        if let Some(old) = self.pointed.play.take()
             && let Some(f) = old.frame
         {
             drop_images(vec![f], cx);
@@ -289,23 +314,23 @@ impl Rosier {
             kind.is_some_and(|kind| self.tile_motion(kind) != TileMotion::Never)
                 && !(by_itself(self, i) && self.moving_tiles.still.contains(&i))
         });
-        self.tile_hovered = i;
+        self.pointed.tile = i;
         // One that moves already is not stopped for another from now on.
         self.moving_tiles.pointed = i.filter(|&i| self.moving_tiles.plays.iter().any(|p| p.entry == i));
-        self.hover_waiting = None;
+        self.pointed.waiting = None;
         let Some(i) = i else { return };
         // A window opened under the pointer starts no video or book under
         // it: it waits until the pointer moves (see `pointer_seen`).
-        if !self.pointer_moved {
-            self.hover_waiting = Some(px);
+        if !self.pointed.moved {
+            self.pointed.waiting = Some(px);
             return;
         }
-        let seq = self.tile_hover_seq;
+        let seq = self.pointed.seq;
         let path = self.lib.entries[i].path.clone();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(TILE_PLAY_DELAY).await;
             let _ = this.update(cx, |this, cx| {
-                if this.tile_hover_seq == seq
+                if this.pointed.seq == seq
                     && (this.screen == Screen::Browse || this.recent_flips(i))
                     && this.viewer_thumbs().visible.contains(&i)
                     && this.lib.path(i) == Some(path.as_path())
@@ -318,7 +343,7 @@ impl Rosier {
                         let px = if this.screen == Screen::Browse { this.tile_size_of(i).1 } else { px };
                         let play = this.new_play(i, px);
                         let id = play.id;
-                        this.tile_play = Some(play);
+                        this.pointed.play = Some(play);
                         this.start_play(id, cx);
                     }
                 }
@@ -330,11 +355,11 @@ impl Rosier {
     /// Lets a tile under the pointer play or flip from now on, as the pointer
     /// moved over the window. The one it rests on is first.
     pub(crate) fn pointer_seen(&mut self, cx: &mut Context<Self>) {
-        if self.pointer_moved {
+        if self.pointed.moved {
             return;
         }
-        self.pointer_moved = true;
-        if let (Some(i), Some(px)) = (self.tile_hovered, self.hover_waiting.take()) {
+        self.pointed.moved = true;
+        if let (Some(i), Some(px)) = (self.pointed.tile, self.pointed.waiting.take()) {
             self.hover_tile(Some(i), px, cx);
         }
     }
@@ -394,7 +419,7 @@ impl Rosier {
     /// Has the tile under the pointer play at the size it is drawn at now. A book starts to
     /// flip again for that.
     fn fit_hovered(&mut self, cx: &mut Context<Self>) {
-        let Some(play) = self.tile_play.as_ref().filter(|_| self.screen == Screen::Browse) else { return };
+        let Some(play) = self.pointed.play.as_ref().filter(|_| self.screen == Screen::Browse) else { return };
         let (i, now) = (play.entry, self.tile_size_of(play.entry).1);
         if play.px == now {
             return;
@@ -445,7 +470,7 @@ impl Rosier {
         self.stop_unwanted_tiles(cx);
         let (rest, slow) = (self.tiles_rest(), self.moving_tiles.slow);
         // Rows still to be built have other files in their tiles.
-        if !self.tiles_move() || self.rows_dirty || !(rest || slow) {
+        if !self.tiles_move() || self.packing.dirty || !(rest || slow) {
             return;
         }
         let now = self.ticks;
@@ -570,13 +595,13 @@ impl Rosier {
     /// still, and the pointer no longer counts as on it.
     fn give_up_on(&mut self, id: u64, cx: &mut Context<Self>) {
         let Some(entry) = self.play_of(id).map(|p| p.entry) else { return };
-        if self.tile_play.as_ref().is_some_and(|p| p.id == id) {
-            self.tile_play = None;
-            self.tile_hovered = None;
+        if self.pointed.play.as_ref().is_some_and(|p| p.id == id) {
+            self.pointed.play = None;
+            self.pointed.tile = None;
         } else {
             self.moving_tiles.still.insert(entry);
             self.moving_tiles.pointed.take_if(|i| *i == entry);
-            self.tile_hovered.take_if(|i| *i == entry);
+            self.pointed.tile.take_if(|i| *i == entry);
             self.keep_tiles(|_, p| p.id != id, cx);
         }
         cx.notify();
@@ -645,7 +670,7 @@ impl Rosier {
         let Some((i, size, soft)) = self.play_of(id).map(|p| (p.entry, p.made_at(), p.blur.is_some())) else { return };
         let book = self.lib.entries[i].clone();
         // The book under the pointer waits for no other.
-        let alone = self.tile_play.as_ref().is_some_and(|p| p.id == id);
+        let alone = self.pointed.play.as_ref().is_some_and(|p| p.id == id);
         let reads = (!alone).then(|| self.moving_tiles.reads.clone());
         cx.spawn(async move |this, cx| {
             let may_read = async || match &reads {

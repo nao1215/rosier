@@ -44,9 +44,9 @@ impl Rosier {
             sort_dir: self.sort_dir,
             tile_size: self.tile_size,
             justified: self.justified,
-            sidebar: self.sidebar_visible,
+            sidebar: self.sidebar.visible,
             light: self.scheme_choice,
-            sidebar_w: self.sidebar_w,
+            sidebar_w: self.sidebar.width,
             fade: self.fade,
             sync_view: self.sync_view,
             sync_settings: self.sync_settings,
@@ -213,9 +213,9 @@ impl Rosier {
         self.sort_dir = s.sort_dir;
         self.tile_size = s.tile_size.clamp(theme::TILE_MIN, theme::TILE_MAX);
         self.justified = s.justified;
-        self.sidebar_visible = s.sidebar;
+        self.sidebar.visible = s.sidebar;
         self.scheme_choice = s.light;
-        self.sidebar_w = s.sidebar_w.clamp(theme::SIDEBAR_MIN, theme::SIDEBAR_MAX);
+        self.sidebar.width = s.sidebar_w.clamp(theme::SIDEBAR_MIN, theme::SIDEBAR_MAX);
         self.fade = s.fade;
         self.sync_view = s.sync_view;
         self.sync_settings = s.sync_settings;

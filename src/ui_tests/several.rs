@@ -239,12 +239,12 @@ fn the_bar_for_the_tiles_chosen_is_in_the_middle_of_the_library(cx: &mut TestApp
     click(&mut h, 0, shortcut_mods());
     assert_eq!(grid(&mut h), before, "it takes the place of the status bar, and the tiles keep theirs");
     for (w, side) in [(1280.0, true), (480.0, false), (480.0, true)] {
-        h.update(|r, _| r.sidebar_visible = side);
+        h.update(|r, _| r.sidebar.visible = side);
         h.cx.simulate_resize(gpui::size(px(w), px(700.0)));
         h.settle();
         h.settle();
         let (bar, hide) = (bounds("chosen").unwrap(), bounds("chosen-hide").unwrap());
-        let library = h.read(|r| if r.sidebar_drawn() { r.sidebar_shown } else { 0.0 });
+        let library = h.read(|r| if r.sidebar_drawn() { r.sidebar.shown_width } else { 0.0 });
         let middle = f32::midpoint(library, w);
         assert!((f32::from(bar.center().x) - middle).abs() < 14.0, "{w} {side}: {bar:?} around {middle}");
         assert!(f32::from(bar.origin.x) >= library && f32::from(hide.right()) <= w, "{w} {side}: {bar:?}");

@@ -7,10 +7,10 @@ fn a_deep_folder_opens_the_sidebar_folders_above_it_and_can_show_only_its_own_fi
     let mut h = Harness::open(cx, true);
     let trip = h.read(|r| r.lib.sources[0].path.join("trip"));
     let day2 = trip.join("day2");
-    assert!(h.read(|r| r.open_folders.is_empty()), "subfolders start closed");
+    assert!(h.read(|r| r.sidebar.open.is_empty()), "subfolders start closed");
     h.update(|r, cx| r.set_scope(Scope::Folder(day2.clone()), cx));
     assert_eq!(
-        h.read(|r| r.open_folders.clone()),
+        h.read(|r| r.sidebar.open.clone()),
         HashSet::from([trip.clone()]),
         "only the folders between it and its source open"
     );
@@ -30,7 +30,7 @@ fn a_deep_folder_opens_the_sidebar_folders_above_it_and_can_show_only_its_own_fi
     });
     let mut h = h.restart(cx);
     assert_eq!(h.read(|r| r.scope.clone()), Scope::Folder(day2));
-    assert_eq!(h.read(|r| (r.open_folders.clone(), r.subfolders)), (HashSet::from([trip]), Subfolders::Included));
+    assert_eq!(h.read(|r| (r.sidebar.open.clone(), r.subfolders)), (HashSet::from([trip]), Subfolders::Included));
 }
 
 #[gpui::test]
@@ -39,20 +39,20 @@ fn the_keys_walk_the_sidebar_tree_as_in_vs_code(cx: &mut TestAppContext) {
     let src = h.read(|r| r.lib.sources[0].path.clone());
     let (pngs, trip, day2) = (src.join("pngs"), src.join("trip"), src.join("trip").join("day2"));
     let start = h.read(|r| r.scope.clone());
-    let at = |h: &mut Harness| h.read(|r| r.side_cursor.clone());
+    let at = |h: &mut Harness| h.read(|r| r.sidebar.cursor.clone());
     h.keys("tab");
     assert_eq!(at(&mut h), Some(start.clone()), "Tab starts on the list shown");
     h.keys("end");
     assert_eq!(at(&mut h), Some(Scope::Folder(trip.clone())));
     h.keys("right");
-    assert!(h.read(|r| r.open_folders.contains(&trip)), "Right opens a closed folder");
+    assert!(h.read(|r| r.sidebar.open.contains(&trip)), "Right opens a closed folder");
     assert_eq!(at(&mut h), Some(Scope::Folder(trip.clone())), "and stays on it");
     h.keys("right");
     assert_eq!(at(&mut h), Some(Scope::Folder(day2)), "then goes to its first subfolder");
     h.keys("left");
     assert_eq!(at(&mut h), Some(Scope::Folder(trip.clone())), "Left goes up from a folder with none");
     h.keys("left");
-    assert!(h.read(|r| !r.open_folders.contains(&trip)), "then closes the open folder");
+    assert!(h.read(|r| !r.sidebar.open.contains(&trip)), "then closes the open folder");
     h.keys("left");
     assert_eq!(at(&mut h), Some(Scope::Folder(src)), "and goes up to the library folder");
     h.keys("down");
@@ -60,12 +60,12 @@ fn the_keys_walk_the_sidebar_tree_as_in_vs_code(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.scope.clone()), start, "moving does not change the grid");
     h.keys("enter");
     assert_eq!(
-        h.read(|r| (r.scope.clone(), r.side_cursor.clone())),
+        h.read(|r| (r.scope.clone(), r.sidebar.cursor.clone())),
         (Scope::Folder(pngs.clone()), Some(Scope::Folder(pngs)))
     );
     // Back to the tiles: the arrows select tiles again.
     h.keys("tab right");
-    assert_eq!(h.read(|r| (r.side_cursor.clone(), r.selected.is_some())), (None, true));
+    assert_eq!(h.read(|r| (r.sidebar.cursor.clone(), r.selected.is_some())), (None, true));
     // Ctrl+B hides the sidebar, and Tab leaves the keys with the tiles.
     h.keys("ctrl-b tab");
     assert_eq!(at(&mut h), None);
@@ -80,21 +80,21 @@ fn the_sidebar_cursor_and_tree_stay_right_after_the_mouse(cx: &mut TestAppContex
     // up to trip, which is still listed.
     h.update(|r, cx| r.set_scope(Scope::Folder(day2.clone()), cx));
     h.keys("tab");
-    assert_eq!(h.read(|r| r.side_cursor.clone()), Some(Scope::Folder(day2.clone())));
+    assert_eq!(h.read(|r| r.sidebar.cursor.clone()), Some(Scope::Folder(day2.clone())));
     h.update(|r, _| r.toggle_open_folder(&trip));
-    assert_eq!(h.read(|r| r.side_cursor.clone()), Some(Scope::Folder(trip.clone())));
+    assert_eq!(h.read(|r| r.sidebar.cursor.clone()), Some(Scope::Folder(trip.clone())));
     // day2 shown again (a drop of the same folder) opens trip again.
     h.update(|r, cx| r.set_scope(Scope::Folder(day2.clone()), cx));
-    assert!(h.read(|r| r.open_folders.contains(&trip)), "the folders above it open again");
+    assert!(h.read(|r| r.sidebar.open.contains(&trip)), "the folders above it open again");
     // A row clicked while the sidebar has the keys takes the cursor.
     h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
-    assert_eq!(h.read(|r| r.side_cursor.clone()), Some(Scope::Favorites));
+    assert_eq!(h.read(|r| r.sidebar.cursor.clone()), Some(Scope::Favorites));
     h.update(|r, cx| r.set_scope(Scope::Folder(trip.clone()), cx));
     // Hidden with the mouse, the sidebar gives the arrows back to the tiles.
-    h.update(|r, _| r.sidebar_visible = false);
+    h.update(|r, _| r.sidebar.visible = false);
     h.keys("right");
     assert_eq!(
-        h.read(|r| (r.side_cursor.clone(), r.selected.is_some())),
+        h.read(|r| (r.sidebar.cursor.clone(), r.selected.is_some())),
         (Some(Scope::Folder(trip)), true),
         "Right selects a tile and leaves the hidden sidebar's cursor alone"
     );
@@ -121,7 +121,7 @@ fn a_folder_sharing_a_row_puts_the_sidebar_cursor_on_that_row(cx: &mut TestAppCo
     // opened from the status bar puts the cursor there, not on the source.
     h.update(|r, cx| r.set_scope(Scope::Folder(year.clone()), cx));
     h.keys("tab");
-    assert_eq!(h.read(|r| r.side_cursor.clone()), Some(Scope::Folder(trip)));
+    assert_eq!(h.read(|r| r.sidebar.cursor.clone()), Some(Scope::Folder(trip)));
 }
 
 /// The sidebar keeps its scroll position across a visit to the viewer.
@@ -143,14 +143,14 @@ fn the_sidebar_keeps_its_scroll_after_the_viewer(cx: &mut TestAppContext) {
         });
     }
     h.settle();
-    let before = h.read(|r| r.sidebar_scroll.offset().y);
+    let before = h.read(|r| r.sidebar.scroll.offset().y);
     assert!(before < px(0.0));
     h.keys("enter");
     h.settle();
     assert_eq!(h.read(|r| r.screen), Screen::Split);
     h.update(|r, cx| r.go_browse(None, cx));
     h.settle();
-    assert_eq!(h.read(|r| r.sidebar_scroll.offset().y), before);
+    assert_eq!(h.read(|r| r.sidebar.scroll.offset().y), before);
 }
 
 #[gpui::test]
@@ -163,14 +163,14 @@ fn help_and_the_sidebar_keys(cx: &mut TestAppContext) {
     let shown = h.read(titles);
     assert!(shown.contains(&"help.choosing") && !shown.contains(&"help.panes"), "{shown:?}");
     // The sheet keeps the keys: nothing behind it moves or gets stars.
-    let before = h.read(|r| (r.selected, r.screen, r.sidebar_visible));
+    let before = h.read(|r| (r.selected, r.screen, r.sidebar.visible));
     h.keys("pagedown end right down ctrl-3 ctrl-b enter");
-    assert_eq!(h.read(|r| (r.selected, r.screen, r.sidebar_visible)), before);
+    assert_eq!(h.read(|r| (r.selected, r.screen, r.sidebar.visible)), before);
     assert!(h.read(|r| r.lib.ratings.is_empty()));
     h.keys("escape");
     assert!(h.read(|r| !r.show_help));
     h.keys("ctrl-b");
-    assert!(h.read(|r| !r.sidebar_visible));
+    assert!(h.read(|r| !r.sidebar.visible));
     h.keys("ctrl-b");
 }
 
@@ -224,9 +224,9 @@ fn a_missing_folder_is_marked_until_it_is_back(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_first_screen_does_not_hide_the_sidebar(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, false);
-    assert!(h.read(|r| r.screen == Screen::Onboarding && r.sidebar_visible));
+    assert!(h.read(|r| r.screen == Screen::Onboarding && r.sidebar.visible));
     h.keys(if cfg!(target_os = "macos") { "cmd-b" } else { "ctrl-b" });
-    assert!(h.read(|r| r.sidebar_visible));
+    assert!(h.read(|r| r.sidebar.visible));
 }
 
 /// Dragging the gap between the sidebar and the tiles sets the sidebar's
@@ -244,22 +244,22 @@ fn dragging_the_sidebar_edge_sets_its_width(cx: &mut TestAppContext) {
     h.settle();
     h.cx.simulate_mouse_move(point(px(x + 60.0), px(y)), Some(gpui::MouseButton::Left), none);
     h.settle();
-    assert_eq!(h.read(|r| r.sidebar_w), crate::theme::SIDEBAR_W + 60.0);
+    assert_eq!(h.read(|r| r.sidebar.width), crate::theme::SIDEBAR_W + 60.0);
     h.cx.simulate_mouse_move(point(px(x + 900.0), px(y)), Some(gpui::MouseButton::Left), none);
     h.settle();
-    assert_eq!(h.read(|r| r.sidebar_w), crate::theme::SIDEBAR_MAX);
+    assert_eq!(h.read(|r| r.sidebar.width), crate::theme::SIDEBAR_MAX);
     h.cx.simulate_mouse_move(point(px(x - 900.0), px(y)), Some(gpui::MouseButton::Left), none);
     h.settle();
-    assert_eq!(h.read(|r| r.sidebar_w), crate::theme::SIDEBAR_MIN);
+    assert_eq!(h.read(|r| r.sidebar.width), crate::theme::SIDEBAR_MIN);
     h.cx.simulate_mouse_move(point(px(x - 30.0), px(y)), Some(gpui::MouseButton::Left), none);
     h.settle();
-    assert_eq!(h.read(|r| r.sidebar_w), crate::theme::SIDEBAR_W - 30.0);
+    assert_eq!(h.read(|r| r.sidebar.width), crate::theme::SIDEBAR_W - 30.0);
     h.cx.simulate_mouse_up(point(px(x - 30.0), px(y)), gpui::MouseButton::Left, none);
     h.settle();
-    assert!(h.read(|r| r.sidebar_drag.is_none()));
+    assert!(h.read(|r| r.sidebar.drag.is_none()));
     h.update(|r, _| r.save_session());
     let mut h = h.restart(cx);
-    assert_eq!(h.read(|r| r.sidebar_w), crate::theme::SIDEBAR_W - 30.0);
+    assert_eq!(h.read(|r| r.sidebar.width), crate::theme::SIDEBAR_W - 30.0);
 }
 
 /// Dragged well past its narrowest width and let go, the sidebar closes as its
@@ -276,18 +276,18 @@ fn dragging_the_sidebar_edge_far_left_closes_it(cx: &mut TestAppContext) {
     // Just past the narrowest width: it stays open, at that width.
     h.cx.simulate_mouse_move(point(px(x - 60.0), px(y)), Some(gpui::MouseButton::Left), none);
     h.settle();
-    assert_eq!(h.read(|r| (r.sidebar_visible, r.sidebar_w)), (true, crate::theme::SIDEBAR_MIN));
+    assert_eq!(h.read(|r| (r.sidebar.visible, r.sidebar.width)), (true, crate::theme::SIDEBAR_MIN));
     h.cx.simulate_mouse_move(point(px(x - 200.0), px(y)), Some(gpui::MouseButton::Left), none);
     h.settle();
-    assert!(h.read(|r| r.sidebar_visible), "it closes when let go, not while dragged");
+    assert!(h.read(|r| r.sidebar.visible), "it closes when let go, not while dragged");
     h.cx.simulate_mouse_up(point(px(x - 200.0), px(y)), gpui::MouseButton::Left, none);
     h.settle();
-    assert!(h.read(|r| !r.sidebar_visible && r.sidebar_drag.is_none()));
+    assert!(h.read(|r| !r.sidebar.visible && r.sidebar.drag.is_none()));
     h.update(|r, cx| {
-        r.sidebar_visible = true;
+        r.sidebar.visible = true;
         cx.notify();
     });
-    assert_eq!(h.read(|r| r.sidebar_w), crate::theme::SIDEBAR_W, "back at the width before the drag");
+    assert_eq!(h.read(|r| r.sidebar.width), crate::theme::SIDEBAR_W, "back at the width before the drag");
 }
 
 /// Let go short of the closing point, the sidebar stays at its narrowest.
@@ -304,7 +304,7 @@ fn a_sidebar_let_go_just_past_its_narrowest_stays_open(cx: &mut TestAppContext) 
     h.settle();
     h.cx.simulate_mouse_up(point(px(x - 100.0), px(y)), gpui::MouseButton::Left, none);
     h.settle();
-    assert_eq!(h.read(|r| (r.sidebar_visible, r.sidebar_w)), (true, crate::theme::SIDEBAR_MIN));
+    assert_eq!(h.read(|r| (r.sidebar.visible, r.sidebar.width)), (true, crate::theme::SIDEBAR_MIN));
 }
 
 /// A narrow window takes the dragged width back from the sidebar, down to
@@ -314,18 +314,18 @@ fn a_narrow_window_takes_dragged_width_back_from_the_sidebar(cx: &mut TestAppCon
     use crate::theme::{GRID_MIN_W, GUTTER, SIDEBAR_MAX, SIDEBAR_W};
     let mut h = Harness::open(cx, true);
     h.update(|r, cx| {
-        r.sidebar_w = SIDEBAR_MAX;
+        r.sidebar.width = SIDEBAR_MAX;
         cx.notify();
     });
     h.cx.simulate_resize(gpui::size(px(640.0), px(600.0)));
     h.settle();
-    assert_eq!(h.read(|r| r.sidebar_shown), 640.0 - 3.0 * GUTTER - GRID_MIN_W);
+    assert_eq!(h.read(|r| r.sidebar.shown_width), 640.0 - 3.0 * GUTTER - GRID_MIN_W);
     h.cx.simulate_resize(gpui::size(px(400.0), px(600.0)));
     h.settle();
-    assert_eq!(h.read(|r| r.sidebar_shown), SIDEBAR_W);
+    assert_eq!(h.read(|r| r.sidebar.shown_width), SIDEBAR_W);
     h.cx.simulate_resize(gpui::size(px(1400.0), px(900.0)));
     h.settle();
-    assert_eq!(h.read(|r| (r.sidebar_w, r.sidebar_shown)), (SIDEBAR_MAX, SIDEBAR_MAX));
+    assert_eq!(h.read(|r| (r.sidebar.width, r.sidebar.shown_width)), (SIDEBAR_MAX, SIDEBAR_MAX));
 }
 
 /// A tag put on a folder from outside, as Finder does, shows without
@@ -384,7 +384,7 @@ fn the_keys_open_and_move_through_the_colors_menu(cx: &mut TestAppContext) {
     h.keys("tab c");
     assert_eq!(cursor(&mut h), None, "a list has no colors");
     for _ in 0..10 {
-        if h.read(|r| r.side_cursor == Some(Scope::Folder(src.clone()))) {
+        if h.read(|r| r.sidebar.cursor == Some(Scope::Folder(src.clone()))) {
             break;
         }
         h.keys("down");
@@ -408,7 +408,7 @@ fn the_keys_open_and_move_through_the_colors_menu(cx: &mut TestAppContext) {
 
     h.keys("c escape");
     assert_eq!(cursor(&mut h), None);
-    assert_eq!(h.read(|r| (r.screen, r.side_cursor.clone())), (Screen::Browse, Some(Scope::Folder(src.clone()))));
+    assert_eq!(h.read(|r| (r.screen, r.sidebar.cursor.clone())), (Screen::Browse, Some(Scope::Folder(src.clone()))));
     h.keys("c down down down down down down down down down");
     assert_eq!(cursor(&mut h), Some(Some(FolderMenu::REMOVE_ALL)), "Down stops at the last row");
     h.keys("enter");
@@ -512,9 +512,9 @@ fn the_colors_menu_follows_its_folder_in_a_scrolled_sidebar(cx: &mut TestAppCont
     let mut h = Harness::open_in(cx, dir, vec![src]);
     h.keys("tab end up up up up up up up up up up up up");
     h.settle();
-    assert!(h.read(|r| r.sidebar_scroll.offset().y) < px(0.0), "the sidebar is scrolled");
+    assert!(h.read(|r| r.sidebar.scroll.offset().y) < px(0.0), "the sidebar is scrolled");
     let (folder, at) = h.read(|r| {
-        let Some(Scope::Folder(folder)) = r.side_cursor.clone() else { panic!("the keys are on a folder") };
+        let Some(Scope::Folder(folder)) = r.sidebar.cursor.clone() else { panic!("the keys are on a folder") };
         let at = r.lib.side_folders[0].iter().position(|f| f.path == folder).expect("a folder of the library");
         (folder, at)
     });
@@ -585,13 +585,13 @@ fn a_library_folder_closes_and_opens(cx: &mut TestAppContext) {
 
     h.keys("tab");
     for _ in 0..10 {
-        if h.read(|r| r.side_cursor == Some(Scope::Folder(src.join("a")))) {
+        if h.read(|r| r.sidebar.cursor == Some(Scope::Folder(src.join("a")))) {
             break;
         }
         h.keys("down");
     }
     h.keys("left");
-    assert_eq!(h.read(|r| r.side_cursor.clone()), Some(Scope::Folder(src.clone())), "Left goes up to it");
+    assert_eq!(h.read(|r| r.sidebar.cursor.clone()), Some(Scope::Folder(src.clone())), "Left goes up to it");
     assert_eq!(folders(&mut h), all);
     h.keys("left");
     assert_eq!(folders(&mut h), 0, "Left closes it");
@@ -632,11 +632,11 @@ fn the_keys_leave_a_folder_that_is_hidden(cx: &mut TestAppContext) {
     let trip = h.read(|r| r.lib.sources[0].path.join("trip"));
     h.update(|r, cx| r.set_scope(Scope::Folder(trip.clone()), cx));
     h.keys("tab");
-    assert_eq!(h.read(|r| r.side_cursor.clone()), Some(Scope::Folder(trip.clone())));
+    assert_eq!(h.read(|r| r.sidebar.cursor.clone()), Some(Scope::Folder(trip.clone())));
     h.update(|r, cx| r.set_hidden(trip.clone(), true, cx));
     assert!(h.wait_for(|r| (!r.indexing && r.lib.excluded.contains(&trip)).then_some(())).is_some());
     h.settle();
-    assert!(h.read(|r| r.side_rows().iter().any(|row| Some(&row.scope) == r.side_cursor.as_ref())), "on no row");
+    assert!(h.read(|r| r.side_rows().iter().any(|row| Some(&row.scope) == r.sidebar.cursor.as_ref())), "on no row");
 }
 
 /// The answer to "remove this folder?" is about that folder, though another

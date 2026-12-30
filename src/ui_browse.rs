@@ -30,7 +30,7 @@ const SEARCH_ROW_H: f32 = 34.0;
 const CHOSEN_WITH_SIZE: f32 = 880.0;
 
 impl Rosier {
-    /// The library's ambient backdrop, which is the stage and on it the
+    /// The library's backdrop, which is the stage and on it the
     /// selection blurred to a wash of its colors under a scrim.
     ///
     /// It fills the window, title bar included, and the glass panels float over
@@ -43,7 +43,8 @@ impl Rosier {
             .size_full()
             .bg(theme::stage())
             .children(
-                self.ambient
+                self.backdrop
+                    .image
                     .clone()
                     .map(|a| img(a).absolute().top_0().left_0().size_full().object_fit(gpui::ObjectFit::Fill)),
             )
@@ -183,7 +184,7 @@ impl Rosier {
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(icon(ic, 16.0, theme::text_dim()))
         };
-        let (side, board) = (self.sidebar_visible, self.board_open());
+        let (side, board) = (self.sidebar.visible, self.board_open());
         div()
             .flex()
             .flex_row()
@@ -196,7 +197,7 @@ impl Rosier {
                     t("help.sidebar").to_string(),
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.sidebar_visible = !this.sidebar_visible;
+                    this.sidebar.visible = !this.sidebar.visible;
                     cx.notify();
                 })),
             )
@@ -215,7 +216,7 @@ impl Rosier {
 
     /// Whether the sidebar is there, which the board beside the library may leave no room for.
     pub(crate) fn sidebar_drawn(&self) -> bool {
-        self.sidebar_visible && !self.sidebar_gives_way
+        self.sidebar.visible && !self.sidebar.gives_way
     }
 
     /// Fits the columns, or the rows, and the thumbnails' size to the window.
@@ -226,15 +227,15 @@ impl Rosier {
         let asked = if self.boards.dock_w > 0.0 { self.boards.dock_w } else { all_w * 0.45 };
         self.boards.dock_shown = asked.clamp(DOCK_MIN, (all_w - LIBRARY_MIN).max(DOCK_MIN));
         let library_w = if self.boards.dock.is_some() { all_w - self.boards.dock_shown } else { all_w };
-        self.sidebar_shown = theme::sidebar_fit(self.sidebar_w, library_w);
+        self.sidebar.shown_width = theme::sidebar_fit(self.sidebar.width, library_w);
         // In a small window the board and the sidebar left no tile in view.
-        let left = library_w - self.sidebar_shown - 3.0 * theme::GUTTER - 2.0 * theme::GRID_PAD;
-        self.sidebar_gives_way = self.boards.dock.is_some() && left < 120.0;
-        let side_w = if self.sidebar_drawn() { self.sidebar_shown + theme::GUTTER } else { 0.0 };
+        let left = library_w - self.sidebar.shown_width - 3.0 * theme::GUTTER - 2.0 * theme::GRID_PAD;
+        self.sidebar.gives_way = self.boards.dock.is_some() && left < 120.0;
+        let side_w = if self.sidebar_drawn() { self.sidebar.shown_width + theme::GUTTER } else { 0.0 };
         let main_w = library_w - side_w - 2.0 * theme::GUTTER;
         let avail = (main_w - 2.0 * theme::GRID_PAD).max(120.0);
         let (cols, cell_w) = grid::columns(avail, self.tile_size, theme::TILE_GAP);
-        let dragged = self.sidebar_drag.is_some() || self.boards.dock_drag.is_some();
+        let dragged = self.sidebar.drag.is_some() || self.boards.dock_drag.is_some();
         if dragged && !self.justified && cols != self.cols {
             self.anchor_top_left();
         }
@@ -263,7 +264,7 @@ impl Rosier {
     fn load_after_drawing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let vp = window.viewport_size();
         let scale = window.scale_factor();
-        let ambient_size = crate::glass::target_size(
+        let backdrop_size = crate::glass::target_size(
             // Sized to the library under the title bar; stretched over both.
             (f32::from(vp.width) * scale, (f32::from(vp.height) - self.titlebar_h).max(1.0) * scale),
             (4096, 4096),
@@ -278,14 +279,14 @@ impl Rosier {
             // A tile scrolled out of sight gets no pointer-leave: a video
             // playing or a book flipping there stops here.
             let off = |i: Option<usize>| i.is_some_and(|i| !this.thumbs.visible.contains(&i));
-            if off(this.tile_hovered) || off(this.tile_play.as_ref().map(|tp| tp.entry)) {
+            if off(this.pointed.tile) || off(this.pointed.play.as_ref().map(|tp| tp.entry)) {
                 this.hover_tile(None, (0, 0), cx);
             }
             this.tiles_drawn(cx);
             this.want_rows_ahead();
             this.flush_wanted();
             this.count_pages(cx);
-            this.update_ambient(ambient_size, cx);
+            this.update_backdrop(backdrop_size, cx);
         });
     }
 
@@ -537,7 +538,7 @@ impl Rosier {
                     // Larger or smaller tiles, the one at the top left stays.
                     this.anchor_top_left();
                     this.tile_size = theme::TILE_MIN + f as f32 * range;
-                    this.rows_dirty = true;
+                    this.packing.dirty = true;
                 },
             )))
             .child(icon(Icon::TilesLarge, 16.0, theme::text_faint()))
@@ -893,7 +894,7 @@ impl Rosier {
                     move |this, hovered: &bool, _, cx| {
                         if *hovered {
                             this.hover_tile(Some(i), px_size, cx);
-                        } else if this.tile_hovered == Some(i) {
+                        } else if this.pointed.tile == Some(i) {
                             this.hover_tile(None, (0, 0), cx);
                         }
                     },
@@ -1023,7 +1024,7 @@ impl Rosier {
         let Some(i) = self.lib.find(file) else { return };
         self.selected = Some(i);
         self.selected_first = false;
-        self.side_cursor = None;
+        self.sidebar.cursor = None;
         self.open(i, cx);
         cx.notify();
     }

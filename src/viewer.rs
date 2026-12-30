@@ -883,7 +883,7 @@ impl Rosier {
         // Each turn has thumbnails of its own in the cache, so none is deleted.
         // A quarter turn swaps its sides in the justified grid, and what the
         // orientation filter makes of it.
-        self.rows_dirty = true;
+        self.packing.dirty = true;
         if self.orientation != crate::library::Orientation::All {
             self.reshow();
         }

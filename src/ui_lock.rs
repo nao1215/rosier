@@ -150,7 +150,7 @@ impl Rosier {
         self.drop_dragged_tiles();
         // The button let go over the lock screen is not heard.
         self.let_go_of_slider();
-        self.interval_held = None;
+        self.controls.interval = None;
         self.scroll_drag = None;
         // What was typed in it is not kept.
         self.close_password_dialog(cx);
