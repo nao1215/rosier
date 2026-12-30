@@ -129,7 +129,7 @@ impl Rosier {
         // A book is asked again only for an open panel: it was as it opened. A video
         // says nothing that shows elsewhere.
         let wanted = |kind| kind == Kind::Image || self.viewer.show_info;
-        let Some(e) = self.lib.entries.get(i).filter(|e| wanted(e.kind)) else { return };
+        let Some(e) = self.lib.entries().get(i).filter(|e| wanted(e.kind)) else { return };
         let read_from = e.clone();
         let (path, kind) = (e.path.clone(), e.kind);
         self.run_for_pane(

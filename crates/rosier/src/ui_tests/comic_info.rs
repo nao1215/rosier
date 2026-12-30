@@ -47,7 +47,7 @@ fn the_direction_chosen_for_a_comic_comes_first(cx: &mut TestAppContext) {
     assert!(rtl(&mut h));
     // What the comic says is not kept as a choice of the user's.
     open_comic(&mut h, "western2.cbz", Some("No"), None);
-    let kept = h.read(|r| (r.lib.layouts.len(), r.lib.layouts.contains_key(&path)));
+    let kept = h.read(|r| (r.lib.layouts().len(), r.lib.layouts().contains_key(&path)));
     assert_eq!(kept, (1, true));
     // Two pages or one, it stays left to right.
     h.keys("b");
@@ -112,10 +112,10 @@ fn a_double_page_stands_alone_until_the_user_pairs_it(cx: &mut TestAppContext) {
     // Set alone in a version that did not read what the comic says, it stays so.
     let path = h.read(|r| r.lib.path(r.viewer.panes[0].current().unwrap()).unwrap().to_path_buf());
     h.update(|r, _| {
-        let e = r.lib.entries[r.viewer.panes[0].current().unwrap()].clone();
+        let e = r.lib.entries()[r.viewer.panes[0].current().unwrap()].clone();
         let (size, mtime, mtime_ns) = (e.size, e.mtime, e.mtime_ns);
         let set = crate::library::BookShift { size, mtime, mtime_ns, pages: [3].into(), ..Default::default() };
-        r.lib.shifts.set(&path, Some(set));
+        r.lib.shifts_mut().set(&path, Some(set));
     });
     assert_eq!(views(&mut h), as_it_says);
     // Two pages from the first on takes in the cover the comic names.

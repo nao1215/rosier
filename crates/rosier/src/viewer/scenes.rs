@@ -21,7 +21,7 @@ const AHEAD: f64 = 6.0;
 
 /// Where the video `item` is in the list of `pane`.
 fn place_of(pane: &Pane, lib: &Library, item: i64) -> Option<usize> {
-    pane.items.iter().position(|&i| lib.entries.get(i).is_some_and(|e| e.id == item))
+    pane.items.iter().position(|&i| lib.entries().get(i).is_some_and(|e| e.id == item))
 }
 
 /// Leaves out the scenes of `pane` whose video went, is hidden or has another content now
@@ -31,7 +31,7 @@ fn keep_scenes(pane: &mut Pane, lib: &Library, current: bool) {
     let listed: HashSet<EntryIx> = pane.items.iter().copied().collect();
     let now = |item: i64| {
         let i = lib.find_id(item).filter(|i| listed.contains(i) && !lib.is_hidden(*i))?;
-        lib.entries.get(i)
+        lib.entries().get(i)
     };
     if playing.keep(current, now) {
         pane.play_scenes(Some(playing));
@@ -42,7 +42,7 @@ fn keep_scenes(pane: &mut Pane, lib: &Library, current: bool) {
 /// is at. That was stepped to by itself (Home), or came in the place of one that went.
 pub(super) fn meet_scene(pane: &mut Pane, lib: &Library) {
     keep_scenes(pane, lib, false);
-    let at = pane.current().and_then(|i| lib.entries.get(i)).map(|e| e.id);
+    let at = pane.current().and_then(|i| lib.entries().get(i)).map(|e| e.id);
     if let Some(playing) = &mut pane.reel
         && !at.is_some_and(|item| playing.meet(item, None))
     {
@@ -163,7 +163,7 @@ impl Rosier {
                 continue;
             }
             let Some(at) = place_of(pane, &self.lib, scene.item) else { continue };
-            let entry = &self.lib.entries[pane.items[at]];
+            let entry = &self.lib.entries()[pane.items[at]];
             let (sound, size) = ((pane.muted, pane.volume, pane.speed), pane.px_size);
             if let Some(playing) = &mut pane.reel {
                 playing.open_ahead(scene, entry, sound, size);

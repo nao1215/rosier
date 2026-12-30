@@ -6,7 +6,7 @@ use rosier_media::book::Layout;
 
 /// Opens a comic with a page of each of `widths`, all as tall, in pane 0, laid out as `layout`.
 fn comic_of(h: &mut Harness, widths: &[u32], layout: Layout, halves: bool) {
-    let path = h.read(|r| r.lib.sources[0].path.join("comics/vol.cbz"));
+    let path = h.read(|r| r.lib.sources()[0].path.join("comics/vol.cbz"));
     comic(&path, widths.iter().map(|&w| png(w, 90, 90)));
     h.update(|r, cx| {
         r.viewer.split_wide = halves;
@@ -62,7 +62,7 @@ fn the_half_that_is_read_stays_in_another_view(cx: &mut TestAppContext) {
 fn a_row_of_a_column_is_all_that_goes_on_the_board(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     // Pictures as tall as the pane, so that the column can stand at any row.
-    let long = h.read(|r| r.lib.sources[0].path.join("long"));
+    let long = h.read(|r| r.lib.sources()[0].path.join("long"));
     (0..8).for_each(|k| picture(&long.join(format!("{k}.jpg")), 40, 400, k));
     h.update(|r, cx| r.rescan(cx));
     assert!(h.wait_for(|r| r.lib.find(&long.join("7.jpg"))).is_some());
@@ -85,7 +85,7 @@ fn a_row_of_a_column_is_all_that_goes_on_the_board(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_renamed_picture_has_its_new_place_as_the_folder_is_opened_again(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let trip = h.read(|r| r.lib.sources[0].path.join("trip"));
+    let trip = h.read(|r| r.lib.sources()[0].path.join("trip"));
     h.update(|r, cx| r.set_scope(crate::library::Scope::Folder(trip.clone()), cx));
     open_named(&mut h, "img_1.jpg");
     std::fs::rename(trip.join("img_2.jpg"), trip.join("z.jpg")).unwrap();
@@ -119,7 +119,7 @@ fn a_video_written_over_shows_no_frame_of_the_other(cx: &mut TestAppContext) {
     write_over(&film);
     let size = std::fs::metadata(&film).unwrap().len();
     h.update(|r, cx| r.rescan(cx));
-    assert!(h.wait_for(|r| r.lib.find(&film).filter(|&i| r.lib.entries[i].size == size)).is_some());
+    assert!(h.wait_for(|r| r.lib.find(&film).filter(|&i| r.lib.entries()[i].size == size)).is_some());
     let asked = h.read(|r| r.test_seek_requests);
     h.update(|r, cx| r.hover_seek(1, Some(0.8), cx));
     assert_eq!(h.read(|r| (r.test_seek_requests, r.viewer.panes[1].seek_preview.at)), (asked, Some(0.8)));
@@ -133,7 +133,7 @@ fn undoing_a_hide_tells_no_private_place(cx: &mut TestAppContext) {
     h.update(|r, cx| r.rescan(cx));
     assert!(h.wait_for(|r| r.lib.find(&film.with_file_name("next.jpg"))).is_some());
     h.update(|r, _| r.viewer.seek_pane_by(1, 2.0));
-    let resume = |r: &Rosier| r.lib.watch.get(&r.lib.entries[r.lib.find(&film).unwrap()].id).map(|w| w.position);
+    let resume = |r: &Rosier| r.lib.watch().get(&r.lib.entries()[r.lib.find(&film).unwrap()].id).map(|w| w.position);
     assert!(ticked(&mut h, |r| resume(r).is_some_and(|at| (11.0..14.0).contains(&at))));
     let public = h.read(resume);
     h.update(|r, cx| {

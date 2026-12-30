@@ -36,7 +36,7 @@ impl Backdrop {
 impl Rosier {
     /// Whether the backdrop is of the file at `i` as it is now, made or being made.
     pub(super) fn has_backdrop_of(&self, i: EntryIx) -> bool {
-        let of = self.window.backdrop.of.zip(self.lib.entries.get(i));
+        let of = self.window.backdrop.of.zip(self.lib.entries().get(i));
         of.is_some_and(|((id, version), e)| id == e.id && version.same_as(e.version()))
     }
 
@@ -50,7 +50,7 @@ impl Rosier {
         if self.has_backdrop_of(i) || self.window.backdrop.making || no_backdrop() {
             return;
         }
-        let Some(entry) = self.lib.entries.get(i).cloned() else { return };
+        let Some(entry) = self.lib.entries().get(i).cloned() else { return };
         self.window.backdrop.of = Some((entry.id, entry.version()));
         self.window.backdrop.making = true;
         self.window.backdrop.missing = false;

@@ -13,7 +13,10 @@ pub(super) fn taken(cx: &mut TestAppContext, files: &[(&str, &str)]) -> Harness 
     }
     let mut h = Harness::open_in(cx, dir, vec![src]);
     let n = files.len();
-    assert!(h.wait_for(|r| (r.lib.taken.len() == n).then_some(())).is_some());
+    assert!(
+        h.wait_for(|r| (r.lib.entries().iter().filter(|e| r.lib.taken(e.id).is_some()).count() == n).then_some(()))
+            .is_some()
+    );
     h.settle();
     h
 }
@@ -73,7 +76,7 @@ fn what_is_marked_on_a_photo_goes_to_its_raw_file(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| (marks(r, nr(raw)), marks(r, nr(jpeg)))), ((true, 4, true), (true, 4, true)));
     // Kept for both, also after a restart.
     let mut h = h.restart(cx);
-    assert!(h.wait_for(|r| (r.ingest.loaded && r.lib.entries.len() == 3).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.ingest.loaded && r.lib.entries().len() == 3).then_some(())).is_some());
     assert_eq!(h.read(|r| marks(r, nr(raw))), (true, 4, true));
     h.update(|r, cx| r.toggle_hidden(nr(jpeg), cx));
     assert!(!h.read(|r| marks(r, nr(raw)).2));

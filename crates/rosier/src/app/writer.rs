@@ -5,11 +5,9 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use super::Mark;
+use super::Order;
 use crate::db;
-
-/// A mark and the file it is of, for one kept by the file's number.
-pub(super) type Given = super::Given;
+use crate::library::{Mark, Marked};
 
 /// How the boards given to be saved fare.
 #[derive(Debug, Default)]
@@ -49,7 +47,7 @@ impl Saving {
 pub(super) struct Writer {
     db_path: PathBuf,
     conn: Option<rusqlite::Connection>,
-    waiting: VecDeque<Given>,
+    waiting: VecDeque<Order>,
 }
 
 impl Writer {
@@ -57,19 +55,19 @@ impl Writer {
         Self { db_path, conn: None, waiting: VecDeque::new() }
     }
 
-    pub(super) fn give(&mut self, given: Given) {
+    pub(super) fn give(&mut self, given: Order) {
         // A board is given whole, so that the last of several that wait is all of
         // them. A drive that is away for hours does not have one for every change.
-        let place = |m: &Mark| match m {
-            Mark::Board(id, ..) => Some((*id, true)),
-            Mark::BoardView(id, ..) => Some((*id, false)),
+        let place = |o: &Order| match o {
+            Order::Board(id, ..) => Some((*id, true)),
+            Order::BoardView(id, ..) => Some((*id, false)),
             _ => None,
         };
-        if let Some(this) = place(&given.0)
-            && let Some(at) = self.waiting.iter().rposition(|(m, _)| place(m) == Some(this))
-            && let Some((mark, _)) = self.waiting.remove(at)
+        if let Some(this) = place(&given)
+            && let Some(at) = self.waiting.iter().rposition(|o| place(o) == Some(this))
+            && let Some(order) = self.waiting.remove(at)
         {
-            mark.saving().inspect(|(s, all)| s.done(true, *all));
+            order.saving().inspect(|(s, all)| s.done(true, *all));
         }
         self.waiting.push_back(given);
     }
@@ -83,10 +81,10 @@ impl Writer {
     /// may yet be saved.
     pub(super) fn save(&mut self) -> Vec<String> {
         let mut wrong = Vec::new();
-        while let Some((mark, file)) = self.waiting.pop_front() {
-            let done = self.save_one(&mark, file.as_ref());
+        while let Some(order) = self.waiting.pop_front() {
+            let done = self.save_one(&order);
             let again = done.as_ref().is_err_and(passes);
-            if let Some((saving, all)) = mark.saving().filter(|_| !again) {
+            if let Some((saving, all)) = order.saving().filter(|_| !again) {
                 saving.done(done.is_ok(), all);
             }
             let Err(e) = done else { continue };
@@ -95,10 +93,10 @@ impl Writer {
             // moved.
             self.conn = None;
             if again {
-                self.waiting.push_front((mark, file));
+                self.waiting.push_front(order);
                 // Those who wait for the saves are not held up by it.
-                self.waiting.retain(|(mark, _)| {
-                    let Mark::Saved(tell) = mark else { return true };
+                self.waiting.retain(|order| {
+                    let Order::Saved(tell) = order else { return true };
                     let _ = tell.try_send(());
                     false
                 });
@@ -108,65 +106,69 @@ impl Writer {
         wrong
     }
 
-    fn save_one(&mut self, mark: &Mark, file: Option<&(PathBuf, rosier_media::media::Version)>) -> anyhow::Result<()> {
+    fn save_one(&mut self, order: &Order) -> anyhow::Result<()> {
         if self.conn.is_none() {
             self.conn = Some(db::open(&self.db_path)?);
         }
         let c = self.conn.as_ref().expect("opened above");
-        // Another rosier may have taken the file out of the library, and its number
-        // may be another's now.
-        // These are of what is in the file.
-        let content = matches!(mark.about(), super::About::Content(_));
-        // A scan that finds the file written over does so before the look at it here or
-        // after the save. A search looks for a free name first.
-        let held = (content || matches!(mark, Mark::Search(..)))
-            .then(|| rusqlite::Transaction::new_unchecked(c, rusqlite::TransactionBehavior::Immediate))
-            .transpose()?;
-        if let (Some(id), Some((path, version))) = (mark.id(), file)
-            && db::is_another(c, id, path, *version, content)?
-        {
-            return Ok(());
-        }
-        let saved = match mark {
-            Mark::Rating(id, stars) => db::set_rating(c, *id, *stars),
-            Mark::Favorite(id, on) => db::set_favorite(c, *id, *on),
-            Mark::Hidden(id, on) => db::set_hidden_item(c, *id, *on),
-            Mark::Tag(change) => db::change_tags(c, change),
-            Mark::Search(change) => db::change_searches(c, change),
-            Mark::Watch(id, w) => db::set_position(c, *id, w),
-            Mark::Unfinished(id) => db::set_unfinished(c, *id),
-            Mark::Heat(id, bins) => db::set_heat(c, *id, bins),
-            Mark::Loop(id, ab) => db::set_loop(c, *id, *ab),
-            Mark::Turn(path, q) => db::set_turn(c, path, *q),
-            Mark::Bookmarks(path, changes) => changes.iter().try_for_each(|(k, on)| db::set_bookmark(c, path, *k, *on)),
-            Mark::Shift(path, was, now) => db::change_shift(c, path, was, now),
-            Mark::Layout(path, bits) => db::set_layout(c, path, *bits),
-            Mark::Crop(path, crop) => db::set_crop(c, path, *crop),
-            Mark::Recent(path, at) => db::set_recent(c, path, *at),
-            Mark::ForgetPrivate(dirs, tags) => {
+        match order {
+            Order::Mark(marked) => save_mark(c, marked),
+            Order::ForgetPrivate(dirs, tags) => {
                 dirs.iter().try_for_each(|d| db::forget_private_source(c, d))?;
                 tags.iter().try_for_each(|name| db::forget_private_tag(c, name))
             }
-            Mark::ForgetPrompts => db::forget_prompts(c),
-            Mark::Board(id, board, _) => db::boards::save(c, *id, board),
-            Mark::BoardView(id, view, _) => db::boards::save_view(c, *id, *view),
-            Mark::BoardName(id, name) => db::boards::rename(c, *id, name),
-            Mark::BoardGone(id) => db::boards::delete(c, *id),
-            Mark::BoardBack(id, name, board, _) => {
+            Order::ForgetPrompts => db::forget_prompts(c),
+            Order::Board(id, board, _) => db::boards::save(c, *id, board),
+            Order::BoardView(id, view, _) => db::boards::save_view(c, *id, *view),
+            Order::BoardName(id, name) => db::boards::rename(c, *id, name),
+            Order::BoardGone(id) => db::boards::delete(c, *id),
+            Order::BoardBack(id, name, board, _) => {
                 db::boards::bring_back(c, *id, name, super::now_secs() * 1000, board)
             }
-            Mark::Saved(tell) => {
+            Order::Saved(tell) => {
                 let _ = tell.try_send(());
                 Ok(())
             }
-            Mark::Again => Ok(()),
-        };
-        saved?;
-        if let Some(tx) = held {
-            tx.commit()?;
+            Order::Again => Ok(()),
         }
-        Ok(())
     }
+}
+
+fn save_mark(c: &rusqlite::Connection, marked: &Marked) -> anyhow::Result<()> {
+    let mark = marked.mark();
+    // A scan that finds the file written over does so before the look at it here or
+    // after the save. A search looks for a free name first.
+    let held = (marked.of_content() || matches!(mark, Mark::Search(..)))
+        .then(|| rusqlite::Transaction::new_unchecked(c, rusqlite::TransactionBehavior::Immediate))
+        .transpose()?;
+    // Another rosier may have taken the file out of the library, and its number
+    // may be another's now.
+    if let Some((id, (path, version), content)) = marked.file()
+        && db::is_another(c, id, path, *version, content)?
+    {
+        return Ok(());
+    }
+    match mark {
+        Mark::Rating(id, stars) => db::set_rating(c, *id, *stars),
+        Mark::Favorite(id, on) => db::set_favorite(c, *id, *on),
+        Mark::Hidden(id, on) => db::set_hidden_item(c, *id, *on),
+        Mark::Tag(change) => db::change_tags(c, change),
+        Mark::Search(change) => db::change_searches(c, change),
+        Mark::Watch(id, w) => db::set_position(c, *id, w),
+        Mark::Unfinished(id) => db::set_unfinished(c, *id),
+        Mark::Heat(id, bins) => db::set_heat(c, *id, bins),
+        Mark::Loop(id, ab) => db::set_loop(c, *id, *ab),
+        Mark::Turn(path, q) => db::set_turn(c, path, *q),
+        Mark::Bookmarks(path, changes) => changes.iter().try_for_each(|(k, on)| db::set_bookmark(c, path, *k, *on)),
+        Mark::Shift(path, was, now) => db::change_shift(c, path, was, now),
+        Mark::Layout(path, bits) => db::set_layout(c, path, *bits),
+        Mark::Crop(path, crop) => db::set_crop(c, path, *crop),
+        Mark::Recent(path, at) => db::set_recent(c, path, *at),
+    }?;
+    if let Some(tx) = held {
+        tx.commit()?;
+    }
+    Ok(())
 }
 
 /// Whether the same save may work later, as the database is only out of reach
@@ -188,6 +190,10 @@ mod tests {
     use super::*;
     use crate::page_shift::BookShift;
     use rosier_media::test_dir::TempDir;
+
+    fn mark(m: Mark) -> Order {
+        Order::Mark(Box::new(Marked::of_no_library(m, None)))
+    }
 
     /// A view that is saved does not hide that what lies on the board was not.
     #[test]
@@ -211,18 +217,18 @@ mod tests {
         let mut writer = Writer::new(db_path.clone());
         let skipped = |pages: &[usize]| BookShift { skipped: pages.iter().copied().collect(), ..Default::default() };
         let book = PathBuf::from("/b.cbz");
-        writer.give((Mark::Shift(book.clone(), skipped(&[]), skipped(&[1])), None));
+        writer.give(mark(Mark::Shift(book.clone(), skipped(&[]), skipped(&[1]))));
         assert_eq!(writer.save().len(), 1);
-        writer.give((Mark::Shift(book.clone(), skipped(&[1]), skipped(&[1, 2])), None));
+        writer.give(mark(Mark::Shift(book.clone(), skipped(&[1]), skipped(&[1, 2]))));
         let (tell, told) = async_channel::bounded(1);
-        writer.give((Mark::Saved(tell), None));
+        writer.give(Order::Saved(tell));
         assert_eq!(writer.save().len(), 1);
         assert!(writer.owes() && told.try_recv().is_ok(), "nobody waits for a database that is gone");
 
         std::fs::remove_dir(&db_path).unwrap();
         // No file has this number.
-        writer.give((Mark::Rating(99, 5), None));
-        writer.give((Mark::Turn("/a.jpg".into(), 1), None));
+        writer.give(mark(Mark::Rating(99, 5)));
+        writer.give(mark(Mark::Turn("/a.jpg".into(), 1)));
         assert_eq!(writer.save().len(), 1, "the stars alone");
         assert!(!writer.owes());
         let c = db::open(&db_path).unwrap();
@@ -254,7 +260,9 @@ mod tests {
         let mut writer = Writer::new(db_path);
         let other = rosier_media::media::Version { size: 99, mtime: 1, mtime_ns: 0 };
         for (version, saved) in [(other, [0; 3]), (e.version(), [1; 3])] {
-            marks().into_iter().for_each(|m| writer.give((m, Some((e.path.clone(), version)))));
+            marks().into_iter().for_each(|m| {
+                writer.give(Order::Mark(Box::new(Marked::of_no_library(m, Some((e.path.clone(), version))))))
+            });
             assert_eq!(writer.save(), Vec::<String>::new());
             assert_eq!(kept(&c), saved);
         }

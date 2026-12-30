@@ -169,14 +169,14 @@ impl Rosier {
             let again = match self.book_view(ix) {
                 _ if p.shown_gen != p.generation => None,
                 Some((pages, rtl)) => Some(Again::Pages { pages, rtl, crop: self.crops(ix) }),
-                None => p.current().and_then(|i| self.lib.entries.get(i)).cloned().map(Again::Picture),
+                None => p.current().and_then(|i| self.lib.entries().get(i)).cloned().map(Again::Picture),
             };
             wants.extend(want(frame, p.full, drawn(frame, p.zoom), false, again));
         }
         // Those decoded ahead come fitted. In a view that is kept, or at their
         // own size, how large each will be is not known yet.
         if !p.lock_view && p.fit != crate::pane::Fit::Actual {
-            let again = |r: &crate::pane::Ready| self.lib.entries.get(r.entry?).cloned().map(Again::Picture);
+            let again = |r: &crate::pane::Ready| self.lib.entries().get(r.entry?).cloned().map(Again::Picture);
             let views = p.book_ready.iter().map(|(_, r)| (r, None));
             let ahead = views.chain(p.ready.iter().rev().map(|r| (r, again(r)))).filter(|(r, _)| !r.partial);
             wants.extend(ahead.filter_map(|(r, again)| want(&r.image, r.full, drawn(&r.image, 1.0), true, again)));

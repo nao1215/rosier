@@ -177,7 +177,7 @@ fn a_press_on_what_floats_over_a_book_or_a_video_stays_there(cx: &mut TestAppCon
     }
     let mut h = Harness::open_in(cx, dir, vec![src]);
     // As the library has it: macOS and Windows write temporary paths another way.
-    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     let open = |h: &mut Harness, name: &str| {
         let i = h.wait_for(|r| r.lib.find(&src.join(name))).expect("in the library");
         h.update(|r, cx| r.play_in_pane(0, i, cx));

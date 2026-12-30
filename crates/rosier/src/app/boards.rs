@@ -26,7 +26,7 @@ use super::{Rosier, Screen};
 use crate::board::{Board, New, Source, Stamp};
 use crate::db::boards::{self, Listed};
 use crate::jobs;
-use crate::library::Scope;
+use crate::library::{Mark, Marked, Scope};
 use crate::pane::Compared;
 use crate::render_images::{drop_images, render_shown};
 use crate::ui_board::{self, BoardView};
@@ -264,6 +264,12 @@ pub(crate) struct Boards {
 }
 
 impl Boards {
+    /// Has the pictures of the boards in the list looked at again if `marked` hides one or shows
+    /// it.
+    pub(super) fn marked(&mut self, marked: &Marked) {
+        self.library += u64::from(matches!(marked.mark(), Mark::Hidden(..)));
+    }
+
     pub(crate) fn private(&self) -> bool {
         self.loaded && self.id.is_none() && self.unread.is_none()
     }
@@ -392,7 +398,7 @@ impl Rosier {
     pub(crate) fn kept_off_board(&self, source: &Source) -> Option<&'static str> {
         // What is hidden is not known before the library is.
         let hidden = !self.ingest.loaded
-            || self.lib.excluded.iter().any(|x| source.path.starts_with(x))
+            || self.lib.excluded().iter().any(|x| source.path.starts_with(x))
             || self.lib.find(&source.path).is_some_and(|i| self.lib.is_hidden(i));
         if hidden {
             return Some("board.hidden");
@@ -572,7 +578,7 @@ impl Rosier {
             b.name.clone_from(&name);
         }
         self.boards.name.clone_from(&name);
-        self.save(super::Mark::BoardName(id, name));
+        self.saver.order(super::Order::BoardName(id, name));
         cx.notify();
     }
 
@@ -583,7 +589,7 @@ impl Rosier {
         self.keep_draft(cx);
         self.boards.put_by();
         let Some(Put { name, board, .. }) = self.boards.kept.remove(&id) else { return };
-        self.save(super::Mark::BoardGone(id));
+        self.saver.order(super::Order::BoardGone(id));
         self.boards.gone.insert(id);
         self.boards.list.retain(|b| b.id != id);
         self.keep_deleted((id, name, board), cx);
@@ -631,7 +637,7 @@ impl Rosier {
         self.boards.list.insert(0, Listed { id, name: name.clone() });
         self.boards.saving.gave();
         let (kept, saving) = (Arc::new(Boards::to_keep(&board)), self.boards.saving.clone());
-        self.save(super::Mark::BoardBack(id, name.clone(), kept, saving));
+        self.saver.order(super::Order::BoardBack(id, name.clone(), kept, saving));
         self.boards.show(id, Put { name, board });
         self.board_changed(cx);
     }
@@ -710,7 +716,7 @@ impl Rosier {
 
     fn save_kept(&self, id: i64, kept: Board) {
         self.boards.saving.gave();
-        self.save(super::Mark::Board(id, Arc::new(kept), self.boards.saving.clone()));
+        self.saver.order(super::Order::Board(id, Arc::new(kept), self.boards.saving.clone()));
     }
 
     /// Notes that the board is looked at from another place, which is saved after a
@@ -730,7 +736,7 @@ impl Rosier {
         }
         // What lies there is saved already, and a large board is much to save every second.
         self.boards.saving.gave();
-        self.save(super::Mark::BoardView(id, self.boards.board.view, self.boards.saving.clone()));
+        self.saver.order(super::Order::BoardView(id, self.boards.board.view, self.boards.saving.clone()));
     }
 
     /// A note in both windows.

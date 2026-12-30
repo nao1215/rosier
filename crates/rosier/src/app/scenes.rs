@@ -111,9 +111,9 @@ impl Rosier {
         let scenes: Vec<Scene> = list.scenes.iter().copied().filter(|s| there(s).is_some()).collect();
         let mut videos: Vec<EntryIx> = scenes.iter().filter_map(there).collect();
         videos.dedup();
-        debug_assert!(videos.iter().all(|&i| self.lib.entries[i].kind == Kind::Video));
+        debug_assert!(videos.iter().all(|&i| self.lib.entries()[i].kind == Kind::Video));
         let Some(reel) = Reel::new(scenes) else { return };
-        let versions = videos.iter().map(|&i| &self.lib.entries[i]).map(|e| (e.id, e.version())).collect();
+        let versions = videos.iter().map(|&i| &self.lib.entries()[i]).map(|e| (e.id, e.version())).collect();
         self.scenes.opening = Some(Playing::new(reel, versions));
         let ix = self.viewer.picking_for.unwrap_or(self.viewer.focused).min(self.viewer.panes.len() - 1);
         self.play_several(ix, videos, cx);

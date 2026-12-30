@@ -21,7 +21,7 @@ pub(super) fn open_archive(h: &mut Harness, name: &str, layout: Option<Layout>, 
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
     h.update(|r, cx| {
-        r.lib.layouts.extend(layout.map(|l| (path.clone(), l)));
+        r.lib.layouts_mut().extend(layout.map(|l| (path.clone(), l)));
         r.play_in_pane(0, i, cx);
     });
     assert!(h.wait_frame(0));
@@ -68,7 +68,7 @@ fn a_page_picked_in_the_filmstrip_opens_with_its_pair(cx: &mut TestAppContext) {
     let name = |k: usize| format!("{k:03}.png");
     let made = |r: &Rosier, k: usize| {
         let b = &r.viewer.panes[0].book.as_ref().unwrap().entry;
-        r.pictures.page_thumbs.get(&r.lib.entries[*b], &name(k)).is_some()
+        r.pictures.page_thumbs.get(&r.lib.entries()[*b], &name(k)).is_some()
     };
     assert!(h.wait_for(|r| (0..8).all(|k| made(r, k)).then_some(())).is_some(), "the pages have their pictures");
     let (left, right) = (middle(&mut h, 2).unwrap(), middle(&mut h, 5).unwrap());
@@ -160,7 +160,7 @@ fn a_huge_7z_has_numbers_without_pictures(cx: &mut TestAppContext) {
     let any = h.read(|r| {
         let book = r.viewer.panes[0].book.as_ref().unwrap();
         let (b, pages) = (&book.entry, book.pages());
-        pages.iter().any(|p| r.pictures.page_thumbs.get(&r.lib.entries[*b], p).is_some())
+        pages.iter().any(|p| r.pictures.page_thumbs.get(&r.lib.entries()[*b], p).is_some())
     });
     assert!(!any, "none was unpacked for the strip");
     click_page(&mut h, 4);
@@ -247,7 +247,7 @@ fn end_in_one_folder_leaves_the_next_alone(cx: &mut TestAppContext) {
     h.update(|r, cx| r.set_layout(0, Some(COLUMN), cx));
     assert!(h.wait_for(|r| (!r.viewer.panes[0].column.aspects.is_empty()).then_some(())).is_some());
     h.keys("end");
-    let i = h.read(|r| r.lib.entries.named("b0.png")).unwrap();
+    let i = h.read(|r| r.lib.entries().named("b0.png")).unwrap();
     h.update(|r, cx| {
         r.play_in_pane(0, i, cx);
         r.set_layout(0, Some(COLUMN), cx);
@@ -568,7 +568,7 @@ fn skipping_in_private_mode_reads_nothing(cx: &mut TestAppContext) {
 #[gpui::test]
 fn skipping_a_page_leaves_another_pane_where_it_was(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let path = h.read(|r| r.lib.sources[0].path.join("tall.cbz"));
+    let path = h.read(|r| r.lib.sources()[0].path.join("tall.cbz"));
     comic(&path, (1..=5).map(|k| png(60, 900, k * 30)));
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.ingest.indexing)).unwrap();

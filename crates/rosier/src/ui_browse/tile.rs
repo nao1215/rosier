@@ -189,7 +189,7 @@ impl Rosier {
     /// thumbnail cropped to fill it, name and size on hover, a ring when
     /// selected and a heart when it is a favorite.
     pub(super) fn tile(&self, i: EntryIx, cx: &mut Context<Self>) -> AnyElement {
-        let entry = &self.lib.entries[i];
+        let entry = &self.lib.entries()[i];
         // What a click acts on. A rescan can land after the tiles were drawn
         // and before the click is delivered, which leaves `i` to another
         // file, so the listeners look the file up again.
@@ -347,7 +347,7 @@ impl Rosier {
     /// What tile `i` shows, which is its thumbnail, or the video or book that moves in
     /// its place.
     fn tile_picture(&self, i: EntryIx, tile_w: f32, side: f32) -> AnyElement {
-        let entry = &self.lib.entries[i];
+        let entry = &self.lib.entries()[i];
         let playing = self.tile_frame(i);
         match playing.or(self.pictures.thumbs.get(i)) {
             Some(image) => {
@@ -392,7 +392,7 @@ impl Rosier {
         tile_w: f32,
         cx: &mut Context<Self>,
     ) -> Option<gpui::Div> {
-        let entry = &self.lib.entries[i];
+        let entry = &self.lib.entries()[i];
         match entry.kind {
             // A check after it when it was watched to its end.
             Kind::Video => {
@@ -412,7 +412,7 @@ impl Rosier {
                     12.0,
                     self.lib.duration(i).filter(|&n| n > 0.0).map(|n| crate::i18n::thousands(n as usize)),
                 )
-                .when(self.lib.bookmarks.contains_key(&entry.path), |d| {
+                .when(self.lib.has_bookmarks(&entry.path), |d| {
                     d.child(icon(Icon::Ribbon, 12.0, theme::media_accent()).w(px(7.5)).h(px(12.0)))
                 })
                 .children(self.finished_check(i, file, "tip.finished", cx)),

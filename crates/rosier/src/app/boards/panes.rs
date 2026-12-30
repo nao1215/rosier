@@ -123,7 +123,7 @@ impl Rosier {
         let picked = self.boards.picked_pictures();
         let [id] = picked[..] else { return None };
         let path = &self.boards.board.item(id)?.source.as_ref()?.path;
-        let i = self.lib.find(path).filter(|&i| crate::library::kept(self.lib.entries[i].id))?;
+        let i = self.lib.find(path).filter(|&i| crate::library::kept(self.lib.entries()[i].id))?;
         Some(self.browser.stacks.tile_of(i))
     }
 }

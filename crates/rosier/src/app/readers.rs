@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use gpui::Context;
 
-use super::{Mark, Rosier};
+use super::{Order, Rosier};
 use crate::library::{KindFilter, SortBy};
 use crate::{db, thumb};
 use rosier_media::media::{Entry, Kind, Version};
@@ -440,7 +440,7 @@ impl Rosier {
                                 this.ingest.reading.failed.away.insert(e.id);
                                 continue;
                             };
-                            this.lib.taken.insert(e.id, at);
+                            this.lib.learn_taken(e.id, at);
                             // One without a date changes nothing.
                             relist.due |= at != 0;
                         }
@@ -548,7 +548,7 @@ impl Rosier {
                             continue;
                         }
                         match text {
-                            Some(text) => _ = this.lib.prompts.insert(e.id, text.into()),
+                            Some(text) => this.lib.learn_prompt(e.id, text),
                             None => _ = this.ingest.reading.failed.away.insert(e.id),
                         }
                     }
@@ -601,7 +601,7 @@ impl Rosier {
             self.ingest.reading.prompts_to_forget = true;
             self.ingest.reading.prompts_loaded = false;
             // At once, while a read under way or the database takes longer.
-            self.lib.prompts = Default::default();
+            self.lib.forget_prompts();
             self.show_prompts_found(cx);
         }
         self.read_prompts(cx);
@@ -634,7 +634,7 @@ impl Rosier {
         let turned_off = self.ingest.reading.prompts_turn.load(Relaxed) > 0;
         if (turned_off || self.ingest.reading.prompts_to_forget) && self.ingest.loaded && !self.settings.search_prompts
         {
-            self.save(Mark::ForgetPrompts);
+            self.saver.order(Order::ForgetPrompts);
         }
     }
 
@@ -706,15 +706,7 @@ impl Rosier {
                             };
                             let before = this.lib.shape(i);
                             // A thumbnail may have told it meanwhile.
-                            this.lib
-                                .shapes
-                                .entry(e.id)
-                                .and_modify(|v| {
-                                    if wh.0 > 0 {
-                                        *v = wh;
-                                    }
-                                })
-                                .or_insert(wh);
+                            this.lib.learn_size_too(e.id, wh);
                             moved |= (this.lib.shape(i) - before).abs() > 0.01;
                         }
                         this.list_sizes(false, cx);
@@ -759,7 +751,7 @@ impl Rosier {
         let todo: Vec<Entry> = on_screen
             .into_iter()
             .filter(|&i| self.lib.duration(i).is_none())
-            .filter_map(|i| self.lib.entries.get(i))
+            .filter_map(|i| self.lib.entries().get(i))
             .filter(|e| e.kind == Kind::Book && self.ingest.reading.failed.to_read(Part::Pages, e))
             .take(PAGES_BATCH)
             .cloned()
@@ -791,7 +783,7 @@ impl Rosier {
                         continue;
                     }
                     match n {
-                        Ok(n) => this.lib.watch.entry(e.id).or_default().duration = Some(n as f64),
+                        Ok(n) => this.lib.set_duration(e.id, n as f64),
                         Err(away) => this.ingest.reading.failed.note(Part::Pages, &e, away),
                     }
                 }
@@ -873,7 +865,7 @@ impl Rosier {
                             continue;
                         }
                         match wh {
-                            Ok(wh) => _ = this.lib.shapes.insert(e.id, wh),
+                            Ok(wh) => this.lib.learn_size(e.id, wh),
                             Err(away) => this.ingest.reading.failed.note(Part::Size, &e, away),
                         }
                     }

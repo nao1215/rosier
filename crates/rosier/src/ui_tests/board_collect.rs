@@ -81,7 +81,7 @@ fn a_copied_picture_is_pasted_under_the_pointer(cx: &mut TestAppContext) {
     let shown = |r: &Rosier| r.boards.pictures.values().filter(|p| p.image.is_some()).count() == 2;
     assert!(b.h.wait_for(|r| shown(r).then_some(())).is_some(), "both show after a restart");
     // None of it is in the library.
-    assert!(b.h.read(|r| !r.lib.entries.iter().any(|e| e.path.starts_with(&dir))));
+    assert!(b.h.read(|r| !r.lib.entries().iter().any(|e| e.path.starts_with(&dir))));
 }
 
 /// Files and folders from a file manager are copied to the board's folder, and those of the
@@ -227,7 +227,7 @@ fn pasted_pictures_are_compared(cx: &mut TestAppContext) {
     assert!(b.h.wait_for(|r| (names(r).len() == 2).then_some(())).is_some(), "{:?}", b.h.read(names));
     let dir = folder(&mut b);
     b.h.update(|r, cx| r.back_from_board(cx));
-    assert!(b.h.read(|r| !r.lib.sources.iter().any(|s| s.path.starts_with(&dir))));
+    assert!(b.h.read(|r| !r.lib.sources().iter().any(|s| s.path.starts_with(&dir))));
     let conn = crate::db::open(&b.h.read(|r| r.saver.db_path.clone())).unwrap();
     let recent: i64 = conn
         .query_row("SELECT COUNT(*) FROM recent WHERE CAST(path AS TEXT) LIKE '%boards%'", [], |r| r.get(0))
@@ -270,10 +270,10 @@ fn a_board_without_a_library_comes_back(cx: &mut TestAppContext) {
     b.keys("ctrl-v");
     wait_items(&mut b, 1);
     b.h.update(|r, cx| {
-        let id = r.lib.sources[0].id;
+        let id = r.lib.sources()[0].id;
         r.remove_source(id, cx);
     });
-    assert!(b.h.wait_for(|r| (r.lib.sources.is_empty() && !r.ingest.indexing).then_some(())).is_some());
+    assert!(b.h.wait_for(|r| (r.lib.sources().is_empty() && !r.ingest.indexing).then_some(())).is_some());
     let mut b = b.restart(cx);
     assert!(b.h.read(|r| r.screen == Screen::Onboarding));
     let shown = |r: &Rosier| r.boards.pictures.values().filter(|p| p.image.is_some()).count() == 1;
@@ -291,7 +291,7 @@ fn a_dropped_folder_is_sorted_first(cx: &mut TestAppContext) {
     let trip = b.root().join("Pictures/trip");
     let gone = b.h.read(|r| r.lib.find(&trip.join("img_1.jpg")).unwrap());
     b.h.update(|r, cx| r.toggle_hidden(gone, cx));
-    let shown = b.h.read(|r| r.lib.entries.iter().filter(|e| e.path.starts_with(&trip)).count()) - 1;
+    let shown = b.h.read(|r| r.lib.entries().iter().filter(|e| e.path.starts_with(&trip)).count()) - 1;
     b.draw();
     let at = point(px(400.0), px(300.0));
     drop_files(&mut b, std::slice::from_ref(&trip), at);
@@ -305,7 +305,7 @@ fn a_dropped_folder_is_sorted_first(cx: &mut TestAppContext) {
     let secret = secret.canonicalize().unwrap();
     b.h.keys("ctrl-shift-n");
     b.h.update(|r, cx| r.dropped(std::slice::from_ref(&secret), None, cx));
-    assert!(b.h.wait_for(|r| (r.lib.sources.len() == 2 && !r.ingest.indexing).then_some(())).is_some());
+    assert!(b.h.wait_for(|r| (r.lib.sources().len() == 2 && !r.ingest.indexing).then_some(())).is_some());
     b.h.keys("ctrl-shift-n");
     b.settle();
     for what in [secret.clone(), secret.join("a.png")] {
@@ -389,10 +389,10 @@ fn a_board_closed_over_the_first_screen_stays_closed(cx: &mut TestAppContext) {
     b.keys("ctrl-v");
     wait_items(&mut b, 1);
     b.h.update(|r, cx| {
-        let id = r.lib.sources[0].id;
+        let id = r.lib.sources()[0].id;
         r.remove_source(id, cx);
     });
-    assert!(b.h.wait_for(|r| (r.lib.sources.is_empty() && !r.ingest.indexing).then_some(())).is_some());
+    assert!(b.h.wait_for(|r| (r.lib.sources().is_empty() && !r.ingest.indexing).then_some(())).is_some());
     let mut b = b.restart(cx);
     assert!(b.h.read(|r| r.screen == Screen::Onboarding && r.boards.window.is_some()));
     b.board.update(|window, _| window.remove_window());

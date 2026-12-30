@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use super::index::kept;
-use super::{HEAT_BINS, Library, RESUME_MARGIN, note_end};
+use super::{HEAT_BINS, Library, Mark, Marked, RESUME_MARGIN, note_end};
 use crate::db::Watch;
 use crate::entries::EntryIx;
 use rosier_media::media::Kind;
@@ -19,9 +19,9 @@ pub fn at_video_end(pos: f64, dur: f64) -> bool {
 
 impl Library {
     /// Hides entry `i` from the library, or shows it again. It stays where
-    /// it is (see `lingering`). Returns its item id and whether it is hidden
-    /// now, for the caller to save.
-    pub fn toggle_hidden(&mut self, i: EntryIx) -> Option<(i64, bool)> {
+    /// it is (see `lingering`).
+    #[must_use]
+    pub fn toggle_hidden(&mut self, i: EntryIx) -> Option<Marked> {
         let id = self.entries.get(i)?.id;
         self.touched.insert(id);
         let on = self.hidden.insert(id);
@@ -30,26 +30,41 @@ impl Library {
         }
         self.lingering.insert(id);
         self.count(i, !on);
-        Some((id, on))
+        Some(self.marked(Mark::Hidden(id, on)))
     }
 
     pub fn is_favorite(&self, i: EntryIx) -> bool {
         self.entries.get(i).is_some_and(|e| self.favorite_set.contains(&e.id))
     }
 
-    /// Flips entry `i` in or out of the favorites. Returns its item id and
-    /// whether it is a favorite now, for the caller to save.
-    pub fn toggle_favorite(&mut self, i: EntryIx) -> Option<(i64, bool)> {
+    /// The files hidden or shown again until now need not stay where they are.
+    pub fn settle_hidden(&mut self) {
+        self.lingering.clear();
+    }
+
+    /// The file at `i`, hidden just now, leaves the lists at once.
+    pub fn leaves_now(&mut self, i: EntryIx) {
+        if let Some(e) = self.entries.get(i) {
+            self.lingering.remove(&e.id);
+        }
+    }
+
+    /// Makes entry `i` a favorite, or takes it out. None when it is so already.
+    #[must_use]
+    pub fn set_favorite(&mut self, i: EntryIx, on: bool) -> Option<Marked> {
+        if self.is_favorite(i) == on {
+            return None;
+        }
         let id = self.entries.get(i)?.id;
         self.touched.insert(id);
-        let on = self.favorite_set.insert(id);
         if on {
+            self.favorite_set.insert(id);
             self.favorites.push(id);
         } else {
             self.favorite_set.remove(&id);
             self.favorites.retain(|&f| f != id);
         }
-        Some((id, on))
+        Some(self.marked(Mark::Favorite(id, on)))
     }
 
     /// Entry `i`'s stars, 0 when it has none.
@@ -57,9 +72,9 @@ impl Library {
         self.entries.get(i).and_then(|e| self.ratings.get(&e.id)).copied().unwrap_or(0)
     }
 
-    /// Gives entry `i` `stars` (0 to 5, where 0 takes the rating away). Returns
-    /// its item id and the stars, for the caller to save.
-    pub fn set_rating(&mut self, i: EntryIx, stars: u8) -> Option<(i64, u8)> {
+    /// Gives entry `i` `stars` (0 to 5, where 0 takes the rating away).
+    #[must_use]
+    pub fn set_rating(&mut self, i: EntryIx, stars: u8) -> Option<Marked> {
         let id = self.entries.get(i)?.id;
         self.touched.insert(id);
         let stars = stars.min(5);
@@ -68,7 +83,7 @@ impl Library {
         } else {
             self.ratings.insert(id, stars);
         }
-        Some((id, stars))
+        Some(self.marked(Mark::Rating(id, stars)))
     }
 
     /// The A-B loop kept for the video at entry `i`.
@@ -76,16 +91,17 @@ impl Library {
         self.loops.get(&self.entries.get(i)?.id).copied()
     }
 
-    /// Keeps the A-B loop of the video at entry `i`, or forgets it (None).
-    /// Returns its item id when that changed anything, for the caller to save.
-    pub fn set_loop(&mut self, i: EntryIx, ab: Option<(f64, f64)>) -> Option<i64> {
+    /// Keeps the A-B loop of the video at entry `i`, or forgets it (None). None when that changed
+    /// nothing.
+    #[must_use]
+    pub fn set_loop(&mut self, i: EntryIx, ab: Option<(f64, f64)>) -> Option<Marked> {
         let id = self.entries.get(i)?.id;
         let before = match ab {
             Some(ab) => self.loops.insert(id, ab),
             None => self.loops.remove(&id),
         };
         (before != ab).then(|| self.touched.insert(id))?;
-        Some(id)
+        Some(self.marked(Mark::Loop(id, ab)))
     }
 
     /// The video's length in seconds, or the book's page count, once known.
@@ -191,15 +207,17 @@ impl Library {
         self.entries.get(i).and_then(|e| self.watch.get(&e.id)).is_some_and(|w| w.finished)
     }
 
-    /// Takes the mark of a finished video or book off entry `i`. Returns the
-    /// item id and what to save, or None when it had none.
-    pub fn unfinish(&mut self, i: EntryIx) -> Option<(i64, Watch)> {
+    /// Takes the mark of a finished video or book off entry `i`. Gives its place too, or None when
+    /// it had no such mark.
+    #[must_use]
+    pub fn unfinish(&mut self, i: EntryIx) -> Option<(Marked, Watch)> {
         let id = self.entries.get(i)?.id;
         let w = self.watch.get_mut(&id).filter(|w| w.finished)?;
         w.finished = false;
+        let w = *w;
         self.ended.remove(&id);
         self.noted.insert(id);
-        Some((id, *w))
+        Some((self.marked(Mark::Unfinished(id)), w))
     }
 
     /// Adds `secs` of playback at `pos` of `dur` seconds to entry `i`'s
@@ -247,7 +265,18 @@ impl Library {
         out
     }
 
-    /// Notes a video's length read in the background.
+    /// The place `w` in the video or book `id`, noted before, to be saved.
+    pub fn place_to_save(&self, id: i64, w: Watch) -> Marked {
+        self.marked(Mark::Watch(id, w))
+    }
+
+    /// The watched parts of the video `id`, noted before, to be saved.
+    #[must_use]
+    pub fn heat_to_save(&self, id: i64) -> Option<Marked> {
+        Some(self.marked(Mark::Heat(id, self.heat.get(&id)?.clone())))
+    }
+
+    /// Notes a video's length or a book's page count read in the background.
     pub fn set_duration(&mut self, id: i64, dur: f64) {
         self.watch.entry(id).or_default().duration = Some(dur);
     }

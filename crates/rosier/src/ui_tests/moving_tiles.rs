@@ -46,7 +46,7 @@ fn books_that_move(cx: &mut TestAppContext, name: &str, books: usize) -> Harness
         picture(&src.join(format!("z/p{k:03}.png")), 16, 16, k as u8);
     }
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    assert!(h.wait_for(|r| (r.lib.entries.len() == books + 300).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.lib.entries().len() == books + 300).then_some(())).is_some());
     h.update(|r, _| {
         r.browser.moving_tiles.room = Room { pixels: 0, books: 2 };
         r.settings.book_tiles = TileMotion::All;
@@ -72,7 +72,7 @@ fn books_take_turns_and_no_more_than_two_flip_at_once(cx: &mut TestAppContext) {
         assert!(now.len() <= 2, "{now:?}");
         seen.extend(h.read(|r| {
             let shown = r.browser.moving_tiles.plays.iter().filter(|p| p.frame.is_some());
-            shown.map(|p| r.lib.entries[p.entry].path.file_name().unwrap().to_owned()).collect::<Vec<_>>()
+            shown.map(|p| r.lib.entries()[p.entry].path.file_name().unwrap().to_owned()).collect::<Vec<_>>()
         }));
     }
     assert_eq!(seen.len(), 6, "every book had a turn, and no picture: {seen:?}");
@@ -137,7 +137,7 @@ fn tiles_stop_and_let_go_when_they_are_not_seen(cx: &mut TestAppContext) {
         (
             "in the player",
             Box::new(|h| {
-                let i = h.read(|r| r.lib.entries.len() - 1);
+                let i = h.read(|r| r.lib.entries().len() - 1);
                 h.update(|r, cx| r.open(nr(i), cx));
             }),
             Box::new(|h| h.update(|r, cx| r.go_browse(None, cx))),
@@ -203,7 +203,7 @@ fn no_tile_starts_while_the_grid_scrolls(cx: &mut TestAppContext) {
 fn the_book_under_the_pointer_flips_first_and_on(cx: &mut TestAppContext) {
     let mut h = books_that_move(cx, "tiles-pointer", 6);
     ticks_until(&mut h, "two flip", two_show_pages);
-    let last = h.read(|r| r.lib.entries.named("a05.cbz")).unwrap();
+    let last = h.read(|r| r.lib.entries().named("a05.cbz")).unwrap();
     assert!(!h.read(moving).contains(&last));
     h.update(|r, cx| {
         let px = r.browser.tile_size_of(last).1;
@@ -226,11 +226,11 @@ fn the_book_under_the_pointer_flips_first_and_on(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_book_that_cannot_flip_takes_no_place(cx: &mut TestAppContext) {
     let mut h = books_that_move(cx, "tiles-still", 2);
-    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     comic(&src.join("0one.cbz"), std::iter::once(png(60, 90, 9)));
     rosier_media::book::tests::zip_of(&src.join("0bad.cbz"), &[("0.jpg", b"not a picture"), ("1.jpg", b"nor this")]);
     h.update(|r, cx| r.rescan(cx));
-    let named = |r: &Rosier, name: &str| r.lib.entries.named(name);
+    let named = |r: &Rosier, name: &str| r.lib.entries().named(name);
     let one = h.wait_for(|r| named(r, "0one.cbz")).unwrap();
     ticks_until(&mut h, "the two others flip", |r| {
         let good = [named(r, "a00.cbz"), named(r, "a01.cbz")].map(Option::unwrap);
@@ -248,9 +248,9 @@ fn a_book_that_cannot_flip_takes_no_place(cx: &mut TestAppContext) {
 fn tiles_flip_on_through_a_rescan(cx: &mut TestAppContext) {
     let mut h = books_that_move(cx, "tiles-rescan", 2);
     ticks_until(&mut h, "both flip", two_show_pages);
-    let names = |r: &Rosier| moving(r).iter().map(|&i| r.lib.entries[i].path.clone()).collect::<Vec<_>>();
+    let names = |r: &Rosier| moving(r).iter().map(|&i| r.lib.entries()[i].path.clone()).collect::<Vec<_>>();
     let (before, at) = (h.read(names), h.read(moving));
-    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     picture(&src.join("0first.png"), 16, 16, 1);
     std::fs::remove_file(&before[1]).unwrap();
     h.update(|r, cx| r.rescan(cx));
@@ -359,7 +359,7 @@ fn videos_found_too_large_take_turns(cx: &mut TestAppContext) {
 #[gpui::test]
 fn books_take_nothing_of_the_videos_room(cx: &mut TestAppContext) {
     let Some(mut h) = videos_that_move(cx, "tiles-both", &CLIPS, 3 * CLIP) else { return };
-    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     for b in 0..3 {
         comic(&src.join(format!("b{b}.cbz")), (0..3u8).map(|k| png(60, 90, k * 60)));
     }
@@ -378,7 +378,7 @@ fn books_take_nothing_of_the_videos_room(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_video_in_a_tile_has_no_sound_track(cx: &mut TestAppContext) {
     let Some(mut h) = videos_that_move(cx, "tiles-sound", &[("tracks.mkv", "t.mkv")], 0) else { return };
-    let i = h.read(|r| r.lib.entries.named("t.mkv")).unwrap();
+    let i = h.read(|r| r.lib.entries().named("t.mkv")).unwrap();
     for motion in [TileMotion::All, TileMotion::Pointed] {
         h.update(|r, cx| {
             r.settings.video_tiles = motion;
@@ -402,7 +402,7 @@ fn a_video_in_a_tile_has_no_sound_track(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_solid_book_takes_more_of_the_room(cx: &mut TestAppContext) {
     let mut h = books_that_move(cx, "tiles-solid", 3);
-    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     let (_made, book) = rosier_media::book::tests::solid_book("tiles-solid-7z", 5, 4000);
     std::fs::copy(book, src.join("0solid.cb7")).unwrap();
     h.update(|r, cx| {
@@ -433,7 +433,7 @@ fn sharpest(image: &gpui::RenderImage) -> u8 {
 #[gpui::test]
 fn blurred_tiles_move_and_stay_blurred(cx: &mut TestAppContext) {
     let Some(mut h) = videos_that_move(cx, "tiles-blurred", &CLIPS, 3 * HD) else { return };
-    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     let bars = || {
         let mut png = std::io::Cursor::new(Vec::new());
         let page = image::RgbImage::from_fn(240, 360, |x, _| image::Rgb([if x / 8 % 2 == 0 { 0 } else { 255 }; 3]));
@@ -448,16 +448,16 @@ fn blurred_tiles_move_and_stay_blurred(cx: &mut TestAppContext) {
     });
     let frames = |r: &Rosier| r.browser.moving_tiles.plays.iter().filter(|p| p.frame.is_some()).count();
     ticks_until(&mut h, "all four move", |r| frames(r) == 4);
-    let book = h.read(|r| r.lib.entries.iter().position(|e| e.kind == rosier_media::media::Kind::Book)).unwrap();
+    let book = h.read(|r| r.lib.entries().iter().position(|e| e.kind == rosier_media::media::Kind::Book)).unwrap();
     let sharp = h.read(|r| sharpest(r.tile_frame(nr(book)).unwrap()));
     assert!(sharp > 200, "{sharp}");
     h.update(|r, cx| {
         r.settings.blur_thumbs = true;
         // None of the sharp ones shows from here on.
-        assert!(r.lib.entries.numbers().all(|i| r.tile_frame(i).is_none()));
+        assert!(r.lib.entries().numbers().all(|i| r.tile_frame(i).is_none()));
         cx.notify();
     });
-    let shown = |r: &Rosier| r.lib.entries.numbers().filter_map(|i| r.tile_frame(i).cloned()).collect::<Vec<_>>();
+    let shown = |r: &Rosier| r.lib.entries().numbers().filter_map(|i| r.tile_frame(i).cloned()).collect::<Vec<_>>();
     ticks_until(&mut h, "all four move again", |r| shown(r).len() == 4);
     let side = h.read(|r| r.settings.blur()).unwrap() as i32;
     for image in h.read(shown) {

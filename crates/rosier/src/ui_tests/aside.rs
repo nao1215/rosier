@@ -133,7 +133,7 @@ fn a_place_is_not_kept_for_a_film_written_over(cx: &mut TestAppContext) {
     write_over(&film);
     let size = std::fs::metadata(&film).unwrap().len();
     h.update(|r, cx| r.rescan(cx));
-    let read = |r: &Rosier| r.lib.find(&film).filter(|&i| r.lib.entries[i].size == size).map(|_| ());
+    let read = |r: &Rosier| r.lib.find(&film).filter(|&i| r.lib.entries()[i].size == size).map(|_| ());
     assert!(h.wait_for(read).is_some());
     h.keys("2");
     assert!(h.wait_frame(1));
@@ -151,7 +151,7 @@ fn a_film_another_rosier_found_written_over_starts_anew(cx: &mut TestAppContext)
     assert!(h.read(|r| r.lib.resume_at(i)).is_some());
     h.update(|r, _| r.hold_rescans = true);
     write_over(&film);
-    let (db, source) = h.read(|r| (r.saver.db_path.clone(), r.lib.sources[0].clone()));
+    let (db, source) = h.read(|r| (r.saver.db_path.clone(), r.lib.sources()[0].clone()));
     crate::db::sync_source(&mut crate::db::open(&db).unwrap(), &source).unwrap();
     h.update(|r, cx| {
         r.hold_rescans = false;
@@ -168,10 +168,10 @@ fn marks_go_with_a_file_another_rosier_saw_replaced(cx: &mut TestAppContext) {
     for replaced in [true, false] {
         let mut h = Harness::open(cx, true);
         // The last file put in, whose id is given out again.
-        let path = h.read(|r| r.lib.entries.iter().max_by_key(|e| e.id).unwrap().path.clone());
+        let path = h.read(|r| r.lib.entries().iter().max_by_key(|e| e.id).unwrap().path.clone());
         let i = h.read(|r| r.lib.find(&path)).unwrap();
-        let id = h.read(|r| r.lib.entries[i].id);
-        let (db, source) = h.read(|r| (r.saver.db_path.clone(), r.lib.sources[0].clone()));
+        let id = h.read(|r| r.lib.entries()[i].id);
+        let (db, source) = h.read(|r| (r.saver.db_path.clone(), r.lib.sources()[0].clone()));
         let mut conn = crate::db::open(&db).unwrap();
         crate::db::set_favorite(&conn, id, true).unwrap();
         h.update(|r, cx| {
@@ -192,9 +192,9 @@ fn marks_go_with_a_file_another_rosier_saw_replaced(cx: &mut TestAppContext) {
             r.rescan(cx);
         });
         let size = std::fs::metadata(&path).unwrap().len();
-        let read = |r: &Rosier| r.lib.find(&path).filter(|&i| r.lib.entries[i].size == size);
+        let read = |r: &Rosier| r.lib.find(&path).filter(|&i| r.lib.entries()[i].size == size);
         let i = h.wait_for(read).unwrap();
-        assert_eq!(h.read(|r| r.lib.entries[i].id), id, "the case this is about");
+        assert_eq!(h.read(|r| r.lib.entries()[i].id), id, "the case this is about");
         assert_eq!(h.read(|r| r.lib.is_favorite(i)), !replaced, "replaced: {replaced}");
     }
 }
@@ -205,7 +205,7 @@ fn marks_go_with_a_file_another_rosier_saw_replaced(cx: &mut TestAppContext) {
 fn a_pane_put_away_from_the_library_saves_no_older_place(cx: &mut TestAppContext) {
     let Some((mut h, film)) = beside_a_film(cx) else { return };
     h.update(|r, cx| r.go_browse(None, cx));
-    let id = h.read(|r| r.lib.entries[r.lib.find(&film).unwrap()].id);
+    let id = h.read(|r| r.lib.entries()[r.lib.find(&film).unwrap()].id);
     h.update(|r, _| {
         r.save_watch();
         r.saver.unsaved.watch.clear();
@@ -380,18 +380,18 @@ fn a_file_from_outside_leaves_the_panes_away_alone(cx: &mut TestAppContext) {
 #[gpui::test]
 fn pages_another_rosier_set_alone_come_in_with_a_read(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let (db, book) = h.read(|r| (r.saver.db_path.clone(), r.lib.sources[0].path.join("trip/book.cbz")));
+    let (db, book) = h.read(|r| (r.saver.db_path.clone(), r.lib.sources()[0].path.join("trip/book.cbz")));
     let alone =
         |pages: &[usize]| crate::library::BookShift { pages: pages.iter().copied().collect(), ..Default::default() };
     h.update(|r, cx| {
-        r.lib.shifts.set(&book, Some(alone(&[1])));
-        r.save(crate::app::Mark::Shift(book.clone(), alone(&[]), alone(&[1])));
+        r.lib.shifts_mut().set(&book, Some(alone(&[1])));
+        r.save(crate::library::Mark::Shift(book.clone(), alone(&[]), alone(&[1])));
         cx.notify();
     });
     h.settle();
     crate::db::set_shift(&crate::db::open(&db).unwrap(), &book, &alone(&[1, 5])).unwrap();
     h.update(|r, cx| r.folders_picked(Vec::new(), cx));
-    assert!(h.wait_for(|r| (r.lib.shifts.get(&book) == Some(&alone(&[1, 5]))).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.lib.shifts().get(&book) == Some(&alone(&[1, 5]))).then_some(())).is_some());
 }
 
 /// Letting go of an A-B mark before the video's length is known, as when the
@@ -399,14 +399,14 @@ fn pages_another_rosier_set_alone_come_in_with_a_read(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_mark_let_go_before_the_length_is_known_keeps_the_loop(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let clips = h.read(|r| r.lib.sources[0].path.join("clips"));
+    let clips = h.read(|r| r.lib.sources()[0].path.join("clips"));
     std::fs::create_dir_all(&clips).unwrap();
     let clip = clips.join("a.webm");
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), &clip).unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&clip)).unwrap();
     let kept = h.update(|r, cx| {
-        r.lib.set_loop(i, Some((0.0, 0.7)));
+        let _ = r.lib.set_loop(i, Some((0.0, 0.7)));
         r.play_in_pane(0, i, cx);
         // Neither mpv nor the library has read the length yet.
         r.viewer.panes[0].video = None;
@@ -423,7 +423,7 @@ fn a_mark_let_go_before_the_length_is_known_keeps_the_loop(cx: &mut TestAppConte
 fn the_pane_chosen_for_picture_in_picture_takes_the_next_picture(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let i = h
-        .wait_for(|r| r.lib.find(&r.lib.sources[0].path.join("trip/img_1.jpg")).filter(|_| !r.ingest.indexing))
+        .wait_for(|r| r.lib.find(&r.lib.sources()[0].path.join("trip/img_1.jpg")).filter(|_| !r.ingest.indexing))
         .unwrap();
     h.update(|r, cx| r.open(i, cx));
     h.keys("2 escape");
@@ -431,7 +431,7 @@ fn the_pane_chosen_for_picture_in_picture_takes_the_next_picture(cx: &mut TestAp
     h.update(|r, cx| r.toggle_pip(cx));
     assert!(h.wait_for(|r| r.viewer.pip.is_some().then_some(())).is_some());
     h.update(|r, cx| r.aim_pip(0, cx));
-    let j = h.read(|r| r.lib.find(&r.lib.sources[0].path.join("trip/img_2.jpg")).unwrap());
+    let j = h.read(|r| r.lib.find(&r.lib.sources()[0].path.join("trip/img_2.jpg")).unwrap());
     h.update(|r, cx| r.open(j, cx));
     assert_eq!(h.read(|r| r.viewer.panes.iter().map(|p| p.current()).collect::<Vec<_>>()), [Some(j), None]);
 }
@@ -442,7 +442,7 @@ fn the_pane_chosen_for_picture_in_picture_takes_the_next_picture(cx: &mut TestAp
 fn picture_in_picture_closes_with_the_main_window(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let i = h
-        .wait_for(|r| r.lib.find(&r.lib.sources[0].path.join("trip/img_1.jpg")).filter(|_| !r.ingest.indexing))
+        .wait_for(|r| r.lib.find(&r.lib.sources()[0].path.join("trip/img_1.jpg")).filter(|_| !r.ingest.indexing))
         .unwrap();
     let view = h.view.clone();
     h.cx.update(|window, cx| crate::pip::closes_with(&view, window, cx));
@@ -457,7 +457,7 @@ fn picture_in_picture_closes_with_the_main_window(cx: &mut TestAppContext) {
 /// Reads the library's database once all given to be saved is in it.
 fn saved<T>(h: &mut Harness, read: impl Fn(&rusqlite::Connection) -> T) -> T {
     h.settle();
-    let done = h.update(|r, _| r.saved());
+    let done = h.update(|r, _| r.saver.saved());
     h.settle();
     assert!(done.try_recv().is_ok());
     read(&crate::db::open(&h.read(|r| r.saver.db_path.clone())).unwrap())
@@ -468,7 +468,7 @@ fn saved<T>(h: &mut Harness, read: impl Fn(&rusqlite::Connection) -> T) -> T {
 #[gpui::test]
 fn a_paused_film_does_not_undo_what_was_watched_elsewhere(cx: &mut TestAppContext) {
     let Some((mut h, film)) = beside_a_film(cx) else { return };
-    let id = h.read(|r| r.lib.entries[r.lib.find(&film).unwrap()].id);
+    let id = h.read(|r| r.lib.entries()[r.lib.find(&film).unwrap()].id);
     h.update(|r, _| r.save_video_places());
     let before = saved(&mut h, |c| crate::db::watch(c).unwrap()[&id]);
     assert!(before.position > 5.0, "{before:?}");
@@ -502,7 +502,7 @@ fn pages_skipped_in_two_windows_are_all_kept(cx: &mut TestAppContext) {
     let i = h.wait_for(|r| r.lib.find(&path.canonicalize().ok()?)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].book.is_some().then_some(())).is_some());
-    let book = h.read(|r| r.lib.entries[i].path.clone());
+    let book = h.read(|r| r.lib.entries()[i].path.clone());
     let skipped = |c: &rusqlite::Connection| {
         crate::db::shifts(c).unwrap().get(&book).map_or_default(|s| s.skipped.iter().copied().collect::<Vec<_>>())
     };
@@ -600,7 +600,7 @@ fn a_film_copied_while_the_library_shows_keeps_its_place(cx: &mut TestAppContext
     });
     std::fs::write(&film, &whole).unwrap();
     h.update(|r, cx| r.rescan(cx));
-    let read = |r: &Rosier| r.lib.find(&film).filter(|&i| r.lib.entries[i].size == whole.len() as u64);
+    let read = |r: &Rosier| r.lib.find(&film).filter(|&i| r.lib.entries()[i].size == whole.len() as u64);
     let i = h.wait_for(read).unwrap();
     h.settle();
     assert!(h.read(|r| r.lib.resume_at(i)).is_some_and(|at| at > 10.0));
@@ -666,7 +666,7 @@ fn a_film_opened_while_it_was_copied_keeps_its_place(cx: &mut TestAppContext) {
         }
         std::fs::write(&film, &now).unwrap();
         h.update(|r, cx| r.rescan(cx));
-        let read = |r: &Rosier| r.lib.find(&film).filter(|&i| r.lib.entries[i].size == whole.len() as u64);
+        let read = |r: &Rosier| r.lib.find(&film).filter(|&i| r.lib.entries()[i].size == whole.len() as u64);
         let i = h.wait_for(read).unwrap();
         h.settle();
         h.update(|r, _| r.viewer.seek_pane_by(0, 13.0));
@@ -690,10 +690,10 @@ fn the_finished_mark_goes_alone(cx: &mut TestAppContext) {
     h.update(|r, cx| r.rescan(cx));
     // Read to the end, as what that finds takes the place of the marks here.
     let i = h.wait_for(|r| r.lib.find(&path.canonicalize().ok()?).filter(|_| !r.ingest.indexing)).unwrap();
-    let id = h.read(|r| r.lib.entries[i].id);
+    let id = h.read(|r| r.lib.entries()[i].id);
     // Its one page may be counted meanwhile.
     let read = crate::db::Watch { duration: Some(1.0), position: 0.0, at: 5, finished: true };
-    h.update(|r, _| r.lib.watch.insert(id, read));
+    h.update(|r, _| r.lib.watch_mut().insert(id, read));
     let later = crate::db::Watch { position: 4.0, at: 9, ..read };
     saved(&mut h, |c| crate::db::set_position(c, id, &later).unwrap());
     h.update(|r, cx| r.unfinish(i, cx));
@@ -716,7 +716,7 @@ fn a_page_shown_again_elsewhere_is_in_the_open_book(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| pages(r)).is_some());
     h.update(|r, cx| r.toggle_skip(0, 2, cx));
     assert_eq!(h.read(pages), Some(3));
-    let book = h.read(|r| r.lib.entries[i].path.clone());
+    let book = h.read(|r| r.lib.entries()[i].path.clone());
     saved(&mut h, |c| {
         let mut other = crate::db::shifts(c).unwrap()[&book].clone();
         other.skipped.clear();
@@ -735,8 +735,8 @@ fn a_hidden_favorite_opens_with_its_folder(cx: &mut TestAppContext) {
         let i = r.browser.shown[0];
         r.lib.toggle_favorite(i);
         r.set_scope(Scope::Favorites, cx);
-        r.lib.toggle_hidden(i);
-        r.lib.lingering.clear();
+        let _ = r.lib.toggle_hidden(i);
+        r.lib.settle_hidden();
         r.play_in_pane(0, i, cx);
         assert!(matches!(r.viewer.panes[0].source, Some(PaneSource::Folder(_))));
         assert_eq!(r.viewer.panes[0].current(), Some(i));
@@ -748,7 +748,7 @@ fn a_hidden_favorite_opens_with_its_folder(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_mark_another_rosier_took_off_stays_off(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let id = h.read(|r| r.lib.entries[nr(0)].id);
+    let id = h.read(|r| r.lib.entries()[nr(0)].id);
     let conn = crate::db::open(&h.read(|r| r.saver.db_path.clone())).unwrap();
     let finished = || crate::db::watch(&conn).unwrap()[&id].finished;
     let read_to = |h: &mut Harness, page, end| {

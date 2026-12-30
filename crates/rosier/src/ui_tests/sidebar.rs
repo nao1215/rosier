@@ -5,7 +5,7 @@ use super::*;
 #[gpui::test]
 fn a_deep_folder_opens_the_sidebar_folders_above_it_and_can_show_only_its_own_files(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let trip = h.read(|r| r.lib.sources[0].path.join("trip"));
+    let trip = h.read(|r| r.lib.sources()[0].path.join("trip"));
     let day2 = trip.join("day2");
     assert!(h.read(|r| r.browser.sidebar.open.is_empty()), "subfolders start closed");
     h.update(|r, cx| r.set_scope(Scope::Folder(day2.clone()), cx));
@@ -39,7 +39,7 @@ fn a_deep_folder_opens_the_sidebar_folders_above_it_and_can_show_only_its_own_fi
 #[gpui::test]
 fn the_keys_walk_the_sidebar_tree_as_in_vs_code(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     let (pngs, trip, day2) = (src.join("pngs"), src.join("trip"), src.join("trip").join("day2"));
     let start = h.read(|r| r.browser.scope.clone());
     let at = |h: &mut Harness| h.read(|r| r.browser.sidebar.cursor.clone());
@@ -77,7 +77,7 @@ fn the_keys_walk_the_sidebar_tree_as_in_vs_code(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_sidebar_cursor_and_tree_stay_right_after_the_mouse(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     let (trip, day2) = (src.join("trip"), src.join("trip").join("day2"));
     // With the cursor on day2, closing trip with its arrow moves the cursor
     // up to trip, which is still listed.
@@ -117,7 +117,15 @@ fn a_folder_sharing_a_row_puts_the_sidebar_cursor_on_that_row(cx: &mut TestAppCo
             entry(2, "/s/2024/trip/day2/2.jpg", Kind::Image, 1, 1),
         ];
         let sources = vec![Source { id: 1, path: s.clone() }];
-        r.replace_library(|lib| lib.replace(sources.clone(), Index::build(&sources, items), vec![], vec![]), cx);
+        r.replace_library(
+            crate::library::Fresh::Early {
+                sources: sources.clone(),
+                index: Index::build(&sources, items),
+                favorites: vec![],
+                excluded: vec![],
+            },
+            cx,
+        );
     });
     // 2024 holds only trip, so the row "2024/trip" stands for both. 2024
     // opened from the status bar puts the cursor there, not on the source.
@@ -168,7 +176,7 @@ fn help_and_the_sidebar_keys(cx: &mut TestAppContext) {
     let before = h.read(|r| (r.browser.selected, r.screen, r.browser.sidebar.visible));
     h.keys("pagedown end right down ctrl-3 ctrl-b enter");
     assert_eq!(h.read(|r| (r.browser.selected, r.screen, r.browser.sidebar.visible)), before);
-    assert!(h.read(|r| r.lib.ratings.is_empty()));
+    assert!(h.read(|r| r.lib.ratings().is_empty()));
     h.keys("escape");
     assert!(h.read(|r| !r.shell.show_help));
     h.keys("ctrl-b");
@@ -179,26 +187,26 @@ fn help_and_the_sidebar_keys(cx: &mut TestAppContext) {
 #[gpui::test]
 fn hiding_and_removing_folders(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let pngs = h.read(|r| r.lib.sources[0].path.join("pngs"));
+    let pngs = h.read(|r| r.lib.sources()[0].path.join("pngs"));
     h.update(|r, cx| r.set_scope(Scope::Folder(pngs.clone()), cx));
     h.update(|r, cx| r.set_hidden(pngs.clone(), true, cx));
-    assert_eq!(h.read(|r| (r.lib.entries.len(), r.browser.scope.clone())), (8, Scope::All));
-    assert_eq!(h.read(|r| r.lib.excluded.clone()), vec![pngs.clone()]);
+    assert_eq!(h.read(|r| (r.lib.entries().len(), r.browser.scope.clone())), (8, Scope::All));
+    assert_eq!(h.read(|r| r.lib.excluded().to_vec()), vec![pngs.clone()]);
     h.update(|r, cx| r.set_hidden(pngs, false, cx));
-    assert_eq!(h.read(|r| r.lib.entries.len()), 11);
-    let id = h.read(|r| r.lib.sources[0].id);
+    assert_eq!(h.read(|r| r.lib.entries().len()), 11);
+    let id = h.read(|r| r.lib.sources()[0].id);
     // The folder's × asks first. Esc keeps the folder, and the keys pressed
     // while the dialog is open do nothing behind it.
     h.update(|r, _| r.shell.confirm_remove = Some(id));
     let selected = h.read(|r| r.browser.selected);
     h.keys("right end escape");
-    assert_eq!(h.read(|r| (r.shell.confirm_remove, r.browser.selected, r.lib.sources.len())), (None, selected, 1));
+    assert_eq!(h.read(|r| (r.shell.confirm_remove, r.browser.selected, r.lib.sources().len())), (None, selected, 1));
     // Enter removes it.
     h.update(|r, _| r.shell.confirm_remove = Some(id));
     h.keys("enter");
     assert_eq!(h.read(|r| r.shell.confirm_remove), None);
-    assert!(h.wait_for(|r| r.lib.sources.is_empty().then_some(())).is_some());
-    assert_eq!(h.read(|r| (r.lib.entries.len(), r.screen)), (0, Screen::Browse));
+    assert!(h.wait_for(|r| r.lib.sources().is_empty().then_some(())).is_some());
+    assert_eq!(h.read(|r| (r.lib.entries().len(), r.screen)), (0, Screen::Browse));
 }
 
 /// A folder that goes away (a drive taken out) is marked in the sidebar and
@@ -207,18 +215,18 @@ fn hiding_and_removing_folders(cx: &mut TestAppContext) {
 fn a_missing_folder_is_marked_until_it_is_back(cx: &mut TestAppContext) {
     use crate::library::SourceIssue;
     let mut h = Harness::open(cx, true);
-    let (id, src) = h.read(|r| (r.lib.sources[0].id, r.lib.sources[0].path.clone()));
+    let (id, src) = h.read(|r| (r.lib.sources()[0].id, r.lib.sources()[0].path.clone()));
     let away = src.with_file_name("Pictures-away");
     std::fs::rename(&src, &away).unwrap();
     h.update(|r, cx| r.rescan(cx));
-    let issue = h.wait_for(|r| r.lib.source_issues.get(&id).copied());
+    let issue = h.wait_for(|r| r.lib.source_issues().get(&id).copied());
     assert_eq!(issue, Some(SourceIssue::Missing));
     let note = h.read(|r| r.ingest.sync_note.clone()).unwrap_or_default();
     assert!(note.contains("Pictures"), "{note}");
     std::fs::rename(&away, &src).unwrap();
     h.update(|r, cx| r.rescan(cx));
-    assert!(h.wait_for(|r| r.lib.source_issues.is_empty().then_some(())).is_some());
-    assert_eq!(h.read(|r| r.lib.entries.len()), 11);
+    assert!(h.wait_for(|r| r.lib.source_issues().is_empty().then_some(())).is_some());
+    assert_eq!(h.read(|r| r.lib.entries().len()), 11);
 }
 
 /// Ctrl+B on the first screen, which has no sidebar, does not hide it. It was
@@ -337,7 +345,7 @@ fn a_narrow_window_takes_dragged_width_back_from_the_sidebar(cx: &mut TestAppCon
 fn a_tag_set_outside_rosier_shows_on_the_folder(cx: &mut TestAppContext) {
     use crate::folder_colors::{Change, Color, change};
     let mut h = Harness::open(cx, true);
-    let (src, db) = h.read(|r| (r.lib.sources[0].path.clone(), r.saver.db_path.clone()));
+    let (src, db) = h.read(|r| (r.lib.sources()[0].path.clone(), r.saver.db_path.clone()));
     // Only changes after every folder is registered are reported.
     let ready = h.read(|r| r.ingest.watch.as_ref().map(crate::watch::Watch::ready)).expect("the sources are watched");
     assert!(ready.recv_blocking().is_err());
@@ -351,7 +359,7 @@ fn a_tag_set_outside_rosier_shows_on_the_folder(cx: &mut TestAppContext) {
 fn a_color_picked_in_the_menu_shows_on_the_folder(cx: &mut TestAppContext) {
     use crate::folder_colors::Color;
     let mut h = Harness::open(cx, true);
-    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     let shown = h.read(|r| r.browser.scope.clone());
     let pick = |h: &mut Harness, row: usize, colors: &[Color]| {
         open_color_menu(h);
@@ -381,7 +389,7 @@ fn the_keys_open_and_move_through_the_colors_menu(cx: &mut TestAppContext) {
     use crate::app::FolderMenu;
     use crate::folder_colors::Color;
     let mut h = Harness::open(cx, true);
-    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     let cursor = |h: &mut Harness| h.read(|r| r.shell.folder_menu.as_ref().map(|menu| menu.cursor));
     h.keys("tab c");
     assert_eq!(cursor(&mut h), None, "a list has no colors");
@@ -425,7 +433,7 @@ fn the_keys_open_and_move_through_the_colors_menu(cx: &mut TestAppContext) {
 fn color_changes_are_made_in_the_order_asked(cx: &mut TestAppContext) {
     use crate::folder_colors::{Change, Color};
     let mut h = Harness::open(cx, true);
-    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     h.update(|r, cx| {
         for change in [Change::Put(Color::Red), Change::Put(Color::Blue), Change::Take(Color::Red)] {
             r.change_folder_colors(src.clone(), change, cx);
@@ -446,7 +454,7 @@ fn color_changes_are_made_in_the_order_asked(cx: &mut TestAppContext) {
 fn a_color_picked_twice_quickly_ends_where_it_started(cx: &mut TestAppContext) {
     use crate::folder_colors::Color;
     let mut h = Harness::open(cx, true);
-    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     h.update(|r, cx| {
         for _ in 0..2 {
             r.open_color_menu(src.clone(), cx);
@@ -468,7 +476,7 @@ fn the_sidebar_lists_the_folders_of_its_rows(cx: &mut TestAppContext) {
     let mut h = Harness::open_in(cx, dir, vec![src]);
     h.settle();
     let (src, outer, inner) = h.read(|r| {
-        let src = r.lib.sources[0].path.clone();
+        let src = r.lib.sources()[0].path.clone();
         (src.clone(), src.join("outer"), src.join("outer/inner"))
     });
     let rows = |h: &mut Harness| {
@@ -497,7 +505,7 @@ fn the_sidebar_lists_the_folders_of_its_rows(cx: &mut TestAppContext) {
 fn a_folder_new_to_the_library_shows_its_colors(cx: &mut TestAppContext) {
     use crate::folder_colors::{Change, Color, change};
     let mut h = Harness::open(cx, true);
-    let (src, db) = h.read(|r| (r.lib.sources[0].path.clone(), r.saver.db_path.clone()));
+    let (src, db) = h.read(|r| (r.lib.sources()[0].path.clone(), r.saver.db_path.clone()));
     let later = src.join("later");
     picture(&later.join("p.jpg"), 32, 32, 1);
     change(&db, &later, Change::Put(Color::Purple))().unwrap();
@@ -520,7 +528,7 @@ fn the_colors_menu_follows_its_folder_in_a_scrolled_sidebar(cx: &mut TestAppCont
     assert!(h.read(|r| r.browser.sidebar.scroll.offset().y) < px(0.0), "the sidebar is scrolled");
     let (folder, at) = h.read(|r| {
         let Some(Scope::Folder(folder)) = r.browser.sidebar.cursor.clone() else { panic!("the keys are on a folder") };
-        let at = r.lib.side_folders[0].iter().position(|f| f.path == folder).expect("a folder of the library");
+        let at = r.lib.side_folders()[0].iter().position(|f| f.path == folder).expect("a folder of the library");
         (folder, at)
     });
     h.keys("c");
@@ -535,7 +543,7 @@ fn the_colors_menu_follows_its_folder_in_a_scrolled_sidebar(cx: &mut TestAppCont
 #[gpui::test]
 fn the_folder_menu_opens_the_folder_in_the_file_manager(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     let right_click = |h: &mut Harness| {
         let row = crate::ui::drawn_bounds("side-src-0").expect("the folder's row").center();
         h.cx.simulate_mouse_down(row, gpui::MouseButton::Right, Modifiers::none());
@@ -574,7 +582,7 @@ fn a_library_folder_closes_and_opens(cx: &mut TestAppContext) {
     let mut h = Harness::open_in(cx, dir, vec![src]);
     // As rosier has it (macOS puts /private before /var, Windows may spell
     // a folder longer).
-    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     let folders = |h: &mut Harness| h.read(|r| r.side_rows().iter().filter(|row| row.depth > 0).count());
     let all = folders(&mut h);
     assert!(all >= 2);
@@ -618,7 +626,7 @@ fn colors_that_cannot_be_saved_are_said_so(cx: &mut TestAppContext) {
 
     use crate::folder_colors::{Change, Color};
     let mut h = Harness::open(cx, true);
-    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     h.update(|r, cx| r.change_folder_colors(src.clone(), Change::Put(Color::Red), cx));
     assert!(h.wait_for(|r| (r.lib.colors_of(&src) == [Color::Red]).then_some(())).is_some());
     std::fs::set_permissions(&src, std::fs::Permissions::from_mode(0o555)).unwrap();
@@ -634,12 +642,12 @@ fn colors_that_cannot_be_saved_are_said_so(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_keys_leave_a_folder_that_is_hidden(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let trip = h.read(|r| r.lib.sources[0].path.join("trip"));
+    let trip = h.read(|r| r.lib.sources()[0].path.join("trip"));
     h.update(|r, cx| r.set_scope(Scope::Folder(trip.clone()), cx));
     h.keys("tab");
     assert_eq!(h.read(|r| r.browser.sidebar.cursor.clone()), Some(Scope::Folder(trip.clone())));
     h.update(|r, cx| r.set_hidden(trip.clone(), true, cx));
-    assert!(h.wait_for(|r| (!r.ingest.indexing && r.lib.excluded.contains(&trip)).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.indexing && r.lib.excluded().contains(&trip)).then_some(())).is_some());
     h.settle();
     assert!(
         h.read(|r| r.side_rows().iter().any(|row| Some(&row.scope) == r.browser.sidebar.cursor.as_ref())),
@@ -652,7 +660,7 @@ fn the_keys_leave_a_folder_that_is_hidden(cx: &mut TestAppContext) {
 #[gpui::test]
 fn removing_a_folder_leaves_one_with_its_number_alone(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let (id, path) = h.read(|r| (r.lib.sources[0].id, r.lib.sources[0].path.clone()));
+    let (id, path) = h.read(|r| (r.lib.sources()[0].id, r.lib.sources()[0].path.clone()));
     let other = h._dir.0.join("other");
     picture(&other.join("a.png"), 20, 20, 1);
     let conn = crate::db::open(&h.read(|r| r.saver.db_path.clone())).unwrap();
@@ -685,7 +693,7 @@ fn only_the_folders_in_view_have_rows(cx: &mut TestAppContext) {
         rows.sort_unstable();
         rows
     };
-    let all = h.read(|r| r.lib.side_folders[0].len());
+    let all = h.read(|r| r.lib.side_folders()[0].len());
     let top = drawn(&mut h);
     assert!(top[0] == 0 && (5..60).contains(&top.len()), "{top:?}");
     h.keys("tab end");
@@ -698,7 +706,7 @@ fn only_the_folders_in_view_have_rows(cx: &mut TestAppContext) {
     let row = crate::ui::drawn_bounds(&format!("side-f-0-{}", last[last.len() - 5])).unwrap();
     h.cx.simulate_click(row.center(), Modifiers::none());
     h.settle();
-    let folder = h.read(|r| r.lib.side_folders[0][last[last.len() - 5]].path.clone());
+    let folder = h.read(|r| r.lib.side_folders()[0][last[last.len() - 5]].path.clone());
     assert_eq!(h.read(|r| r.browser.scope.clone()), Scope::Folder(folder));
 }
 

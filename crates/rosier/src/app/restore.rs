@@ -117,7 +117,7 @@ impl Rosier {
     /// Whether pane `p` shows a folder only looked at (see `looked`), or files given
     /// together, which the next start does not know of either.
     pub(crate) fn looking_at(&self, p: &Pane) -> bool {
-        let file = p.current().and_then(|i| self.lib.entries.get(i));
+        let file = p.current().and_then(|i| self.lib.entries().get(i));
         p.given
             || file.is_some_and(|e| !crate::library::kept(e.id))
             // One of the library's own files is not, though another there is.
@@ -224,7 +224,7 @@ impl Rosier {
     pub(super) fn restore_panes(&mut self, cx: &mut Context<Self>) {
         let Some(s) = self.ingest.restore.take() else { return };
         if let Scope::Folder(p) = &self.browser.scope
-            && !self.lib.sources.iter().any(|src| p.starts_with(&src.path))
+            && !self.lib.sources().iter().any(|src| p.starts_with(&src.path))
         {
             self.browser.list(Scope::All);
             self.recompute_shown();

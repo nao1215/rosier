@@ -18,7 +18,7 @@ fn opened_all(cx: &mut TestAppContext, tag: &str) -> Harness {
     let first = h.read(|r| {
         let named =
             |i: &EntryIx| r.lib.path(*i).unwrap().ends_with("p0.png") || r.lib.path(*i).unwrap().ends_with("vol.cbz");
-        r.lib.entries.numbers().filter(named).collect::<Vec<_>>()
+        r.lib.entries().numbers().filter(named).collect::<Vec<_>>()
     });
     assert_eq!(first.len(), 11);
     for i in first {
@@ -109,7 +109,7 @@ fn nothing_in_the_viewer_is_blurred(cx: &mut TestAppContext) {
     let mut h = opened_all(cx, "recent-sweep");
     h.update(|r, _| r.settings.blur_thumbs = true);
     let files = h.read(|r| {
-        let at = |end: &str| r.lib.entries.named(end).unwrap();
+        let at = |end: &str| r.lib.entries().named(end).unwrap();
         [at("f3/p1.png"), at("vol.cbz")]
     });
     let (mut strips, mut rows) = (0, 0);
@@ -255,12 +255,12 @@ fn one_taken_off_stays_off(cx: &mut TestAppContext) {
 fn only_what_the_user_opens_counts(cx: &mut TestAppContext) {
     let mut h = opened_all(cx, "recent-counts");
     let newest = |h: &mut Harness| {
-        h.read(|r| r.lib.recent.paths().next().unwrap().file_name().unwrap().to_string_lossy().into_owned())
+        h.read(|r| r.lib.recent().next().unwrap().file_name().unwrap().to_string_lossy().into_owned())
     };
     h.keys("1 escape");
     let last_of = |h: &mut Harness, folder: &str| {
         let end = Path::new(folder).join("p2.png");
-        h.read(|r| r.lib.entries.numbers().find(|&i| r.lib.path(i).unwrap().ends_with(&end)).unwrap())
+        h.read(|r| r.lib.entries().numbers().find(|&i| r.lib.path(i).unwrap().ends_with(&end)).unwrap())
     };
     let i = last_of(&mut h, "f3");
     h.update(|r, cx| r.open(i, cx));
@@ -291,16 +291,16 @@ fn only_what_the_user_opens_counts(cx: &mut TestAppContext) {
 fn one_that_was_away_comes_back_to_its_place(cx: &mut TestAppContext) {
     let mut h = opened_all(cx, "recent-away");
     let before = row(&mut h);
-    let dir = h.read(|r| r.lib.sources[0].path.join("f8"));
+    let dir = h.read(|r| r.lib.sources()[0].path.join("f8"));
     let away = h._dir.0.join("away");
-    let count = h.read(|r| r.lib.entries.len());
+    let count = h.read(|r| r.lib.entries().len());
     std::fs::rename(&dir, &away).unwrap();
     h.update(|r, cx| r.rescan(cx));
-    assert!(h.wait_for(|r| (r.lib.entries.len() < count).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.lib.entries().len() < count).then_some(())).is_some());
     assert!(!row(&mut h).contains(&"f8".to_string()));
     std::fs::rename(&away, &dir).unwrap();
     h.update(|r, cx| r.rescan(cx));
-    assert!(h.wait_for(|r| (r.lib.entries.len() == count).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.lib.entries().len() == count).then_some(())).is_some());
     assert_eq!(row(&mut h), before);
 }
 
@@ -337,10 +337,10 @@ fn no_row_without_room_or_history(cx: &mut TestAppContext) {
     h.cx.simulate_resize(gpui::size(px(1280.0), px(800.0)));
     h.settle();
     assert!(h.read(|r| r.viewer.recent.is_some()));
-    let id = h.read(|r| r.lib.sources[0].id);
+    let id = h.read(|r| r.lib.sources()[0].id);
     h.update(|r, cx| r.remove_source(id, cx));
-    assert!(h.wait_for(|r| r.lib.entries.is_empty().then_some(())).is_some());
-    assert_eq!(h.read(|r| (r.lib.recent.paths().count(), r.viewer.recent.is_none())), (0, true));
+    assert!(h.wait_for(|r| r.lib.entries().is_empty().then_some(())).is_some());
+    assert_eq!(h.read(|r| (r.lib.recent().count(), r.viewer.recent.is_none())), (0, true));
     let conn = crate::db::open(&h._dir.0.join("data/rosier.db")).unwrap();
     assert!(crate::db::recent(&conn).unwrap().is_empty());
 }

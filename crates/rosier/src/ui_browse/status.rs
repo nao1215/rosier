@@ -70,7 +70,7 @@ impl Rosier {
             Scope::Folder(p) => {
                 // By number, only those the sidebar numbers: one it leaves out,
                 // as it holds nothing but the next, has none.
-                let crumbs = crate::library::folder_crumbs(p, &self.lib.sources).into_iter();
+                let crumbs = crate::library::folder_crumbs(p, self.lib.sources()).into_iter();
                 let crumbs =
                     crumbs.filter(|(_, path)| path == p || !self.settings.hide_folder_names || self.numbered(path));
                 crumbs.map(|(name, path)| (self.folder_alias(&path).unwrap_or(name), Some(path))).collect()
@@ -258,7 +258,7 @@ impl Rosier {
         // The selected file, so the keys need no pointer to say what is
         // selected (the tile shows its name only on hover).
         if let Some(e) =
-            self.browser.selected.filter(|i| self.browser.shown.contains(i)).and_then(|i| self.lib.entries.get(i))
+            self.browser.selected.filter(|i| self.browser.shown.contains(i)).and_then(|i| self.lib.entries().get(i))
         {
             let size = human_size(e.size);
             meta.push(self.file_name(e).map_or_else(|| size.clone(), |name| format!("{name} ({size})")));

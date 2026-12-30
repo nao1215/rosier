@@ -389,7 +389,7 @@ impl Rosier {
         if let Some((b, pages)) = &reel.book {
             // Only once the strip is seen: reading on needs none of them.
             if visible {
-                let book = self.lib.entries[*b].clone();
+                let book = self.lib.entries()[*b].clone();
                 let near = |k: usize| if lens.is_some() { dist(k) } else { reel.at.abs_diff(k) as f32 };
                 let mut nearest = order.clone();
                 nearest.sort_by(|&a, &b| near(a).total_cmp(&near(b)));
@@ -496,7 +496,7 @@ impl Rosier {
     ) -> gpui::Stateful<gpui::Div> {
         let (k, zoom) = (slot.k, slot.zoom);
         let z = move |v: f32| px(v * zoom);
-        let image = self.pictures.page_thumbs.get(&self.lib.entries[book], &pages[k]);
+        let image = self.pictures.page_thumbs.get(&self.lib.entries()[book], &pages[k]);
         let shape = image.map_or(PAGE_GUESS, |image| crate::render_images::size_of(image));
         let (pw, ph) = whole_in(slot.side, shape);
         let own = self.viewer.panes[ix].book.as_ref().map_or(k, |b| b.own_of_all(k));
@@ -588,7 +588,7 @@ impl Rosier {
         let i = self.viewer.panes[ix].items[k];
         // By file, as on the grid's tiles: a rescan can land between
         // the drawing and the click.
-        let file: std::rc::Rc<std::path::Path> = self.lib.entries[i].path.as_path().into();
+        let file: std::rc::Rc<std::path::Path> = self.lib.entries()[i].path.as_path().into();
         let thumb = self.pictures.viewer_thumbs().get(i).map(|image| {
             let (iw, ih) = crate::render_images::size_of(image);
             let fill = slot.side + 4.0 / slot.zoom;

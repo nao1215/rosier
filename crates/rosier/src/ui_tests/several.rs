@@ -60,7 +60,7 @@ fn files_that_leave_the_list_are_not_chosen_any_more(cx: &mut TestAppContext) {
     h.keys("f");
     assert_eq!(h.read(|r| (r.browser.shown.len(), r.browser.picks.files.len())), (1, 0));
     h.keys("ctrl-5");
-    let stars: Vec<u8> = h.read(|r| r.lib.entries.numbers().map(|i| r.lib.rating(i)).filter(|s| *s > 0).collect());
+    let stars: Vec<u8> = h.read(|r| r.lib.entries().numbers().map(|i| r.lib.rating(i)).filter(|s| *s > 0).collect());
     assert_eq!(stars.iter().filter(|s| **s == 3).count(), 2, "{stars:?}");
 }
 
@@ -72,11 +72,11 @@ fn the_marks_of_all_chosen_are_kept(cx: &mut TestAppContext) {
     click(&mut h, 3, Modifiers::shift());
     h.keys("ctrl-4 f");
     h.update(|r, cx| r.set_tiles_hidden(&r.tiles_to_mark(), true, cx));
-    let hidden = |r: &Rosier| r.lib.entries.numbers().filter(|&i| r.lib.is_hidden(i)).count();
+    let hidden = |r: &Rosier| r.lib.entries().numbers().filter(|&i| r.lib.is_hidden(i)).count();
     assert_eq!(h.read(hidden), 4);
     h.update(|r, _| r.save_session());
     let mut h = h.restart(cx);
-    let all = |r: &Rosier, f: &dyn Fn(EntryIx) -> bool| r.lib.entries.numbers().filter(|&i| f(nr(i.row()))).count();
+    let all = |r: &Rosier, f: &dyn Fn(EntryIx) -> bool| r.lib.entries().numbers().filter(|&i| f(nr(i.row()))).count();
     let marked = h.read(|r| {
         (all(r, &|i| r.lib.rating(i) == 4), all(r, &|i| r.lib.is_favorite(i)), all(r, &|i| r.lib.is_hidden(i)))
     });
@@ -126,7 +126,7 @@ fn the_row_marks_the_tiles_chosen(cx: &mut TestAppContext) {
     press(&mut h, "chosen-star-4", left);
     press(&mut h, "chosen-favorite", left);
     assert!(stars(&mut h).iter().all(|s| *s == 0) && favorites(&mut h).iter().all(|on| !on));
-    let hidden = |r: &Rosier| r.lib.entries.numbers().filter(|&i| r.lib.is_hidden(i)).count();
+    let hidden = |r: &Rosier| r.lib.entries().numbers().filter(|&i| r.lib.is_hidden(i)).count();
     press(&mut h, "chosen-hide", left);
     assert_eq!(h.read(|r| (hidden(r), r.browser.picks.files.len())), (3, 3), "they stay to be shown again");
     press(&mut h, "chosen-hide", left);
@@ -179,7 +179,7 @@ fn tags_are_made_and_put_on_the_tiles_chosen(cx: &mut TestAppContext) {
     // All of it is there after a restart.
     h.update(|r, _| r.save_session());
     let mut h = h.restart(cx);
-    assert!(h.wait_for(|r| (r.lib.tags.names().len() == 2).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.lib.tags().names().len() == 2).then_some(())).is_some());
     h.update(|r, cx| r.set_scope(Scope::Tag(Some("fig 1".into())), cx));
     assert_eq!(h.read(|r| r.browser.shown.len()), 2);
 }
@@ -299,17 +299,17 @@ fn one_file_gets_a_tag_in_the_viewer(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let left = gpui::MouseButton::Left;
     open_named(&mut h, "img_1.jpg");
-    let id = h.read(|r| r.lib.entries[r.viewer.panes[0].current().unwrap()].id);
+    let id = h.read(|r| r.lib.entries()[r.viewer.panes[0].current().unwrap()].id);
     h.keys("t");
     write(&mut h, "owl");
-    assert_eq!(h.read(|r| (r.lib.tags.of(id), r.browser.picks.files.len())), (vec!["owl".to_string()], 0));
+    assert_eq!(h.read(|r| (r.lib.tags().of(id), r.browser.picks.files.len())), (vec!["owl".to_string()], 0));
     h.keys("escape");
     assert!(h.read(|r| r.browser.tagging.open.is_none() && r.screen == Screen::Split));
     // The bar comes up under the pointer.
     h.cx.simulate_mouse_move(point(px(600.0), px(400.0)), None, Modifiers::none());
     press(&mut h, "tags-0", left);
     press(&mut h, "tag-pick-0", left);
-    assert!(h.read(|r| r.lib.tags.of(id).is_empty() && r.browser.tagging.open.is_some()));
+    assert!(h.read(|r| r.lib.tags().of(id).is_empty() && r.browser.tagging.open.is_some()));
     // The next file is another, and the list goes.
     h.update(|r, cx| r.step_by_hand(0, 1, cx));
     h.settle();
@@ -321,7 +321,7 @@ fn one_file_gets_a_tag_in_the_viewer(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_tags_of_a_pane_go_with_its_focus(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    h.update(|r, _| r.lib.tags.change(&crate::tags::Change::New { name: "owl".into(), private: false }));
+    h.update(|r, _| r.lib.tags_mut().change(&crate::tags::Change::New { name: "owl".into(), private: false }));
     open_named(&mut h, "img_1.jpg");
     h.keys("2");
     h.update(|r, _| r.set_focus(0));
@@ -417,19 +417,19 @@ fn a_tag_is_deleted_with_its_cross(cx: &mut TestAppContext) {
     click(&mut h, 0, shortcut_mods());
     press(&mut h, "chosen-tags", left);
     press(&mut h, "tag-drop-0", left);
-    assert!(h.read(|r| r.lib.tags.has("bear") && r.browser.tagging.sure.is_some()));
+    assert!(h.read(|r| r.lib.tags().has("bear") && r.browser.tagging.sure.is_some()));
     press(&mut h, "tag-drop-0", left);
-    assert!(h.read(|r| !r.lib.tags.has("bear") && r.browser.tagging.open.is_some()));
+    assert!(h.read(|r| !r.lib.tags().has("bear") && r.browser.tagging.open.is_some()));
     h.keys("escape escape");
     let k = h.read(|r| r.browser.tagging.counts.iter().position(|(name, _)| name.as_deref() == Some("owl")).unwrap());
     let cross = format!("side-tag-x-{k}");
     press(&mut h, &cross, left);
     h.cx.simulate_mouse_move(point(px(900.0), px(400.0)), None, Modifiers::none());
     h.settle();
-    assert!(h.read(|r| r.lib.tags.has("owl") && r.browser.tagging.sure.is_none()));
+    assert!(h.read(|r| r.lib.tags().has("owl") && r.browser.tagging.sure.is_none()));
     press(&mut h, &cross, left);
     press(&mut h, &cross, left);
-    assert!(h.read(|r| r.lib.tags.is_empty() && r.browser.scope == Scope::All), "the click is not the row's");
+    assert!(h.read(|r| r.lib.tags().is_empty() && r.browser.scope == Scope::All), "the click is not the row's");
 }
 
 /// A tag made in private mode that no file of the library has is gone after rosier quits, also
@@ -449,7 +449,7 @@ fn a_tag_of_private_mode_is_gone_after_a_quit(cx: &mut TestAppContext) {
         r.toggle_private(cx);
         r.forget_private_sources();
     });
-    let saved = h.read(|r| r.saved());
+    let saved = h.read(|r| r.saver.saved());
     h.cx.executor().allow_parking();
     h.cx.foreground_executor().block_on(async move { _ = saved.recv().await });
     let conn = crate::db::open(&h.read(|r| r.saver.db_path.clone())).unwrap();
@@ -471,14 +471,14 @@ fn the_keys_go_through_many_tags(cx: &mut TestAppContext) {
     let (last, new) = (crate::ui::drawn_bounds("tag-pick-59").unwrap(), crate::ui::drawn_bounds("tag-new").unwrap());
     assert!(last.bottom() <= new.top(), "{last:?} over {new:?}");
     h.keys("enter");
-    assert_eq!(h.read(|r| r.lib.tags.files(Some("tag 69")).len()), 1);
+    assert_eq!(h.read(|r| r.lib.tags().files(Some("tag 69")).len()), 1);
 }
 
 /// Files moved to another folder stay chosen, and so does the one that Shift goes from.
 #[gpui::test]
 fn files_moved_stay_chosen(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     for name in ["trip/img_1.jpg", "trip/img_3.jpg"] {
         let i = h.read(|r| r.lib.find(&src.join(name)).unwrap());
         let n = h.read(|r| r.browser.shown.iter().position(|&k| k == i).unwrap());
@@ -501,7 +501,7 @@ fn a_file_just_hidden_is_not_counted(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         let i = r.browser.shown[1];
         r.change_tag(crate::tags::Change::New { name: "print".into(), private: false });
-        let id = r.lib.entries[i].id;
+        let id = r.lib.entries()[i].id;
         r.change_tag(crate::tags::Change::Put { id, name: "print".into(), on: true });
         r.set_favorites(&[i], true, cx);
         r.count_narrowed();

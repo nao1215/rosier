@@ -6,7 +6,6 @@
 #[cfg(test)]
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{Context, MouseButton, Window, div, prelude::*, px};
@@ -62,7 +61,7 @@ use given::Opening;
 pub(crate) use ingest::Ingest;
 pub(crate) use input::Input;
 pub(crate) use pictures::Pictures;
-pub(crate) use saver::Saver;
+pub(crate) use saver::{Order, Saver};
 pub(crate) use shell::Shell;
 pub(crate) use viewer::Viewer;
 pub(crate) use window::MainWindow;
@@ -83,7 +82,7 @@ pub(crate) use clock::video_moved;
 use crate::jobs;
 use crate::library::Library;
 use crate::viewer::loupe::HeldBy;
-use crate::{db, i18n, theme, thumbpool, ui};
+use crate::{i18n, theme, thumbpool, ui};
 
 /// How long a note such as "3 new" stays in the status bar.
 const NOTE_SHOWN: Duration = Duration::from_secs(6);
@@ -180,57 +179,6 @@ pub enum Screen {
     Split,
 }
 
-/// A change to save: stars, a favorite, a file hidden or shown again.
-#[derive(Clone, Debug)]
-pub(crate) enum Mark {
-    /// What lies on a board.
-    Board(i64, Arc<crate::board::Board>, Arc<writer::Saving>),
-    /// How a board is looked at, alone.
-    BoardView(i64, crate::board::View, Arc<writer::Saving>),
-    BoardName(i64, String),
-    BoardGone(i64),
-    /// One that was deleted is there again.
-    BoardBack(i64, String, Arc<crate::board::Board>, Arc<writer::Saving>),
-    Rating(i64, u8),
-    Favorite(i64, bool),
-    Hidden(i64, bool),
-    Tag(crate::tags::Change),
-    Search(crate::saved::Change),
-    /// Where a video stopped, and how long it is.
-    Watch(i64, db::Watch),
-    /// A video or book is not finished after all.
-    Unfinished(i64),
-    /// Which parts of a video were watched, and for how long.
-    Heat(i64, Vec<f32>),
-    /// The A-B loop of a video, or none any more.
-    Loop(i64, Option<(f64, f64)>),
-    /// A picture turned by the user, in quarters (0: as the file has it).
-    Turn(PathBuf, u8),
-    /// Pages of a book bookmarked (true) or not any more, in one change.
-    Bookmarks(PathBuf, Vec<(usize, bool)>),
-    /// The pages of a book set alone in a spread (Shift+B)
-    /// or skipped, as they were and as they are now.
-    Shift(PathBuf, crate::library::BookShift, crate::library::BookShift),
-    /// The book view of a folder or book (None: one item at a time).
-    Layout(PathBuf, Option<i64>),
-    /// Whether the margins of a book are cropped.
-    Crop(PathBuf, bool),
-    /// A folder or book opened, and when in ms since 1970 (None: taken off the
-    /// list).
-    Recent(PathBuf, Option<i64>),
-    /// The folders added and the tags made in private mode, forgotten as rosier quits.
-    ForgetPrivate(Vec<PathBuf>, Vec<String>),
-    /// Every prompt kept for the search.
-    ForgetPrompts,
-    /// Nothing to save. Says that all given before it is, or failed.
-    Saved(async_channel::Sender<()>),
-    /// Nothing to save. Has those that failed tried again.
-    Again,
-}
-
-/// A mark to save, with the file it was given to as that was then.
-type Given = (Mark, Option<(PathBuf, rosier_media::media::Version)>);
-
 /// What the wheel or the touchpad scrolls by whole notches, by the pane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WheelOver {
@@ -238,67 +186,6 @@ pub(crate) enum WheelOver {
     Magnifier(usize),
     SeekBar(usize),
     Volume(usize),
-}
-
-/// What a mark is about.
-enum About<'a> {
-    /// A file of the library, by its number there.
-    File(i64),
-    /// The contents of that file. The mark is dropped if another file was written over it.
-    Content(i64),
-    /// A file or folder, by its path.
-    Path(&'a std::path::Path),
-    /// No file. The mark is always saved.
-    Nothing,
-}
-
-impl Mark {
-    /// What the mark is about. The match has no catch-all arm, so a new kind of mark has to be
-    /// placed here.
-    fn about(&self) -> About<'_> {
-        match self {
-            Self::Watch(id, _) | Self::Heat(id, _) | Self::Loop(id, _) => About::Content(*id),
-            Self::Rating(id, _)
-            | Self::Favorite(id, _)
-            | Self::Hidden(id, _)
-            | Self::Unfinished(id)
-            | Self::Tag(crate::tags::Change::Put { id, .. }) => About::File(*id),
-            Self::Turn(p, _)
-            | Self::Bookmarks(p, _)
-            | Self::Shift(p, ..)
-            | Self::Layout(p, _)
-            | Self::Crop(p, _)
-            | Self::Recent(p, _) => About::Path(p),
-            Self::Tag(_)
-            | Self::Search(_)
-            | Self::Board(..)
-            | Self::BoardView(..)
-            | Self::BoardName(..)
-            | Self::BoardGone(_)
-            | Self::BoardBack(..)
-            | Self::ForgetPrivate(..)
-            | Self::ForgetPrompts
-            | Self::Saved(_)
-            | Self::Again => About::Nothing,
-        }
-    }
-
-    /// The file of the library it is about, by its number there.
-    fn id(&self) -> Option<i64> {
-        match self.about() {
-            About::File(id) | About::Content(id) => Some(id),
-            About::Path(_) | About::Nothing => None,
-        }
-    }
-
-    /// Who waits for it to be saved, and whether it is all of a board.
-    fn saving(&self) -> Option<(&writer::Saving, bool)> {
-        match self {
-            Self::Board(_, _, saving) | Self::BoardBack(_, _, _, saving) => Some((saving, true)),
-            Self::BoardView(_, _, saving) => Some((saving, false)),
-            _ => None,
-        }
-    }
 }
 
 /// How long a picture at full size is kept once the view does not need it.
@@ -423,7 +310,7 @@ impl Rosier {
     /// The library, or the first screen while the library has no folder (a
     /// file opened from outside it shows meanwhile).
     fn library_screen(&self) -> Screen {
-        if self.ingest.loaded && self.lib.sources.is_empty() { Screen::Onboarding } else { Screen::Browse }
+        if self.ingest.loaded && self.lib.sources().is_empty() { Screen::Onboarding } else { Screen::Browse }
     }
 
     /// Pauses the videos and saves where they are, as the player is left for
@@ -563,7 +450,7 @@ impl Rosier {
                 self.browser.select(i);
                 // The window may have another height now, which is known once it is drawn.
                 self.browser.reveal_again = true;
-                self.browser.left_at = Some((self.lib.entries[i].id, self.browser.list_shown()));
+                self.browser.left_at = Some((self.lib.entries()[i].id, self.browser.list_shown()));
                 // Where the grid was when a rescan came is not where to go
                 // back to: the rebuild reveals the file chosen here.
                 self.browser.packing.let_go();

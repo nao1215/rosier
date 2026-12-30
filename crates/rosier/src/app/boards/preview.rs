@@ -65,7 +65,7 @@ impl Rosier {
         let boards: Vec<_> = self.boards.list.iter().map(|b| (b.id, of(b.id))).collect();
         (self.boards.tinies, self.boards.lists) = (self.boards.tinies + 1, true);
         let (db_path, this_time) = (self.saver.db_path.clone(), self.boards.tinies);
-        let (hidden, blur) = (self.lib.excluded.clone(), self.settings.blur());
+        let (hidden, blur) = (self.lib.excluded().to_vec(), self.settings.blur());
         jobs::steps(cx, async move |this, cx| {
             for (id, items) in boards {
                 let (db_path, hidden) = (db_path.clone(), hidden.clone());

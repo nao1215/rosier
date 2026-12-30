@@ -249,12 +249,12 @@ impl Rosier {
 
     /// What decides where something from elsewhere goes, as it is now.
     pub(super) fn known(&self) -> Known {
-        let hidden = self.lib.entries.numbered().filter(|(i, _)| self.lib.is_hidden(*i));
+        let hidden = self.lib.entries().numbered().filter(|(i, _)| self.lib.is_hidden(*i));
         Known {
             private: self.boards.private(),
             own: self.boards.folder(),
-            sources: self.lib.sources.clone(),
-            excluded: self.lib.excluded.clone(),
+            sources: self.lib.sources().to_vec(),
+            excluded: self.lib.excluded().to_vec(),
             hidden: hidden.map(|(_, e)| e.path.clone()).collect(),
             of_private: self.ingest.private_files.clone(),
         }

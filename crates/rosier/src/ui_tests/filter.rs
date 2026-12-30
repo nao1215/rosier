@@ -21,13 +21,13 @@ fn shapes(cx: &mut TestAppContext) -> Harness {
     }
     comic(&src.join("b/book.cbz"), (0..2).map(|k| png(60, 90, k * 60)));
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    assert!(h.wait_for(|r| (r.lib.entries.len() == 7).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.lib.entries().len() == 7).then_some(())).is_some());
     h
 }
 
 fn names(h: &mut Harness) -> Vec<String> {
     h.read(|r| {
-        let name = |&i: &EntryIx| r.lib.entries[i].path.file_name().unwrap().to_string_lossy().into_owned();
+        let name = |&i: &EntryIx| r.lib.entries()[i].path.file_name().unwrap().to_string_lossy().into_owned();
         r.browser.shown.iter().map(name).collect()
     })
 }
@@ -51,7 +51,7 @@ fn the_filters_narrow_the_library(cx: &mut TestAppContext) {
     let counts = |h: &mut Harness| {
         h.read(|r| {
             let n = r.browser.narrowed.as_ref().unwrap();
-            let folders = r.lib.side_folders[0].iter().map(|f| n.folder(&f.path)).collect::<Vec<_>>();
+            let folders = r.lib.side_folders()[0].iter().map(|f| n.folder(&f.path)).collect::<Vec<_>>();
             (n.all, n.source(0), folders, r.side_lists()[0].4)
         })
     };
@@ -110,7 +110,7 @@ fn a_picture_turned_changes_sides(cx: &mut TestAppContext) {
     h.click("filter-orientation");
     h.click("filter-orientation-2");
     lists(&mut h, &["wide.png", "wide.jpg"]);
-    let i = h.read(|r| r.lib.entries.named("a/wide.png")).unwrap();
+    let i = h.read(|r| r.lib.entries().named("a/wide.png")).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
@@ -155,7 +155,8 @@ fn the_first_file_stays_selected_as_others_come_in(cx: &mut TestAppContext) {
     for moved in [false, true] {
         let first = h.read(|r| r.browser.shown[0]);
         let shape = h.update(|r, _| {
-            let shape = r.lib.shapes.remove(&r.lib.entries[first].id).unwrap();
+            let id = r.lib.entries()[first].id;
+            let shape = r.lib.shapes_mut().remove(&id).unwrap();
             r.browser.selected = None;
             r.recompute_shown();
             shape
@@ -167,7 +168,8 @@ fn the_first_file_stays_selected_as_others_come_in(cx: &mut TestAppContext) {
         }
         let at = h.read(|r| r.browser.selected);
         h.update(|r, cx| {
-            r.lib.shapes.insert(r.lib.entries[first].id, shape);
+            let id = r.lib.entries()[first].id;
+            r.lib.shapes_mut().insert(id, shape);
             r.browser.selected_first = false;
             r.list_sizes(true, cx);
         });
@@ -188,9 +190,9 @@ fn a_book_begun_is_counted_with_an_orientation_chosen(cx: &mut TestAppContext) {
     assert_eq!(begun(&mut h), 0);
     h.update(|r, cx| {
         let book = r.browser.shown[2];
-        let id = r.lib.entries[book].id;
+        let id = r.lib.entries()[book].id;
         let place = crate::db::Watch { duration: Some(9.0), position: 3.0, at: 5, finished: false };
-        r.lib.watch.insert(id, place);
+        r.lib.watch_mut().insert(id, place);
         r.saver.unsaved.watch.insert(id, place);
         r.save_watch();
         cx.notify();
@@ -201,9 +203,9 @@ fn a_book_begun_is_counted_with_an_orientation_chosen(cx: &mut TestAppContext) {
     assert_eq!(begun(&mut h), 0, "taken off the list");
     let unfinished = |h: &mut Harness| h.read(|r| r.browser.narrowed.as_ref().unwrap().lists.unfinished);
     h.update(|r, cx| {
-        let id = r.lib.entries[r.browser.shown[2]].id;
+        let id = r.lib.entries()[r.browser.shown[2]].id;
         let read = crate::db::Watch { duration: Some(9.0), position: 0.0, at: 6, finished: true };
-        r.lib.watch.insert(id, read);
+        r.lib.watch_mut().insert(id, read);
         r.saver.unsaved.watch.insert(id, read);
         r.save_watch();
         cx.notify();

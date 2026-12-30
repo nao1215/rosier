@@ -295,8 +295,8 @@ fn frame_changed(r: &Rosier, before: Option<(i32, i32)>) -> bool {
 
 /// Opens `name` of the library in the focused pane, through its folder.
 fn open_named(h: &mut Harness, name: &str) {
-    let i = h.wait_for(|r| r.lib.entries.named(name)).unwrap();
-    let dir = h.read(|r| r.lib.entries[i].path.parent().unwrap().to_path_buf());
+    let i = h.wait_for(|r| r.lib.entries().named(name)).unwrap();
+    let dir = h.read(|r| r.lib.entries()[i].path.parent().unwrap().to_path_buf());
     h.update(|r, cx| r.set_scope(Scope::Folder(dir), cx));
     h.update(|r, cx| r.open(i, cx));
     let f = h.read(|r| r.viewer.focused);
@@ -420,7 +420,7 @@ fn a_comic_and_a_picture(cx: &mut TestAppContext) -> Harness {
     let page = std::fs::read(src.join("pngs/shot_0.png")).unwrap();
     comic(&src.join("books/one.cbz"), std::iter::repeat_n(page, 6));
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    let find = |h: &mut Harness, name: &str| h.read(|r| r.lib.entries.named(name));
+    let find = |h: &mut Harness, name: &str| h.read(|r| r.lib.entries().named(name));
     let (book, other) = (find(&mut h, "one.cbz").unwrap(), find(&mut h, "img_1.jpg").unwrap());
     h.update(|r, cx| {
         r.set_split(2, cx);
@@ -472,14 +472,15 @@ fn video_frame(width: u32) -> rosier_media::video::Msg {
     }
 }
 
+/// Gives the library `files` in place of those it has, as a rescan does.
+fn relist(r: &mut Rosier, files: Vec<rosier_media::media::Entry>, cx: &mut gpui::Context<Rosier>) {
+    let index = crate::library::Index::build(r.lib.sources(), files);
+    r.replace_library(crate::library::Fresh::Files(index), cx);
+}
+
 fn remove_from_library(r: &mut Rosier, path: &Path, cx: &mut gpui::Context<Rosier>) {
-    r.replace_library(
-        |lib| {
-            let items = lib.entries.iter().filter(|e| e.path != path).cloned().collect();
-            lib.set_index(crate::library::Index::build(&lib.sources, items));
-        },
-        cx,
-    );
+    let left = r.lib.entries().iter().filter(|e| e.path != path).cloned().collect();
+    relist(r, left, cx);
 }
 
 fn ready_color(entry: usize, value: u8) -> crate::pane::Ready {
@@ -521,13 +522,8 @@ fn click_across_a_rescan(h: &mut Harness, at: gpui::Point<gpui::Pixels>, gone: i
     let view = h.view.clone();
     h.cx.update(|window, cx| {
         view.update(cx, |r, cx| {
-            r.replace_library(
-                |lib| {
-                    let left = lib.entries.iter().filter(|e| e.id != gone).cloned().collect();
-                    lib.set_index(crate::library::Index::build(&lib.sources, left));
-                },
-                cx,
-            );
+            let left = r.lib.entries().iter().filter(|e| e.id != gone).cloned().collect();
+            relist(r, left, cx);
         });
         let up = gpui::MouseUpEvent {
             button: gpui::MouseButton::Left,
@@ -543,7 +539,7 @@ fn click_across_a_rescan(h: &mut Harness, at: gpui::Point<gpui::Pixels>, gone: i
 /// A right-click on the sidebar folder opens its menu, and the pointer on
 /// "Color ▸" shows its colors.
 fn open_color_menu(h: &mut Harness) {
-    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     let row = crate::ui::drawn_bounds("side-src-0").expect("the folder's row").center();
     h.cx.simulate_mouse_down(row, gpui::MouseButton::Right, Modifiers::none());
     h.cx.simulate_mouse_up(row, gpui::MouseButton::Right, Modifiers::none());

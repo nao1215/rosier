@@ -7,10 +7,10 @@ use gpui::Context;
 
 use super::{Rosier, Screen};
 use crate::entries::EntryIx;
+use crate::i18n;
 use crate::jobs;
-use crate::library::{Library, Scope};
+use crate::library::{Fresh, Library, Scope};
 use crate::session::{self, Session};
-use crate::{db, i18n};
 
 /// Files given from outside that open in a pane once the library has them.
 pub(super) struct Opening {
@@ -152,7 +152,7 @@ impl Rosier {
         let file = file.clone();
         jobs::wait(cx, async move { outside.recv().await == Ok(true) }, move |this, is_outside, cx| {
             let waits = this.ingest.opening.iter().any(|o| o.files == [file.clone()]);
-            if is_outside && waits && this.lib.entries.is_empty() {
+            if is_outside && waits && this.lib.entries().is_empty() {
                 this.show_alone(&file, cx);
             }
         });
@@ -164,7 +164,7 @@ impl Rosier {
             return;
         };
         let index = crate::library::Index::build(&[], crate::library::visit_entries(vec![entry]));
-        self.replace_library(|lib| lib.set_index(index), cx);
+        self.replace_library(Fresh::Files(index), cx);
     }
 
     /// Opens `paths`, given to the rosier that runs by the system (the Finder's
@@ -231,11 +231,11 @@ impl Rosier {
             return;
         }
         let Dropped { dirs, files, now, several, .. } = dropped;
-        let covered = |p: &std::path::Path| db::source_of(&self.lib.sources, p).is_some();
+        let covered = |p: &std::path::Path| self.lib.source_of(p).is_some();
         // In private mode not a folder that holds a library folder. Adding
         // it would take that folder's files over, and the parent would stay
         // in the library for good. It is shown as far as the library has it.
-        let holds_source = |d: &std::path::Path| self.lib.sources.iter().any(|s| s.path.starts_with(d));
+        let holds_source = |d: &std::path::Path| self.lib.sources().iter().any(|s| s.path.starts_with(d));
         // One that private mode added goes with it, unless it is added again after.
         let stays_out = |d: &std::path::Path| {
             if self.saver.private { covered(d) || holds_source(d) } else { covered(d) && !self.in_private_source(d) }
@@ -261,7 +261,7 @@ impl Rosier {
             // One only looked at is read again when it was written over since.
             let now: HashMap<&std::path::Path, _> = now.iter().map(|e| (e.path.as_path(), e)).collect();
             let as_it_was = |i: &EntryIx| {
-                let e = &self.lib.entries[*i];
+                let e = &self.lib.entries()[*i];
                 crate::library::kept(e.id) || now.get(e.path.as_path()).is_some_and(|now| now.same_version(e))
             };
             let found: Vec<EntryIx> = files.iter().filter_map(|f| self.lib.find(f)).filter(as_it_was).collect();

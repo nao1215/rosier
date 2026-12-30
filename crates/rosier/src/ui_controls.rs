@@ -445,8 +445,8 @@ impl Rosier {
         ];
         if let Some(i) = pane.current() {
             marks.push(self.star_row(ix, self.lib.rating(i), cx));
-            if let Some(e) = self.lib.entries.get(i).filter(|e| crate::library::kept(e.id)) {
-                let (open, on) = (self.browser.pane_tags_open(ix), self.lib.tags.any_on(e.id));
+            if let Some(e) = self.lib.entries().get(i).filter(|e| crate::library::kept(e.id)) {
+                let (open, on) = (self.browser.pane_tags_open(ix), self.lib.tags().any_on(e.id));
                 marks.push(
                     div()
                         .drawn_as(|| format!("tags-{ix}"))

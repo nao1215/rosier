@@ -54,7 +54,7 @@ fn files_dropped_on_a_pane_open_there(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter 2");
     assert!(h.wait_frame(0));
-    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     let (notes, dropped) = (src.join("notes.txt"), src.join("trip/img_4.jpg"));
     std::fs::write(&notes, b"not a picture").unwrap();
     let kept = h.read(|r| r.viewer.panes[0].current());
@@ -96,8 +96,8 @@ fn the_first_screen_is_done_with_the_mouse(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_library_folder_is_removed_with_the_mouse(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let src = h.read(|r| r.lib.sources[0].path.clone());
-    let sources = |h: &mut Harness| h.read(|r| (r.lib.sources.len(), r.shell.confirm_remove.is_some()));
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
+    let sources = |h: &mut Harness| h.read(|r| (r.lib.sources().len(), r.shell.confirm_remove.is_some()));
     h.click("side-remove-0");
     assert_eq!(sources(&mut h), (1, true), "it asks");
     h.click("remove-source-cancel");
@@ -114,7 +114,7 @@ fn a_library_folder_is_removed_with_the_mouse(cx: &mut TestAppContext) {
     assert_eq!(sources(&mut h), (1, false), "a click beside it closes it");
     h.click("side-remove-0");
     h.click("remove-source-confirm");
-    assert!(h.wait_for(|r| r.lib.sources.is_empty().then_some(())).is_some(), "removed");
+    assert!(h.wait_for(|r| r.lib.sources().is_empty().then_some(())).is_some(), "removed");
     assert!(src.join("trip/img_0.jpg").is_file(), "the files stay");
 }
 
@@ -258,9 +258,9 @@ fn a_held_key_switches_once(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter");
     assert!(h.wait_frame(0));
-    let favorites = h.read(|r| r.lib.favorites.len());
+    let favorites = h.read(|r| r.lib.favorites().len());
     hold(&mut h, "f");
-    assert_eq!(h.read(|r| r.lib.favorites.len()), favorites + 1);
+    assert_eq!(h.read(|r| r.lib.favorites().len()), favorites + 1);
     let muted = h.read(|r| r.viewer.panes[0].muted);
     hold(&mut h, "m");
     assert_ne!(h.read(|r| r.viewer.panes[0].muted), muted);
@@ -391,7 +391,7 @@ fn an_input_method_edits_after_a_letter_of_two_units(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_buttons_around_the_grid_change_what_it_shows(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     let (trip, day) = (src.join("trip"), src.join("trip/day2"));
     h.update(|r, cx| r.set_scope(Scope::Folder(day), cx));
     h.settle();
@@ -468,12 +468,12 @@ fn only_the_tile_under_the_pointer_has_its_buttons(cx: &mut TestAppContext) {
 fn stars_taken_away_with_a_held_key_are_one_pictures(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.update(|r, cx| {
-        let all: Vec<_> = r.lib.entries.numbers().collect();
+        let all: Vec<_> = r.lib.entries().numbers().collect();
         r.set_ratings(&all, 4, cx);
         r.set_scope(Scope::Rated, cx);
         r.browser.selected = r.browser.shown.first().copied();
     });
-    let rated = |h: &mut Harness| h.read(|r| r.lib.entries.numbers().filter(|&i| r.lib.rating(i) > 0).count());
+    let rated = |h: &mut Harness| h.read(|r| r.lib.entries().numbers().filter(|&i| r.lib.rating(i) > 0).count());
     let before = rated(&mut h);
     hold(&mut h, "ctrl-0");
     assert_eq!(rated(&mut h), before - 1);

@@ -324,7 +324,7 @@ fn settled(r: &Rosier) -> bool {
                 crate::viewer::pages::book_key(&pages, rtl, crate::viewer::page_long(p, pages.len()), r.crops(ix));
             return spread_ready(p, &key);
         }
-        match r.lib.entries[i].kind {
+        match r.lib.entries()[i].kind {
             Kind::Image => picture_ready(p),
             Kind::Book => false,
             Kind::Video => {

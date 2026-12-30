@@ -2,7 +2,7 @@
 
 use gpui::{Context, Entity, Window, prelude::*};
 
-use super::{Mark, Rosier, Screen};
+use super::{Rosier, Screen};
 use crate::i18n;
 use crate::library::{KindFilter, Orientation, Scope};
 use crate::saved::{Change, Search};
@@ -50,7 +50,7 @@ impl Rosier {
     /// The kept search that is run now.
     fn kept_now(&self, cx: &Context<Self>) -> Option<&Search> {
         let (text, kind, orientation) = self.searches_now(cx);
-        self.lib.searches.all().iter().find(|s| s.is_as(&text, kind, orientation))
+        self.lib.searches().iter().find(|s| s.is_as(&text, kind, orientation))
     }
 
     /// Whether what is searched for now is kept, or None when there is nothing to keep. In
@@ -64,7 +64,7 @@ impl Rosier {
     /// The kept searches under the box, which are all while it is empty, and else those with
     /// what is typed in their name.
     pub(crate) fn searches_offered(&self, cx: &Context<Self>) -> Vec<Search> {
-        let all = self.lib.searches.all();
+        let all = self.lib.searches();
         let typed = crate::query::fold(&self.browser.search.read(cx).text());
         if typed.is_empty() {
             return all.to_vec();
@@ -91,14 +91,14 @@ impl Rosier {
         // to the tiles.
         let lists = self.browser.keeping.open
             && self.browser.search.read(cx).text().is_empty()
-            && !self.lib.searches.all().is_empty();
+            && !self.lib.searches().is_empty();
         let kept = self.search_kept(cx);
         self.browser.search.update(cx, |s, _| s.keeps(kept, lists));
     }
 
     /// Moves through the list under the search box.
     pub(super) fn step_searches(&mut self, down: bool, cx: &mut Context<Self>) {
-        let last = self.lib.searches.all().len().saturating_sub(1);
+        let last = self.lib.searches().len().saturating_sub(1);
         let to = match self.browser.keeping.cursor {
             None if down => 0,
             None => last,
@@ -112,7 +112,7 @@ impl Rosier {
 
     /// Runs the kept search `name` over the whole library.
     pub(crate) fn run_search(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(s) = self.lib.searches.all().iter().find(|s| s.name == name).cloned() else { return };
+        let Some(s) = self.lib.searches().iter().find(|s| s.name == name).cloned() else { return };
         self.browser.keeping.close();
         self.browser.filter_kind(s.kind);
         self.browser.filter_orientation(s.orientation);
@@ -128,8 +128,8 @@ impl Rosier {
     }
 
     fn change_searches(&mut self, change: Change) {
-        self.save(Mark::Search(change.clone()));
-        self.lib.searches.change(change);
+        let marked = self.lib.change_searches(change);
+        self.marked(marked);
     }
 
     /// Has the name of what is searched for be written, or that of the kept one be changed.
@@ -174,11 +174,11 @@ impl Rosier {
         }
         let low = name.to_lowercase();
         let taken = |s: &&Search| s.name.to_lowercase() == low && Some(&s.name) != from.as_ref();
-        if self.lib.searches.all().iter().any(|s| taken(&s)) {
+        if self.lib.searches().iter().any(|s| taken(&s)) {
             return self.flash_note(i18n::tf("keep.taken", &[("name", name)]), cx);
         }
         let change = match from {
-            Some(from) => match self.lib.searches.all().iter().find(|s| s.name == from).cloned() {
+            Some(from) => match self.lib.searches().iter().find(|s| s.name == from).cloned() {
                 Some(search) => Change::Rename { search, to: name },
                 None => return,
             },
@@ -194,7 +194,7 @@ impl Rosier {
     pub(crate) fn delete_search(&mut self, name: &str, cx: &mut Context<Self>) {
         if self.browser.keeping.sure.as_deref() == Some(name) {
             self.browser.keeping.sure = None;
-            if let Some(search) = self.lib.searches.all().iter().find(|s| s.name == name).cloned() {
+            if let Some(search) = self.lib.searches().iter().find(|s| s.name == name).cloned() {
                 self.change_searches(Change::Delete(search));
             }
         } else {

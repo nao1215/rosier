@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use gpui::{Context, RenderImage};
 
-use super::{Mark, Rosier, Screen};
+use super::{Rosier, Screen};
 use crate::entries::EntryIx;
 use crate::render_images::drop_images;
 use crate::ui_recent::{COVER_W, PITCH, SIDE, Track, slide_speed};
@@ -76,16 +76,15 @@ impl Rosier {
     /// that was opened in private mode.
     pub(crate) fn note_opened(&mut self, ix: usize) {
         let Some(p) = self.viewer.panes.get(ix).filter(|p| !self.saver.private && !p.opened_private) else { return };
-        let Some(path) = p.current().and_then(|i| self.lib.opened_as(i)).map(Path::to_path_buf) else { return };
-        if let Some(at) = self.lib.recent.open(&path, super::now_ms()) {
-            self.save(Mark::Recent(path, Some(at)));
+        if let Some(marked) = p.current().and_then(|i| self.lib.opened(i, super::now_ms())) {
+            self.marked(marked);
         }
     }
 
     /// Takes `path` off the folders and books opened last.
     pub(crate) fn forget_recent(&mut self, path: &Path, cx: &mut Context<Self>) {
-        self.lib.recent.forget(path, super::now_ms());
-        self.save(Mark::Recent(path.to_path_buf(), None));
+        let marked = self.lib.forget_opened(path, super::now_ms());
+        self.marked(marked);
         if let Some(row) = &mut self.viewer.recent {
             row.opened.retain(|p| p != path);
             row.items.retain(|p| p != path);
@@ -97,7 +96,7 @@ impl Rosier {
 
     /// Forgets what was opened in `dir`, which went from the library.
     pub(super) fn forget_recent_under(&mut self, dir: &Path) {
-        self.lib.recent.forget_under(dir, super::now_ms());
+        self.lib.forget_opened_under(dir, super::now_ms());
     }
 
     /// Gets the row for pane `ix`, `w` wide, ready to draw. It is the one
@@ -111,7 +110,7 @@ impl Rosier {
             let now = Instant::now();
             RecentRow {
                 ix,
-                opened: self.lib.recent.paths().map(Path::to_path_buf).collect(),
+                opened: self.lib.recent().map(Path::to_path_buf).collect(),
                 items: Vec::new(),
                 track: Track::default(),
                 scroll: 0.0,
@@ -168,7 +167,7 @@ impl Rosier {
     fn flip_recent(&mut self, scale: f32, cx: &mut Context<Self>) {
         let Some(row) = &self.viewer.recent else { return };
         let book = row.pointed().map(|k| &row.items[k]).and_then(|p| Some((self.lib.find(p)?, p.clone())));
-        let book = book.filter(|&(i, _)| self.lib.entries[i].kind == Kind::Book);
+        let book = book.filter(|&(i, _)| self.lib.entries()[i].kind == Kind::Book);
         if book.as_ref().map(|(_, p)| p) == row.flips.as_ref() {
             return;
         }

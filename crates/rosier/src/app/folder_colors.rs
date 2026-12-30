@@ -71,7 +71,7 @@ impl Rosier {
     /// The folders the sidebar lists: the library folders and the folders
     /// in them.
     fn sidebar_folders(&self) -> impl Iterator<Item = &PathBuf> {
-        self.lib.sources.iter().map(|s| &s.path).chain(self.lib.side_folders.iter().flatten().map(|f| &f.path))
+        self.lib.sources().iter().map(|s| &s.path).chain(self.lib.side_folders().iter().flatten().map(|f| &f.path))
     }
 
     /// Reads the colors of every folder the sidebar lists.
@@ -89,17 +89,15 @@ impl Rosier {
             return;
         }
         let listed: HashSet<PathBuf> = self.sidebar_folders().cloned().collect();
-        self.lib.folder_colors.retain(|folder, _| listed.contains(folder));
+        self.lib.keep_colors_of(&listed);
         self.browser.colors.queued.retain(|folder| listed.contains(folder));
         if let Some(being_read) = &mut self.browser.colors.reading {
             being_read.retain(|folder| listed.contains(folder));
         }
         let being_read =
             |folder: &PathBuf| self.browser.colors.reading.as_ref().is_some_and(|read| read.contains(folder));
-        let new = listed
-            .into_iter()
-            .filter(|folder| !self.lib.folder_colors.contains_key(folder) && !being_read(folder))
-            .collect();
+        let new =
+            listed.into_iter().filter(|folder| !self.lib.knows_colors_of(folder) && !being_read(folder)).collect();
         self.read_colors(new, cx);
     }
 
@@ -149,7 +147,7 @@ impl Rosier {
                 match read {
                     Ok(colors) => {
                         let listed = colors.into_iter().filter(|(folder, _)| still_listed.contains(folder));
-                        this.lib.folder_colors.extend(listed);
+                        this.lib.learn_colors(listed);
                     }
                     Err(e) => log::warn!("could not read the folder colors: {e:#}"),
                 }

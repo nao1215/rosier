@@ -184,7 +184,7 @@ impl Rosier {
         p.seek_preview.begin();
         // A scene is of a video of its own.
         let of = self.lib.find_id(key.0).filter(|_| p.reel.is_some());
-        let path = self.lib.entries[of.unwrap_or(i)].path.clone();
+        let path = self.lib.entries()[of.unwrap_or(i)].path.clone();
         #[cfg(test)]
         {
             self.test_seek_requests += 1;
