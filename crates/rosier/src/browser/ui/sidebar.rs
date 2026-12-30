@@ -13,6 +13,7 @@ use crate::app::{Base, Rosier};
 use crate::assets::Icon;
 use crate::folder_colors::Color;
 use crate::i18n::{t, thousands};
+use crate::jobs;
 use crate::library::{Library, Scope};
 use crate::shell::FolderMenu;
 use crate::theme;
@@ -214,7 +215,8 @@ impl crate::browser::sidebar::Sidebar {
         let by = (seen.top() - from).max(px(0.0)) + (seen.bottom() - from - px(theme::ROW_H)).min(px(0.0));
         if by != px(0.0) {
             self.scroll.set_offset(self.scroll.offset() + point(px(0.0), by));
-            cx.notify();
+            // gpui would not listen to this while it draws.
+            jobs::next(cx, |_, cx| cx.notify());
         }
     }
 }

@@ -217,6 +217,41 @@ impl Harness {
         }
     }
 
+    /// Fails when a frame that nothing asked for shows something new after `input`. Users would
+    /// see it only with their next key or move of the pointer.
+    ///
+    /// gpui does not listen to a `notify` or a `focus` while it draws. Those have to come once the
+    /// frame is done.
+    fn said_all(&mut self, input: &str) {
+        for _ in 0..10 {
+            self.cx.run_until_parked();
+            // What another window draws, as that of the board or of a rosier opened before, is
+            // noted in the same place.
+            if self.cx.windows().len() > 1 {
+                return;
+            }
+            // The row of the recently opened slides with the time.
+            let drawn = || {
+                let all = crate::ui::drawn().into_iter().chain(crate::ui::floating());
+                all.filter(|(name, _)| !name.starts_with("recent-")).collect::<Vec<_>>()
+            };
+            // What came in meanwhile says so itself.
+            let came = std::rc::Rc::new(std::cell::Cell::new(false));
+            let said = came.clone();
+            let _listens = self.cx.update(|_, cx| cx.observe(&self.view, move |_, _| said.set(true)));
+            let asked = drawn();
+            self.cx.update(|window, _| window.refresh());
+            self.cx.run_until_parked();
+            let now = drawn();
+            if came.get() {
+                continue;
+            }
+            let new = |a: &[(String, _)], b: &[(String, _)]| a.iter().find(|x| !b.contains(x)).cloned();
+            assert_eq!((new(&asked, &now), new(&now, &asked)), (None, None), "drawn before and after {input}");
+            return;
+        }
+    }
+
     /// Settles until `f` gives something, for up to 30 s. Background work
     /// (rescans, video lengths, full-size decodes) takes several times longer
     /// on a 4-core CI runner under coverage than here.
@@ -250,6 +285,7 @@ impl Harness {
         let at = crate::ui::drawn_bounds(name).unwrap_or_else(|| panic!("{name} is drawn")).center();
         self.cx.simulate_mouse_move(at, None, Modifiers::none());
         self.cx.simulate_click(at, Modifiers::none());
+        self.said_all(name);
         self.settle();
     }
 
@@ -258,6 +294,7 @@ impl Harness {
     fn keys(&mut self, keys: &str) {
         let keys = if cfg!(target_os = "macos") { keys.replace("ctrl-", "cmd-") } else { keys.to_string() };
         self.cx.simulate_keystrokes(&keys);
+        self.said_all(&keys);
         self.settle();
     }
 
@@ -330,6 +367,7 @@ fn press(h: &mut Harness, at: gpui::Point<gpui::Pixels>, count: usize) {
         first_mouse: false,
     });
     h.cx.simulate_event(gpui::MouseUpEvent { button, position: at, modifiers, click_count: count });
+    h.said_all("the press");
     h.settle();
 }
 
@@ -342,6 +380,7 @@ fn wheel(h: &mut Harness, at: gpui::Point<gpui::Pixels>, lines: f32, modifiers: 
         touch_phase: gpui::TouchPhase::Moved,
         source: gpui::ScrollSource::Pointer,
     });
+    h.said_all("the wheel");
     h.settle();
 }
 
