@@ -238,9 +238,9 @@ fn memory_before_speed_keeps_fewer_rows_of_a_column(cx: &mut TestAppContext) {
     let column = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(column), cx));
     let rows = |h: &mut Harness| {
-        let idle = |r: &Rosier| (r.test_strip_requests > 0 && r.panes[0].strip_loading.is_empty()).then_some(());
+        let idle = |r: &Rosier| (r.test_strip_requests > 0 && r.panes[0].column.loading.is_empty()).then_some(());
         assert!(h.wait_for(idle).is_some());
-        h.read(|r| r.panes[0].strip.len())
+        h.read(|r| r.panes[0].column.pages.len())
     };
     let before = rows(&mut h);
     h.keys("ctrl-,");

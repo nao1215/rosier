@@ -401,9 +401,9 @@ fn delete_waits_for_the_picture_in_a_column(cx: &mut TestAppContext) {
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
     assert!(h.wait_for(|r| r.strip_at(0).and(r.mark_target(0))).is_some());
     let seen = h.update(|r, _| {
-        let strip = std::mem::take(&mut r.panes[0].strip);
+        let strip = std::mem::take(&mut r.panes[0].column.pages);
         let before = r.mark_target(0);
-        r.panes[0].strip = strip;
+        r.panes[0].column.pages = strip;
         (before, r.mark_target(0).is_some())
     });
     assert_eq!(seen, (None, true));
@@ -417,12 +417,12 @@ fn nothing_of_the_last_file_stays(cx: &mut TestAppContext) {
     let a = h.wait_for(|r| r.mark_target(0)).unwrap();
     h.update(|r, _| {
         let full = crate::pixels::Bgra { width: 1, height: 1, pixels: vec![0; 4] };
-        r.panes[0].full_res = Some((a, std::sync::Arc::new(full)));
-        r.panes[0].detail_busy = true;
+        r.panes[0].sharp.whole = Some((a, std::sync::Arc::new(full)));
+        r.panes[0].sharp.busy = true;
     });
     h.keys("delete");
-    assert!(!h.read(|r| r.panes[0].detail_busy));
-    assert!(h.read(|r| r.panes[0].full_res.is_none() && r.panes[0].frame.is_none() && r.panes[0].source.is_none()));
+    assert!(!h.read(|r| r.panes[0].sharp.busy));
+    assert!(h.read(|r| r.panes[0].sharp.whole.is_none() && r.panes[0].frame.is_none() && r.panes[0].source.is_none()));
     h.update(|r, cx| r.unhide_last(cx));
     assert!(hidden(&mut h).is_empty());
 }

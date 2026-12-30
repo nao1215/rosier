@@ -87,7 +87,7 @@ impl Rosier {
         // A video sought in private mode stands where nobody is to know. It is
         // noted again once it has played on from there.
         for p in &mut self.panes {
-            p.quiet_at = p.video.as_ref().filter(|_| self.private).map(|video| video.status().0);
+            p.noted.quiet_at = p.video.as_ref().filter(|_| self.private).map(|video| video.status().0);
         }
         self.private = !self.private;
         // Their lists are not for private mode.

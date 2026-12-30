@@ -85,15 +85,18 @@ fn a_motion_photo_plays_its_motion_once_over_the_still(cx: &mut TestAppContext) 
     });
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
-    assert!(h.wait_for(|r| r.panes[0].has_motion.then_some(())).is_some(), "found as a motion photo");
-    assert!(h.wait_for(|r| r.panes[0].motion_frame.as_ref().map(|_| ())).is_some(), "its motion plays");
+    assert!(h.wait_for(|r| r.panes[0].motion.has.then_some(())).is_some(), "found as a motion photo");
+    assert!(h.wait_for(|r| r.panes[0].motion.frame.as_ref().map(|_| ())).is_some(), "its motion plays");
     // Once played, the still is back.
-    assert!(h.wait_for(|r| (r.panes[0].motion.is_none() && r.panes[0].motion_frame.is_none()).then_some(())).is_some());
+    assert!(
+        h.wait_for(|r| (r.panes[0].motion.video.is_none() && r.panes[0].motion.frame.is_none()).then_some(()))
+            .is_some()
+    );
     assert!(h.read(|r| r.panes[0].frame.is_some()));
     // A plain photo has none.
     h.keys("right");
     assert!(h.wait_for(|r| (r.panes[0].shown.is_some() && r.panes[0].shown != Some(i)).then_some(())).is_some());
-    assert!(!h.read(|r| r.panes[0].has_motion));
+    assert!(!h.read(|r| r.panes[0].motion.has));
 }
 
 /// The volume over the speaker keeps the controls up while it is open, and
@@ -175,21 +178,21 @@ fn live_plays_the_motion_and_nothing_else(cx: &mut TestAppContext) {
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.indexing)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
-    assert!(h.wait_for(|r| r.panes[0].has_motion.then_some(())).is_some());
+    assert!(h.wait_for(|r| r.panes[0].motion.has.then_some(())).is_some());
     let (x0, y0, w, _) = h.read(|r| r.panes[0].rect);
     let top = h.read(|r| r.titlebar_h);
     // Down the right edge, where the chip is, until a press plays it.
     let mut played = false;
     for k in 0..14 {
         h.update(|r, cx| {
-            r.panes[0].motion = None;
+            r.panes[0].motion.video = None;
             r.show_info = false;
             cx.notify();
         });
         let at = point(px(x0 + w - 40.0), px(top + y0 + 16.0 + 6.0 * k as f32));
         h.cx.simulate_mouse_move(at, None, Modifiers::none());
         press(&mut h, at, 1);
-        let (motion, info) = h.read(|r| (r.panes[0].motion.is_some(), r.show_info));
+        let (motion, info) = h.read(|r| (r.panes[0].motion.video.is_some(), r.show_info));
         assert!(!(motion && info), "{k}: LIVE is not the details button");
         played |= motion;
     }
@@ -396,16 +399,16 @@ fn pip_draws_frames_of_a_pane_never_laid_out(cx: &mut TestAppContext) {
         r.panes[0].rect = (0.0, 0.0, 1.0, 1.0);
         let generation = r.panes[0].generation;
         r.panes[0].shown_gen = generation;
-        r.panes[0].frame_drawn.set(false);
+        r.panes[0].next_frame.drawn.set(false);
         assert!(r.on_video(generation, video_frame(4), cx));
-        assert!(r.panes[0].frame_waiting.is_some());
+        assert!(r.panes[0].next_frame.waiting.is_some());
     });
     for _ in 0..3 {
         h.cx.update(|_, cx| pip.update(cx, |_, window, _| window.refresh()).unwrap());
         h.settle();
         h.update(|r, _| r.panes[0].rect = (0.0, 0.0, 1.0, 1.0));
     }
-    assert!(h.read(|r| r.panes[0].frame_waiting.is_none()), "the frame that waited went up");
+    assert!(h.read(|r| r.panes[0].next_frame.waiting.is_none()), "the frame that waited went up");
 }
 
 #[gpui::test]
@@ -424,16 +427,19 @@ fn regression_frame_waiting_while_only_pip_draws_goes_up(cx: &mut TestAppContext
     h.update(|r, cx| {
         let generation = r.panes[0].generation;
         r.panes[0].shown_gen = generation;
-        r.panes[0].frame_drawn.set(false);
+        r.panes[0].next_frame.drawn.set(false);
         assert!(r.on_video(generation, video_frame(4), cx));
-        assert!(r.panes[0].frame_waiting.is_some(), "the frame before is not drawn: this one waits");
+        assert!(r.panes[0].next_frame.waiting.is_some(), "the frame before is not drawn: this one waits");
     });
     for _ in 0..3 {
         h.cx.update(|_, cx| pip.update(cx, |_, window, _| window.refresh()).unwrap());
         h.settle();
     }
-    assert!(h.read(|r| r.panes[0].frame_drawn.get() || r.panes[0].frame_waiting.is_none()), "PiP drew the pane");
-    assert!(h.read(|r| r.panes[0].frame_waiting.is_none()), "the frame that waited went up");
+    assert!(
+        h.read(|r| r.panes[0].next_frame.drawn.get() || r.panes[0].next_frame.waiting.is_none()),
+        "PiP drew the pane"
+    );
+    assert!(h.read(|r| r.panes[0].next_frame.waiting.is_none()), "the frame that waited went up");
     assert_eq!(h.read(|r| r.panes[0].frame.as_ref().map(|f| i32::from(f.size(0).width))), Some(4));
 }
 
@@ -453,7 +459,7 @@ fn frames_go_while_only_pip_draws(cx: &mut TestAppContext) {
             }
             let generation = r.panes[0].generation;
             r.panes[0].shown_gen = generation;
-            r.panes[0].frame_drawn.set(true);
+            r.panes[0].next_frame.drawn.set(true);
             assert!(r.on_video(generation, video_frame(4), cx));
             std::sync::Arc::downgrade(r.panes[0].frame.as_ref().unwrap())
         })
@@ -1121,7 +1127,7 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
     let mut key = None;
     for _ in 0..200 {
         h.settle();
-        key = h.read(|r| r.panes[0].preview.as_ref().map(|(k, _)| *k));
+        key = h.read(|r| r.panes[0].seek_preview.image.as_ref().map(|(k, _)| *k));
         if key.is_some() {
             break;
         }
@@ -1129,7 +1135,7 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
     }
     assert!(matches!(key, Some((_, 22 | 23))), "the frame at 0:22 of 0:30, got {key:?}");
     h.update(|r, cx| r.hover_seek(0, None, cx));
-    assert_eq!(h.read(|r| r.panes[0].seek_hover), None);
+    assert_eq!(h.read(|r| r.panes[0].seek_preview.at), None);
 
     // Stop half way: the video is listed to continue, and starts there.
     h.update(|r, _| r.seek_pane(0, 0.5));
@@ -1247,15 +1253,15 @@ fn regression_frame_before_the_last_was_drawn_shows_once_it_is(cx: &mut TestAppC
     h.update(|r, cx| {
         r.load_current(0, cx);
         let generation = r.panes[0].generation;
-        r.panes[0].frame_drawn.set(true);
+        r.panes[0].next_frame.drawn.set(true);
         assert!(r.on_video(generation, video_frame(4), cx));
         assert!(r.on_video(generation, video_frame(6), cx));
         let shown = |r: &Rosier| r.panes[0].frame.as_ref().map(|f| i32::from(f.size(0).width));
         assert_eq!(shown(r), Some(4), "not drawn yet: the first frame stays");
-        r.panes[0].frame_drawn.set(true);
+        r.panes[0].next_frame.drawn.set(true);
         r.show_waiting_frame(generation, cx);
         assert_eq!(shown(r), Some(6), "drawn: the frame that waited goes up");
-        assert!(r.panes[0].frame_waiting.is_none());
+        assert!(r.panes[0].next_frame.waiting.is_none());
     });
 }
 
@@ -1269,16 +1275,16 @@ fn regression_replaced_waiting_frame_is_freed_at_once(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.load_current(0, cx);
         let generation = r.panes[0].generation;
-        r.panes[0].frame_drawn.set(true);
+        r.panes[0].next_frame.drawn.set(true);
         assert!(r.on_video(generation, video_frame(4), cx));
         assert!(r.on_video(generation, video_frame(6), cx));
-        let replaced = std::sync::Arc::downgrade(&r.panes[0].frame_waiting.as_ref().unwrap().1);
+        let replaced = std::sync::Arc::downgrade(&r.panes[0].next_frame.waiting.as_ref().unwrap().1);
         assert!(r.on_video(generation, video_frame(8), cx));
         assert!(replaced.upgrade().is_none(), "a frame that only waited is not kept");
-        let stale = std::sync::Arc::downgrade(&r.panes[0].frame_waiting.as_ref().unwrap().1);
+        let stale = std::sync::Arc::downgrade(&r.panes[0].next_frame.waiting.as_ref().unwrap().1);
         r.panes[0].invalidate();
         let now = r.panes[0].generation;
-        r.panes[0].frame_drawn.set(true);
+        r.panes[0].next_frame.drawn.set(true);
         r.show_waiting_frame(now, cx);
         assert!(stale.upgrade().is_none(), "nor one for an item no longer shown");
     });
@@ -1290,15 +1296,15 @@ fn regression_waiting_frame_never_shows_over_another_item(cx: &mut TestAppContex
     h.update(|r, cx| {
         r.load_current(0, cx);
         let old = r.panes[0].generation;
-        r.panes[0].frame_drawn.set(true);
+        r.panes[0].next_frame.drawn.set(true);
         assert!(r.on_video(old, video_frame(4), cx));
         assert!(r.on_video(old, video_frame(6), cx));
         r.panes[0].invalidate();
         let now = r.panes[0].generation;
-        r.panes[0].frame_drawn.set(true);
+        r.panes[0].next_frame.drawn.set(true);
         r.show_waiting_frame(now, cx);
         assert_eq!(r.panes[0].frame.as_ref().map(|f| i32::from(f.size(0).width)), Some(4));
-        assert!(r.panes[0].frame_waiting.is_none(), "let go");
+        assert!(r.panes[0].next_frame.waiting.is_none(), "let go");
     });
 }
 
@@ -1317,7 +1323,7 @@ fn regression_failed_seek_preview_waits_for_pointer_movement(cx: &mut TestAppCon
         r.hover_seek(0, Some(0.5), cx);
     });
     tx.try_send(()).unwrap();
-    assert!(h.wait_for(|r| (!r.panes[0].preview_busy || r.test_seek_requests > 1).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.panes[0].seek_preview.busy || r.test_seek_requests > 1).then_some(())).is_some());
     assert_eq!(h.read(|r| r.test_seek_requests), 1);
     h.update(|r, cx| r.hover_seek(0, Some(0.6), cx));
     assert_eq!(h.read(|r| r.test_seek_requests), 2);

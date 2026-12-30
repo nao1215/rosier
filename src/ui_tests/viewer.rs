@@ -588,12 +588,12 @@ fn a_name_ending_in_360_is_vr_only_in_the_shape_of_one(cx: &mut TestAppContext) 
             assert!(
                 h.wait_for(|r| {
                     let p = &r.panes[0];
-                    (p.shown_gen == p.generation && p.frame.is_some() && p.sphere_named.is_none()).then_some(())
+                    (p.shown_gen == p.generation && p.frame.is_some() && p.around.named.is_none()).then_some(())
                 })
                 .is_some(),
                 "{name} shows, paused: {paused}"
             );
-            assert_eq!(h.read(|r| r.panes[0].sphere.map(|m| m.cover)), cover, "{name}, paused: {paused}");
+            assert_eq!(h.read(|r| r.panes[0].around.mode.map(|m| m.cover)), cover, "{name}, paused: {paused}");
         }
     }
 }
@@ -612,9 +612,9 @@ fn regression_a_drag_leaves_out_a_move_outside_the_window(cx: &mut TestAppContex
     // A 180° view (V steps 360°, 180° 3D, 360° 3D, then 180°), turned
     // right: a turn further right stops at the filmed half's edge.
     h.keys("v v v v");
-    assert_eq!(h.read(|r| r.panes[0].sphere.map(|m| m.cover)), Some(crate::sphere::Cover::Half));
+    assert_eq!(h.read(|r| r.panes[0].around.mode.map(|m| m.cover)), Some(crate::sphere::Cover::Half));
     h.update(|r, cx| {
-        r.panes[0].sphere_view.yaw = 20.0;
+        r.panes[0].around.view.yaw = 20.0;
         cx.notify();
     });
     h.settle();
@@ -629,9 +629,9 @@ fn regression_a_drag_leaves_out_a_move_outside_the_window(cx: &mut TestAppContex
     h.cx.simulate_mouse_move(point(px(-40.0), px(-40.0)), left, Modifiers::none());
     h.cx.simulate_mouse_move(point(px(x), px(y - 150.0)), left, Modifiers::none());
     h.settle();
-    let yaw = h.read(|r| r.panes[0].sphere_view.yaw);
+    let yaw = h.read(|r| r.panes[0].around.view.yaw);
     assert!((yaw - 20.0).abs() < 1e-3, "a drag straight up does not turn sideways: yaw {yaw}");
-    assert!(h.read(|r| r.panes[0].sphere_view.pitch) < -3.0, "and it tilts");
+    assert!(h.read(|r| r.panes[0].around.view.pitch) < -3.0, "and it tilts");
     h.cx.simulate_mouse_up(point(px(x), px(y - 150.0)), gpui::MouseButton::Left, Modifiers::none());
     h.settle();
 }
@@ -656,12 +656,12 @@ fn regression_a_drag_ends_where_the_button_is_let_go(cx: &mut TestAppContext) {
     h.cx.simulate_mouse_down(point(px(x), px(y)), gpui::MouseButton::Left, Modifiers::none());
     h.cx.simulate_mouse_move(point(px(x), px(y - 30.0)), left, Modifiers::none());
     h.settle();
-    let short = h.read(|r| r.panes[0].sphere_view.pitch);
+    let short = h.read(|r| r.panes[0].around.view.pitch);
     h.cx.simulate_mouse_up(point(px(x), px(y - 150.0)), gpui::MouseButton::Left, Modifiers::none());
     h.settle();
     let mut whole = crate::sphere::View::default();
     whole.drag(0.0, -150.0, w);
-    let pitch = h.read(|r| r.panes[0].sphere_view.pitch);
+    let pitch = h.read(|r| r.panes[0].around.view.pitch);
     assert!(
         (pitch - whole.pitch).abs() < 1e-3,
         "{pitch} after the release, {short} at the last move, {} the whole drag",
@@ -994,8 +994,8 @@ fn enlarged_pictures_are_scaled_up_without_smoothing(cx: &mut TestAppContext) {
     assert!(!h.read(|r| r.panes[0].enlarged()));
     h.update(|r, cx| r.zoom_pane(0, 1.5, (0.0, 0.0), cx));
     assert!(h.read(|r| r.panes[0].enlarged()));
-    let cut =
-        h.wait_for(|r| r.panes[0].detail.as_ref().map(|(img, _)| (img.size(0), img.as_bytes(0).map(<[u8]>::to_vec))));
+    let cut = h
+        .wait_for(|r| r.panes[0].sharp.cut.as_ref().map(|(img, _)| (img.size(0), img.as_bytes(0).map(<[u8]>::to_vec))));
     let (size, bytes) = cut.expect("a cut-out at screen size");
     let (w, hgt) = (i32::from(size.width) as usize, i32::from(size.height) as usize);
     assert!(w > 16 * 2 && hgt > 16 * 2, "cut at screen size, not the picture's 16 px: {w}x{hgt}");
@@ -1023,10 +1023,10 @@ fn zooming_past_8k_shows_the_pictures_own_pixels(cx: &mut TestAppContext) {
     let i = h.wait_for(|r| r.lib.find(&path));
     h.update(|r, cx| r.play_in_pane(0, i.unwrap(), cx));
     assert!(h.wait_frame(0));
-    assert!(h.read(|r| r.panes[0].detail.is_none()), "fitted: the whole view is enough");
+    assert!(h.read(|r| r.panes[0].sharp.cut.is_none()), "fitted: the whole view is enough");
     // Actual size: the visible part is cut from the full-size picture.
     h.update(|r, cx| r.toggle_actual_size(0, cx));
-    let detail = h.wait_for(|r| r.panes[0].detail.as_ref().map(|(img, n)| (img.size(0), *n)));
+    let detail = h.wait_for(|r| r.panes[0].sharp.cut.as_ref().map(|(img, n)| (img.size(0), *n)));
     let (size, n) = detail.expect("a cut-out at full detail");
     let (pw, _) = h.read(|r| r.panes[0].px_size);
     // One picture pixel per screen pixel across the pane.
@@ -1036,10 +1036,10 @@ fn zooming_past_8k_shows_the_pictures_own_pixels(cx: &mut TestAppContext) {
         (cut_w - span).abs() <= 1.0 && cut_w <= pw as f32 + 1.0,
         "cut {cut_w} for {span} px of the picture, pane {pw}"
     );
-    assert!(h.read(|r| r.panes[0].full_res.is_some()));
+    assert!(h.read(|r| r.panes[0].sharp.whole.is_some()));
     // A new picture lets go of the full-size one.
     h.keys("left");
-    assert!(h.read(|r| r.panes[0].full_res.is_none() && r.panes[0].detail.is_none()));
+    assert!(h.read(|r| r.panes[0].sharp.whole.is_none() && r.panes[0].sharp.cut.is_none()));
 }
 
 /// A letter or a digit held with Ctrl (Command on macOS) or Alt is no plain
@@ -1075,7 +1075,7 @@ fn regression_detail_and_faded_pictures_are_released_after_the_event(cx: &mut Te
         let detail = ready_color(0, 10).image;
         let faded = ready_color(0, 20).image;
         let p = &mut r.panes[0];
-        p.detail = Some((detail.clone(), [0.0; 4]));
+        p.sharp.cut = Some((detail.clone(), [0.0; 4]));
         p.fade_from = Some((faded.clone(), std::time::Instant::now() - crate::app::FADE * 2));
         crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
         // Fitted: the cut-out is no longer wanted.
@@ -1335,7 +1335,7 @@ fn an_animation_looked_around_in_does_not_play(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     open_gif(&mut h, 4, 8);
     h.keys("v");
-    assert!(h.read(|r| r.panes[0].sphere.is_some() && !r.panes[0].is_animation()));
+    assert!(h.read(|r| r.panes[0].around.mode.is_some() && !r.panes[0].is_animation()));
     assert!(!h.update(|r, _| r.panes[0].play_frames()));
 }
 
@@ -1555,9 +1555,9 @@ fn the_next_picture_is_as_sharp_as_its_fit(cx: &mut TestAppContext) {
         let sharp = |r: &Rosier| {
             let p = &r.panes[0];
             let whole = p.frame.as_ref().map_or(0, |f| crate::render_images::image_long(f));
-            (p.full == (3600, 900) && p.on_screen() && (p.detail.is_some() || whole * 5 / 4 >= 3600)).then_some(())
+            (p.full == (3600, 900) && p.on_screen() && (p.sharp.cut.is_some() || whole * 5 / 4 >= 3600)).then_some(())
         };
-        let state = |r: &Rosier| (r.panes[0].full, r.panes[0].decoded_long, r.panes[0].detail.is_some());
+        let state = |r: &Rosier| (r.panes[0].full, r.panes[0].decoded_long, r.panes[0].sharp.cut.is_some());
         assert!(h.wait_for(sharp).is_some(), "{fit:?}: {:?}", h.read(state));
         h.keys("left");
         assert!(h.wait_for(|r| (r.panes[0].full == (600, 600)).then_some(())).is_some());
@@ -1577,15 +1577,15 @@ fn a_zoom_decodes_a_picture_once(cx: &mut TestAppContext) {
     h.keys("home enter");
     assert!(h.wait_frame(0));
     h.update(|r, cx| r.zoom_pane(0, 1.5, (0.0, 0.0), cx));
-    let full = |r: &Rosier| r.panes[0].full_res.is_some() || r.panes[0].full_res_loading.is_some();
+    let full = |r: &Rosier| r.panes[0].sharp.whole.is_some() || r.panes[0].sharp.loading.is_some();
     assert!(!h.read(full), "both are read");
     let long = |r: &Rosier| r.panes[0].frame.as_ref().map_or(0, |f| crate::render_images::image_long(f));
     assert!(h.wait_for(|r| (long(r) >= 2200).then_some(())).is_some());
     h.settle();
-    assert!(!h.read(full) && h.read(|r| r.panes[0].detail.is_none()));
+    assert!(!h.read(full) && h.read(|r| r.panes[0].sharp.cut.is_none()));
     // Four of the screen's pixels for each of its own.
     h.update(|r, cx| r.zoom_pane(0, 6.0, (0.0, 0.0), cx));
-    assert!(h.wait_for(|r| r.panes[0].detail.as_ref().map(|_| ())).is_some());
+    assert!(h.wait_for(|r| r.panes[0].sharp.cut.as_ref().map(|_| ())).is_some());
 }
 
 /// The next picture is kept ready in the viewer, and not behind the library for good.
@@ -1780,12 +1780,12 @@ fn a_full_size_picture_goes_when_it_is_not_needed(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     let later = |h: &mut Harness| {
         h.update(|r, cx| {
-            r.panes[0].full_wanted = Instant::now() - Duration::from_secs(60);
+            r.panes[0].sharp.wanted_at = Instant::now() - Duration::from_secs(60);
             r.tick(cx);
-            r.panes[0].full_res.is_some()
+            r.panes[0].sharp.whole.is_some()
         })
     };
-    let there = |r: &Rosier| r.panes[0].full_res.as_ref().map(|_| ());
+    let there = |r: &Rosier| r.panes[0].sharp.whole.as_ref().map(|_| ());
     h.update(|r, cx| r.toggle_actual_size(0, cx));
     assert!(h.wait_for(there).is_some());
     assert!(later(&mut h), "it is looked at");
@@ -1838,7 +1838,7 @@ fn a_panorama_stepped_back_to_is_looked_around_in(cx: &mut TestAppContext) {
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&wide).filter(|_| !r.indexing)).unwrap();
     h.update(|r, cx| r.open(i, cx));
-    let round = |r: &Rosier| r.panes[0].sphere.is_some().then_some(());
+    let round = |r: &Rosier| r.panes[0].around.mode.is_some().then_some(());
     assert!(h.wait_for(round).is_some(), "it is no panorama");
     h.keys("right");
     assert!(h.wait_for(|r| (round(r).is_none() && r.panes[0].frame.is_some()).then_some(())).is_some());

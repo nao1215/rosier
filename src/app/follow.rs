@@ -342,7 +342,7 @@ impl Rosier {
                     p.ab_off = None;
                     return;
                 }
-                (p.video_of, p.noted_place) = (Some(now), None);
+                (p.video_of, p.noted.place) = (Some(now), None);
                 // The scan let go of the loop and the place noted before. In the
                 // library nothing notes them again.
                 this.keep_loop(ix);
@@ -410,24 +410,24 @@ impl Rosier {
             let was = old.binary_search_by(|e| crate::media::natural_cmp(&e.path, path)).ok();
             was.is_some_and(|i| self.lib.rewritten(&old[i]))
         };
-        let pages: Vec<_> = p.strip.extract_if(.., |s| rewritten(&s.path)).collect();
-        p.strip_failed.retain(|path| !rewritten(path));
+        let pages: Vec<_> = p.column.pages.extract_if(.., |s| rewritten(&s.path)).collect();
+        p.column.failed.retain(|path| !rewritten(path));
         for page in pages {
             // Of another shape now, its row is seen from the top.
             let beside = usize::from(p.layout.is_some_and(|l| l.spread));
             let mut row = p.items.iter().skip(p.pos).take(1 + beside);
             if row.any(|&i| self.lib.entries[i].path == page.path) {
-                p.scroll = 0.0;
+                p.column.scroll = 0.0;
             }
-            p.aspects.remove(&page.path);
+            p.column.aspects.remove(&page.path);
             drop_images(vec![page.image], cx);
         }
         p.shown = p.shown.and_then(|i| self.lib.moved(old, i));
         // Its full-size picture too: decoded again, it took a second and
         // hundreds of MB beside the one it had.
         let same = |i: usize| self.lib.same_file(old.get(i)?);
-        p.full_res = p.full_res.take().and_then(|(i, full)| Some((same(i)?, full)));
-        p.full_res_loading = p.full_res_loading.and_then(same);
+        p.sharp.whole = p.sharp.whole.take().and_then(|(i, full)| Some((same(i)?, full)));
+        p.sharp.loading = p.sharp.loading.and_then(same);
         // The info panel's details follow their file to its new place;
         // left at the old one, another file there showed them.
         p.info = p.info.take().and_then(|(i, info)| Some((same(i)?, info)));
@@ -466,7 +466,7 @@ impl Rosier {
             // What a column had of its pages. Their shapes stay until the
             // new ones are read, for the place to be found again.
             let was = p.current().and_then(|i| self.lib.path(i)).map_or_default(PathBuf::from);
-            let pages = p.strip.extract_if(.., |s| s.path.starts_with(&was)).map(|s| s.image).collect();
+            let pages = p.column.pages.extract_if(.., |s| s.path.starts_with(&was)).map(|s| s.image).collect();
             drop_images(pages, cx);
         }
         // The second of two side by side went, moved or was written over.

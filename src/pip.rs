@@ -100,7 +100,7 @@ fn pane_media(r: &Rosier, ix: usize, (pw, ph): (f32, f32)) -> Vec<AnyElement> {
             .map(|f| {
                 // Drawn here, as the main window's pane would
                 // say, so the next video frame may go up.
-                p.frame_drawn.set(true);
+                p.next_frame.drawn.set(true);
                 let (iw, ih) = crate::render_images::size_of(f);
                 let (x, y, dw, dh) = pane::fit_rect(iw, ih, pw, ph);
                 let at = Some(p.frames.at(f.frame_count()));

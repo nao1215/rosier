@@ -584,7 +584,7 @@ fn going_up_a_column_into_a_book_lands_on_its_end(cx: &mut TestAppContext) {
         r.play_in_pane(0, i, cx);
         r.set_layout(0, Some(crate::book::Layout { vertical: true, ..Default::default() }), cx);
     });
-    assert!(h.wait_for(|r| (r.strip_at(0).is_some() && !r.panes[0].strip.is_empty()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.strip_at(0).is_some() && !r.panes[0].column.pages.is_empty()).then_some(())).is_some());
     for _ in 0..12 {
         if h.read(|r| r.panes[0].current()) == Some(book) {
             break;
@@ -877,13 +877,13 @@ fn a_tall_page_in_vertical_scroll_is_decoded_again_at_its_real_shape(cx: &mut Te
         Some(((px * 5.0).ceil() as u32).min(3000))
     };
     let long = |r: &Rosier| {
-        r.panes[0].strip.first().map(|s| {
+        r.panes[0].column.pages.first().map(|s| {
             let size = s.image.size(0);
             i32::from(size.width).max(i32::from(size.height)) as u32
         })
     };
     assert!(
-        h.wait_for(|r| (r.panes[0].aspects.contains_key(&path.join("1.jpg"))
+        h.wait_for(|r| (r.panes[0].column.aspects.contains_key(&path.join("1.jpg"))
             && long(r).zip(need(r)).is_some_and(|(l, n)| l + 2 >= n))
         .then_some(()))
             .is_some(),
@@ -969,7 +969,7 @@ fn ctrl_plus_makes_a_column_of_pages_wider(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     let vertical = crate::book::Layout { spread: false, rtl: true, vertical: true, cover: true };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
-    assert!(h.wait_for(|r| (r.panes[0].strip.len() >= 2).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.panes[0].column.pages.len() >= 2).then_some(())).is_some());
     let width = |r: &Rosier| r.strip_visible(0).unwrap().0;
     let usual = h.read(width);
     let pane_w = h.read(|r| r.panes[0].rect.2);
@@ -1019,7 +1019,7 @@ fn in_a_column(h: &mut Harness, pages: Vec<Vec<u8>>) {
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     h.update(|r, cx| r.set_layout(0, Some(COLUMN), cx));
-    let read = |r: &Rosier| (r.panes[0].strip_loading.is_empty() && !r.panes[0].strip.is_empty()).then_some(());
+    let read = |r: &Rosier| (r.panes[0].column.loading.is_empty() && !r.panes[0].column.pages.is_empty()).then_some(());
     assert!(h.wait_for(read).is_some());
 }
 
@@ -1037,7 +1037,7 @@ fn a_column_keeps_its_place_when_the_window_shrinks(cx: &mut TestAppContext) {
     h.cx.simulate_resize(gpui::size(px(1200.0), px(800.0)));
     in_a_column(&mut h, vec![png(100, 150, 9), png(100, 150, 90), png(100, 600, 200)]);
     h.keys("end");
-    assert!(h.wait_for(|r| r.panes[0].strip_loading.is_empty().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.panes[0].column.loading.is_empty().then_some(())).is_some());
     h.settle();
     let (end, _, view) = h.read(end_of_column);
     assert!((end - view).abs() < 1.0, "{end} of {view}");
@@ -1046,14 +1046,14 @@ fn a_column_keeps_its_place_when_the_window_shrinks(cx: &mut TestAppContext) {
         if !at_end {
             h.update(|r, cx| r.scroll_strip(0, -200.0, cx));
         }
-        let part = h.read(|r| r.panes[0].scroll / height(r));
+        let part = h.read(|r| r.panes[0].column.scroll / height(r));
         h.cx.simulate_resize(gpui::size(px(1200.0), px(to)));
         h.settle();
         let (end, _, view) = h.read(end_of_column);
         if at_end {
             assert!((end - view).abs() < 1.0, "{end} of {view}");
         } else {
-            let now = h.read(|r| r.panes[0].scroll / height(r));
+            let now = h.read(|r| r.panes[0].column.scroll / height(r));
             assert!((now - part).abs() < 0.01, "{part} of the page, then {now}");
         }
     }
@@ -1066,7 +1066,7 @@ fn the_last_page_jumped_to_sits_at_the_bottom(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     in_a_column(&mut h, (1..=12).map(|k| png(120, 60, k * 20)).collect());
     h.update(|r, cx| r.go_to_page(0, 11, cx));
-    assert!(h.wait_for(|r| r.panes[0].strip_loading.is_empty().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.panes[0].column.loading.is_empty().then_some(())).is_some());
     h.settle();
     let (end, shown, view) = h.read(end_of_column);
     assert!((end - view).abs() < 1.0 && shown > 1, "{end} of {view}, {shown} pages");
@@ -1195,7 +1195,7 @@ fn vertical_scroll_reads_a_book_as_one_column(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.strip_at(0)), Some((0, 8)));
     // The pages on screen and the ones after them are decoded, and the
     // column learns each page's real height.
-    assert!(h.wait_for(|r| (r.panes[0].strip.len() >= 2).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.panes[0].column.pages.len() >= 2).then_some(())).is_some());
     let (cw, shown) = h.read(|r| r.strip_visible(0)).unwrap();
     assert!(cw > 0.0);
     assert!(shown.len() >= 2, "{} pages on screen", shown.len());
@@ -1207,18 +1207,20 @@ fn vertical_scroll_reads_a_book_as_one_column(cx: &mut TestAppContext) {
         (layers.len(), column)
     });
     assert!(column && layers == shown.len(), "{layers} layers for {} pages", shown.len());
-    assert!(h.read(|r| r.panes[0].aspects.values().all(|a| (*a - 0.5).abs() < 0.01)));
+    assert!(h.read(|r| r.panes[0].column.aspects.values().all(|a| (*a - 0.5).abs() < 0.01)));
     // Scrolling moves the top page down the book; above the first page it
     // stops.
     assert!(h.update(|r, cx| r.scroll_strip(0, -10.0, cx)));
     assert!(!h.update(|r, cx| r.scroll_strip(0, (cw * 0.5 + crate::strip::GAP) * 2.5, cx)));
     assert_eq!(h.read(|r| r.panes[0].page), 2);
-    assert!(h.wait_for(|r| (r.panes[0].strip.iter().any(|s| s.path.ends_with("03.png"))).then_some(())).is_some());
+    assert!(
+        h.wait_for(|r| (r.panes[0].column.pages.iter().any(|s| s.path.ends_with("03.png"))).then_some(())).is_some()
+    );
     // Pages far behind the top one are let go.
-    assert!(!h.read(|r| r.panes[0].strip.iter().any(|s| s.path.ends_with("01.png"))));
+    assert!(!h.read(|r| r.panes[0].column.pages.iter().any(|s| s.path.ends_with("01.png"))));
     // Down moves the column a little, End to its end and Home back to the
     // top, all in the same book.
-    let at = |r: &Rosier| (r.panes[0].current(), r.panes[0].page, r.panes[0].scroll);
+    let at = |r: &Rosier| (r.panes[0].current(), r.panes[0].page, r.panes[0].column.scroll);
     let before = h.read(at);
     h.keys("down");
     let after = h.read(at);
@@ -1255,7 +1257,7 @@ fn vertical_scroll_reads_a_book_as_one_column(cx: &mut TestAppContext) {
     // Back to one page at a time lets go of the column.
     h.keys("b");
     assert!(h.wait_frame(0));
-    assert_eq!(h.read(|r| (r.strip_at(0), r.panes[0].strip.len())), (None, 0));
+    assert_eq!(h.read(|r| (r.strip_at(0), r.panes[0].column.pages.len())), (None, 0));
     assert_eq!(
         h.read(|r| r.lib.layouts.get(&path).copied()),
         Some(crate::book::Layout { spread: true, rtl: true, vertical: false, cover: true })
@@ -1267,7 +1269,7 @@ fn vertical_scroll_reads_a_book_as_one_column(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     let spreads = crate::book::Layout { spread: true, rtl: true, vertical: true, cover: true };
     h.update(|r, cx| r.set_layout(0, Some(spreads), cx));
-    assert!(h.wait_for(|r| (r.panes[0].strip.len() >= 3).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.panes[0].column.pages.len() >= 3).then_some(())).is_some());
     let (cw, shown) = h.read(|r| r.strip_visible(0)).unwrap();
     let w = h.read(|r| r.panes[0].rect.2);
     assert!(shown.len() >= 2);
@@ -1325,7 +1327,7 @@ fn the_shortcuts_are_those_of_the_view(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     assert_eq!(has(&labels(&mut h), &changing), [false, false, true, false, true, true], "two pages");
     h.update(|r, cx| r.set_layout(0, Some(layout(false, true)), cx));
-    assert!(h.wait_for(|r| (!r.panes[0].strip.is_empty()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.panes[0].column.pages.is_empty()).then_some(())).is_some());
     assert_eq!(has(&labels(&mut h), &changing), [true, true, false, false, false, true], "a column");
 }
 
@@ -1435,7 +1437,7 @@ fn a_column_tries_a_broken_page_once_and_says_when_all_are(cx: &mut TestAppConte
     let mut h = Harness::open_in(cx, dir, vec![src]);
     open_named(&mut h, "part.cbz");
     h.update(|r, cx| r.set_layout(0, Some(COLUMN), cx));
-    let idle = |r: &Rosier| (r.test_strip_requests > 0 && r.panes[0].strip_loading.is_empty()).then_some(());
+    let idle = |r: &Rosier| (r.test_strip_requests > 0 && r.panes[0].column.loading.is_empty()).then_some(());
     assert!(h.wait_for(idle).is_some());
     let asked = h.read(|r| r.test_strip_requests);
     for _ in 0..3 {
@@ -1466,7 +1468,9 @@ fn a_column_says_again_that_its_pages_are_broken(cx: &mut TestAppContext) {
         h.keys("end");
         assert!(h.wait_for(|r| r.panes[0].error.as_ref().map(|_| ())).is_some(), "at the end");
         h.keys("home");
-        assert!(h.wait_for(|r| (r.panes[0].error.is_none() && !r.panes[0].strip.is_empty()).then_some(())).is_some());
+        assert!(
+            h.wait_for(|r| (r.panes[0].error.is_none() && !r.panes[0].column.pages.is_empty()).then_some(())).is_some()
+        );
     }
 }
 
@@ -1526,7 +1530,7 @@ fn a_book_is_not_finished_with_its_last_page_missing(cx: &mut TestAppContext) {
         }
         let shown = |r: &Rosier| {
             let p = &r.panes[0];
-            if layout.vertical { !p.strip_failed.is_empty() } else { p.on_screen() && p.page == 1 }.then_some(())
+            if layout.vertical { !p.column.failed.is_empty() } else { p.on_screen() && p.page == 1 }.then_some(())
         };
         assert!(h.wait_for(shown).is_some());
         h.update(|r, cx| r.tick(cx));
@@ -1687,7 +1691,7 @@ fn the_right_button_magnifies_a_page_while_held(cx: &mut TestAppContext) {
             r.go_to_page(0, 1, cx);
         });
         assert!(
-            h.wait_for(|r| (r.panes[0].on_screen() || !r.panes[0].strip.is_empty()).then_some(())).is_some(),
+            h.wait_for(|r| (r.panes[0].on_screen() || !r.panes[0].column.pages.is_empty()).then_some(())).is_some(),
             "{name}"
         );
         let before = at_page(&mut h);
@@ -1789,16 +1793,16 @@ fn a_column_comes_back_where_it_was_scrolled(cx: &mut TestAppContext) {
         assert!(h.wait_frame(0));
         h.update(|r, cx| r.play_in_pane(1, 0, cx));
         h.update(|r, cx| r.set_layout(0, Some(COLUMN), cx));
-        assert!(h.wait_for(|r| (r.panes[0].strip.len() >= 2).then_some(())).is_some());
+        assert!(h.wait_for(|r| (r.panes[0].column.pages.len() >= 2).then_some(())).is_some());
         h.update(|r, cx| {
             r.scroll_strip(0, 900.0, cx);
             r.set_focus(1);
         });
-        let at = |r: &Rosier| (r.panes[0].pos, r.panes[0].page, r.panes[0].scroll);
+        let at = |r: &Rosier| (r.panes[0].pos, r.panes[0].page, r.panes[0].column.scroll);
         let was = h.read(at);
         assert!(was.2 > 500.0, "{was:?}");
         h.keys("1 2");
-        assert!(h.wait_for(|r| (!r.panes[0].strip.is_empty()).then_some(())).is_some());
+        assert!(h.wait_for(|r| (!r.panes[0].column.pages.is_empty()).then_some(())).is_some());
         assert_eq!(h.read(at), was, "book: {book}");
     }
 }
@@ -2099,7 +2103,7 @@ fn a_slideshow_in_vertical_scroll_glides_down_and_then_moves_on(cx: &mut TestApp
     assert!(h.wait_frame(0));
     let vertical = crate::book::Layout { spread: false, rtl: true, vertical: true, cover: true };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
-    assert!(h.wait_for(|r| (r.panes[0].strip.len() >= 2).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.panes[0].column.pages.len() >= 2).then_some(())).is_some());
     // Frames would keep it gliding between the steps here (the harness
     // draws until nothing asks for another frame), so each step runs the
     // slideshow only inside one update.
@@ -2115,9 +2119,9 @@ fn a_slideshow_in_vertical_scroll_glides_down_and_then_moves_on(cx: &mut TestApp
         // The first frame starts the clock; the next moves the column by
         // the time since, a pane's height per interval: 0.1 s of 5 s is 2%.
         assert!(r.glide_strip(0, cx));
-        r.panes[0].glided_at = Some(std::time::Instant::now() - std::time::Duration::from_millis(100));
+        r.panes[0].column.glided_at = Some(std::time::Instant::now() - std::time::Duration::from_millis(100));
         assert!(r.glide_strip(0, cx));
-        let out = (r.panes[0].scroll, r.panes[0].page, r.panes[0].slide_due());
+        let out = (r.panes[0].column.scroll, r.panes[0].page, r.panes[0].slide_due());
         r.panes[0].toggle_slideshow();
         out
     });
@@ -2130,7 +2134,7 @@ fn a_slideshow_in_vertical_scroll_glides_down_and_then_moves_on(cx: &mut TestApp
     for _ in 0..400 {
         let moved = h.update(|r, cx| {
             r.panes[0].slideshow = true;
-            r.panes[0].glided_at = Some(std::time::Instant::now() - std::time::Duration::from_millis(100));
+            r.panes[0].column.glided_at = Some(std::time::Instant::now() - std::time::Duration::from_millis(100));
             let m = r.glide_strip(0, cx);
             r.panes[0].slideshow = false;
             m
@@ -2139,7 +2143,7 @@ fn a_slideshow_in_vertical_scroll_glides_down_and_then_moves_on(cx: &mut TestApp
             break;
         }
     }
-    assert!(h.read(|r| r.panes[0].glide_stopped && r.panes[0].page > 0));
+    assert!(h.read(|r| r.panes[0].column.stopped && r.panes[0].page > 0));
     assert_eq!(h.read(|r| r.panes[0].current()), Some(i), "it waits at the end");
     h.update(|r, cx| {
         r.panes[0].slideshow = true;
@@ -2153,7 +2157,7 @@ fn a_slideshow_in_vertical_scroll_glides_down_and_then_moves_on(cx: &mut TestApp
     assert!(h.wait_frame(0));
     assert_ne!(h.read(|r| r.panes[0].current()), Some(i), "then the next item");
     // The next item glides again.
-    assert!(!h.read(|r| r.panes[0].glide_stopped));
+    assert!(!h.read(|r| r.panes[0].column.stopped));
 }
 
 #[gpui::test]
@@ -2274,13 +2278,13 @@ fn regression_recreated_pane_rejects_old_strip_page(cx: &mut TestAppContext) {
     crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
     tx.try_send(()).unwrap();
     assert!(h.wait_for(|r| (r.test_decode_completed.get("strip") == Some(&1)).then_some(())).is_some());
-    assert!(h.read(|r| r.panes[1].strip.is_empty()), "old page must not enter the new pane");
-    assert!(h.read(|r| r.panes[1].aspects.is_empty()));
-    assert_eq!(h.read(|r| r.panes[1].strip_loading.clone()), vec![path]);
+    assert!(h.read(|r| r.panes[1].column.pages.is_empty()), "old page must not enter the new pane");
+    assert!(h.read(|r| r.panes[1].column.aspects.is_empty()));
+    assert_eq!(h.read(|r| r.panes[1].column.loading.clone()), vec![path]);
     crate::render_images::DROPPED_IMAGES.with_borrow(|v| assert_eq!(v.len(), 1));
     new_tx.close();
-    assert!(h.wait_for(|r| (!r.panes[1].strip.is_empty()).then_some(())).is_some());
-    assert!(h.read(|r| r.panes[1].strip_loading.is_empty()));
+    assert!(h.wait_for(|r| (!r.panes[1].column.pages.is_empty()).then_some(())).is_some());
+    assert!(h.read(|r| r.panes[1].column.loading.is_empty()));
 }
 
 #[gpui::test]
@@ -2305,13 +2309,13 @@ fn regression_budget_limited_strip_stops_after_one_redecode(cx: &mut TestAppCont
     assert_eq!(h.read(|r| r.test_strip_requests), 2, "one redecode after learning the aspect ratio");
     tx.try_send(()).unwrap();
     assert!(h.wait_for(|r| (r.test_decode_completed.get("strip") == Some(&2)).then_some(())).is_some());
-    assert_eq!(h.read(|r| i32::from(r.panes[0].strip[0].image.size(0).height)), 225);
+    assert_eq!(h.read(|r| i32::from(r.panes[0].column.pages[0].image.size(0).height)), 225);
     assert_eq!(h.read(|r| r.test_strip_requests), 2, "the memory cap must not cause another request");
     h.update(|r, cx| {
         r.fill_strip(0, cx);
         r.panes[0].px_size = (500, 750);
         r.fill_strip(0, cx);
-        assert!(r.panes[0].strip_loading.is_empty());
+        assert!(r.panes[0].column.loading.is_empty());
         assert_eq!(r.test_strip_requests, 2, "same or smaller requests are already satisfied");
         r.panes[0].px_size = (800, 1200);
         r.fill_strip(0, cx);
@@ -2335,7 +2339,7 @@ fn regression_vertical_scroll_keeps_ready_image_uploaded(cx: &mut TestAppContext
         r.fill_strip(0, cx);
         id
     });
-    assert!(h.wait_for(|r| (!r.panes[0].strip.is_empty()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.panes[0].column.pages.is_empty()).then_some(())).is_some());
     assert!(h.read(|r| r.panes[0].ready.iter().any(|v| v.image.id == id)));
     assert_ne!(h.read(|r| r.panes[0].frame.as_ref().unwrap().id), id);
     crate::render_images::DROPPED_IMAGES.with_borrow(|v| assert!(!v.contains(&id), "ready image is still owned"));
@@ -2442,7 +2446,7 @@ fn a_rewritten_picture_in_a_column_shows_anew(cx: &mut TestAppContext) {
     h.keys("enter");
     let vertical = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
-    let full = |r: &Rosier| Some(r.panes[0].strip.iter().find(|s| s.path.ends_with("1.png"))?.full);
+    let full = |r: &Rosier| Some(r.panes[0].column.pages.iter().find(|s| s.path.ends_with("1.png"))?.full);
     assert_eq!(h.wait_for(full), Some((200, 300)));
     picture(&src.join("1.png"), 200, 120, 9);
     h.update(|r, cx| r.rescan(cx));
@@ -2839,7 +2843,7 @@ fn a_short_last_picture_below_a_book_can_be_reached(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     let column = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(column), cx));
-    assert!(h.wait_for(|r| (!r.panes[0].aspects.is_empty()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.panes[0].column.aspects.is_empty()).then_some(())).is_some());
     let last = h.read(|r| r.panes[0].items.last().copied());
     h.keys("pageup");
     assert!(h.wait_for(|r| r.panes[0].book.is_some().then_some(())).is_some());

@@ -101,7 +101,7 @@ impl Rosier {
     /// Makes pane `ix`'s picture `factor` times as large around `at` in the
     /// window, for Ctrl + wheel or a pinch. A video stays as it is.
     fn zoom_under(&mut self, ix: usize, factor: f32, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
-        if self.panes[ix].sphere.is_some() {
+        if self.panes[ix].around.mode.is_some() {
             // A sphere's camera sees narrower (closer) or wider.
             self.zoom_sphere(ix, Some(1.0 / factor), cx);
         } else if self.panes[ix].video.is_some() {
@@ -170,7 +170,7 @@ impl Rosier {
             return;
         }
         p.drag = Some((x, y));
-        if p.sphere.is_some() {
+        if p.around.mode.is_some() {
             self.turn_sphere(ix, x - lx, y - ly, cx);
             cx.notify();
             return;
@@ -630,7 +630,7 @@ impl Rosier {
                 p.keep_in_view();
                 let end = column.and_then(|(was, end)| {
                     let now = self.strip_rows(ix)?.3;
-                    self.panes[ix].scroll *= now / was.max(1.0);
+                    self.panes[ix].column.scroll *= now / was.max(1.0);
                     end
                 });
                 cx.defer_in(window, move |this, _, cx| {
@@ -647,7 +647,7 @@ impl Rosier {
             if resized && p.wants_detail() {
                 cx.defer_in(window, move |this, _, cx| this.update_detail(ix, cx));
             }
-            if resized && p.sphere.is_some() {
+            if resized && p.around.mode.is_some() {
                 cx.defer_in(window, move |this, _, cx| this.apply_sphere(ix, cx));
             }
             if let Some(v) = &p.video {
@@ -1089,7 +1089,7 @@ impl Rosier {
                 gpui::ScrollDelta::Pixels(d) => -f32::from(d.y),
             };
             // Scrolled back from the end, a slideshow glides on.
-            self.panes[ix].glide_stopped = false;
+            self.panes[ix].column.stopped = false;
             self.scroll_strip(ix, dy, cx);
             return;
         }
@@ -1131,7 +1131,7 @@ impl Rosier {
         }
         if column || !layers.is_empty() {
             root = root.children(layers.iter().map(|l| l.element(1.0, (0.0, 0.0))));
-            if !column && pane.has_motion {
+            if !column && pane.motion.has {
                 root = root.children(self.live_chip(ix, cx));
             }
             root = root.children(self.ribbon(ix, w, &layers, column, cx));
@@ -1615,7 +1615,7 @@ impl Rosier {
         let Some(frame) = pane.frame.as_ref() else { return (layers, false) };
         // A picture looked around in (V): the camera's view fills the pane.
         // Until the first is made, the picture shows flat.
-        if let Some(view) = pane.sphere_image.as_ref().filter(|_| pane.sphere.is_some() && pane.video.is_none()) {
+        if let Some(view) = pane.around.image.as_ref().filter(|_| pane.around.mode.is_some() && pane.video.is_none()) {
             layers.push(Layer {
                 image: Some(view.clone()),
                 rect: (0.0, 0.0, w, h),
@@ -1652,10 +1652,10 @@ impl Rosier {
         }
         let shown = layer(Some(self.crisp(ix, frame)), (ox, oy, dw, dh), opacity);
         layers.push(Layer { at: Some(pane.frames.at(frame.frame_count())), ..shown });
-        pane.frame_drawn.set(true);
+        pane.next_frame.drawn.set(true);
         // Zoomed past the whole view's resolution: the visible part at
         // full detail on top, placed where it sits in the picture now.
-        if let Some((detail, n)) = pane.detail.as_ref().filter(|_| pane.wants_detail()) {
+        if let Some((detail, n)) = pane.sharp.cut.as_ref().filter(|_| pane.wants_detail()) {
             layers.push(Layer {
                 image: Some(detail.clone()),
                 rect: (ox + n[0] * dw, oy + n[1] * dh, (n[2] - n[0]) * dw, (n[3] - n[1]) * dh),
@@ -1677,7 +1677,7 @@ impl Rosier {
             layers.push(Layer { gray: false, ..layer(Some(mask), (ox, oy, dw, dh), opacity) });
         }
         // A motion photo's motion plays over the still, fitted the same way.
-        if let Some(m) = pane.motion_frame.as_ref().filter(|_| pane.zoom <= 1.0) {
+        if let Some(m) = pane.motion.frame.as_ref().filter(|_| pane.zoom <= 1.0) {
             let (iw, ih) = crate::render_images::size_of(m);
             layers.push(layer(Some(m), pane.base(iw, ih), 1.0));
         }

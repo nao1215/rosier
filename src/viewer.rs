@@ -249,10 +249,10 @@ impl Rosier {
                 let Some(ix) = this.pane_of(generation) else { return };
                 let p = &mut this.panes[ix];
                 let Some(clip) = clip else { return };
-                p.has_motion = true;
+                p.motion.has = true;
                 let Ok((video, rx)) = Video::start(&clip, true, false, p.volume, 1.0, 0.0) else { return };
                 video.set_target(p.px_size.0, p.px_size.1);
-                p.motion = Some(video);
+                p.motion.video = Some(video);
                 cx.notify();
                 cx.spawn(async move |this, cx| {
                     while let Ok(msg) = rx.recv().await {
@@ -266,15 +266,15 @@ impl Rosier {
                                 match msg {
                                     crate::video::Msg::Frame { image: b, .. } => {
                                         if let Some(image) = to_render_image(b) {
-                                            swap_image(&mut p.motion_frame, image, cx);
+                                            swap_image(&mut p.motion.frame, image, cx);
                                         }
                                         cx.notify();
                                         true
                                     }
                                     // Played once: back to the still.
                                     _ => {
-                                        p.motion = None;
-                                        clear_image(p.motion_frame.take(), cx);
+                                        p.motion.video = None;
+                                        clear_image(p.motion.frame.take(), cx);
                                         cx.notify();
                                         false
                                     }
@@ -351,7 +351,7 @@ impl Rosier {
         if pane.current().and_then(|i| self.lib.entries.get(i)).is_some_and(|e| e.kind == Kind::Image)
             && let Some(back) = pane.back_at.take()
         {
-            pane.scroll = back.scroll;
+            pane.column.scroll = back.scroll;
         }
         if let Some((zoom, pan)) = view.filter(|_| !video_next) {
             let pane = &mut self.panes[ix];
@@ -592,13 +592,13 @@ impl Rosier {
                     pane.ab_off = self.lib.loop_of(entry_ix);
                 }
                 // A VR video named as such opens looked around in.
-                pane.sphere = crate::sphere::detect(&entry.path, true);
+                pane.around.mode = crate::sphere::detect(&entry.path, true);
                 if let Some(degrees) = crate::sphere::bare_number(&entry.path) {
-                    pane.sphere_named = pane.sphere.take().map(|mode| (mode, degrees));
+                    pane.around.named = pane.around.mode.take().map(|mode| (mode, degrees));
                 }
-                if let Some(mode) = pane.sphere {
+                if let Some(mode) = pane.around.mode {
                     let (w, h) = sphere_size(pane.px_size);
-                    video.set_sphere(Some(&crate::sphere::video_filter(mode, pane.sphere_view, w, h)));
+                    video.set_sphere(Some(&crate::sphere::video_filter(mode, pane.around.view, w, h)));
                 }
                 pane.video = Some(video);
                 pane.video_of = Some(entry.clone());
@@ -606,7 +606,7 @@ impl Rosier {
                 let of = entry.clone();
                 pane.tracks.clear();
                 pane.chapters.clear();
-                clear_image(pane.preview.take().map(|v| v.1), cx);
+                clear_image(pane.seek_preview.image.take().map(|v| v.1), cx);
                 pane.time = (0.0, 0.0);
                 cx.spawn(async move |this, cx| {
                     while let Ok(msg) = rx.recv().await {
@@ -672,9 +672,9 @@ impl Rosier {
         // A picture new on screen that says it is a 360° one (a sharper
         // decode of the same picture keeps the mode the user chose).
         let detect =
-            pane.shown != Some(r.entry) && pane.sphere.is_none() && pane.book.is_none() && pane.layout.is_none();
+            pane.shown != Some(r.entry) && pane.around.mode.is_none() && pane.book.is_none() && pane.layout.is_none();
         pane.shown = Some(r.entry);
-        pane.sphere_told = r.sphere.or(pane.sphere_told);
+        pane.around.told = r.sphere.or(pane.around.told);
         pane.decoded_long = r.long;
         pane.frame_long = r.long;
         pane.full = r.full;
@@ -731,12 +731,12 @@ impl Rosier {
             self.sharpen(ix, long, cx);
         }
         if let Some(mode) = r.sphere.filter(|_| detect) {
-            self.panes[ix].sphere = Some(mode);
+            self.panes[ix].around.mode = Some(mode);
             self.apply_sphere(ix, cx);
-        } else if self.panes[ix].sphere.is_some() {
+        } else if self.panes[ix].around.mode.is_some() {
             self.update_sphere(ix, cx);
         }
-        if !self.panes[ix].has_motion && self.panes[ix].sphere.is_none() {
+        if !self.panes[ix].motion.has && self.panes[ix].around.mode.is_none() {
             self.start_motion(ix, cx);
         }
         cx.notify();
@@ -897,9 +897,9 @@ impl Rosier {
             let old = p.clear_ready();
             drop_images(old, cx);
             // A page of its column.
-            p.aspects.remove(&entry.path);
-            p.strip_loading.retain(|path| *path != entry.path);
-            let mut pages: Vec<_> = p.strip.extract_if(.., |s| s.path == entry.path).map(|s| s.image).collect();
+            p.column.aspects.remove(&entry.path);
+            p.column.loading.retain(|path| *path != entry.path);
+            let mut pages: Vec<_> = p.column.pages.extract_if(.., |s| s.path == entry.path).map(|s| s.image).collect();
             pages.retain(|image| !p.retains_image(image));
             drop_images(pages, cx);
             let beside = self.strip_at(j).is_none()
@@ -926,15 +926,15 @@ impl Rosier {
         let pane = self.panes.get_mut(ix)?;
         let entry = pane.shown?;
         let generation = pane.generation;
-        match &pane.full_res {
+        match &pane.sharp.whole {
             Some((e, b)) if *e == entry => Some(b.clone()),
             _ => {
                 // A spread of book pages is shown as one picture with no
                 // entry of its own (usize::MAX) for a moment while it is put
                 // up; there is no one file to decode at full size.
                 let e = self.lib.entries.get(entry)?.clone();
-                if pane.full_res_loading != Some(entry) {
-                    pane.full_res_loading = Some(entry);
+                if pane.sharp.loading != Some(entry) {
+                    pane.sharp.loading = Some(entry);
                     let long = crate::pane::full_res_long(pane.full);
                     let gate = self.gate_once("full_res");
                     let read_from = e.clone();
@@ -951,12 +951,12 @@ impl Rosier {
                             // A rescan may have moved the file in the list.
                             let Some(entry) = this.lib.same_file(&read_from) else { return };
                             let p = &mut this.panes[ix];
-                            if p.full_res_loading == Some(entry) {
-                                p.full_res_loading = None;
+                            if p.sharp.loading == Some(entry) {
+                                p.sharp.loading = None;
                                 if let Ok(b) = res
                                     && p.shown == Some(entry)
                                 {
-                                    p.full_res = Some((entry, Arc::new(b)));
+                                    p.sharp.whole = Some((entry, Arc::new(b)));
                                     this.update_detail(ix, cx);
                                     this.update_sphere(ix, cx);
                                 }
@@ -979,7 +979,7 @@ impl Rosier {
     pub(crate) fn update_detail(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(pane) = self.panes.get_mut(ix) else { return };
         if !pane.wants_detail() {
-            clear_image(pane.detail.take().map(|v| v.0), cx);
+            clear_image(pane.sharp.cut.take().map(|v| v.0), cx);
             return;
         }
         if pane.sharper_comes() {
@@ -989,8 +989,8 @@ impl Rosier {
         let generation = pane.generation;
         let Some(full) = self.full_picture(ix, cx) else { return };
         let pane = &mut self.panes[ix];
-        if pane.detail_busy {
-            pane.detail_again = true;
+        if pane.sharp.busy {
+            pane.sharp.again = true;
             return;
         }
         let (_, _, w, h) = pane.rect;
@@ -999,8 +999,8 @@ impl Rosier {
         let Some((n, size)) = crate::pane::visible_part(pane.full, pane.placement(), w, h, px_scale, nearest) else {
             return;
         };
-        pane.detail_busy = true;
-        pane.detail_again = false;
+        pane.sharp.busy = true;
+        pane.sharp.again = false;
         let gate = self.gate_once("detail");
         let Some(read_from) = self.lib.entries.get(entry).cloned() else { return };
         cx.spawn(async move |this, cx| {
@@ -1016,16 +1016,16 @@ impl Rosier {
                 };
                 let entry = this.lib.unchanged(&read_from);
                 let p = &mut this.panes[ix];
-                p.detail_busy = false;
+                p.sharp.busy = false;
                 if entry.is_none() || p.shown != entry {
                     clear_image(image, cx);
                     return;
                 }
                 if let Some(image) = image {
-                    let old = p.detail.replace((image, n));
+                    let old = p.sharp.cut.replace((image, n));
                     clear_image(old.map(|v| v.0), cx);
                 }
-                if p.detail_again {
+                if p.sharp.again {
                     this.update_detail(ix, cx);
                 }
                 cx.notify();
@@ -1036,7 +1036,7 @@ impl Rosier {
 
     /// Goes between fit and actual size ("0" in the player).
     pub(crate) fn toggle_actual_size(&mut self, ix: usize, cx: &mut Context<Self>) {
-        if self.panes[ix].sphere.is_some() {
+        if self.panes[ix].around.mode.is_some() {
             self.zoom_sphere(ix, None, cx);
             return;
         }
@@ -1173,7 +1173,8 @@ impl Rosier {
             self.panes[ix].auto_step_next = false;
             return self.step_scene(ix, delta, by_hand, cx);
         }
-        let (before, before_page, before_scroll) = (self.panes[ix].pos, self.panes[ix].page, self.panes[ix].scroll);
+        let (before, before_page, before_scroll) =
+            (self.panes[ix].pos, self.panes[ix].page, self.panes[ix].column.scroll);
         let item = self.panes[ix].current();
         // To come back to in a column and in a book, if it stops here.
         let read = self.strip_at(ix).is_some() || self.panes[ix].book.is_some();
@@ -1190,7 +1191,8 @@ impl Rosier {
         // item of its list (a folder with one video) comes back to itself. One
         // further down the same tall page did not.
         let wrapped = volume_round.map_or(
-            delta > 0 && (p.pos < before || (p.pos == before && (p.page, p.scroll) <= (before_page, before_scroll))),
+            delta > 0
+                && (p.pos < before || (p.pos == before && (p.page, p.column.scroll) <= (before_page, before_scroll))),
             |r| r && delta > 0,
         );
         if !by_hand && wrapped && p.order == PlayOrder::InOrder {
@@ -1198,7 +1200,7 @@ impl Rosier {
             // By the item: a shuffled folder read as pages went back to its
             // own order as the next one loaded.
             p.go_to(p.items.iter().position(|&k| Some(k) == item).unwrap_or(before));
-            (p.page, p.scroll) = (before_page, before_scroll);
+            (p.page, p.column.scroll) = (before_page, before_scroll);
             p.paused = true;
             if back.is_some() {
                 p.back_at = back;
@@ -1240,7 +1242,7 @@ impl Rosier {
         let p = &self.panes[ix];
         let path = p.current().and_then(|i| self.lib.path(i))?.to_path_buf();
         let at = if p.book.is_some() { p.book_at() } else { 0.0 };
-        let (scroll, end_seen) = (p.scroll, p.end_seen);
+        let (scroll, end_seen) = (p.column.scroll, p.end_seen);
         Some(crate::pane::BackAt { path, at, ab: None, ab_off: None, tracks: None, scroll, end_seen, sent_back: false })
     }
 
@@ -1380,7 +1382,7 @@ impl Rosier {
         // Set by the slideshow just before; any other step is the user's.
         p.auto_step = std::mem::take(&mut p.auto_step_next);
         p.went_back = delta < 0;
-        p.glide_stopped = false;
+        p.column.stopped = false;
         if p.items.is_empty() {
             return;
         }
@@ -1395,7 +1397,7 @@ impl Rosier {
         // the next or previous item.
         if let Some((_, n)) = self.strip_at(ix) {
             let h = self.panes[ix].rect.3;
-            let at = |p: &Pane| (p.page, p.pos, p.scroll);
+            let at = |p: &Pane| (p.page, p.pos, p.column.scroll);
             let before = at(&self.panes[ix]);
             // Moved, even if only up to the end: stay there; already at the
             // end: on to the next item.
@@ -1497,7 +1499,7 @@ impl Rosier {
         self.note_book_pages(crate::app::now_secs());
         let p = &mut self.panes[ix];
         p.auto_step = std::mem::take(&mut p.auto_step_next);
-        p.glide_stopped = false;
+        p.column.stopped = false;
         if self.strip_at(ix).is_some() {
             if end {
                 self.strip_to_end(ix, self.private, cx);

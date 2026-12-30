@@ -68,7 +68,7 @@ fn the_pages_of_a_book_are_sharp_before_they_are_turned_to(cx: &mut TestAppConte
     let vertical = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
     let sharp = |r: &Rosier| {
-        let strip = &r.panes[0].strip;
+        let strip = &r.panes[0].column.pages;
         (strip.len() > 1 && strip.iter().all(|s| r.crisp(0, &s.image).id != s.image.id)).then_some(())
     };
     assert!(h.wait_for(sharp).is_some(), "in the column those further down too");
@@ -112,7 +112,7 @@ fn a_column_made_wider_is_made_sharp_again(cx: &mut TestAppContext) {
         r.toggle_sharp(true, cx);
     });
     let width = |r: &Rosier| {
-        let page = r.panes[0].strip.first()?;
+        let page = r.panes[0].column.pages.first()?;
         let sharp = r.crisp(0, &page.image);
         (sharp.id != page.image.id).then(|| i32::from(sharp.size(0).width))
     };

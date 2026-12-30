@@ -143,7 +143,7 @@ impl Rosier {
         let p = &self.panes[ix];
         let (lines, on) = (self.reads_pages(ix), self.sharp_on(ix));
         let (_, _, pane_w, _) = p.rect;
-        if !on || pane_w <= 0.0 || p.video.is_some() || p.sphere.is_some() || p.error.is_some() || p.enlarged() {
+        if !on || pane_w <= 0.0 || p.video.is_some() || p.around.mode.is_some() || p.error.is_some() || p.enlarged() {
             return Vec::new();
         }
         let px = p.px_size.0 as f32 / pane_w;
@@ -177,7 +177,7 @@ impl Rosier {
                 .chain(further)
                 .filter_map(|(k, ahead)| {
                     let entry = self.strip_entry(ix, k)?;
-                    let page = p.strip.iter().find(|s| s.path == entry.path && !s.animated)?;
+                    let page = p.column.pages.iter().find(|s| s.path == entry.path && !s.animated)?;
                     let w = self.strip_width(ix, k, pw);
                     let size = (w * px, self.strip_height(ix, k, w) * px);
                     want(&page.image, page.full, size, ahead, Some(Again::Picture(entry)))
@@ -292,7 +292,7 @@ impl Rosier {
                 let of = want.of.id;
                 let holds = |p: &crate::pane::Pane| {
                     let ready = p.ready.iter().chain(p.book_ready.iter().map(|(_, r)| r)).map(|r| &r.image);
-                    ready.chain(&p.frame).chain(p.strip.iter().map(|s| &s.image)).any(|i| i.id == of)
+                    ready.chain(&p.frame).chain(p.column.pages.iter().map(|s| &s.image)).any(|i| i.id == of)
                 };
                 match this.panes.iter().position(holds).filter(|_| !stopped) {
                     Some(ix) => {

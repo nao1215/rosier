@@ -74,18 +74,18 @@ impl Rosier {
     /// is fetched once the one in flight is done.
     pub(crate) fn hover_seek(&mut self, ix: usize, f: Option<f32>, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
-        p.seek_hover = f;
+        p.seek_preview.at = f;
         cx.notify();
         let (Some(f), Some(i)) = (f, p.current()) else { return };
         let dur = p.bar_time().1;
-        if dur <= 0.0 || p.preview_busy {
+        if dur <= 0.0 || p.seek_preview.busy {
             return;
         }
         let (key, secs) = p.preview_at(f);
-        if p.preview.as_ref().is_some_and(|(k, _)| *k == key) {
+        if p.seek_preview.image.as_ref().is_some_and(|(k, _)| *k == key) {
             return;
         }
-        p.preview_busy = true;
+        p.seek_preview.busy = true;
         // A scene is of a video of its own.
         let of = self.lib.find_id(key.0).filter(|_| p.reel.is_some());
         let path = self.lib.entries[of.unwrap_or(i)].path.clone();
@@ -104,16 +104,16 @@ impl Rosier {
             let _ = this.update(cx, |this, cx| {
                 let Some(ix) = this.pane_of(generation) else { return };
                 let p = &mut this.panes[ix];
-                p.preview_busy = false;
+                p.seek_preview.busy = false;
                 if let Some(image) = grabbed.ok().and_then(to_render_image)
-                    && let Some((_, old)) = p.preview.replace((key, image))
+                    && let Some((_, old)) = p.seek_preview.image.replace((key, image))
                 {
                     drop_images(vec![old], cx);
                 }
                 // A paused video draws nothing new by itself.
                 cx.notify();
                 // The pointer moved on while this one was grabbed.
-                let now = p.seek_hover;
+                let now = p.seek_preview.at;
                 if now.is_some_and(|f| p.preview_at(f).0 != key) {
                     this.hover_seek(ix, now, cx);
                 }

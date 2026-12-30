@@ -242,10 +242,10 @@ fn picture_ready(p: &Pane) -> bool {
 }
 
 fn detail_ready(p: &Pane) -> bool {
-    let Some((image, crop)) = &p.detail else {
+    let Some((image, crop)) = &p.sharp.cut else {
         return false;
     };
-    if !p.wants_detail() || p.full_res.as_ref().is_none_or(|(i, _)| Some(*i) != p.current()) {
+    if !p.wants_detail() || p.sharp.whole.as_ref().is_none_or(|(i, _)| Some(*i) != p.current()) {
         return false;
     }
     let (_, _, w, h) = p.rect;
@@ -276,7 +276,7 @@ pub fn settled(r: &Rosier) -> bool {
         || r.busy_reason().is_some_and(|why| why != "thumbnails")
         // Those `busy_reason` names after the thumbnails.
         || r.loupe_busy()
-        || r.panes.iter().any(|p| p.sphere_busy || p.sphere_again)
+        || r.panes.iter().any(|p| p.around.busy || p.around.again)
         || r.strip.edge.0 != 0
         || r.recent.as_ref().is_some_and(|row| row.sliding())
     {
@@ -291,9 +291,9 @@ pub fn settled(r: &Rosier) -> bool {
     }
     r.panes.iter().enumerate().all(|(ix, p)| {
         if p.trace.sharpening != 0
-            || p.detail_busy
-            || p.detail_again
-            || p.full_res_loading.is_some()
+            || p.sharp.busy
+            || p.sharp.again
+            || p.sharp.loading.is_some()
             || p.fade_from.as_ref().is_some_and(|(_, at)| at.elapsed() < crate::app::FADE)
             || r.gliding(ix)
         {
@@ -311,7 +311,7 @@ pub fn settled(r: &Rosier) -> bool {
                     let Some(image) = image else {
                         return false;
                     };
-                    let Some(source) = p.strip.iter().find(|s| std::sync::Arc::ptr_eq(&s.image, image)) else {
+                    let Some(source) = p.column.pages.iter().find(|s| std::sync::Arc::ptr_eq(&s.image, image)) else {
                         return false;
                     };
                     let scale = p.px_size.0 as f32 / p.rect.2.max(1.0);

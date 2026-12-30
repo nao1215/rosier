@@ -75,14 +75,14 @@ pub(super) fn note_place(
         return None;
     }
     // A seek settles some milliseconds from where it was sent.
-    if p.noted_place.is_some_and(|(at, was)| (at - pos).abs() < 0.1 && was == finished) {
+    if p.noted.place.is_some_and(|(at, was)| (at - pos).abs() < 0.1 && was == finished) {
         return None;
     }
-    p.noted_place = Some((pos, finished));
-    if p.quiet_at.is_some_and(|at| (at - pos).abs() < 1.0) {
+    p.noted.place = Some((pos, finished));
+    if p.noted.quiet_at.is_some_and(|at| (at - pos).abs() < 1.0) {
         return None;
     }
-    p.quiet_at = None;
+    p.noted.quiet_at = None;
     if still_dropped(dropped, lib.entries.get(i).map(|e| e.id), pos, 1.0) {
         return None;
     }
@@ -225,7 +225,7 @@ impl Rosier {
             }
             let finished = read && self.last_page_shows(ix);
             let last = if read { page } else { usize::MAX };
-            if self.panes[ix].noted_page.replace((page, read, finished)) == Some((page, read, finished)) {
+            if self.panes[ix].noted.page.replace((page, read, finished)) == Some((page, read, finished)) {
                 continue;
             }
             if let Some((id, w)) = self.lib.record_page(b, page, n, last, finished, now) {
@@ -245,7 +245,7 @@ impl Rosier {
                 let page = b.own_pages().get(b.own_page(b.len().checked_sub(1)?))?;
                 Some(self.lib.path(b.entry)?.join(page))
             });
-            return last.is_some_and(|last| p.strip.iter().any(|s| s.path == last));
+            return last.is_some_and(|last| p.column.pages.iter().any(|s| s.path == last));
         }
         p.on_screen() && p.error.is_none() && !p.page_missing
     }
@@ -588,7 +588,7 @@ impl Rosier {
         self.narrowed_stale = true;
         // Where the panes holding it stand, so none of those places is noted again.
         for p in self.panes.iter_mut().filter(|p| p.current() == Some(i)) {
-            p.quiet_at = p.video.as_ref().map(|v| v.status().0);
+            p.noted.quiet_at = p.video.as_ref().map(|v| v.status().0);
         }
         let book = self.panes.iter().find(|p| p.book.as_ref().is_some_and(|b| b.entry == i));
         if let Some(p) = book {
