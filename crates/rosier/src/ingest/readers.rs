@@ -909,13 +909,17 @@ impl Rosier {
     }
 
     fn show_prompts_found(&mut self, cx: &mut Context<Self>) {
-        if !self.browser.query().is_empty() {
+        let listed = !self.browser.query().is_empty();
+        if listed || self.viewer.all_panes().any(|p| p.list().is_some_and(|list| !list.query.is_empty())) {
             // As in `list_sizes`, a picture made meanwhile is found now.
             let following = self.following();
-            self.reshow();
+            if listed {
+                self.reshow();
+            }
             // The search may leave out one that it let through before its prompt was known.
             self.leave_out_unfit(&following, cx);
             self.take_in_new(following, cx);
+            self.base.lib.listed_learned();
         }
         cx.notify();
     }
@@ -967,6 +971,7 @@ impl Rosier {
                 self.reshow();
             }
             self.take_in_new(following, cx);
+            self.base.lib.listed_learned();
             self.base.ingest.reading.sizes_listed = Some((Instant::now(), EVERY.max(began.elapsed() * 9)));
             cx.notify();
         }

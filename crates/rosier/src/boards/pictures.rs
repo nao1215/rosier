@@ -169,10 +169,10 @@ impl crate::boards::Boards {
             if p.of.0 != *source || p.of.1 != i.stamp {
                 // The page before stays until the one turned to is read.
                 let page = p.of.0.path == source.path && p.of.1 == i.stamp;
-                let (last, pages, turn) = (p.image.take(), p.pages, p.turn);
+                let (last, pages, turn, rtl) = (p.image.take(), p.pages, p.turn, p.rtl);
                 *p = Picture::new((source.clone(), i.stamp));
                 if page {
-                    (p.image, p.pages, p.turn) = (last, pages, turn);
+                    (p.image, p.pages, p.turn, p.rtl) = (last, pages, turn, rtl);
                 } else {
                     let_go.extend(last);
                 }

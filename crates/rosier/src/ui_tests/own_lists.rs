@@ -278,3 +278,108 @@ fn a_picture_made_with_a_word_searched_away_leaves_the_pane(cx: &mut TestAppCont
     h.settle();
     assert_eq!(list(&mut h, 0), ["a.png", "c.png", "d.png"]);
 }
+
+/// A picture joins a pane of a search once its prompt is read, also with another list in the
+/// library.
+#[gpui::test]
+fn a_prompt_read_later_joins_a_list_that_is_not_shown(cx: &mut TestAppContext) {
+    let dir = TempDir::new("prompt-later");
+    let src = dir.0.join("Pictures");
+    std::fs::create_dir_all(src.join("in")).unwrap();
+    prompted(&src.join("in/b.png"), "a fox");
+    prompted(&src.join("in/fox.png"), "a whale");
+    prompted(&src.join("other.png"), "a whale");
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    assert!(h.wait_for(|r| (r.base.lib.entries().len() == 3).then_some(())).is_some());
+    let folder = h.read(|r| r.base.lib.sources()[0].path.join("in"));
+    let fox = at(&mut h, &folder, "fox.png");
+    h.update(|r, cx| {
+        r.toggle_search_prompts(cx);
+        r.set_scope(Scope::Folder(folder.clone()), cx);
+        r.browser.look_for(Query::new("fox", true));
+        r.recompute_shown();
+        r.open(fox, cx);
+        r.go_browse(None, cx);
+        r.set_scope(Scope::All, cx);
+        r.browser.read_prompts(&mut r.base, cx);
+    });
+    assert!(h.wait_for(|r| (r.viewer.panes()[0].items.len() == 2).then_some(())).is_some());
+    assert_eq!(list(&mut h, 0), ["b.png", "fox.png"]);
+}
+
+/// The search keeps what is in the box now, though it finds the same as before.
+#[gpui::test]
+fn a_search_that_finds_the_same_is_kept_as_typed(cx: &mut TestAppContext) {
+    let (mut h, _) = library(cx, &["a.jpg", "b.jpg"]);
+    for text in ["seed:123", "seed123"] {
+        h.update(|r, cx| r.browser.search().update(cx, |s, cx| s.set_text(text, cx)));
+        h.settle();
+    }
+    assert_eq!(h.read(|r| r.browser.query().typed().to_owned()), "seed123");
+}
+
+/// A file goes back behind the one it was behind, also after the dates that came in moved that.
+#[gpui::test]
+fn a_hide_undone_follows_the_new_order_of_the_dates(cx: &mut TestAppContext) {
+    let day = |d: u32| format!("2024:01:0{d} 10:00:00");
+    let (a, b, c) = (day(1), day(2), day(3));
+    let mut h = taken(cx, &[("a.jpg", &a), ("b.jpg", &b), ("c.jpg", &c)]);
+    let dir = h.read(|r| r.base.lib.sources()[0].path.clone());
+    sort(&mut h, SortBy::Taken);
+    let [first, middle] = ["a.jpg", "b.jpg"].map(|n| at(&mut h, &dir, n));
+    open(&mut h, 0, Scope::All, middle);
+    h.update(|r, cx| r.hide_shown(0, cx));
+    assert_eq!(list(&mut h, 0), ["c.jpg", "a.jpg"]);
+    h.update(|r, cx| {
+        let id = r.base.lib.entries()[first].id;
+        let late = r.base.lib.taken(id).unwrap() + 9 * 86_400;
+        r.base.lib.learn_taken(id, late);
+        r.reshow();
+        r.order_panes(|_| true, cx);
+        r.unhide_last(cx);
+    });
+    assert_eq!(list(&mut h, 0), ["a.jpg", "c.jpg", "b.jpg"]);
+}
+
+#[gpui::test]
+fn a_hide_undone_follows_a_new_favorite(cx: &mut TestAppContext) {
+    for away in [true, false] {
+        let (mut h, dir) = library(cx, &["d.jpg", "a.jpg", "b.jpg", "c.jpg"]);
+        let [d, a, b, c] = ["d.jpg", "a.jpg", "b.jpg", "c.jpg"].map(|n| at(&mut h, &dir, n));
+        favor(&mut h, &[a, b, c]);
+        sort(&mut h, SortBy::Size);
+        h.update(|r, cx| r.set_split(2, cx));
+        open(&mut h, 1, Scope::Favorites, a);
+        open(&mut h, 0, Scope::Favorites, b);
+        if away {
+            h.update(|r, cx| r.set_split(1, cx));
+        }
+        h.update(|r, cx| r.hide_shown(0, cx));
+        favor(&mut h, &[d]);
+        h.update(|r, cx| {
+            r.unhide_last(cx);
+            r.set_split(2, cx);
+        });
+        assert_eq!([list(&mut h, 0), list(&mut h, 1)], [["d.jpg", "a.jpg", "b.jpg", "c.jpg"]; 2], "away {away}");
+    }
+}
+
+/// A pane opened from a search in private mode goes on to another file after that mode. The
+/// session does not have the search.
+#[gpui::test]
+fn a_search_of_private_mode_is_not_kept(cx: &mut TestAppContext) {
+    let (mut h, dir) = library(cx, &["a.jpg", "b.jpg", "c.png"]);
+    let a = at(&mut h, &dir, "a.jpg");
+    h.update(|r, cx| r.toggle_private(cx));
+    look_for(&mut h, ".jpg");
+    open(&mut h, 0, Scope::All, a);
+    h.update(|r, cx| r.toggle_private(cx));
+    h.update(|r, cx| r.step_by_hand(0, 1, cx));
+    h.settle();
+    h.update(|r, _| r.save_session());
+    let session = h.read(|r| std::fs::read_to_string(crate::session::file(r.base.saver.db_path())).unwrap());
+    assert!(session.contains("b.jpg") && !session.contains("pane-search"), "{session}");
+    let mut h = h.restart(cx);
+    assert!(h.wait_frame(0));
+    assert_eq!(list(&mut h, 0), ["a.jpg", "b.jpg", "c.png"]);
+}

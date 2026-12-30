@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use gpui::Context;
 
+use super::hide::JustHidden;
 use super::order_of;
 use crate::app::{Base, Rosier, Screen};
 use crate::browser::Browser;
@@ -92,6 +93,17 @@ impl PaneBefore {
     }
 }
 
+/// Puts pane `p`, number `key`, in the order of `list`. What was `hidden` last goes back behind
+/// the same file there. Returns whether the order changed.
+fn order_as(p: &mut Pane, key: usize, list: &[EntryIx], hidden: &mut Option<JustHidden>) -> bool {
+    let was = order_of(p);
+    let changed = p.queue_mut().order_as(list);
+    if let Some(hidden) = hidden {
+        hidden.took_in(key, &was, &order_of(p));
+    }
+    changed
+}
+
 /// Where `dir` is now that the folders `renamed` have other names.
 fn folder_now(dir: &Path, renamed: &[(PathBuf, PathBuf)]) -> Option<PathBuf> {
     // The one next to it says most.
@@ -99,6 +111,19 @@ fn folder_now(dir: &Path, renamed: &[(PathBuf, PathBuf)]) -> Option<PathBuf> {
     let (from, to) = at?;
     let rest = dir.strip_prefix(from).ok()?;
     Some(if rest.as_os_str().is_empty() { to.clone() } else { to.join(rest) })
+}
+
+/// The files of `list` and of `queue` without those that only one of them has as more was learned
+/// of them since.
+fn as_before(lib: &Library, list: &[EntryIx], queue: &[EntryIx]) -> (Vec<EntryIx>, Vec<EntryIx>) {
+    if list == queue {
+        return (list.to_vec(), queue.to_vec());
+    }
+    let without = |of: &[EntryIx], other: &[EntryIx]| -> Vec<EntryIx> {
+        let other: HashSet<EntryIx> = other.iter().copied().collect();
+        of.iter().copied().filter(|&i| other.contains(&i) || !lib.learned_of(i)).collect()
+    };
+    (without(list, queue), without(queue, list))
 }
 
 impl crate::viewer::Viewer {
@@ -243,10 +268,12 @@ impl Rosier {
         let mut follows = |p: &Pane| {
             let Some(list) = p.list() else { return false };
             let files = lists.of(&self.base, &self.browser, list);
-            if p.queue.is_in_order_of(&files) {
+            // A file may be in the list only since its prompt or shape is known, or be out of it.
+            let (files, order) = as_before(&self.base.lib, &files, p.queue.own_order());
+            if files == order {
                 in_order.push(p.place);
             }
-            p.goes_through(&files)
+            files.len() == order.len() && files.iter().collect::<HashSet<_>>() == order.iter().collect()
         };
         let panes = (0..self.viewer.panes.len()).filter(|&ix| follows(&self.viewer.panes[ix])).collect();
         let aside = self.viewer.set_aside.iter().filter(|(_, a)| follows(&a.pane)).map(|(key, _)| *key).collect();
@@ -279,7 +306,7 @@ impl Rosier {
         panes: Vec<(usize, HashSet<EntryIx>)>,
         cx: &mut Context<Self>,
     ) {
-        fn let_go(p: &mut Pane, key: usize, files: &HashSet<EntryIx>, hidden: &mut Option<super::hide::JustHidden>) {
+        fn let_go(p: &mut Pane, key: usize, files: &HashSet<EntryIx>, hidden: &mut Option<JustHidden>) {
             let was = order_of(p);
             let before = p.queue_mut().retain(|i| !files.contains(&i));
             p.go_to(before);
@@ -388,11 +415,15 @@ impl Rosier {
         let panes: Vec<_> =
             self.viewer.panes.iter().enumerate().filter_map(|(ix, p)| Some((ix, list_of(p)?))).collect();
         for (key, list) in aside {
-            self.viewer.set_aside.get_mut(&key).map(|a| a.pane.queue_mut().order_as(&list));
+            if let Some(aside) = self.viewer.set_aside.get_mut(&key) {
+                order_as(&mut aside.pane, key, &list, &mut self.viewer.just_hidden);
+            }
         }
         for (ix, list) in panes {
             let pair = self.viewer.pair_shown(&self.base.lib, ix);
-            if self.viewer.panes[ix].queue_mut().order_as(&list) && !self.pair_again(ix, pair, cx) {
+            let p = &mut self.viewer.panes[ix];
+            let place = p.place;
+            if order_as(p, place, &list, &mut self.viewer.just_hidden) && !self.pair_again(ix, pair, cx) {
                 self.viewer.prefetch(&mut self.base, ix, cx);
             }
         }
@@ -444,6 +475,7 @@ impl Rosier {
         self.settle_side_cursor();
         self.recompute_shown();
         self.take_in_new(following, cx);
+        self.base.lib.listed_learned();
         // Every file the viewer showed went and nothing took its place (its
         // folder is empty now): the library, not a pane loading forever.
         if self.base.screen == Screen::Split

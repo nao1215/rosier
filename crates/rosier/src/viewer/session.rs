@@ -53,11 +53,12 @@ impl crate::viewer::Viewer {
                     Scope::Folder(d) => !base.ingest.in_private_source(&base.lib, d),
                     _ => true,
                 };
-                let list = p.list().filter(known).map(KeptList::from_list);
+                let list = p.list().filter(|_| !p.private_list).filter(known).map(KeptList::from_list);
                 Some(PaneState {
                     source: p.source.clone()?,
                     file,
-                    listed: p.listed,
+                    // Without it the pane goes on through the folder of its file.
+                    listed: p.listed && !p.private_list,
                     list,
                     preferences: p.preferences(),
                 })

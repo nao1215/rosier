@@ -119,6 +119,9 @@ pub struct State {
     pub given: bool,
     /// The library's list it was opened from, for `listed`. The library may show another now.
     pub opened_from: Option<crate::library::ListOf>,
+    /// That list was opened in private mode. The session never has it, also once the pane is on
+    /// a file seen outside that mode.
+    pub private_list: bool,
     /// The item loaded last, as it was then.
     begun: Option<rosier_media::media::Entry>,
     /// The hidden file it was opened with, which the list of its folder leaves out.
@@ -402,6 +405,7 @@ impl Pane {
             listed: false,
             given: false,
             opened_from: None,
+            private_list: false,
             begun: None,
             asked: None,
             queue: Queue::default(),

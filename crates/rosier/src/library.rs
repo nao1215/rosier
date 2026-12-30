@@ -101,6 +101,8 @@ pub struct Library {
     entries: Entries,
     id_index: HashMap<i64, EntryIx>,
     dirs: HashMap<PathBuf, Vec<EntryIx>>,
+    /// The items whose prompt or shape changed since the lists that go by those were last made.
+    learned: HashSet<i64>,
     /// Favorite item ids, in the order they were added.
     favorites: Vec<i64>,
     favorite_set: HashSet<i64>,
@@ -766,6 +768,7 @@ impl Library {
         for (id, (version, text)) in kept {
             let here = self.find_id(id).and_then(|i| self.entries.get(i));
             if here.is_some_and(|e| e.version().same_as(version)) {
+                self.learned.insert(id);
                 self.prompts.entry(id).or_insert(text);
             }
         }
@@ -812,6 +815,7 @@ impl Library {
         }
         let before = self.shape(i);
         let id = e.id;
+        self.learned.insert(id);
         self.shapes.insert(id, wh);
         (self.shape(i) - before).abs() > 0.01
     }

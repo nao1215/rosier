@@ -172,6 +172,7 @@ impl Rosier {
             listed: own_list,
             given: is_given,
             opened_from: from_grid.then(|| self.browser.list_shown()),
+            private_list: self.base.saver.private(),
             asked,
             compared,
             reel,

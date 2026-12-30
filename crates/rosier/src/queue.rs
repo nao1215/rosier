@@ -314,7 +314,12 @@ impl Queue {
     /// Whether these are the files of `list` in the same order. For a shuffled queue, the
     /// order from before the shuffle counts.
     pub fn is_in_order_of(&self, list: &[EntryIx]) -> bool {
-        self.unshuffled.as_deref().unwrap_or(&self.items) == list
+        self.own_order() == list
+    }
+
+    /// The items in the order from before a shuffle.
+    pub fn own_order(&self) -> &[EntryIx] {
+        self.unshuffled.as_deref().unwrap_or(&self.items)
     }
 
     /// Takes the order of `list`, which has the same files. The item on screen and the shuffle

@@ -73,6 +73,13 @@ fn a_comic_on_the_board_is_read_as_it_says(cx: &mut TestAppContext) {
         comic_on_board(&mut b, "says.cbz", &[(40, 60); 3], Some(manga));
         let (.., now) = b.h.read(|r| r.boards.board_book(&r.base.lib, &r.base.settings, 1).unwrap());
         assert_eq!(now, rtl, "{manga}");
+        // The next page is not read yet.
+        let now = b.h.update(|r, cx| {
+            r.turn_on_board(1, true, cx);
+            r.boards.read_board_pictures(&mut r.base, (800.0, 600.0), 1.0, cx);
+            r.boards.board_book(&r.base.lib, &r.base.settings, 1).unwrap().2
+        });
+        assert_eq!(now, rtl, "{manga}, as its page turns");
     }
 }
 
