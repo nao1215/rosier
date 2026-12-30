@@ -15,7 +15,7 @@ impl Rosier {
         if (p.shown.is_none() && p.video.is_none()) || p.book.is_some() || p.layout.is_some() {
             return;
         }
-        p.around.next_mode();
+        p.around_mut().next_mode();
         let text = crate::i18n::t(p.around.mode.map_or("sphere.flat", |m| m.label_key())).to_string();
         self.viewer.note_key(ix, text, cx);
         self.apply_sphere(ix, cx);
@@ -34,10 +34,10 @@ impl Rosier {
         // The camera turns instead of the picture zooming and moving.
         p.reset_view();
         if p.around.mode.is_none() {
-            clear_image(p.around.image.take(), cx);
+            clear_image(p.around_mut().image.take(), cx);
             // A view asked for while one was being made is not wanted any
             // more; left set, it kept the pane busy for good.
-            p.around.forget_again();
+            p.around_mut().forget_again();
             cx.notify();
             return;
         }
@@ -54,7 +54,7 @@ impl Rosier {
             p.around.view.yaw,
             p.around.view.pitch
         );
-        p.around.view.drag(dx, dy, p.rect.2);
+        p.turn_view(dx, dy);
         self.sphere_view_changed(ix, cx);
     }
 
@@ -63,8 +63,8 @@ impl Rosier {
     pub(crate) fn zoom_sphere(&mut self, ix: usize, factor: Option<f32>, cx: &mut Context<Self>) {
         let Some(p) = self.viewer.panes.get_mut(ix) else { return };
         match factor {
-            Some(f) => p.around.view.zoom(f),
-            None => p.around.look_ahead(),
+            Some(f) => p.around_mut().view.zoom(f),
+            None => p.around_mut().look_ahead(),
         }
         self.sphere_view_changed(ix, cx);
     }
@@ -74,7 +74,7 @@ impl Rosier {
         let Some(mode) = p.around.mode else { return };
         // A 180° view has an edge, and the wider the view, the less room to
         // turn.
-        p.around.view.keep_in(mode.cover, p.rect.2, p.rect.3);
+        p.keep_view_in(mode.cover);
         if let Some(v) = &p.video {
             let (w, h) = rosier_media::sphere::view_size(p.px_size);
             // The whole filter is set again: v360 takes its angles as
@@ -94,21 +94,21 @@ impl Rosier {
         let (Some(mode), None, Some(entry)) = (pane.around.mode, pane.video.as_ref(), pane.shown) else { return };
         let Some(full) = self.full_picture(ix, cx) else { return };
         let pane = &mut self.viewer.panes[ix];
-        if pane.around.waits() {
+        if pane.around_mut().waits() {
             return;
         }
         let (view, size) = (pane.around.view, rosier_media::sphere::view_size(pane.px_size));
-        pane.around.begin();
+        pane.around_mut().begin();
         self.run_for_pane(
             ix,
             cx,
             async move { to_render_image(rosier_media::sphere::project(&full, mode, view, size)) },
             move |this, ix, image, cx| {
                 let p = &mut this.viewer.panes[ix];
-                p.around.end();
+                p.around_mut().end();
                 if p.shown != Some(entry) || p.around.mode != Some(mode) {
                     clear_image(image, cx);
-                    p.around.forget_again();
+                    p.around_mut().forget_again();
                     // Turned flat, or another kind, while this one was made.
                     if p.around.mode.is_some() {
                         this.update_sphere(ix, cx);
@@ -116,7 +116,7 @@ impl Rosier {
                     return;
                 }
                 if let Some(image) = image {
-                    let old = p.around.image.replace(image);
+                    let old = p.around_mut().image.replace(image);
                     clear_image(old, cx);
                 }
                 if p.around.again {

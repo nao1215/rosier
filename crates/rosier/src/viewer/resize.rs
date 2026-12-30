@@ -26,7 +26,7 @@ impl Rosier {
             p.keep_in_view();
             let end = column.and_then(|(was, end)| {
                 let now = self.strip_rows(ix)?.3;
-                self.viewer.panes[ix].column.scroll *= now / was.max(1.0);
+                self.viewer.panes[ix].column_mut().scroll *= now / was.max(1.0);
                 end
             });
             cx.defer_in(window, move |this, _, cx| {

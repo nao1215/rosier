@@ -64,8 +64,8 @@ fn marks_and_slideshow_wait_for_the_picture_to_show(cx: &mut TestAppContext) {
         let far = r.viewer.panes()[0].items.len() / 2 + 2;
         r.viewer.panes_mut()[0].jump(far);
         r.load_current(0, cx);
-        r.viewer.panes_mut()[0].slideshow = true;
-        r.viewer.panes_mut()[0].shown_at = std::time::Instant::now() - std::time::Duration::from_secs(60);
+        r.viewer.panes_mut()[0].state_mut().slideshow = true;
+        r.viewer.panes_mut()[0].state_mut().shown_at = std::time::Instant::now() - std::time::Duration::from_secs(60);
         let due = r.viewer.panes()[0].slide_due() && r.viewer.mark_ready(&r.lib, 0);
         (r.viewer.mark_target(&r.lib, 0), (r.viewer.panes()[0].on_screen(), due))
     });
@@ -217,14 +217,16 @@ fn a_key_leaves_the_controls_under_the_pointer(cx: &mut TestAppContext) {
 fn a_step_in_a_list_of_one_leaves_it_alone(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     open_named(&mut h, "late.jpg");
-    h.update(|r, _| r.viewer.panes_mut()[0].zoom = 2.0);
+    h.update(|r, _| r.viewer.panes_mut()[0].state_mut().zoom = 2.0);
     let generation = h.read(|r| r.viewer.panes()[0].generation);
     for keys in ["right", "left", "pagedown", "pageup"] {
         h.keys(keys);
         assert_eq!(h.read(|r| (r.viewer.panes()[0].zoom, r.viewer.panes()[0].generation)), (2.0, generation), "{keys}");
     }
     // One that failed to open is tried again.
-    h.update(|r, _| r.viewer.panes_mut()[0].error = Some(crate::viewer::cannot_open(Path::new("late.jpg"))));
+    h.update(|r, _| {
+        r.viewer.panes_mut()[0].state_mut().error = Some(crate::viewer::cannot_open(Path::new("late.jpg")));
+    });
     h.keys("right");
     assert_ne!(h.read(|r| r.viewer.panes()[0].generation), generation);
 }
@@ -237,12 +239,12 @@ fn a_slideshow_counts_from_the_return_to_the_viewer(cx: &mut TestAppContext) {
     open_named(&mut h, "img_0.jpg");
     let was = h.read(|r| r.viewer.panes()[0].current());
     h.keys("space escape");
-    h.update(|r, _| r.viewer.panes_mut()[0].shown_at = Instant::now() - Duration::from_secs(60));
+    h.update(|r, _| r.viewer.panes_mut()[0].state_mut().shown_at = Instant::now() - Duration::from_secs(60));
     h.keys("enter");
     assert!(h.read(|r| r.screen == Screen::Split && r.viewer.panes()[0].slideshow));
     h.update(|r, cx| r.tick(cx));
     assert_eq!(h.read(|r| r.viewer.panes()[0].current()), was);
-    h.update(|r, _| r.viewer.panes_mut()[0].shown_at = Instant::now() - Duration::from_secs(60));
+    h.update(|r, _| r.viewer.panes_mut()[0].state_mut().shown_at = Instant::now() - Duration::from_secs(60));
     h.update(|r, cx| r.tick(cx));
     assert_ne!(h.read(|r| r.viewer.panes()[0].current()), was, "it still runs");
 }
@@ -363,7 +365,7 @@ fn a_move_late_from_a_drag_leaves_the_volume_open(cx: &mut TestAppContext) {
     h.cx.simulate_mouse_move(further, None, Modifiers::none());
     assert_eq!(h.read(|r| r.viewer.controls().volume), Some(0), "late from the drag");
     h.update(|r, _| {
-        r.viewer.controls_mut().let_go_at = r.viewer.controls().let_go_at.map(|t| t - Duration::from_secs(1))
+        r.viewer.controls_mut().let_go_at = r.viewer.controls().let_go_at.map(|t| t - Duration::from_secs(1));
     });
     h.cx.simulate_mouse_move(off, None, Modifiers::none());
     assert_eq!(h.read(|r| r.viewer.controls().volume), None, "the pointer moved on");
@@ -435,7 +437,7 @@ fn a_slideshow_waits_for_the_magnifier(cx: &mut TestAppContext) {
     let at = h.magnify();
     let time_up = |h: &mut Harness| {
         h.update(|r, cx| {
-            r.viewer.panes_mut()[0].shown_at = Instant::now() - Duration::from_secs(90);
+            r.viewer.panes_mut()[0].state_mut().shown_at = Instant::now() - Duration::from_secs(90);
             r.tick(cx);
         });
         h.read(|r| r.viewer.panes()[0].current())
@@ -463,13 +465,13 @@ fn the_magnifier_waits_for_the_next_picture(cx: &mut TestAppContext) {
     // As while the next one is being read.
     let shown = h.update(|r, cx| {
         let p = &mut r.viewer.panes_mut()[0];
-        let shown = std::mem::replace(&mut p.shown_gen, 0);
+        let shown = std::mem::replace(&mut p.state_mut().shown_gen, 0);
         r.update_loupe(cx);
         assert!(r.viewer.loupe().as_ref().is_some_and(|l| l.shown.is_none()), "held, and nothing old is shown");
         shown
     });
     h.update(|r, cx| {
-        r.viewer.panes_mut()[0].shown_gen = shown;
+        r.viewer.panes_mut()[0].state_mut().shown_gen = shown;
         r.update_loupe(cx);
     });
     assert!(h.loupe_done(), "back with the picture");
@@ -483,10 +485,10 @@ fn a_slideshow_counts_from_the_return_however_it_comes(cx: &mut TestAppContext) 
         let mut h = Harness::open(cx, true);
         four_panes(&mut h);
         h.keys("2");
-        h.update(|r, _| r.viewer.panes_mut()[0].slideshow = true);
+        h.update(|r, _| r.viewer.panes_mut()[0].state_mut().slideshow = true);
         h.keys("escape");
         let was = h.read(|r| r.viewer.panes()[0].current());
-        h.update(|r, _| r.viewer.panes_mut()[0].shown_at = Instant::now() - Duration::from_secs(60));
+        h.update(|r, _| r.viewer.panes_mut()[0].state_mut().shown_at = Instant::now() - Duration::from_secs(60));
         match way {
             "choose" => h.update(|r, cx| r.play_in_pane(1, nr(0), cx)),
             _ => h.keys(way),
@@ -582,9 +584,9 @@ fn a_name_ending_in_360_is_vr_only_in_the_shape_of_one(cx: &mut TestAppContext) 
             h.update(|r, cx| {
                 // Again and again: on a slow computer the two seconds were
                 // over first, and the next video took the pane.
-                r.viewer.panes_mut()[0].order = PlayOrder::RepeatOne;
+                r.viewer.panes_mut()[0].state_mut().order = PlayOrder::RepeatOne;
                 r.play_in_pane(0, i, cx);
-                r.viewer.panes_mut()[0].paused = paused;
+                r.viewer.panes_mut()[0].state_mut().paused = paused;
                 if let Some(v) = &r.viewer.panes()[0].video {
                     v.set_paused(paused);
                 }
@@ -618,7 +620,7 @@ fn regression_a_drag_leaves_out_a_move_outside_the_window(cx: &mut TestAppContex
     h.keys("v v v v");
     assert_eq!(h.read(|r| r.viewer.panes()[0].around.mode.map(|m| m.cover)), Some(rosier_media::sphere::Cover::Half));
     h.update(|r, cx| {
-        r.viewer.panes_mut()[0].around.view.yaw = 20.0;
+        r.viewer.panes_mut()[0].state_mut().around.view.yaw = 20.0;
         cx.notify();
     });
     h.settle();
@@ -856,7 +858,7 @@ fn clipping_shows_over_the_picture_and_in_the_histogram(cx: &mut TestAppContext)
     assert!(!h.read(|r| r.pane_layers(0, 800.0, 600.0).0.iter().any(|l| l.shows(&mask))), "and taken away");
     assert!(h.read(|r| r.viewer.panes()[0].tones.as_ref().is_some_and(|t| t.mask.is_none())), "and let go of");
     // On and off again before the overlay is made: it is not kept.
-    h.update(|r, _| r.viewer.panes_mut()[0].tones = None);
+    h.update(|r, _| r.viewer.panes_mut()[0].state_mut().tones = None);
     h.update(|r, cx| {
         r.viewer.toggle_clipping(cx);
         r.refresh_tones(cx);
@@ -885,8 +887,8 @@ fn a_zoomed_animation_gets_no_still_cut_out(cx: &mut TestAppContext) {
     h.update(|r, _| {
         let p = &mut r.viewer.panes_mut()[0];
         // As decoded at a quarter of its size, and zoomed in.
-        p.full = (160, 80);
-        p.zoom = 3.0;
+        p.state_mut().full = (160, 80);
+        p.state_mut().zoom = 3.0;
     });
     assert!(h.read(|r| !r.viewer.panes()[0].wants_detail()), "the animation plays on, uncovered");
 }
@@ -922,7 +924,7 @@ fn pictures_fade_into_the_next_unless_turned_off(cx: &mut TestAppContext) {
     let next = |h: &mut Harness, auto: bool| {
         if auto {
             h.update(|r, cx| {
-                r.viewer.panes_mut()[0].auto_step_next = true;
+                r.viewer.panes_mut()[0].state_mut().auto_step_next = true;
                 r.advance(0, 1, cx);
             });
         } else {
@@ -1091,8 +1093,8 @@ fn regression_detail_and_faded_pictures_are_released_after_the_event(cx: &mut Te
         let detail = ready_color(0, 10).image;
         let faded = ready_color(0, 20).image;
         let p = &mut r.viewer.panes_mut()[0];
-        p.sharp.cut = Some((detail.clone(), [0.0; 4]));
-        p.fade_from = Some((faded.clone(), std::time::Instant::now() - crate::app::FADE * 2));
+        p.state_mut().sharp.cut = Some((detail.clone(), [0.0; 4]));
+        p.state_mut().fade_from = Some((faded.clone(), std::time::Instant::now() - crate::app::FADE * 2));
         crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
         // Fitted: the cut-out is no longer wanted.
         r.update_detail(0, cx);
@@ -1113,9 +1115,9 @@ fn regression_clear_ready_keeps_fading_image_uploaded(cx: &mut TestAppContext) {
         let unused = ready_color(1, 20);
         let ids = (fading.image.id, unused.image.id);
         let p = &mut r.viewer.panes_mut()[0];
-        p.fade_from = Some((fading.image.clone(), Instant::now()));
-        p.ready.push(fading);
-        p.book_ready.push(((vec![], false, 1280, false), unused));
+        p.state_mut().fade_from = Some((fading.image.clone(), Instant::now()));
+        p.state_mut().ready.push(fading);
+        p.state_mut().book_ready.push(((vec![], false, 1280, false), unused));
         crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
         crate::render_images::drop_images(p.clear_ready(), cx);
         ids
@@ -1142,18 +1144,18 @@ fn in_order_the_slideshow_stops_after_the_last_picture(cx: &mut TestAppContext) 
     });
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
-        r.viewer.panes_mut()[0].order = PlayOrder::InOrder;
-        r.viewer.panes_mut()[0].slideshow = true;
-        r.viewer.panes_mut()[0].paused = false;
-        r.viewer.panes_mut()[0].auto_step_next = true;
+        r.viewer.panes_mut()[0].state_mut().order = PlayOrder::InOrder;
+        r.viewer.panes_mut()[0].state_mut().slideshow = true;
+        r.viewer.panes_mut()[0].state_mut().paused = false;
+        r.viewer.panes_mut()[0].state_mut().auto_step_next = true;
         r.advance(0, 1, cx);
     });
     assert_eq!(h.read(|r| r.viewer.panes()[0].pos), last, "stays on the last");
     assert!(h.read(|r| r.viewer.panes()[0].paused), "and pauses");
     h.update(|r, cx| {
-        r.viewer.panes_mut()[0].order = PlayOrder::Loop;
-        r.viewer.panes_mut()[0].paused = false;
-        r.viewer.panes_mut()[0].auto_step_next = true;
+        r.viewer.panes_mut()[0].state_mut().order = PlayOrder::Loop;
+        r.viewer.panes_mut()[0].state_mut().paused = false;
+        r.viewer.panes_mut()[0].state_mut().auto_step_next = true;
         r.advance(0, 1, cx);
     });
     assert_eq!(h.read(|r| r.viewer.panes()[0].pos), 0, "round to the first");
@@ -1161,11 +1163,11 @@ fn in_order_the_slideshow_stops_after_the_last_picture(cx: &mut TestAppContext) 
     // starting over.
     h.update(|r, cx| {
         let p = &mut r.viewer.panes_mut()[0];
-        p.queue.items.truncate(1);
+        p.state_mut().queue.items.truncate(1);
         p.jump(0);
-        p.order = PlayOrder::InOrder;
-        p.paused = false;
-        p.auto_step_next = true;
+        p.state_mut().order = PlayOrder::InOrder;
+        p.state_mut().paused = false;
+        p.state_mut().auto_step_next = true;
         r.advance(0, 1, cx);
     });
     assert!(h.read(|r| r.viewer.panes()[0].paused), "a lone item stops at its end");
@@ -1316,8 +1318,8 @@ fn mirroring_leaves_the_frame_of_the_other_pane(cx: &mut TestAppContext) {
         h.wait_for(|r| (r.viewer.panes()[1].on_screen() && r.viewer.panes()[1].is_animation()).then_some(())).is_some()
     );
     h.update(|r, _| {
-        r.viewer.panes_mut()[1].frames.go(2);
-        r.viewer.panes_mut()[1].paused = true;
+        r.viewer.panes_mut()[1].state_mut().frames.go(2);
+        r.viewer.panes_mut()[1].state_mut().paused = true;
         r.viewer.focus(0);
     });
     let at = |r: &Rosier| r.viewer.panes()[1].frames.at(4);
@@ -1378,12 +1380,12 @@ fn the_more_menu_closes_with_its_button(cx: &mut TestAppContext) {
     });
     let w = between.expect("a width only one of them fits");
     h.update(|r, _| {
-        r.viewer.panes_mut()[0].rect.2 = w;
+        r.viewer.panes_mut()[0].state_mut().rect.2 = w;
         assert!(more(r));
         r.shell.open_pane_menu(0, PaneMenu::More);
         r.close_undrawn_menus(1200.0);
         assert!(r.shell.pane_menu().is_some());
-        r.viewer.panes_mut()[0].frame = None;
+        r.viewer.panes_mut()[0].state_mut().frame = None;
         assert!(!more(r));
         r.close_undrawn_menus(1200.0);
         assert!(r.shell.pane_menu().is_none());
@@ -1471,7 +1473,7 @@ fn a_picture_that_fits_after_a_resize_is_all_there(cx: &mut TestAppContext) {
     h.update(|r, cx| r.set_fit(0, crate::pane::Fit::Actual, cx));
     let scale = h.read(|r| r.viewer.panes()[0].px_size.0 as f32 / r.viewer.panes()[0].rect.2);
     h.update(|r, _| {
-        r.viewer.panes_mut()[0].pan = (150.0 / scale, 0.0);
+        r.viewer.panes_mut()[0].state_mut().pan = (150.0 / scale, 0.0);
         r.viewer.panes_mut()[0].keep_in_view();
     });
     assert!(h.read(|r| r.viewer.panes()[0].pan.0 > 0.0), "it can be moved");
@@ -1536,7 +1538,7 @@ fn actual_size_stays_when_another_setting_is_shared(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.toggle_actual_size(0, cx);
         r.set_focus(1);
-        r.viewer.panes_mut()[1].volume = 40.0;
+        r.viewer.panes_mut()[1].state_mut().volume = 40.0;
         r.share_settings(cx);
     });
     let now = h.read(|r| {
@@ -1778,13 +1780,13 @@ fn gray_stays_with_its_picture(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.play_in_pane(0, last, cx);
         let p = &mut r.viewer.panes_mut()[0];
-        p.order = PlayOrder::InOrder;
+        p.state_mut().order = PlayOrder::InOrder;
     });
     assert!(h.wait_for(|r| r.viewer.panes()[0].on_screen().then_some(())).is_some());
     assert_eq!(last, a);
     h.update(|r, cx| {
         r.viewer.toggle_gray(&r.lib, 0, cx);
-        r.viewer.panes_mut()[0].auto_step_next = true;
+        r.viewer.panes_mut()[0].state_mut().auto_step_next = true;
         r.advance(0, 1, cx);
     });
     h.settle();
@@ -1836,7 +1838,7 @@ fn a_full_size_picture_goes_when_it_is_not_needed(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     let later = |h: &mut Harness| {
         h.update(|r, cx| {
-            r.viewer.panes_mut()[0].sharp.wanted_at = Instant::now() - Duration::from_secs(60);
+            r.viewer.panes_mut()[0].state_mut().sharp.wanted_at = Instant::now() - Duration::from_secs(60);
             r.tick(cx);
             r.viewer.panes()[0].sharp.whole.is_some()
         })

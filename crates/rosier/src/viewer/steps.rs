@@ -88,7 +88,7 @@ impl Rosier {
         // after the last item instead of going round to the first.
         // A step from book to book says itself whether it went round:
         // volumes go in name order, not the list's.
-        let volume_round = self.viewer.panes[ix].went_round.take();
+        let volume_round = self.viewer.panes[ix].take_went_round();
         let p = &self.viewer.panes[ix];
         // A step forward that ends where it began went round too: the only
         // item of its list (a folder with one video) comes back to itself. One
@@ -300,7 +300,8 @@ impl Rosier {
         if p.video.is_some() {
             // It plays on as it is: started again it lost its tracks and
             // its A-B loop.
-            p.queue.arrange(p.shuffled(), &mut self.viewer.rng);
+            let shuffled = p.shuffled();
+            p.queue_mut().arrange(shuffled, &mut self.viewer.rng);
         } else {
             self.reload_current(ix, cx);
         }

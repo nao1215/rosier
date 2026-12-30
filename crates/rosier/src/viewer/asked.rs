@@ -97,7 +97,7 @@ impl Viewer {
     }
 }
 
-/// What becomes of the files they show.
+/// How the panes follow the files they show.
 impl Viewer {
     /// Lets go of the pictures the panes have ready to step to, for the caller to drop.
     pub(crate) fn clear_ready(&mut self) -> Vec<Arc<RenderImage>> {
@@ -107,7 +107,7 @@ impl Viewer {
     /// Has the pictures compared go by the names their files have now.
     pub(crate) fn compared_were_renamed(&mut self, renamed: &[(PathBuf, PathBuf)]) {
         for p in self.all_panes_mut() {
-            if let Some(compared) = &mut p.compared
+            if let Some(compared) = p.compared_mut()
                 && let Some((_, to)) = renamed.iter().find(|(from, _)| compared.is_of(from))
             {
                 compared.path.clone_from(to);
@@ -120,7 +120,9 @@ impl Viewer {
     pub(crate) fn forget_loops_of(&mut self, changed: impl Fn(EntryIx) -> bool) {
         for p in self.panes.iter_mut().filter(|p| p.video_tail.is_none()) {
             let written_over = p.current().is_some_and(&changed);
-            p.ab_off.take_if(|_| written_over);
+            if written_over {
+                p.forget_loop();
+            }
         }
     }
 
@@ -136,7 +138,7 @@ impl Viewer {
     }
 }
 
-/// What is under way in them, or over them.
+/// What goes on in the panes or lies over them.
 impl Viewer {
     /// The pane that a file is picked for in the library.
     pub(crate) fn picking_for(&self) -> Option<usize> {

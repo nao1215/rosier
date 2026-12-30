@@ -34,7 +34,7 @@ impl super::Viewer {
     pub(crate) fn let_go_of_full_size(&mut self, away: bool) {
         for p in self.panes.iter_mut().filter(|p| p.sharp.whole.is_some()) {
             let wanted = !away && (p.wants_detail() || p.around.mode.is_some());
-            p.sharp.age(wanted, FULL_KEPT);
+            p.sharp_mut().age(wanted, FULL_KEPT);
         }
     }
 

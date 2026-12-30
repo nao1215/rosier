@@ -112,7 +112,7 @@ impl Rosier {
                 gpui::ScrollDelta::Pixels(d) => -f32::from(d.y),
             };
             // Scrolled back from the end, a slideshow glides on.
-            self.viewer.panes[ix].column.go_on();
+            self.viewer.panes[ix].column_mut().go_on();
             self.scroll_strip(ix, dy, cx);
             return;
         }

@@ -190,7 +190,7 @@ fn sharp_pictures_stay_within_their_memory(cx: &mut TestAppContext) {
         h.update(|r, cx| {
             for p in r.viewer.panes_mut() {
                 let long = p.rect.2.max(p.rect.3);
-                p.px_size = ((p.rect.2 / long * 6400.0) as u32, (p.rect.3 / long * 6400.0) as u32);
+                p.state_mut().px_size = ((p.rect.2 / long * 6400.0) as u32, (p.rect.3 / long * 6400.0) as u32);
             }
             r.set_focus(ix);
             cx.notify();
@@ -217,7 +217,7 @@ fn at_its_own_size_a_picture_is_itself(cx: &mut TestAppContext) {
     assert!(h.wait_for(drawn).is_some());
     let fit = |h: &mut Harness, fit| {
         h.update(|r, cx| {
-            r.viewer.panes_mut()[0].fit = fit;
+            r.viewer.panes_mut()[0].state_mut().fit = fit;
             cx.notify();
         });
     };

@@ -1,4 +1,4 @@
-//! Keyboard shortcuts. The full list is in the help sheet (`ui_help`).
+//! Keyboard shortcuts. The full list is in the help sheet (`shell::help`).
 
 use gpui::{Context, KeyDownEvent, Modifiers, Window};
 

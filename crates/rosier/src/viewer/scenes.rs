@@ -27,7 +27,7 @@ fn place_of(pane: &Pane, lib: &Library, item: i64) -> Option<usize> {
 /// Leaves out the scenes of `pane` whose video went, is hidden or has another content now
 /// (see `Playing::keep`). With none left it plays its list as any other.
 fn keep_scenes(pane: &mut Pane, lib: &Library, current: bool) {
-    let Some(mut playing) = pane.reel.take() else { return };
+    let Some(mut playing) = pane.take_reel() else { return };
     let listed: HashSet<EntryIx> = pane.items.iter().copied().collect();
     let now = |item: i64| {
         let i = lib.find_id(item).filter(|i| listed.contains(i) && !lib.is_hidden(*i))?;
@@ -43,7 +43,7 @@ fn keep_scenes(pane: &mut Pane, lib: &Library, current: bool) {
 pub(super) fn meet_scene(pane: &mut Pane, lib: &Library) {
     keep_scenes(pane, lib, false);
     let at = pane.current().and_then(|i| lib.entries().get(i)).map(|e| e.id);
-    if let Some(playing) = &mut pane.reel
+    if let Some(playing) = pane.reel_mut()
         && !at.is_some_and(|item| playing.meet(item, None))
     {
         let item = playing.reel.scene().item;
@@ -71,7 +71,7 @@ impl crate::viewer::Viewer {
             let Some(at) = place_of(pane, lib, scene.item) else { continue };
             let entry = &lib.entries()[pane.items[at]];
             let (sound, size) = ((pane.muted, pane.volume, pane.speed), pane.px_size);
-            if let Some(playing) = &mut pane.reel {
+            if let Some(playing) = pane.reel_mut() {
                 playing.open_ahead(scene, entry, sound, size);
             }
         }
@@ -96,7 +96,7 @@ impl Rosier {
     /// Goes to scene `k` of pane `ix`, `pos` into its video or to its start.
     pub(super) fn go_scene(&mut self, ix: usize, k: usize, pos: Option<f64>, cx: &mut Context<Self>) {
         let pane = &mut self.viewer.panes[ix];
-        let Some(playing) = &mut pane.reel else { return };
+        let Some(playing) = pane.reel_mut() else { return };
         playing.go(k, pos);
         let item = playing.reel.scene().item;
         if let Some(pos) = place_of(pane, &self.lib, item) {
@@ -109,7 +109,7 @@ impl Rosier {
     /// Leaves out the scene of pane `ix`, of which nothing showed, and plays the next.
     /// Returns false when it was the last.
     pub(crate) fn leave_scene_out(&mut self, ix: usize, cx: &mut Context<Self>) -> bool {
-        let Some(mut playing) = self.viewer.panes[ix].reel.take() else { return false };
+        let Some(mut playing) = self.viewer.panes[ix].take_reel() else { return false };
         if !playing.reel.leave_out() {
             // Its list is not what was asked for. The slideshow would play it.
             self.viewer.panes[ix].stop_slideshow();
@@ -141,7 +141,7 @@ impl Rosier {
         }
         let round = !(0..n).contains(&(at + delta));
         if round && !by_hand && pane.order == PlayOrder::InOrder && !playing.over {
-            if let Some(playing) = &mut pane.reel {
+            if let Some(playing) = pane.reel_mut() {
                 playing.end();
             }
             pane.open_paused(true);
@@ -162,7 +162,7 @@ impl Rosier {
                 continue;
             }
             let pane = &mut self.viewer.panes[ix];
-            let Some(playing) = &mut pane.reel else { continue };
+            let Some(playing) = pane.reel_mut() else { continue };
             let Some(secs) = playing.sought else { continue };
             let (k, pos) = playing.reel.find(secs);
             if k != playing.reel.at() {

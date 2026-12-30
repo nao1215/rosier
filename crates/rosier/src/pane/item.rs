@@ -32,9 +32,9 @@ pub struct Opened {
 impl Pane {
     pub fn open(&mut self, opened: Opened) {
         let Opened { source, items, pos, listed, given, only, asked, compared, reel } = opened;
-        self.queue.open(items, pos);
-        (self.source, self.listed, self.given, self.only) = (Some(source), listed, given, only);
-        (self.asked, self.compared, self.reel) = (asked, compared, reel);
+        self.state.queue.open(items, pos);
+        (self.state.source, self.state.listed, self.state.given, self.state.only) = (Some(source), listed, given, only);
+        (self.state.asked, self.state.compared, self.state.reel) = (asked, compared, reel);
         self.forget_begun();
         self.jump(pos);
     }
@@ -42,79 +42,79 @@ impl Pane {
     /// Goes through `items` of `source` again, as in the last session. `narrowed` is what the
     /// library lists when they are its list.
     pub fn open_again(&mut self, source: PaneSource, items: Vec<EntryIx>, pos: usize, narrowed: Option<Only>) {
-        self.queue.open(items, pos);
-        self.source = Some(source);
-        self.listed = narrowed.is_some();
+        self.state.queue.open(items, pos);
+        self.state.source = Some(source);
+        self.state.listed = narrowed.is_some();
         if let Some(only) = narrowed {
-            (self.only.kind, self.only.orientation) = (only.kind, only.orientation);
+            (self.state.only.kind, self.state.only.orientation) = (only.kind, only.orientation);
         }
     }
 
     /// Says where its list is from, for `replace_items`.
     pub fn list_is_from(&mut self, source: Option<PaneSource>, listed: bool) {
-        (self.source, self.listed) = (source, listed);
+        (self.state.source, self.state.listed) = (source, listed);
     }
 
     /// The file it was opened with is in the lists as any other now.
     pub fn no_longer_asked(&mut self) {
-        self.asked = None;
+        self.state.asked = None;
     }
 
     /// Plays `scenes` as one video, or the videos of its list one by one.
     pub fn play_scenes(&mut self, scenes: Option<crate::reel::Playing>) {
-        self.reel = scenes;
+        self.state.reel = scenes;
     }
 
     /// Takes over what depends on the file it goes to, at `now`, which is opened in private
     /// mode or not.
     pub fn come_to(&mut self, now: Option<&Path>, private: bool) {
-        self.gray_left = Some(self.draws_gray());
+        self.state.gray_left = Some(self.draws_gray());
         // Pictures that are read as pages, several at once, are gray together.
         let picture = |p: &Path| kind_of(p) == Some(Kind::Image);
         let same = |now: &&Path| {
             let together = |of: &Path| self.layout.is_some() && picture(now) && picture(of);
             self.gray.as_deref().is_some_and(|of| *now == of || together(of))
         };
-        self.gray = now.filter(same).map(Into::into);
-        self.opened_private = private;
+        self.state.gray = now.filter(same).map(Into::into);
+        self.state.opened_private = private;
         // The picture turned last is no longer the one to turn again while it loads
         // (see `Rosier::turn_picture`).
         if self.turning.as_deref() != now {
-            self.turning = None;
+            self.state.turning = None;
         }
     }
 
     /// Notes whether the item on screen was opened in private mode.
     pub fn seen_in(&mut self, private: bool) {
-        self.opened_private = private;
+        self.state.opened_private = private;
     }
 
     /// `seen_in` for an item that was on screen before.
     pub fn also_seen_in(&mut self, private: bool) {
-        self.opened_private |= private;
+        self.state.opened_private |= private;
     }
 
     /// Shows the file at `of` in black and white, or in color again.
     pub fn toggle_gray(&mut self, of: Option<PathBuf>) {
-        self.gray = if self.gray.is_some() { None } else { of };
+        self.state.gray = if self.gray.is_some() { None } else { of };
     }
 
     /// Notes that the picture at `path` was turned, which loads again.
     pub fn turned(&mut self, path: PathBuf) {
-        self.turning = Some(path);
+        self.state.turning = Some(path);
     }
 
     /// Has the item count as another than the one on screen, though it may be the same file.
     pub fn forget_shown(&mut self) {
-        self.shown = None;
+        self.state.shown = None;
     }
 
     pub fn fail(&mut self, error: PaneError) {
-        self.error = Some(error);
+        self.state.error = Some(error);
     }
 
     pub fn clear_error(&mut self) {
-        self.error = None;
+        self.state.error = None;
     }
 
     /// Shows its item for its whole time from now on.
@@ -123,85 +123,85 @@ impl Pane {
     }
 
     pub fn count_slide_from(&mut self, now: Instant) {
-        self.shown_at = now;
+        self.state.shown_at = now;
     }
 
     /// Puts the decoded picture `r` on screen. Returns the one before.
     pub fn put_up(&mut self, r: Ready) -> Option<Arc<RenderImage>> {
-        self.shown = r.entry;
-        self.around.told = r.sphere.or(self.around.told);
-        (self.decoded_long, self.frame_long) = (r.long, r.long);
-        (self.full, self.partial) = (r.full, r.partial);
-        (self.first_missing, self.page_missing) = (r.first_missing, !r.complete);
-        self.glass_src = Some(r.strip);
+        self.state.shown = r.entry;
+        self.state.around.told = r.sphere.or(self.around.told);
+        (self.state.decoded_long, self.state.frame_long) = (r.long, r.long);
+        (self.state.full, self.state.partial) = (r.full, r.partial);
+        (self.state.first_missing, self.state.page_missing) = (r.first_missing, !r.complete);
+        self.state.glass_src = Some(r.strip);
         self.count_slide_anew();
-        self.fades_gray = self.draws_gray();
+        self.state.fades_gray = self.draws_gray();
         self.frame_arrived();
-        self.frame.replace(r.image)
+        self.state.frame.replace(r.image)
     }
 
     /// Puts the page of the column at `path` under the glass controls, and the picture before
     /// it in `gone`. Returns whether they differ.
     pub fn put_up_page(&mut self, path: &Path, gone: &mut Vec<Arc<RenderImage>>) -> bool {
-        let Some(page) = self.column.pages.iter().find(|s| s.path == path) else { return false };
-        self.gray_left = None;
-        if self.frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, &page.image)) {
+        let Some(page) = self.state.column.pages.iter().find(|s| s.path == path) else { return false };
+        self.state.gray_left = None;
+        if self.state.frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, &page.image)) {
             return false;
         }
-        self.glass_src = Some(page.glass.clone());
-        self.full = page.full;
-        gone.extend(self.frame.replace(page.image.clone()));
+        self.state.glass_src = Some(page.glass.clone());
+        self.state.full = page.full;
+        gone.extend(self.state.frame.replace(page.image.clone()));
         true
     }
 
     /// Takes the blurred strip of a new frame.
     pub fn take_strip(&mut self, strip: Bgra) {
-        self.glass_src = Some(strip);
+        self.state.glass_src = Some(strip);
     }
 
     pub fn tell(&mut self, of: EntryIx, info: Info) {
-        self.info = Some((of, info));
+        self.state.info = Some((of, info));
     }
 
     /// Has the info panel's details read again.
     pub fn forget_info(&mut self) {
-        self.info = None;
+        self.state.info = None;
     }
 
     /// Puts a note up over what is on screen.
     pub fn put_note(&mut self, at: Instant, round_to_first: Option<bool>) {
-        self.note = Some(Note { at, round_to_first, over: (self.current(), self.page) });
+        self.state.note = Some(Note { at, round_to_first, over: (self.current(), self.page) });
     }
 
     pub fn end_note(&mut self) {
-        self.note = None;
+        self.state.note = None;
     }
 
     /// Has the note that is up say `text`.
     pub fn say(&mut self, text: String) {
-        self.key_note = self.note.map(|note| (note.at, text));
+        self.state.key_note = self.note.map(|note| (note.at, text));
     }
 
     pub fn read_as(&mut self, layout: Option<Layout>) {
-        self.layout = layout;
+        self.state.layout = layout;
     }
 
     /// Sets how it reads folders, across folders too.
     pub fn read_folders_as(&mut self, layout: Option<Layout>) {
-        self.folder_layout = layout;
+        self.state.folder_layout = layout;
     }
 
     pub fn show_pages_of(&mut self, book: OpenBook) {
-        self.book = Some(book);
+        self.state.book = Some(book);
     }
 
     /// See `OpenBook::cut`. It stays on the book's own page `at`, unless it is to open at
     /// its end.
     pub fn cut_book(&mut self, halves: bool, rtl: bool, skipped: &BTreeSet<usize>, at: usize) {
-        let Some(book) = &mut self.book else { return };
+        let Some(book) = &mut self.state.book else { return };
         book.cut(halves, rtl, skipped);
-        if self.page != usize::MAX {
-            self.page = book.shown_page(at);
+        if self.state.page != usize::MAX {
+            self.state.page = book.shown_page(at);
         }
     }
 
@@ -215,108 +215,108 @@ impl Pane {
         }
         if let Some(page) = asked {
             self.stand_at(self.shown_page(page), 0.0);
-            self.end_seen = true;
+            self.state.end_seen = true;
             // Opened again, it is where the user went from there.
-            self.compared.iter_mut().for_each(|c| c.page = None);
-        } else if let Some(back) = self.back_at.take() {
+            self.state.compared.iter_mut().for_each(|c| c.page = None);
+        } else if let Some(back) = self.state.back_at.take() {
             self.stand_at(self.page_back_at(back.at), back.scroll);
-            self.end_seen = back.end_seen;
+            self.state.end_seen = back.end_seen;
         } else if self.page == 0
             && let Some(page) = left().filter(|&page| page < self.orig_count())
         {
             self.stand_at(self.shown_page(page), 0.0);
-            self.end_seen = false;
+            self.state.end_seen = false;
         } else {
-            self.end_seen = self.page != 0;
+            self.state.end_seen = self.page != 0;
         }
-        self.resumed = true;
+        self.state.resumed = true;
     }
 
     /// Closes the book, to have it opened again at `place` if there is one.
     pub fn open_book_again(&mut self, place: Option<BackAt>) {
         self.close_book();
         if place.is_some() {
-            self.back_at = place;
-            self.page = 0;
+            self.state.back_at = place;
+            self.state.page = 0;
         }
     }
 
     /// Sets where it goes once its file is open.
     pub fn come_back_to(&mut self, place: Option<BackAt>) {
-        self.back_at = place;
+        self.state.back_at = place;
     }
 
     pub fn turn_to(&mut self, page: usize) {
-        self.page = page;
+        self.state.page = page;
     }
 
     /// `turn_to` for a place noted in the book (see `BackAt`).
     pub fn turn_back_to(&mut self, at: f64) {
-        self.page = self.page_back_at(at);
+        self.state.page = self.page_back_at(at);
     }
 
     /// `turn_to`, `scroll` into the page in a column.
     pub fn stand_at(&mut self, page: usize, scroll: f32) {
-        (self.page, self.column.scroll) = (page, scroll);
+        (self.state.page, self.state.column.scroll) = (page, scroll);
     }
 
     /// Goes to `to`, a place as `place` gives it.
     pub fn go_to_place(&mut self, to: usize) {
         if self.book.is_some() {
-            self.page = to;
+            self.state.page = to;
         } else {
             self.go_to(to);
-            self.page = 0;
+            self.state.page = 0;
         }
     }
 
     /// Goes to `pos`, and notes whether that was round the end of the list.
     pub fn go_round_to(&mut self, pos: usize, round: bool) {
         self.go_to(pos);
-        self.went_round = Some(round);
+        self.state.went_round = Some(round);
     }
 
     /// Begins a step, by the slideshow if that was said just before.
     pub fn begin_step(&mut self) {
-        self.auto_step = std::mem::take(&mut self.auto_step_next);
-        self.column.go_on();
+        self.state.auto_step = std::mem::take(&mut self.state.auto_step_next);
+        self.state.column.go_on();
     }
 
     /// `begin_step` for one of `delta` items.
     pub fn begin_step_by(&mut self, delta: isize) {
         self.begin_step();
-        self.went_back = delta < 0;
+        self.state.went_back = delta < 0;
     }
 
     /// Says whether the step to come is the slideshow's.
     pub fn next_step_is_auto(&mut self, auto: bool) {
-        self.auto_step_next = auto;
+        self.state.auto_step_next = auto;
     }
 
     /// Stops after the last item, at `pos`, instead of going round. In a book it goes `back`.
     pub fn stop_at_end(&mut self, pos: usize, (page, scroll): (usize, f32), back: Option<BackAt>) {
         self.go_to(pos);
         self.stand_at(page, scroll);
-        self.paused = true;
+        self.state.paused = true;
         if back.is_some() {
-            self.back_at = back;
-            self.resumed = false;
+            self.state.back_at = back;
+            self.state.resumed = false;
         }
     }
 
     /// Has the same item, loaded again, be seen in the mode and the colors it was.
     pub fn look_as_before(&mut self, private: bool, gray: Option<PathBuf>) {
-        (self.opened_private, self.gray) = (private, gray);
+        (self.state.opened_private, self.state.gray) = (private, gray);
     }
 
     /// Standing at the end of the book does not make it a finished one.
     pub fn end_was_seen(&mut self) {
-        self.end_seen = true;
+        self.state.end_seen = true;
     }
 
     /// Notes whether it is still at the end. Returns whether that end was seen before.
     pub fn stays_at_end(&mut self, at_end: bool) -> bool {
-        self.end_seen &= at_end;
+        self.state.end_seen &= at_end;
         self.end_seen
     }
 }

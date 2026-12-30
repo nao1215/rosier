@@ -776,7 +776,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                 return format!("dropped {} files on {pane}", files.len());
             }
             h.update(|r, cx| {
-                r.dropped(std::slice::from_ref(&path), (pane < r.viewer.panes().len()).then_some(pane), cx)
+                r.dropped(std::slice::from_ref(&path), (pane < r.viewer.panes().len()).then_some(pane), cx);
             });
             format!("dropped dl_{file} on {pane}")
         }
@@ -824,7 +824,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             }
             let pane = rng.below(5);
             h.update(|r, cx| {
-                r.dropped(std::slice::from_ref(&path), (pane < r.viewer.panes().len()).then_some(pane), cx)
+                r.dropped(std::slice::from_ref(&path), (pane < r.viewer.panes().len()).then_some(pane), cx);
             });
             format!("dropped {name}, just made, on {pane}")
         }
@@ -840,7 +840,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             }
             let pane = rng.below(5);
             h.update(|r, cx| {
-                r.dropped(std::slice::from_ref(&file), (pane < r.viewer.panes().len()).then_some(pane), cx)
+                r.dropped(std::slice::from_ref(&file), (pane < r.viewer.panes().len()).then_some(pane), cx);
             });
             if rng.below(2) == 0 {
                 h.settle();
@@ -901,7 +901,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                     r.glide_strip(ix, cx);
                 }
                 for p in r.viewer.panes_mut() {
-                    p.shown_at = Instant::now() - Duration::from_secs(90);
+                    p.state_mut().shown_at = Instant::now() - Duration::from_secs(90);
                 }
                 r.tick(cx);
             });
@@ -1226,7 +1226,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             let hold = |h: &mut Harness| {
                 h.update(|r, _| {
                     for p in r.viewer.panes_mut() {
-                        p.paused = true;
+                        p.state_mut().paused = true;
                         if let Some(v) = &p.video {
                             v.set_paused(true);
                         }

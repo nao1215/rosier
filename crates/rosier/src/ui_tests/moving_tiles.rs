@@ -114,7 +114,7 @@ fn tiles_stop_and_let_go_when_they_are_not_seen(cx: &mut TestAppContext) {
                 h.update(|r, _| r.browser.grid().scroll_to(ListOffset { item_ix: 20, offset_in_item: px(0.0) }));
             }),
             Box::new(|h| {
-                h.update(|r, _| r.browser.grid().scroll_to(ListOffset { item_ix: 0, offset_in_item: px(0.0) }))
+                h.update(|r, _| r.browser.grid().scroll_to(ListOffset { item_ix: 0, offset_in_item: px(0.0) }));
             }),
         ),
         ("the window hidden", Box::new(|h| visible(h, false)), Box::new(|h| visible(h, true))),

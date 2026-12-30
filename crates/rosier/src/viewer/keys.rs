@@ -53,7 +53,7 @@ impl Rosier {
         // Scrolled back from the end, a slideshow glides on, as with
         // the wheel. Still at the end, its wait goes on.
         if at(&self.viewer.panes[f]) != before {
-            self.viewer.panes[f].column.go_on();
+            self.viewer.panes[f].column_mut().go_on();
         }
     }
 

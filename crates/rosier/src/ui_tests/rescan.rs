@@ -375,7 +375,7 @@ fn regression_deleted_photo_does_not_relabel_old_pixels(cx: &mut TestAppContext)
     });
     h.update(|r, cx| {
         r.viewer.panes_mut()[0].clear_ready();
-        r.viewer.panes_mut()[0].decoded_long = u32::MAX;
+        r.viewer.panes_mut()[0].state_mut().decoded_long = u32::MAX;
         remove_from_library(r, &removed, cx);
     });
     assert!(
@@ -444,13 +444,13 @@ fn regression_removed_pane_evicts_all_distinct_images(cx: &mut TestAppContext) {
         r.set_split(2, cx);
         let images: Vec<_> = (0..9).map(|i| ready_color(0, i).image).collect();
         let p = &mut r.viewer.panes_mut()[1];
-        p.frame = Some(images[0].clone());
-        p.glass = Some(images[1].clone());
-        p.fade_from = Some((images[2].clone(), Instant::now()));
-        p.sharp.cut = Some((images[3].clone(), [0.0; 4]));
-        p.seek_preview.image = Some(((0, 0), images[4].clone()));
-        p.motion.frame = Some(images[5].clone());
-        p.column.pages.push(crate::pane::StripPage {
+        p.state_mut().frame = Some(images[0].clone());
+        p.state_mut().glass = Some(images[1].clone());
+        p.state_mut().fade_from = Some((images[2].clone(), Instant::now()));
+        p.state_mut().sharp.cut = Some((images[3].clone(), [0.0; 4]));
+        p.state_mut().seek_preview.image = Some(((0, 0), images[4].clone()));
+        p.state_mut().motion.frame = Some(images[5].clone());
+        p.state_mut().column.pages.push(crate::pane::StripPage {
             path: PathBuf::new(),
             long: 8,
             image: images[6].clone(),
@@ -458,10 +458,11 @@ fn regression_removed_pane_evicts_all_distinct_images(cx: &mut TestAppContext) {
             full: (8, 8),
             animated: false,
         });
-        p.ready.push(crate::pane::Ready { image: images[7].clone(), ..ready_color(0, 0) });
-        p.book_ready
+        p.state_mut().ready.push(crate::pane::Ready { image: images[7].clone(), ..ready_color(0, 0) });
+        p.state_mut()
+            .book_ready
             .push(((vec![], false, 1280, false), crate::pane::Ready { image: images[8].clone(), ..ready_color(0, 0) }));
-        p.ready.push(crate::pane::Ready { image: images[0].clone(), ..ready_color(1, 0) });
+        p.state_mut().ready.push(crate::pane::Ready { image: images[0].clone(), ..ready_color(1, 0) });
         crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
         r.set_split(1, cx);
         images
@@ -483,7 +484,7 @@ fn regression_recreated_pane_rejects_old_detail(cx: &mut TestAppContext) {
         r.test_gates.insert("detail", rx);
         let p = &mut r.viewer.panes_mut()[1];
         prepare_detail(p, 0);
-        p.sharp.whole = Some((
+        p.state_mut().sharp.whole = Some((
             nr(0),
             std::sync::Arc::new(rosier_media::pixels::Bgra { width: 64, height: 64, pixels: vec![20; 64 * 64 * 4] }),
         ));
@@ -495,7 +496,7 @@ fn regression_recreated_pane_rejects_old_detail(cx: &mut TestAppContext) {
         r.screen = Screen::Browse;
         assert_ne!(r.viewer.panes()[1].generation, generation);
         prepare_detail(&mut r.viewer.panes_mut()[1], 0);
-        r.viewer.panes_mut()[1].sharp.busy = true;
+        r.viewer.panes_mut()[1].state_mut().sharp.busy = true;
     });
     crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
     tx.close();
@@ -564,7 +565,7 @@ fn a_pane_emptied_during_a_full_size_decode_is_done(cx: &mut TestAppContext) {
         r.set_scope(Scope::Folder(path.parent().unwrap().to_path_buf()), cx);
         r.test_gates.insert("full_res", rx);
         r.play_in_pane(1, i, cx);
-        r.viewer.panes_mut()[1].queue.items = vec![i];
+        r.viewer.panes_mut()[1].state_mut().queue.items = vec![i];
     });
     assert!(h.wait_frame(1));
     h.update(|r, cx| r.toggle_actual_size(1, cx));
@@ -595,7 +596,7 @@ fn regression_recreated_pane_rejects_old_full_resolution(cx: &mut TestAppContext
         r.screen = Screen::Browse;
         assert_ne!(r.viewer.panes()[1].generation, generation);
         prepare_detail(&mut r.viewer.panes_mut()[1], entry.row());
-        r.viewer.panes_mut()[1].sharp.loading = Some(entry);
+        r.viewer.panes_mut()[1].state_mut().sharp.loading = Some(entry);
         entry
     });
     tx.close();
@@ -619,9 +620,9 @@ fn regression_a_rescan_keeps_a_shuffled_lists_order(cx: &mut TestAppContext) {
     let shuffled = order.iter().rev().copied().collect::<Vec<_>>();
     h.update(|r, _| {
         let p = &mut r.viewer.panes_mut()[0];
-        p.order = PlayOrder::Shuffle;
-        p.queue.unshuffled = Some(p.items.clone());
-        p.queue.items.reverse();
+        p.state_mut().order = PlayOrder::Shuffle;
+        p.state_mut().queue.unshuffled = Some(p.items.clone());
+        p.state_mut().queue.items.reverse();
     });
     // Something changes elsewhere in the library.
     h.update(|r, cx| {
@@ -649,12 +650,12 @@ fn a_rescan_keeps_a_shuffled_folders_order(cx: &mut TestAppContext) {
     let shuffled = h.update(|r, _| {
         let folder = r.lib.items_for(r.viewer.panes()[0].source.as_ref().unwrap());
         let p = &mut r.viewer.panes_mut()[0];
-        p.queue.items = folder;
-        p.queue.pos = p.items.iter().position(|&k| k == img).unwrap();
-        p.listed = false;
-        p.order = PlayOrder::Shuffle;
-        p.queue.unshuffled = Some(p.items.clone());
-        p.queue.items.reverse();
+        p.state_mut().queue.items = folder;
+        p.state_mut().queue.pos = p.items.iter().position(|&k| k == img).unwrap();
+        p.state_mut().listed = false;
+        p.state_mut().order = PlayOrder::Shuffle;
+        p.state_mut().queue.unshuffled = Some(p.items.clone());
+        p.state_mut().queue.items.reverse();
         p.items.iter().filter_map(|&k| r.lib.path(k)).map(Path::to_path_buf).collect::<Vec<_>>()
     });
     let added = src.join("trip/img_9.jpg");
@@ -694,9 +695,9 @@ fn a_rescan_moves_a_long_list_without_searching_for_each_file(cx: &mut TestAppCo
         entries.sort_by(|a, b| rosier_media::media::natural_cmp(&a.path, &b.path));
         relist(r, entries.clone(), cx);
         let p = &mut r.viewer.panes_mut()[0];
-        p.queue.items = r.lib.entries().numbers().rev().collect();
-        p.listed = true;
-        p.queue.pos = p.items.iter().position(|&i| r.lib.entries()[i].path == img).unwrap();
+        p.state_mut().queue.items = r.lib.entries().numbers().rev().collect();
+        p.state_mut().listed = true;
+        p.state_mut().queue.pos = p.items.iter().position(|&i| r.lib.entries()[i].path == img).unwrap();
         // One file at the front goes: every place moves up.
         let index = crate::library::Index::build(r.lib.sources(), entries[1..].to_vec());
         rosier_media::media::COMPARES.set(0);
@@ -1379,8 +1380,8 @@ fn a_new_file_comes_last_in_a_shuffled_list(cx: &mut TestAppContext) {
     let (mut h, src) = opened_from_the_library(cx, "shuffled-list");
     h.update(|r, _| {
         let p = &mut r.viewer.panes_mut()[0];
-        p.order = PlayOrder::Shuffle;
-        let q = &mut p.queue;
+        p.state_mut().order = PlayOrder::Shuffle;
+        let q = &mut p.state_mut().queue;
         q.unshuffled = Some(q.items.clone());
         q.items.reverse();
     });

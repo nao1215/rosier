@@ -73,17 +73,16 @@ impl SetAside {
         let on = was.and_then(|i| lib.moved(old, i));
         let to: std::collections::HashMap<EntryIx, EntryIx> =
             p.items.iter().filter_map(|&i| Some((i, super::follow::went_to(p, lib, old, i, raw_with_jpeg)?))).collect();
-        p.queue.follow(|i| to.get(&i).copied());
+        p.queue_mut().follow(|i| to.get(&i).copied());
         self.moved_on |= was.is_some() && on.is_none();
         // Written over, it is another video or book.
         let on = on.filter(|&k| was.is_some_and(|i| lib.entries()[k].same_version(&old[i])));
-        match (&mut p.back_at, on.and_then(|i| lib.path(i))) {
+        match on.and_then(|i| lib.path(i)) {
             // Renamed in case only, it is the same file still.
-            (Some(back), Some(path)) => back.path = path.to_path_buf(),
-            (None, Some(_)) => {}
+            Some(path) => p.place_is_in(path),
             // The place in the file gone or written over is not one in what
             // is there now.
-            (_, None) => {
+            None => {
                 p.forget_place();
             }
         }
@@ -98,14 +97,14 @@ impl SetAside {
         let on = p.current();
         let favorites = p.source == Some(PaneSource::Favorites);
         if p.listed && favorites {
-            p.queue.retain(|i| lib.is_favorite(i));
+            p.queue_mut().retain(|i| lib.is_favorite(i));
         } else if !p.listed
             && let Some(source) = &p.source
         {
             let now = lib.items_for(source);
             // A folder's list leaves out a hidden file opened from outside.
             if favorites || on.is_none_or(|on| now.contains(&on)) {
-                p.queue.list_again(now);
+                p.queue_mut().list_again(now);
             }
         }
         if p.items.is_empty() {
@@ -129,7 +128,7 @@ impl SetAside {
     pub(crate) fn dropped(&mut self, i: EntryIx) {
         let p = &mut self.pane;
         if p.current() == Some(i) {
-            p.noted.quiet(p.back_at.as_ref().map(|b| b.at));
+            p.quiet_at_place();
         }
     }
 
@@ -143,7 +142,7 @@ impl SetAside {
     pub(crate) fn made_favorite(&mut self, i: EntryIx) {
         let p = &mut self.pane;
         if p.listed && p.source == Some(PaneSource::Favorites) {
-            p.queue.add(i);
+            p.queue_mut().add(i);
         }
     }
 }
@@ -212,7 +211,7 @@ impl Rosier {
             return;
         };
         if private {
-            aside.pane.noted.quiet(aside.pane.back_at.as_ref().map(|b| b.at));
+            aside.pane.quiet_at_place();
         }
         self.viewer.set_aside.insert(key, aside);
     }

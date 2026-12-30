@@ -351,15 +351,15 @@ fn a_slideshow_waits_for_the_tags(cx: &mut TestAppContext) {
     let late = std::time::Instant::now() - std::time::Duration::from_secs(60);
     let at = h.read(|r| r.viewer.panes()[0].pos);
     h.update(|r, cx| {
-        r.viewer.panes_mut()[0].slideshow = true;
-        r.viewer.panes_mut()[0].shown_at = late;
+        r.viewer.panes_mut()[0].state_mut().slideshow = true;
+        r.viewer.panes_mut()[0].state_mut().shown_at = late;
         r.tick(cx);
     });
     h.settle();
     assert_eq!(h.read(|r| (r.viewer.panes()[0].pos, r.browser.pane_tags_open(0))), (at, true));
     h.keys("escape");
     h.update(|r, cx| {
-        r.viewer.panes_mut()[0].shown_at = late;
+        r.viewer.panes_mut()[0].state_mut().shown_at = late;
         r.tick(cx);
     });
     assert_ne!(h.read(|r| r.viewer.panes()[0].pos), at);

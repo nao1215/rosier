@@ -1,5 +1,5 @@
 //! The folders and books opened last, with what counts as opened, and the row
-//! of them an empty pane offers (drawn in `ui_recent`).
+//! of them an empty pane offers (drawn in `ui::recent`).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

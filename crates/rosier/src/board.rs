@@ -2,7 +2,7 @@
 //! its own size, over one another or apart (#456).
 //!
 //! This is what is on it and what can be done with it. The window that shows it is
-//! `ui_board`. Places and sizes are in the board's own units, which are pixels at
+//! `boards::ui`. Places and sizes are in the board's own units, which are pixels at
 //! 100%.
 
 use std::collections::{HashMap, HashSet};

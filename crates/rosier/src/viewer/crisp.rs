@@ -225,11 +225,10 @@ impl Rosier {
             let p = &mut self.viewer.panes[ix];
             let stays: Vec<bool> = p.crisps.iter().map(|c| on && leaving(p, c.of)).collect();
             let mut stays = stays.into_iter();
-            let gone = p.crisps.extract_if(.., |c| {
+            let gone = p.drop_crisps(|c| {
                 let wanted = wants.iter().any(|(k, w)| *k == ix && w.of.id == c.of);
                 !(stays.next().unwrap_or(false) || on && wanted)
             });
-            let gone: Vec<_> = gone.filter_map(|c| c.image).collect();
             // This frame was laid out with them.
             again |= !gone.is_empty();
             drop_images(gone, cx);
@@ -275,9 +274,7 @@ impl Rosier {
                     Some(ix) => {
                         let crisp = crate::pane::Crisp { of: want.of.id, size: want.size, lines: want.lines, image };
                         let p = &mut this.viewer.panes[ix];
-                        let old = p.crisps.extract_if(.., |c| c.of == crisp.of).filter_map(|c| c.image).collect();
-                        p.crisps.push(crisp);
-                        drop_images(old, cx);
+                        drop_images(p.take_crisp(crisp), cx);
                     }
                     None => drop_images(image.into_iter().collect(), cx),
                 }

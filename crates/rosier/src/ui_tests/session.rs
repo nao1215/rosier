@@ -267,7 +267,7 @@ fn a_pane_coming_back_in_sync_takes_the_settings(cx: &mut TestAppContext) {
     four_panes(&mut h);
     h.keys("e 1");
     h.update(|r, cx| {
-        r.viewer.panes_mut()[0].fit = Fit::Actual;
+        r.viewer.panes_mut()[0].state_mut().fit = Fit::Actual;
         cx.notify();
     });
     h.settle();
@@ -284,7 +284,7 @@ fn a_shuffled_pane_comes_back_in_its_order(cx: &mut TestAppContext) {
     four_panes(&mut h);
     let spread = rosier_media::book::Layout { spread: true, vertical: false, ..Default::default() };
     h.update(|r, cx| {
-        r.viewer.panes_mut()[1].order = PlayOrder::Shuffle;
+        r.viewer.panes_mut()[1].state_mut().order = PlayOrder::Shuffle;
         r.set_layout(1, Some(spread), cx);
         r.set_focus(0);
     });

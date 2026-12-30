@@ -5,14 +5,14 @@ use std::time::Instant;
 
 use gpui::RenderImage;
 
-use super::{Pane, Ready, Sharp};
+use super::{Pane, Ready, Sharp, State};
 use crate::library::Replaced;
 
 impl Pane {
     /// Points what is known of the file on screen at the same file after the library was
     /// replaced. The caller has the list and the book follow (see `replace_items`).
     pub fn follow(&mut self, to: &Replaced) {
-        let Self {
+        let State {
             queue,
             note,
             shown,
@@ -96,7 +96,7 @@ impl Pane {
             seek_preview: _,
             noted: _,
             next_frame: _,
-        } = self;
+        } = &mut self.state;
         let _ = (queue, book);
         debug_assert!(ready.is_empty() && book_ready.is_empty(), "let go of before");
         *shown = shown.and_then(|i| to.now(i));
@@ -119,7 +119,7 @@ impl Pane {
         self.invalidate();
         #[cfg(feature = "devtools")]
         crate::optrace::reset(self);
-        let Self {
+        let State {
             glass_src,
             video,
             video_of,
@@ -203,7 +203,7 @@ impl Pane {
             column: _,
             noted: _,
             next_frame: _,
-        } = self;
+        } = &mut self.state;
         (*video, *video_of, *video_tail) = (None, None, None);
         motion.video = None;
         *book = None;
@@ -225,12 +225,12 @@ impl Pane {
         // always starts fitted.
         if !self.lock_view || video_next {
             self.reset_view();
-            self.fit = self.stretched.take().unwrap_or(self.fit);
+            self.state.fit = self.state.stretched.take().unwrap_or(self.fit);
         }
         self.invalidate();
         #[cfg(feature = "devtools")]
         crate::optrace::reset(self);
-        let Self {
+        let State {
             first_missing,
             page_missing,
             video,
@@ -314,7 +314,7 @@ impl Pane {
             book_ready: _,
             crisps: _,
             next_frame: _,
-        } = self;
+        } = &mut self.state;
         *shown = None;
         // The full-size picture and its cut-outs belong to the one leaving.
         gone.extend(std::mem::take(sharp).cut.map(|v| v.0));

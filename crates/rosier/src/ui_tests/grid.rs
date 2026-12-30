@@ -524,9 +524,9 @@ fn opening_from_the_library_goes_through_its_tiles(cx: &mut TestAppContext) {
     // A due slide moves on with the clock.
     h.update(|r, cx| {
         let p = &mut r.viewer.panes_mut()[0];
-        p.order = PlayOrder::Loop;
+        p.state_mut().order = PlayOrder::Loop;
         p.play_pause();
-        p.interval = Duration::ZERO;
+        p.state_mut().interval = Duration::ZERO;
         r.tick(cx);
     });
     assert!(h.wait_frame(0));
@@ -555,7 +555,7 @@ fn enter_goes_back_to_the_panes_as_they_were(cx: &mut TestAppContext) {
     });
     assert!(h.wait_frame(0));
     h.update(|r, _| {
-        r.viewer.panes_mut()[0].zoom = 2.0;
+        r.viewer.panes_mut()[0].state_mut().zoom = 2.0;
         r.viewer.panes_mut()[0].toggle_slideshow();
     });
     let was = |r: &Rosier| {
@@ -580,7 +580,7 @@ fn enter_goes_back_to_the_panes_as_they_were(cx: &mut TestAppContext) {
     h.keys("enter");
     h.settle();
     assert_eq!(h.read(|r| r.viewer.panes()[0].current()), left);
-    h.update(|r, _| r.viewer.panes_mut()[0].zoom = 2.0);
+    h.update(|r, _| r.viewer.panes_mut()[0].state_mut().zoom = 2.0);
     h.keys("escape");
     h.update(|r, _| {
         r.browser.filter_kind(KindFilter::Photos);

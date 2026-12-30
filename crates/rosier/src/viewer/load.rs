@@ -86,7 +86,7 @@ impl crate::viewer::Viewer {
     /// Lets go of pictures that finished fading out.
     pub(crate) fn end_fades(&mut self, cx: &mut Context<Rosier>) {
         for p in &mut self.panes {
-            let Some((o, _)) = p.fade_from.take_if(|(_, at)| at.elapsed() >= FADE) else { continue };
+            let Some(o) = p.take_faded(|at| at.elapsed() >= FADE) else { continue };
             // Its sharp picture goes with the next frame, and may have kept
             // another from being made.
             if p.crisps.iter().any(|c| c.of == o.id) {
@@ -200,24 +200,24 @@ impl Rosier {
             move |this, ix, clip, cx| {
                 let p = &mut this.viewer.panes[ix];
                 let Some(clip) = clip else { return };
-                p.motion.found();
+                p.motion_mut().found();
                 let Ok((video, rx)) = Video::start(&clip, true, false, p.volume, 1.0, 0.0) else { return };
                 video.set_target(p.px_size.0, p.px_size.1);
-                p.motion.play(video);
+                p.motion_mut().play(video);
                 cx.notify();
                 this.listen_for_pane(ix, cx, rx, |this, ix, msg, cx| {
                     let p = &mut this.viewer.panes[ix];
                     match msg {
                         rosier_media::video::Msg::Frame { image: b, .. } => {
                             if let Some(image) = to_render_image(b) {
-                                swap_image(&mut p.motion.frame, image, cx);
+                                swap_image(&mut p.motion_mut().frame, image, cx);
                             }
                             cx.notify();
                             true
                         }
                         // Played once: back to the still.
                         _ => {
-                            clear_image(p.motion.end(), cx);
+                            clear_image(p.motion_mut().end(), cx);
                             cx.notify();
                             false
                         }
@@ -250,8 +250,7 @@ impl Rosier {
         }
         // A note is of the item it came up over.
         if let Some(p) = self.viewer.panes.get_mut(ix) {
-            let current = p.current();
-            p.note.take_if(|note| note.over.0 != current);
+            p.drop_note_of_another();
         }
         let view = self.viewer.synced_view(ix);
         let pane = &mut self.viewer.panes[ix];
@@ -269,11 +268,11 @@ impl Rosier {
         // Back from being set aside, in a column of pictures: scrolled as it
         // was. A place in another file is not this one's.
         let path = pane.current().and_then(|i| self.lib.path(i));
-        pane.back_at.take_if(|b| path != Some(b.path.as_path()));
+        pane.keep_place_in(path);
         if pane.current().and_then(|i| self.lib.entries().get(i)).is_some_and(|e| e.kind == Kind::Image)
-            && let Some(back) = pane.back_at.take()
+            && let Some(back) = pane.take_place()
         {
-            pane.column.scroll_to(back.scroll);
+            pane.column_mut().scroll_to(back.scroll);
         }
         if let Some(view) = view.filter(|_| !video_next) {
             pane.set_view(view);
@@ -433,20 +432,21 @@ impl Rosier {
         let looping = pane.repeats_video();
         let back = pane.back_at.as_ref().map(|b| b.at);
         let start = back.or_else(|| self.lib.resume_at(entry_ix)).unwrap_or(0.0);
-        let started = match &mut pane.reel {
-            Some(playing) => playing.open(&entry, (muted, pane.volume, pane.speed), pane.px_size),
-            None => Video::start(&entry.path, muted, looping, pane.volume, pane.speed, start),
+        let (volume, speed, px_size) = (pane.volume, pane.speed, pane.px_size);
+        let started = match pane.reel_mut() {
+            Some(playing) => playing.open(&entry, (muted, volume, speed), px_size),
+            None => Video::start(&entry.path, muted, looping, volume, speed, start),
         };
         match started {
             Ok((video, rx)) => {
                 let of = entry.clone();
                 pane.start_video(video, entry, hidden, self.lib.loop_of(entry_ix));
-                clear_image(pane.seek_preview.image.take().map(|v| v.1), cx);
+                clear_image(pane.seek_preview_mut().image.take().map(|v| v.1), cx);
                 jobs::listen(cx, rx, move |this, msg, cx| this.on_video(generation, msg, cx));
                 self.know_a_growing_file(ix, of, cx);
             }
             Err(_) => {
-                let path = entry.path.clone();
+                let path = entry.path;
                 self.load_failed(ix, &path, Failure::of(&path), cx);
             }
         }
@@ -469,7 +469,7 @@ impl Rosier {
         let lib = &self.lib;
         let pane = &mut self.viewer.panes[ix];
         let keep = |k: EntryIx| lib.path(k).is_some_and(|p| p != path && !(folder_gone && p.parent() == path.parent()));
-        let kept_before = pane.queue.retain(keep);
+        let kept_before = pane.queue_mut().retain(keep);
         // The library catches up in the background.
         self.rescan(cx);
         if self.viewer.panes[ix].items.is_empty() {
@@ -503,7 +503,7 @@ impl Rosier {
         let old = pane.put_up(r);
         // Turned, an animation stays at its frame.
         if pane.turning.is_none() {
-            pane.frames.restart();
+            pane.restart_frames();
         }
         // The picture before fades out over the new one; one that was
         // still fading is let go.
@@ -515,7 +515,7 @@ impl Rosier {
             gone.extend(old);
             None
         };
-        if let Some((o, _)) = std::mem::replace(&mut pane.fade_from, fading_out)
+        if let Some(o) = pane.fade_out(fading_out)
             && !gone.iter().any(|i| Arc::ptr_eq(i, &o))
         {
             gone.push(o);
@@ -545,7 +545,7 @@ impl Rosier {
             self.sharpen(ix, long, cx);
         }
         if let Some(mode) = sphere.filter(|_| detect) {
-            self.viewer.panes[ix].around.look_in(mode);
+            self.viewer.panes[ix].around_mut().look_in(mode);
             self.apply_sphere(ix, cx);
         } else if self.viewer.panes[ix].around.mode.is_some() {
             self.update_sphere(ix, cx);
@@ -606,9 +606,10 @@ impl Rosier {
             let old = p.clear_ready();
             drop_images(old, cx);
             // A page of its column.
-            p.column.aspects.remove(&entry.path);
-            p.column.loading.retain(|path| *path != entry.path);
-            let mut pages: Vec<_> = p.column.pages.extract_if(.., |s| s.path == entry.path).map(|s| s.image).collect();
+            p.column_mut().aspects.remove(&entry.path);
+            p.column_mut().loading.retain(|path| *path != entry.path);
+            let mut pages: Vec<_> =
+                p.column_mut().pages.extract_if(.., |s| s.path == entry.path).map(|s| s.image).collect();
             pages.retain(|image| !p.retains_image(image));
             drop_images(pages, cx);
             let beside = self.viewer.strip_at(&self.lib, j).is_none()

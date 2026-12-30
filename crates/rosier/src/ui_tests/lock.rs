@@ -97,7 +97,7 @@ fn a_video_stops_and_stays_stopped(cx: &mut TestAppContext) {
     h.update(|r, cx| r.rescan(cx));
     let video = h.wait_for(|r| r.lib.find(&clip).filter(|_| !r.ingest.is_reading())).unwrap();
     // Over and over: it is a second long, and once over the next file shows.
-    h.update(|r, _| r.viewer.panes_mut()[0].order = PlayOrder::RepeatOne);
+    h.update(|r, _| r.viewer.panes_mut()[0].state_mut().order = PlayOrder::RepeatOne);
     h.update(|r, cx| r.open(video, cx));
     h.settle();
     let still = |r: &Rosier| r.viewer.panes()[0].video.as_ref().is_some_and(|v| v.is_paused());
@@ -325,7 +325,7 @@ fn picture_in_picture_over_the_first_screen_locks(cx: &mut TestAppContext) {
     h.update(|r, cx| r.lock(cx));
     assert!(!locked(&mut h), "there is nothing to hide");
     h.update(|r, cx| {
-        r.viewer.panes_mut()[0].source = Some(crate::pane::PaneSource::Favorites);
+        r.viewer.panes_mut()[0].state_mut().source = Some(crate::pane::PaneSource::Favorites);
         r.toggle_pip(cx);
     });
     waits_for(&mut h, "open", |r| r.viewer.pip().is_some());
@@ -678,7 +678,7 @@ fn a_video_puts_the_lock_off_while_it_plays(cx: &mut TestAppContext) {
     let video = h.wait_for(|r| r.lib.find(&clip).filter(|_| !r.ingest.is_reading())).unwrap();
     h.update(|r, cx| {
         r.settings.lock_after = 5;
-        r.viewer.panes_mut()[0].order = PlayOrder::RepeatOne;
+        r.viewer.panes_mut()[0].state_mut().order = PlayOrder::RepeatOne;
         r.open(video, cx);
     });
     let four = Duration::from_secs(240);
@@ -703,7 +703,7 @@ fn a_video_puts_the_lock_off_while_it_plays(cx: &mut TestAppContext) {
     // To its end, where it stays.
     h.update(|r, _| {
         let p = &mut r.viewer.panes_mut()[0];
-        p.queue.open(vec![video], 0);
+        p.state_mut().queue.open(vec![video], 0);
         p.next_mode(true);
         assert!(p.order == PlayOrder::InOrder);
         p.play_pause();
@@ -756,8 +756,8 @@ fn an_emptied_slideshow_does_not_put_the_lock_off(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
         let mut empty = crate::pane::Pane::empty();
-        empty.slideshow = true;
-        empty.paused = false;
+        empty.state_mut().slideshow = true;
+        empty.state_mut().paused = false;
         r.viewer.panes_mut().push(empty);
         r.input.used_last_at(std::time::SystemTime::now() - Duration::from_secs(4 * 60));
         r.tick(cx);

@@ -38,14 +38,14 @@ fn a_slideshow_goes_on_after_a_video_that_fails(cx: &mut TestAppContext) {
         r.play_in_pane(0, i, cx);
         let p = &mut r.viewer.panes_mut()[0];
         assert!(p.video.is_some());
-        p.slideshow = true;
-        p.interval = Duration::from_secs(3600);
+        p.state_mut().slideshow = true;
+        p.state_mut().interval = Duration::from_secs(3600);
         let playing = p.generation;
         r.on_video(playing, rosier_media::video::Msg::Failed, cx);
         let p = &mut r.viewer.panes_mut()[0];
         assert_eq!(p.error.as_ref().and_then(|e| e.name.as_deref()), Some("a_clip.mp4"));
         assert!(!p.slide_due(), "the error stays for the interval");
-        p.interval = Duration::ZERO;
+        p.state_mut().interval = Duration::ZERO;
         r.tick(cx);
         assert_ne!(r.viewer.panes()[0].current(), Some(i), "then the next file");
     });
@@ -190,7 +190,7 @@ fn live_plays_the_motion_and_nothing_else(cx: &mut TestAppContext) {
     let mut played = false;
     for k in 0..14 {
         h.update(|r, cx| {
-            r.viewer.panes_mut()[0].motion.video = None;
+            r.viewer.panes_mut()[0].state_mut().motion.video = None;
             r.viewer.set_show_info(false);
             cx.notify();
         });
@@ -404,17 +404,17 @@ fn pip_draws_frames_of_a_pane_never_laid_out(cx: &mut TestAppContext) {
     h.update(|r, cx| r.show_library_for_pip(cx));
     h.settle();
     h.update(|r, cx| {
-        r.viewer.panes_mut()[0].rect = (0.0, 0.0, 1.0, 1.0);
+        r.viewer.panes_mut()[0].state_mut().rect = (0.0, 0.0, 1.0, 1.0);
         let generation = r.viewer.panes()[0].generation;
-        r.viewer.panes_mut()[0].shown_gen = generation;
-        r.viewer.panes_mut()[0].next_frame.shown();
+        r.viewer.panes_mut()[0].state_mut().shown_gen = generation;
+        r.viewer.panes_mut()[0].state_mut().next_frame.shown();
         assert!(r.on_video(generation, video_frame(4), cx));
         assert!(r.viewer.panes()[0].next_frame.waiting().is_some());
     });
     for _ in 0..3 {
         h.cx.update(|_, cx| pip.update(cx, |_, window, _| window.refresh()).unwrap());
         h.settle();
-        h.update(|r, _| r.viewer.panes_mut()[0].rect = (0.0, 0.0, 1.0, 1.0));
+        h.update(|r, _| r.viewer.panes_mut()[0].state_mut().rect = (0.0, 0.0, 1.0, 1.0));
     }
     assert!(h.read(|r| r.viewer.panes()[0].next_frame.waiting().is_none()), "the frame that waited went up");
 }
@@ -434,8 +434,8 @@ fn regression_frame_waiting_while_only_pip_draws_goes_up(cx: &mut TestAppContext
     h.settle();
     h.update(|r, cx| {
         let generation = r.viewer.panes()[0].generation;
-        r.viewer.panes_mut()[0].shown_gen = generation;
-        r.viewer.panes_mut()[0].next_frame.shown();
+        r.viewer.panes_mut()[0].state_mut().shown_gen = generation;
+        r.viewer.panes_mut()[0].state_mut().next_frame.shown();
         assert!(r.on_video(generation, video_frame(4), cx));
         assert!(r.viewer.panes()[0].next_frame.waiting().is_some(), "the frame before is not drawn: this one waits");
     });
@@ -466,7 +466,7 @@ fn frames_go_while_only_pip_draws(cx: &mut TestAppContext) {
                 crate::render_images::MAIN_DRAWN.set(None);
             }
             let generation = r.viewer.panes()[0].generation;
-            r.viewer.panes_mut()[0].shown_gen = generation;
+            r.viewer.panes_mut()[0].state_mut().shown_gen = generation;
             r.viewer.panes()[0].next_frame.was_drawn();
             assert!(r.on_video(generation, video_frame(4), cx));
             std::sync::Arc::downgrade(r.viewer.panes()[0].frame.as_ref().unwrap())
@@ -917,7 +917,7 @@ fn regression_chapter_jump_inside_the_ab_loop_keeps_it(cx: &mut TestAppContext) 
     // Paused as the pane knows it too. rosier sets mpv from the pane again
     // (when the window is active again, say), so mpv alone would play on.
     h.update(|r, _| {
-        r.viewer.panes_mut()[0].paused = true;
+        r.viewer.panes_mut()[0].state_mut().paused = true;
         r.viewer.panes()[0].video.as_ref().unwrap().set_paused(true);
     });
     let duration = h.read(|r| r.viewer.panes()[0].time.1);
@@ -938,7 +938,7 @@ fn regression_chapter_jump_inside_the_ab_loop_keeps_it(cx: &mut TestAppContext) 
     assert!(h.read(|r| r.viewer.panes()[0].video.as_ref().unwrap().is_paused()), "mpv is paused");
     h.update(|r, _| {
         let p = &mut r.viewer.panes_mut()[0];
-        p.ab = Some((0.0, 15.0));
+        p.state_mut().ab = Some((0.0, 15.0));
         p.video.as_ref().unwrap().set_ab(p.ab);
     });
     h.keys("pagedown");
@@ -1332,8 +1332,8 @@ fn regression_failed_seek_preview_waits_for_pointer_movement(cx: &mut TestAppCon
     h.update(|r, cx| {
         r.test_gates.insert("seek", rx);
         r.lib.hold(vec![crate::library::tests::entry(1, "/missing.webm", rosier_media::media::Kind::Video, 1, 1)]);
-        r.viewer.panes_mut()[0].queue.items = vec![nr(0)];
-        r.viewer.panes_mut()[0].time = (0.0, 60.0);
+        r.viewer.panes_mut()[0].state_mut().queue.items = vec![nr(0)];
+        r.viewer.panes_mut()[0].state_mut().time = (0.0, 60.0);
         r.hover_seek(0, Some(0.5), cx);
     });
     tx.try_send(()).unwrap();
@@ -1469,7 +1469,7 @@ fn regression_a_video_written_over_while_playing_records_nothing_for_the_new_fil
     assert!(h.wait_frame(0));
     // The file on disk is another one now (another size).
     h.update(|r, cx| {
-        r.viewer.panes_mut()[0].video_tail = None;
+        r.viewer.panes_mut()[0].state_mut().video_tail = None;
         let mut items = r.lib.entries().to_vec();
         items[0].size += 1;
         relist(r, items, cx);
@@ -1516,7 +1516,7 @@ fn a_frame_step_at_the_end_does_not_play_on(cx: &mut TestAppContext) {
     h.wait_for(|r| Some(r.viewer.panes()[0].video.as_ref()?.status().1).filter(|&d| d > 0.0)).unwrap();
     // As mpv is left by such a step.
     h.update(|r, _| {
-        r.viewer.panes_mut()[0].paused = true;
+        r.viewer.panes_mut()[0].state_mut().paused = true;
         r.viewer.panes()[0].video.as_ref().unwrap().set_paused(false);
     });
     let paused = |r: &Rosier| r.viewer.panes()[0].video.as_ref().unwrap().is_paused();
@@ -1556,7 +1556,7 @@ pub(super) fn a_long_video(cx: &mut TestAppContext, name: &str) -> Option<(Harne
 pub(super) fn stand_at(h: &mut Harness, ix: usize, to: f64) {
     h.update(|r, _| {
         let p = &mut r.viewer.panes_mut()[ix];
-        p.paused = true;
+        p.state_mut().paused = true;
         let v = p.video.as_ref().unwrap();
         v.set_paused(true);
         v.seek(to - v.status().0);

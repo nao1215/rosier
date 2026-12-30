@@ -191,7 +191,7 @@ impl crate::viewer::Viewer {
         let p = &mut self.panes[ix];
         match step {
             Some((pos, round)) => {
-                p.queue.forget_history();
+                p.queue_mut().forget_history();
                 p.go_round_to(pos, round);
             }
             None => p.step(delta.signum(), &mut self.rng),
@@ -318,7 +318,7 @@ impl Rosier {
             let same = |p: &Pane| p.book.as_ref().is_some_and(|b| Arc::ptr_eq(b.own_pages(), &pages));
             let Some(ix) = this.viewer.panes.iter().position(same) else { return };
             let before = this.viewer.shown_original_pages(&this.lib, ix);
-            let Some(book) = this.viewer.panes[ix].book.as_mut().filter(|b| *b.own_wide() != wide) else { return };
+            let Some(book) = this.viewer.panes[ix].book_mut().filter(|b| *b.own_wide() != wide) else { return };
             book.learn_wide(wide);
             this.split_book(ix);
             // Drawn again only when what is on screen changed: a wide
@@ -452,7 +452,7 @@ impl Rosier {
         let p = &mut self.viewer.panes[ix];
         p.stand_at(start, 0.0);
         // A slideshow stopped at the end of a column glides on from here.
-        p.column.go_on();
+        p.column_mut().go_on();
         self.load_current(ix, cx);
     }
 
@@ -472,7 +472,7 @@ impl Rosier {
     /// Has the skipped page `page` of pane `ix`'s book on screen, or none. What
     /// shows stays.
     pub(super) fn peek_at(&mut self, ix: usize, page: Option<usize>) {
-        let Some(book) = self.viewer.panes.get_mut(ix).and_then(|p| p.book.as_mut()) else { return };
+        let Some(book) = self.viewer.panes.get_mut(ix).and_then(|p| p.book_mut()) else { return };
         if book.peeked() != page {
             book.peek(page);
             self.cut_again(ix);
@@ -501,7 +501,7 @@ impl Rosier {
         let p = &mut self.viewer.panes[ix];
         let same = p.orig_page(p.page) == before;
         if same {
-            p.column.scroll_to(scroll);
+            p.column_mut().scroll_to(scroll);
         }
         same
     }
@@ -519,7 +519,7 @@ impl Rosier {
         let marked = self.lib.set_shift(b, shift);
         // Every pane on this book, each staying at its page or the next.
         for k in 0..self.viewer.panes.len() {
-            let Some(book) = self.viewer.panes[k].book.as_mut().filter(|o| o.entry == b) else { continue };
+            let Some(book) = self.viewer.panes[k].book_mut().filter(|o| o.entry == b) else { continue };
             book.peek(None);
             if !self.cut_again_in_place(k, cx) {
                 // The page that came up instead was seen in this mode.
@@ -590,7 +590,7 @@ impl Rosier {
             }
             // Every pane with this very reading of the book open.
             for p in &mut this.viewer.panes {
-                if let Some(book) = p.book.as_mut().filter(|b| Arc::ptr_eq(b.own_pages(), &pages)) {
+                if let Some(book) = p.book_mut().filter(|b| Arc::ptr_eq(b.own_pages(), &pages)) {
                     book.learn_contents(found.clone());
                 }
             }
@@ -752,7 +752,7 @@ impl Rosier {
                 self.peek_at(ix, self.viewer.skips(&self.lib, ix, page).then_some(page));
             }
             let p = &mut self.viewer.panes[ix];
-            let was = p.layout.replace(layout);
+            let was = p.read_in(layout);
             // Chosen in another pane on the book. Wide pages are whole in vertical
             // scroll, and their halves follow the reading direction.
             if was.is_some_and(|was| (was.vertical, was.rtl) != (layout.vertical, layout.rtl)) {
@@ -779,7 +779,7 @@ impl Rosier {
             let p = &mut self.viewer.panes[ix];
             // Shuffled and read as pages: in a random order made once.
             let random = p.shuffled() && p.layout.is_some();
-            p.queue.arrange(random, &mut self.viewer.rng);
+            p.queue_mut().arrange(random, &mut self.viewer.rng);
             let p = &self.viewer.panes[ix];
             if let Some(l) = p.layout {
                 let pos = p.pos;
@@ -843,7 +843,7 @@ impl Rosier {
     /// Turns book view on or off for the folder or book in pane `ix`, or gives
     /// it another layout. It is remembered for that folder or book.
     pub(crate) fn set_layout(&mut self, ix: usize, layout: Option<rosier_media::book::Layout>, cx: &mut Context<Self>) {
-        if let Some(compared) = self.viewer.panes.get_mut(ix).and_then(|p| p.compared.as_mut()) {
+        if let Some(compared) = self.viewer.panes.get_mut(ix).and_then(|p| p.compared_mut()) {
             compared.alone = false;
         }
         let Some(i) = self.viewer.panes.get(ix).and_then(|p| p.current()) else { return };

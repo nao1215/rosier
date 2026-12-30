@@ -197,7 +197,7 @@ fn what_draws_does_not_use_the_database() {
     }
 }
 
-/// Nor does what draws a part that keeps its state, its saving and its drawing in one folder.
+/// A part with a folder of its own draws in `ui`, which does not use the database either.
 #[test]
 fn what_draws_a_part_does_not_use_the_database() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -235,6 +235,36 @@ fn the_main_object_holds_only_the_owners() {
     assert_eq!(held, shared.into_iter().chain(OWNERS).collect::<Vec<_>>());
 }
 
+/// What keeps a part of the state, each with its file. A pane shows its `State` to all and lets
+/// nobody change it.
+const CLOSED: [(&str, &str); 12] = [
+    ("boards.rs", "Boards"),
+    ("browser.rs", "Browser"),
+    ("ingest.rs", "Ingest"),
+    ("input.rs", "Input"),
+    ("library.rs", "Library"),
+    ("pane.rs", "Pane"),
+    ("pictures.rs", "Pictures"),
+    ("saver.rs", "Saver"),
+    ("scene_lists.rs", "Scenes"),
+    ("shell.rs", "Shell"),
+    ("viewer.rs", "Viewer"),
+    ("window.rs", "MainWindow"),
+];
+
+/// Nothing outside the folder of an owner sees its fields. The compiler holds everyone to that as
+/// long as no field is opened, so this is all there is to check.
+#[test]
+fn the_owners_show_no_fields() {
+    for (file, name) in CLOSED {
+        let text = source(file);
+        let body = text.split_once(&format!("struct {name} {{\n")).unwrap_or_else(|| panic!("{name}")).1;
+        let shown = |l: &&str| ["pub ", "pub("].iter().any(|start| l.trim_start().starts_with(start));
+        let open = body.split("\n}").next().unwrap().lines().find(shown);
+        assert_eq!(open, None, "in {name}");
+    }
+}
+
 /// `Rosier` goes between the owners, so none uses another or `Rosier` itself.
 #[test]
 fn the_owners_do_not_know_each_other() {
@@ -267,7 +297,12 @@ fn what_follows_a_change_names_every_field() {
     for (file, method) in NAME_EVERY_FIELD {
         let text = source(file);
         let body = text.split_once(&format!("fn {method}(")).unwrap().1.split("\n    }\n").next().unwrap();
-        let fields = body.split_once("let Self {").and_then(|(_, b)| b.split_once("} = self;")).unwrap().0;
+        let fields = body
+            .split_once("let Self {")
+            .or(body.split_once("let State {"))
+            .and_then(|(_, b)| b.split_once("} = "))
+            .unwrap()
+            .0;
         assert!(!fields.contains(".."), "{method} in {file} leaves fields out");
     }
 }
@@ -351,62 +386,6 @@ fn the_main_object_gets_no_more_methods() {
         }
     }
     assert_eq!(methods, METHODS_OF_THE_MAIN_OBJECT);
-}
-
-/// A field of an owner is written in one file. Two that write the same one have to agree on what
-/// goes with it, so the owner has a method for that.
-#[test]
-fn a_field_of_an_owner_is_written_in_one_file() {
-    let mut writers = std::collections::BTreeMap::<String, std::collections::BTreeSet<PathBuf>>::new();
-    for (file, to) in assignments() {
-        for path in to.split(|c: char| c != '.' && c != '_' && !c.is_alphanumeric()) {
-            let field = path.strip_prefix("self.").or_else(|| path.strip_prefix("this."));
-            if let Some(field) = field.filter(|f| OWNERS.iter().any(|o| f.starts_with(&format!("{o}.")))) {
-                writers.entry(field.to_string()).or_default().insert(file.clone());
-            }
-        }
-    }
-    writers.retain(|_, files| files.len() > 1);
-    assert!(writers.is_empty(), "{writers:#?}");
-}
-
-/// Everything else asks the pane, which knows what goes with each field.
-#[test]
-fn only_the_pane_writes_its_fields() {
-    let text = source("pane.rs");
-    let body = text.split_once("pub struct Pane {").unwrap().1.split("\n}").next().unwrap();
-    let fields: Vec<&str> = body.lines().filter_map(|l| l.trim().split_once(": ")?.0.split(' ').next_back()).collect();
-    assert!(fields.len() > 70 && fields.contains(&"zoom") && fields.contains(&"begun"), "{fields:?}");
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let outside = |file: &Path| file != src.join("pane.rs") && !file.starts_with(src.join("pane"));
-    let part = |c: char| c == '_' || c.is_alphanumeric();
-    let mut wrong = Vec::new();
-    for (file, to) in assignments().into_iter().filter(|(file, _)| outside(file)) {
-        // `p.zoom`, `pane.zoom` and `panes[ix].zoom`. The trace belongs to `optrace`.
-        let is_field = |(at, dot): (usize, &str)| {
-            let (of, name) = (&to[..at], to[at + dot.len()..].split(|c| !part(c)).next().unwrap());
-            let of_pane = of.ends_with(']') && of.contains("panes[")
-                || ["p", "pane"].contains(&of.rsplit(|c| !part(c)).next().unwrap());
-            of_pane && name != "trace" && fields.contains(&name)
-        };
-        if to.match_indices('.').any(is_field) {
-            wrong.push(format!("{}: {to}", file.display()));
-        }
-    }
-    assert!(wrong.is_empty(), "{wrong:#?}");
-}
-
-/// What the lines of the crate assign to, each with its file.
-fn assignments() -> Vec<(PathBuf, String)> {
-    let mut all = Vec::new();
-    for file in source_files() {
-        for line in without_tests(&std::fs::read_to_string(&file).unwrap()).lines().map(str::trim_start) {
-            let by = [" = ", " += ", " -= ", " |= ", " &= "].iter().filter_map(|by| line.find(by)).min();
-            let no_binding = |_: &usize| !["let ", "if ", "//"].iter().any(|start| line.starts_with(start));
-            all.extend(by.filter(no_binding).map(|by| (file.clone(), line[..by].to_string())));
-        }
-    }
-    all
 }
 
 /// The ways back to the main thread that are not in `jobs.rs`. They belong to the app or to a

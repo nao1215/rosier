@@ -36,8 +36,11 @@ impl crate::viewer::Viewer {
     /// Lets go of the pages decoded for vertical scroll.
     pub(super) fn clear_strip(&mut self, ix: usize, cx: &mut Context<Rosier>) {
         let p = &mut self.panes[ix];
-        let gone: Vec<_> =
-            std::mem::take(&mut p.column.pages).into_iter().map(|s| s.image).filter(|i| !p.retains_image(i)).collect();
+        let gone: Vec<_> = std::mem::take(&mut p.column_mut().pages)
+            .into_iter()
+            .map(|s| s.image)
+            .filter(|i| !p.retains_image(i))
+            .collect();
         drop_images(gone, cx);
     }
 }
@@ -117,7 +120,7 @@ impl crate::viewer::Viewer {
     fn trim_strip(&mut self, settings: &Settings, ix: usize, want: &[(Entry, f32)], cx: &mut Context<Rosier>) {
         let p = &mut self.panes[ix];
         let mut gone = Vec::new();
-        p.column.pages.retain(|s| {
+        p.column_mut().pages.retain(|s| {
             let keep = want.iter().any(|(e, _)| e.path == s.path);
             if !keep {
                 gone.push(s.image.clone());
@@ -182,7 +185,7 @@ impl Rosier {
         let now = self.viewer.strip_scale(&self.lib, ix).clamp(crate::strip::MIN_SCALE, max);
         let to = (now * factor).clamp(crate::strip::MIN_SCALE, max);
         let key = self.viewer.panes[ix].book.as_ref().and_then(|b| self.lib.path(b.entry)).map(PathBuf::from);
-        self.viewer.panes[ix].column.set_scale(key, to);
+        self.viewer.panes[ix].column_mut().set_scale(key, to);
         if (to - now).abs() < 1e-4 {
             return;
         }
@@ -376,7 +379,7 @@ impl Rosier {
                     this.glide_strip(ix, cx);
                 });
             } else {
-                self.viewer.panes[ix].column.end_glide();
+                self.viewer.panes[ix].column_mut().end_glide();
             }
         }
     }
@@ -389,14 +392,14 @@ impl Rosier {
     /// to the next item, as a slideshow does.
     pub(crate) fn glide_strip(&mut self, ix: usize, cx: &mut Context<Self>) -> bool {
         if !self.gliding(ix) {
-            self.viewer.panes[ix].column.end_glide();
+            self.viewer.panes[ix].column_mut().end_glide();
             return false;
         }
         let now = Instant::now();
         let p = &mut self.viewer.panes[ix];
         // The first frame only starts the clock; a long gap (the window
         // hidden) moves no more than a short one.
-        let Some(last) = p.column.glided_at.replace(now) else {
+        let Some(last) = p.column_mut().glided_at.replace(now) else {
             p.count_slide_from(now);
             return true;
         };
@@ -408,7 +411,7 @@ impl Rosier {
         let p = &mut self.viewer.panes[ix];
         if at(p) == before {
             // At the end: the beat counts from here.
-            p.column.stop();
+            p.column_mut().stop();
             return false;
         }
         p.count_slide_from(now);
@@ -489,7 +492,7 @@ impl Rosier {
     /// pixels on its longer side.
     fn read_strip_page(&mut self, ix: usize, e: Entry, long: u32, cx: &mut Context<Self>) {
         let p = &mut self.viewer.panes[ix];
-        p.column.loading.push(e.path.clone());
+        p.column_mut().loading.push(e.path.clone());
         #[cfg(test)]
         {
             self.test_strip_requests += 1;
@@ -512,7 +515,7 @@ impl Rosier {
                 // Turned while it was read, it is read again as it is now.
                 if turn != rosier_media::turn::of(&read.path) {
                     drop_images(page.into_iter().map(|page| page.image).collect(), cx);
-                    this.viewer.panes[ix].column.loading.retain(|q| *q != read.path);
+                    this.viewer.panes[ix].column_mut().loading.retain(|q| *q != read.path);
                     this.fill_strip(ix, cx);
                     return;
                 }
@@ -524,7 +527,7 @@ impl Rosier {
     /// Puts the page `read` in the column it was read for, or says that it
     /// could not be read.
     fn take_strip_page(&mut self, ix: usize, read: &Entry, page: Option<StripPage>, cx: &mut Context<Self>) {
-        self.viewer.panes[ix].column.loading.retain(|q| *q != read.path);
+        self.viewer.panes[ix].column_mut().loading.retain(|q| *q != read.path);
         // Written over meanwhile: read again as it is now.
         if self.lib.rewritten(read) {
             drop_images(page.into_iter().map(|page| page.image).collect(), cx);
@@ -533,7 +536,7 @@ impl Rosier {
         }
         let p = &mut self.viewer.panes[ix];
         let Some(page) = page else {
-            p.column.failed.push(read.path.clone());
+            p.column_mut().failed.push(read.path.clone());
             // Nothing to show around here: the pane says why
             // it is black, until a page further on is read.
             if p.column.pages.is_empty() && p.column.loading.is_empty() {
@@ -544,13 +547,13 @@ impl Rosier {
         };
         p.clear_error();
         let end = p.at_end_since();
-        p.column.aspects.insert(read.path.clone(), page.full.1 as f32 / page.full.0.max(1) as f32);
+        p.column_mut().aspects.insert(read.path.clone(), page.full.1 as f32 / page.full.0.max(1) as f32);
         if self.viewer.strip_at(&self.lib, ix).is_none() {
             drop_images(vec![page.image], cx);
             return;
         }
         let p = &mut self.viewer.panes[ix];
-        match p.column.pages.iter_mut().find(|s| s.path == page.path) {
+        match p.column_mut().pages.iter_mut().find(|s| s.path == page.path) {
             // A sharper decode of a page already shown.
             Some(s) => {
                 let old = std::mem::replace(s, page).image;
@@ -558,7 +561,7 @@ impl Rosier {
                     drop_images(vec![old], cx);
                 }
             }
-            None => p.column.pages.push(page),
+            None => p.column_mut().pages.push(page),
         }
         match end {
             Some(private) => self.strip_to_end(ix, private, cx),

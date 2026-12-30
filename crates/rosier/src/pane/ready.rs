@@ -16,37 +16,37 @@ impl Pane {
     /// sharper.
     pub fn take_ready(&mut self, entry: EntryIx, long: u32) -> Option<Ready> {
         let k = self.ready.iter().position(|r| r.entry == Some(entry) && r.long >= long)?;
-        Some(self.ready.remove(k))
+        Some(self.state.ready.remove(k))
     }
 
     /// Takes the book view decoded ahead for `key`, if there is one.
     pub fn take_book_ready(&mut self, key: &BookKey) -> Option<Ready> {
         let k = self.book_ready.iter().position(|(k2, _)| k2 == key)?;
-        Some(self.book_ready.remove(k).1)
+        Some(self.state.book_ready.remove(k).1)
     }
 
     /// Whether the book view for `key` is decoded already. It is wanted now, so
     /// the others go first when another comes.
     pub fn still_wants_book(&mut self, key: &BookKey) -> bool {
         let Some(k) = self.book_ready.iter().position(|(k2, _)| k2 == key) else { return false };
-        let wanted = self.book_ready.remove(k);
-        self.book_ready.push(wanted);
+        let wanted = self.state.book_ready.remove(k);
+        self.state.book_ready.push(wanted);
         true
     }
 
     /// Keeps a book view decoded ahead. Returns the images let go.
     pub fn keep_book_ready(&mut self, key: BookKey, r: Ready) -> Vec<Arc<RenderImage>> {
         let mut out = Vec::new();
-        self.book_ready.retain(|(k, old)| {
+        self.state.book_ready.retain(|(k, old)| {
             let same = *k == key;
             if same {
                 out.push(old.image.clone());
             }
             !same
         });
-        self.book_ready.push((key, r));
+        self.state.book_ready.push((key, r));
         while self.book_ready.len() > 2 {
-            out.push(self.book_ready.remove(0).1.image);
+            out.push(self.state.book_ready.remove(0).1.image);
         }
         out.retain(|i| !self.retains_image(i));
         out
@@ -61,11 +61,11 @@ impl Pane {
     pub fn keep(&mut self, r: Ready) -> Vec<Arc<RenderImage>> {
         let mut out: Vec<Arc<RenderImage>> = Vec::new();
         if let Some(k) = self.ready.iter().position(|o| o.entry == r.entry) {
-            out.push(self.ready.remove(k).image);
+            out.push(self.state.ready.remove(k).image);
         }
-        self.ready.push(r);
+        self.state.ready.push(r);
         while self.ready.len() > READY_MAX {
-            out.push(self.ready.remove(0).image);
+            out.push(self.state.ready.remove(0).image);
         }
         // The picture on screen stays with the renderer.
         out.retain(|i| !self.retains_image(i));
@@ -74,8 +74,8 @@ impl Pane {
 
     /// Takes the pictures kept ready beside what is shown, to let go of.
     pub fn clear_ready(&mut self) -> Vec<Arc<RenderImage>> {
-        let ready = std::mem::take(&mut self.ready);
-        let ahead = std::mem::take(&mut self.book_ready);
+        let ready = std::mem::take(&mut self.state.ready);
+        let ahead = std::mem::take(&mut self.state.book_ready);
         ready
             .into_iter()
             .chain(ahead.into_iter().map(|(_, r)| r))
@@ -113,28 +113,28 @@ impl Pane {
             }
         };
         for image in [
-            self.frame.take(),
-            self.next_frame.take().map(|w| w.1),
-            self.glass.take(),
-            self.motion.frame.take(),
-            self.tones.take().and_then(|t| t.mask),
-            self.fade_from.take().map(|v| v.0),
-            self.sharp.cut.take().map(|v| v.0),
-            self.around.image.take(),
-            self.seek_preview.image.take().map(|v| v.1),
+            self.state.frame.take(),
+            self.state.next_frame.take().map(|w| w.1),
+            self.state.glass.take(),
+            self.state.motion.frame.take(),
+            self.state.tones.take().and_then(|t| t.mask),
+            self.state.fade_from.take().map(|v| v.0),
+            self.state.sharp.cut.take().map(|v| v.0),
+            self.state.around.image.take(),
+            self.state.seek_preview.image.take().map(|v| v.1),
         ]
         .into_iter()
         .flatten()
         {
             add(image);
         }
-        for page in self.column.pages.drain(..) {
+        for page in self.state.column.pages.drain(..) {
             add(page.image);
         }
-        for ready in self.ready.drain(..).chain(self.book_ready.drain(..).map(|(_, r)| r)) {
+        for ready in self.state.ready.drain(..).chain(self.state.book_ready.drain(..).map(|(_, r)| r)) {
             add(ready.image);
         }
-        for image in self.crisps.drain(..).filter_map(|c| c.image) {
+        for image in self.state.crisps.drain(..).filter_map(|c| c.image) {
             add(image);
         }
         images

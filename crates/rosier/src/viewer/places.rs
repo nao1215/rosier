@@ -19,7 +19,7 @@ impl super::Viewer {
     /// Continue watching no more. Returns where a book was.
     pub(crate) fn leaves_continue(&mut self, i: EntryIx) -> Option<f64> {
         for p in self.panes.iter_mut().filter(|p| p.current() == Some(i)) {
-            p.noted.quiet(p.video.as_ref().map(|v| v.status().0));
+            p.quiet_here();
         }
         let book = self.panes.iter().find(|p| p.book.as_ref().is_some_and(|b| b.entry == i));
         let at = book.map(|p| p.book_at());
@@ -31,8 +31,7 @@ impl super::Viewer {
 
     /// Has the panes with file `i` not mark it finished again until another part of it is seen.
     pub(crate) fn end_of_file_was_seen(&mut self, i: EntryIx) {
-        let has = |p: &&mut crate::pane::Pane| p.current() == Some(i) || p.book.as_ref().is_some_and(|b| b.entry == i);
-        for p in self.panes.iter_mut().filter(has) {
+        for p in self.panes.iter_mut().filter(|p| p.is_of(i)) {
             p.end_was_seen();
         }
     }
@@ -126,7 +125,7 @@ impl Rosier {
                 continue;
             }
             let finished = read && self.viewer.last_page_shows(&self.lib, ix);
-            if self.viewer.panes[ix].noted.page.replace((page, read, finished)) == Some((page, read, finished)) {
+            if self.viewer.panes[ix].noted_mut().page.replace((page, read, finished)) == Some((page, read, finished)) {
                 continue;
             }
             if let Some((id, w)) = self.lib.record_page(b, page, n, read, finished, now) {
@@ -175,13 +174,13 @@ impl Rosier {
                 }
                 // Read as pages in a random order, it keeps that and the way back.
                 if let Some(order) = random {
-                    self.viewer.panes[ix].queue.keep_order(&order);
+                    self.viewer.panes[ix].queue_mut().keep_order(&order);
                 }
                 if let Some(mut order) = way_back {
                     order.extend(
                         self.viewer.panes[ix].items.iter().filter(|k| !order.contains(k)).copied().collect::<Vec<_>>(),
                     );
-                    self.viewer.panes[ix].queue.set_unshuffled(order);
+                    self.viewer.panes[ix].queue_mut().set_unshuffled(order);
                 }
                 // The last favorite taken out: nothing is left to show, and
                 // its picture does not stay on as if still listed.
