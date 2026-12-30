@@ -100,7 +100,7 @@ impl BoardView {
     }
 
     /// Pastes what was copied, under the pointer where that is on the board.
-    pub(super) fn paste(&mut self, window: &Window, cx: &mut Context<Self>) {
+    fn paste(&mut self, window: &Window, cx: &mut Context<Self>) {
         let ((w, h), (x, y)) = (self.plane(window), self.pointer);
         let over = (0.0..w).contains(&x) && (0.0..h).contains(&y);
         let at = over.then(|| self.view(cx).on_board((x, y)));

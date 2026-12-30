@@ -58,7 +58,7 @@ impl Rosier {
 
     /// The rows of pane `ix`'s column (their first pages), the row the top page
     /// is in, the column's width and a page's width in it.
-    pub(crate) fn strip_rows(&self, ix: usize) -> Option<(Rows, usize, f32, f32)> {
+    pub(super) fn strip_rows(&self, ix: usize) -> Option<(Rows, usize, f32, f32)> {
         let (top, n) = self.strip_at(ix)?;
         let p = &self.panes[ix];
         let layout = p.layout?;
@@ -171,7 +171,7 @@ impl Rosier {
 
     /// Moves pane `ix`'s column back to its end if it is scrolled past that. That is not the
     /// user reading on.
-    pub(crate) fn keep_strip_within(&mut self, ix: usize, cx: &mut Context<Self>) {
+    pub(super) fn keep_strip_within(&mut self, ix: usize, cx: &mut Context<Self>) {
         let private = self.panes[ix].opened_private;
         self.scroll_strip(ix, 0.0, cx);
         self.panes[ix].opened_private = private;
@@ -183,7 +183,7 @@ impl Rosier {
     ///
     /// A short last picture stays at the top below a video or a book, which would
     /// open in place of the column.
-    pub(crate) fn strip_to_end(&mut self, ix: usize, private: bool, cx: &mut Context<Self>) {
+    pub(super) fn strip_to_end(&mut self, ix: usize, private: bool, cx: &mut Context<Self>) {
         let Some((rows, _, _, pw)) = self.strip_rows(ix) else { return };
         let end = crate::strip::end(rows.len(), self.panes[ix].rect.3, |r| self.row_height(ix, rows.start(r), pw));
         let last = rows.len().saturating_sub(1);

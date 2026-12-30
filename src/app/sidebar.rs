@@ -240,7 +240,7 @@ impl Rosier {
     /// Puts the cursor on the row that shows its folder. A folder sharing a
     /// row with its subfolder (opened from the status bar) or inside a
     /// closed one has no row of its own.
-    pub(crate) fn settle_side_cursor(&mut self) {
+    pub(super) fn settle_side_cursor(&mut self) {
         if self.sidebar.cursor.is_some() {
             let rows = self.side_rows();
             if !rows.is_empty() {

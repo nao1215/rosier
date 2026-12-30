@@ -150,12 +150,12 @@ impl BoardView {
     }
 
     /// The item at `at` of the plane in the window.
-    pub(super) fn item_at(&self, at: (f32, f32), cx: &App) -> Option<u64> {
+    fn item_at(&self, at: (f32, f32), cx: &App) -> Option<u64> {
         let b = &self.rosier.read(cx).boards;
         b.board.at(b.board.view.on_board(at), !b.notes_hidden)
     }
 
-    pub(super) fn moved(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
+    fn moved(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
         // The window is not moved any more once this is heard without a button.
         if self.held_at.is_some() && ev.pressed_button.is_none() {
             self.held_at = None;
@@ -223,7 +223,7 @@ impl BoardView {
         }
     }
 
-    pub(super) fn let_go(&mut self, cx: &mut Context<Self>) {
+    fn let_go(&mut self, cx: &mut Context<Self>) {
         match self.drag.take() {
             Some(Drag::Pictures { moved, was_picked, more, on, .. }) => {
                 if moved {

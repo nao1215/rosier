@@ -189,7 +189,7 @@ impl Rosier {
     ///
     /// It used to stay at the smaller size, blurred, until the next picture. Returns whether a
     /// picture or a spread is decoded again.
-    pub(crate) fn sharpen_for_size(&mut self, ix: usize, cx: &mut Context<Self>) -> bool {
+    pub(super) fn sharpen_for_size(&mut self, ix: usize, cx: &mut Context<Self>) -> bool {
         if self.strip_at(ix).is_some() {
             self.fill_strip(ix, cx);
             return false;

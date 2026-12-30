@@ -21,7 +21,7 @@ impl Rosier {
         self.picked_shown().into_iter().filter_map(|i| self.lib.path(i)).map(Path::to_path_buf).collect()
     }
 
-    pub(crate) fn picked_shown(&self) -> Vec<usize> {
+    fn picked_shown(&self) -> Vec<usize> {
         let picked = |i: &usize| self.lib.path(*i).is_some_and(|p| self.picks.files.contains(p));
         if self.picks.files.is_empty() { Vec::new() } else { self.shown.iter().copied().filter(picked).collect() }
     }
