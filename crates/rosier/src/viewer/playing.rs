@@ -7,7 +7,8 @@ use gpui::Context;
 use crate::app::{Rosier, Screen};
 use crate::entries::EntryIx;
 use crate::library::{Library, Scope};
-use crate::pane::{Pane, PaneSource};
+use crate::pane::{Compared, Pane, PaneSource};
+use crate::reel::Playing;
 
 impl crate::viewer::Viewer {
     /// Whether pane `ix` shows its current item, so stars and favorites given
@@ -76,44 +77,49 @@ impl crate::app::Base {
     }
 }
 
+/// What a pane is asked to play.
+pub(crate) enum Asked {
+    /// A file of the library, with those next to it there or the rest of its folder.
+    File(EntryIx),
+    /// Files from outside (the command line, or dropped on the window). One plays with the rest
+    /// of its folder. `several` are a list of their own, also when one is left of them.
+    Given { files: Vec<EntryIx>, several: bool, compared: Option<Compared> },
+    /// Scenes, and the videos they are in.
+    Scenes { videos: Vec<EntryIx>, playing: Box<Playing> },
+}
+
 impl Rosier {
     /// Plays entry `i` in pane `ix`, with the rest of its folder (or of the
     /// favorites, when picked from there) queued around it.
     pub(crate) fn play_in_pane(&mut self, ix: usize, i: EntryIx, cx: &mut Context<Self>) {
-        self.play(ix, i, None, cx);
-    }
-
-    /// Plays the entries `given` from outside (the command line, or dropped on the
-    /// window) in pane `ix`. One plays with the rest of its folder. Where `several`
-    /// were given they are a list of their own, also when one is left of them.
-    ///
-    /// What the library happens to list has nothing to do with it, and right
-    /// after start the library lists the file alone.
-    pub(crate) fn play_files(&mut self, ix: usize, given: Vec<EntryIx>, several: bool, cx: &mut Context<Self>) {
-        if let Some(&first) = given.first() {
-            self.play(ix, first, Some((given, several)), cx);
-        }
-    }
-
-    /// Plays `videos` in pane `ix`, a list of their own.
-    pub(crate) fn play_several(&mut self, ix: usize, videos: Vec<EntryIx>, cx: &mut Context<Self>) {
-        self.play_files(ix, videos, true, cx);
+        self.play(ix, Asked::File(i), cx);
     }
 
     /// Plays entry `i` in pane `ix` with the rest of its folder.
+    ///
+    /// What the library happens to list has nothing to do with it.
     pub(crate) fn play_with_folder(&mut self, ix: usize, i: EntryIx, cx: &mut Context<Self>) {
-        self.play_files(ix, vec![i], false, cx);
+        self.play(ix, Asked::Given { files: vec![i], several: false, compared: None }, cx);
     }
 
     /// Plays entry `i` in the first pane as a file opened from a file manager.
     #[cfg(test)]
     pub(crate) fn open_from_outside_for_test(&mut self, i: EntryIx, cx: &mut Context<Self>) {
-        self.play_files(0, vec![i], false, cx);
+        self.play_with_folder(0, i, cx);
     }
 
-    fn play(&mut self, ix: usize, i: EntryIx, given: Option<(Vec<EntryIx>, bool)>, cx: &mut Context<Self>) {
-        let from_outside = given.is_some();
-        let several = given.filter(|(_, several)| *several).map(|(given, _)| given);
+    /// Plays what is `asked` for in pane `ix`.
+    pub(crate) fn play(&mut self, ix: usize, asked: Asked, cx: &mut Context<Self>) {
+        let from_outside = !matches!(asked, Asked::File(_));
+        let (first, several, compared, reel) = match asked {
+            Asked::File(i) => (Some(i), None, None, None),
+            Asked::Given { files, several, compared } => {
+                let first = files.first().copied();
+                (first, several.then_some(files), compared, None)
+            }
+            Asked::Scenes { videos, playing } => (videos.first().copied(), Some(videos), None, Some(*playing)),
+        };
+        let Some(i) = first else { return };
         let is_given = several.is_some();
         // Chosen after a file dropped from outside, so that one, still
         // being read, does not take the pane when it is.
@@ -163,7 +169,6 @@ impl Rosier {
         if remembered.is_some() {
             pane.read_folders_as(remembered);
         }
-        let (compared, reel) = (self.viewer.comparing.take(), self.base.scenes.take_opening());
         let compared_or_scenes = compared.is_some() || reel.is_some();
         pane.open(crate::pane::Opened {
             source,
@@ -171,7 +176,7 @@ impl Rosier {
             pos,
             listed: own_list,
             given: is_given,
-            opened_from: from_grid.then(|| self.browser.list_shown()),
+            opened_from: from_grid.then(|| self.browser.list_shown().clone()),
             private_list: self.base.saver.private(),
             asked,
             compared,

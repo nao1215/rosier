@@ -11,6 +11,7 @@ use crate::entries::EntryIx;
 use crate::library::{KindFilter, Scope};
 use crate::reel::Playing;
 use crate::scenes::{Reel, Scene};
+use crate::viewer::Asked;
 use rosier_media::media::Kind;
 
 mod ui;
@@ -34,8 +35,6 @@ impl Listed {
 #[derive(Default)]
 pub(crate) struct Scenes {
     lists: Vec<Listed>,
-    /// Those the pane opened next plays.
-    opening: Option<Playing>,
     /// The tile the keys are on, and whether it moved since it was drawn.
     at: Option<usize>,
     at_moved: bool,
@@ -44,11 +43,6 @@ pub(crate) struct Scenes {
 }
 
 impl Scenes {
-    /// Those the pane opened now plays, if a list of them was chosen for it.
-    pub(crate) fn take_opening(&mut self) -> Option<Playing> {
-        self.opening.take()
-    }
-
     #[cfg(test)]
     pub(crate) fn lists(&self) -> &[Listed] {
         &self.lists
@@ -142,10 +136,8 @@ impl Rosier {
         debug_assert!(videos.iter().all(|&i| self.base.lib.entries()[i].kind == Kind::Video));
         let Some(reel) = Reel::new(scenes) else { return };
         let versions = videos.iter().map(|&i| &self.base.lib.entries()[i]).map(|e| (e.id, e.version())).collect();
-        self.base.scenes.opening = Some(Playing::new(reel, versions));
         let ix = self.viewer.pane_to_fill();
-        self.play_several(ix, videos, cx);
-        self.base.scenes.opening = None;
+        self.play(ix, Asked::Scenes { videos, playing: Box::new(Playing::new(reel, versions)) }, cx);
         cx.notify();
     }
 

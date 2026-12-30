@@ -44,7 +44,7 @@ impl Keeping {
 
 impl crate::app::Browser {
     fn searches_now(&self, cx: &Context<Rosier>) -> (String, KindFilter, Orientation) {
-        (self.search.read(cx).text().trim().to_string(), self.kind, self.orientation)
+        (self.search.read(cx).text().trim().to_string(), self.listing.kind, self.listing.orientation)
     }
 }
 

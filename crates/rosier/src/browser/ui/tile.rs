@@ -366,7 +366,7 @@ impl Rosier {
         let over = crate::ui::under_pointer({
             let (file, view) = (file.clone(), view);
             let named = !self.base.settings.hide_file_names;
-            let (size, of_continue) = (entry.size, self.browser.scope == Scope::Continue);
+            let (size, of_continue) = (entry.size, self.browser.listing.scope == Scope::Continue);
             move || {
                 let all = div().size_full().relative();
                 all.children((!is_hidden).then(|| hide_button(i, &file, false, &view)))

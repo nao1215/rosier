@@ -157,9 +157,9 @@ impl crate::browser::Browser {
     pub(crate) fn side_hidden_files(&self, lib: &Library) -> Option<usize> {
         let n = match &self.narrowed {
             Some(n) => n.lists.hidden,
-            None => lib.list_counts(self.kind).hidden,
+            None => lib.list_counts(self.listing.kind).hidden,
         };
-        (n > 0 || self.scope == Scope::Hidden).then_some(n)
+        (n > 0 || self.listing.scope == Scope::Hidden).then_some(n)
     }
 
     /// The folders listed under the library folder `si`, with their index
@@ -254,9 +254,9 @@ impl Rosier {
     /// to continue. Each of these also shows while it is the open list.
     pub(crate) fn side_lists(&self) -> Vec<(Scope, &'static str, Icon, &'static str, usize)> {
         let lib = &self.base.lib;
-        let counted = lib.list_counts(self.browser.kind);
+        let counted = lib.list_counts(self.browser.listing.kind);
         let n = self.browser.narrowed.as_ref().map_or(&counted, |n| &n.lists);
-        let all = lib.count_in_sources(self.browser.kind);
+        let all = lib.count_in_sources(self.browser.listing.kind);
         let all = self.browser.narrowed.as_ref().map_or(all, |n| n.all);
         // Private mode has a board of its own, which is in no list.
         let boards = if self.base.saver.private() { 0 } else { self.boards.count() };
@@ -271,7 +271,7 @@ impl Rosier {
         ];
         lists
             .into_iter()
-            .filter(|(scope, _, _, _, n, always)| *always || *n > 0 || self.browser.scope == *scope)
+            .filter(|(scope, _, _, _, n, always)| *always || *n > 0 || self.browser.listing.scope == *scope)
             .map(|(scope, id, ic, label, n, _)| (scope, id, ic, label, n))
             .collect()
     }
@@ -310,7 +310,7 @@ impl Rosier {
     pub(crate) fn toggle_side_focus(&mut self) {
         self.browser.sidebar.cursor = match self.browser.sidebar.cursor {
             Some(_) => None,
-            None if self.browser.sidebar_drawn() => Some(self.browser.scope.clone()),
+            None if self.browser.sidebar_drawn() => Some(self.browser.listing.scope.clone()),
             None => None,
         };
         self.settle_side_cursor();

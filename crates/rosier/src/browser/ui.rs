@@ -71,7 +71,7 @@ impl crate::browser::Browser {
         // More of a row on screen than not is the topmost.
         let last = self.rows.rows.len().checked_sub(1)?;
         let row = &self.rows.rows[((top / row_h).round() as usize).min(last)];
-        let at = lib.dated(*row.first()?, self.sort)?;
+        let at = lib.dated(*row.first()?, self.listing.sort)?;
         let (before, since) = self.month_shown;
         let moved = before.is_some_and(|b| (b - top).abs() > 0.5);
         self.month_shown.0 = Some(top);
@@ -195,7 +195,7 @@ impl Rosier {
         // Rows drawn this frame say which tiles are on screen.
         self.base.pictures.begin_grid_frame();
 
-        let grid = match self.browser.scope {
+        let grid = match self.browser.listing.scope {
             Scope::Boards => self.render_board_list(cx),
             Scope::Scenes => self.browser.render_scene_list(&mut self.base, cx),
             _ => self.render_grid(cx),

@@ -193,11 +193,6 @@ impl Viewer {
         self.early.as_ref()
     }
 
-    /// What the file opened next is compared as, which the caller sees to from now on.
-    pub(crate) fn take_compared(&mut self) -> Option<crate::pane::Compared> {
-        self.comparing.take()
-    }
-
     /// Whether a file was hidden here that can be brought back.
     pub(crate) fn can_unhide(&self) -> bool {
         self.just_hidden.is_some()

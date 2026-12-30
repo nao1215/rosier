@@ -303,7 +303,7 @@ impl crate::browser::Browser {
 
     /// Counts the sidebar's files under the orientation filter anew.
     pub(crate) fn count_narrowed(&mut self, base: &mut crate::app::Base) {
-        self.narrowed = base.lib.narrowed(self.kind, self.orientation);
+        self.narrowed = base.lib.narrowed(self.listing.kind, self.listing.orientation);
         self.count_tags(&base.lib);
         self.list_scenes(base);
         self.narrowed_stale = false;
@@ -335,6 +335,34 @@ impl crate::browser::Browser {
     }
 }
 
+impl super::Browser {
+    /// Lists the files again. The counts, the tiles that stand for several files and what is
+    /// chosen follow.
+    fn rebuild(&mut self, base: &mut crate::app::Base) {
+        self.shown = base.lib.list(&self.listing);
+        self.count_narrowed(base);
+        self.stacks = crate::stacks::fold(&base.lib, &mut self.shown, &base.settings);
+        self.picks_follow(&base.lib);
+        // One that went under another's tile, as dates taken came in.
+        self.follow_stacks();
+    }
+
+    /// None is picked that is not seen. One that went under another's tile is that one.
+    fn picks_follow(&mut self, lib: &Library) {
+        if self.picks.files.is_empty() && self.picks.from.is_none() {
+            return;
+        }
+        let shown: std::collections::HashSet<EntryIx> = self.shown.iter().copied().collect();
+        let tile = |p: &Path| {
+            let i = lib.find(p).map(|i| self.stacks.tile_of(i)).filter(|i| shown.contains(i))?;
+            lib.path(i).map(Path::to_path_buf)
+        };
+        let files = self.picks.files.iter().filter_map(|p| tile(p)).collect();
+        let from = self.picks.from.as_deref().and_then(tile);
+        self.picks = super::picks::Picks { files, from };
+    }
+}
+
 impl Rosier {
     /// Lists the grid's files again where only their order or a few of them
     /// changed, keeping the tile at the top left in place.
@@ -353,31 +381,7 @@ impl Rosier {
         {
             self.base.test_recomputed += 1;
         }
-        let (scope, subfolders) = (&self.browser.scope, self.browser.subfolders);
-        let filter = (self.browser.kind, self.browser.orientation);
-        self.browser.shown = self.base.lib.shown_matching(
-            scope,
-            subfolders,
-            filter,
-            self.browser.sort,
-            self.browser.sort_dir,
-            &self.browser.query,
-        );
-        self.browser.count_narrowed(&mut self.base);
-        self.browser.stacks = crate::stacks::fold(&self.base.lib, &mut self.browser.shown, &self.base.settings);
-        // None is picked that is not seen. One that went under another's tile is that one.
-        if !self.browser.picks.files.is_empty() || self.browser.picks.from.is_some() {
-            let shown: std::collections::HashSet<EntryIx> = self.browser.shown.iter().copied().collect();
-            let tile = |p: &Path| {
-                let i = self.base.lib.find(p).map(|i| self.browser.stacks.tile_of(i)).filter(|i| shown.contains(i))?;
-                self.base.lib.path(i).map(Path::to_path_buf)
-            };
-            let picked = self.browser.picks.files.iter().filter_map(|p| tile(p)).collect();
-            let from = self.browser.picks.from.as_deref().and_then(tile);
-            self.browser.picks = super::picks::Picks { files: picked, from };
-        }
-        // One that went under another's tile, as dates taken came in.
-        self.browser.follow_stacks();
+        self.browser.rebuild(&mut self.base);
     }
 
     /// Handles the search box having changed or let the keys go.
@@ -388,7 +392,7 @@ impl Rosier {
             SearchEvent::Changed => {
                 self.browser.keeping.choose_none();
                 let query = Query::new(&self.browser.search.read(cx).text(), self.base.settings.search_prompts);
-                if query == self.browser.query {
+                if query == self.browser.listing.query {
                     // It finds the same, but may no longer do so once prompts are searched.
                     return self.browser.look_for(query);
                 }
@@ -436,8 +440,8 @@ impl Rosier {
             self.browser.sidebar.put_cursor(scope.clone());
             self.settle_side_cursor();
         }
-        if self.browser.scope != scope {
-            if self.browser.scope == Scope::Boards {
+        if self.browser.listing.scope != scope {
+            if self.browser.listing.scope == Scope::Boards {
                 self.boards.leave_board_list(cx);
             }
             self.browser.list(scope);

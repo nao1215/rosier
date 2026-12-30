@@ -238,6 +238,7 @@ impl SourceIssue {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ListOf {
     pub scope: Scope,
+    /// Whether a folder has the files of its subfolders too. Each opens with them.
     pub subfolders: Subfolders,
     pub kind: KindFilter,
     pub orientation: Orientation,
