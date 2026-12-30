@@ -293,8 +293,11 @@ impl Harness {
     /// macOS (`keys::shortcut`).
     fn keys(&mut self, keys: &str) {
         let keys = if cfg!(target_os = "macos") { keys.replace("ctrl-", "cmd-") } else { keys.to_string() };
-        self.cx.simulate_keystrokes(&keys);
-        self.said_all(&keys);
+        for key in keys.split(' ') {
+            self.cx.simulate_keystrokes(key);
+            // The next key has the window drawn again, which would hide what this one missed.
+            self.said_all(key);
+        }
         self.settle();
     }
 
