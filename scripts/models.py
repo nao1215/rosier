@@ -17,7 +17,7 @@ import sys
 import tempfile
 
 MODELS = Path(__file__).resolve().parent.parent / "tests/models"
-QUINT = os.environ.get("QUINT", str(MODELS / "node_modules/.bin/quint"))
+QUINT = os.environ.get("QUINT", str(MODELS / "node_modules/.bin" / ("quint.cmd" if os.name == "nt" else "quint")))
 SPEC, TRACES = MODELS / "library.qnt", MODELS / "library.json"
 # The traces to pick from, and how many of them are kept.
 SEED, STEPS, SAMPLES, KEPT = 14, 40, 1500, 96

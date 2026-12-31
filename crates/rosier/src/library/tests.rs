@@ -513,6 +513,34 @@ fn what_is_kept_by_path_and_set_while_the_library_was_read_stays() {
     ["a", "b"].iter().for_each(|name| rosier_media::turn::forget(&book(name).path));
 }
 
+/// A page set alone in a book that was written over does not replace what is kept for the new one.
+#[test]
+fn pages_set_in_a_book_written_over_do_not_hide_those_of_the_new_one() {
+    let sources = vec![Source { id: 1, path: "/shifts".into() }];
+    let book = |size| entry(1, "/shifts/a.cbz", Kind::Book, size, 1);
+    let mut lib = Library::default();
+    lib.apply(snapshot(&sources, vec![book(1)]));
+    let set = |book: &Entry, page| BookShift { pages: [page].into(), ..BookShift::of(book) };
+    let given = lib.set_shift(nr(0), set(&book(1), 3)).unwrap();
+    let mut read = snapshot(&sources, vec![book(2)]);
+    read.shifts.insert(book(2).path, set(&book(2), 7));
+    take(&mut lib, read, &[given]);
+    assert_eq!(lib.shift_of(nr(0)), Some(&set(&book(2), 7)));
+}
+
+/// What is set for a file only looked at, as in a hidden folder, stays while the library is read.
+#[test]
+fn what_is_set_for_a_file_only_looked_at_stays() {
+    let sources = vec![Source { id: 1, path: "/looked".into() }];
+    let looked = Entry { id: -1, ..entry(0, "/looked/.thumbs/a.cbz", Kind::Book, 1, 1) };
+    let mut lib = Library::default();
+    lib.apply(snapshot(&sources, vec![looked.clone()]));
+    let marked = lib.set_layout(nr(0), Some(rosier_media::book::Layout::from_bits(1))).unwrap();
+    assert!(!marked.lasts());
+    take(&mut lib, snapshot(&sources, vec![looked.clone()]), &[]);
+    assert!(lib.kept.layouts.contains_key(&looked.path));
+}
+
 #[test]
 fn a_folder_looked_at_goes_in_path_order_and_stays_out_of_the_library_lists() {
     let items = vec![entry(1, "/a/1.jpg", Kind::Image, 1, 1), entry(2, "/c/1.jpg", Kind::Image, 1, 1)];

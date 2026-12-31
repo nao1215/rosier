@@ -285,7 +285,9 @@ impl Library {
         // The database has nothing about files only looked at (see
         // `with_visit`), nor about books and folders outside every library
         // folder. What was noted for them in memory stays.
-        let outside = |p: &Path| !s.sources.iter().any(|src| p.starts_with(&src.path));
+        let visited: HashSet<PathBuf> =
+            self.files.entries.iter().filter(|e| !kept(e.id)).map(|e| e.path.clone()).collect();
+        let outside = |p: &Path| visited.contains(p) || !s.sources.iter().any(|src| p.starts_with(&src.path));
         fn keep_ids<V>(old: &mut HashMap<i64, V>, new: &mut HashMap<i64, V>) {
             new.extend(old.drain().filter(|(id, _)| !kept(*id)));
         }
