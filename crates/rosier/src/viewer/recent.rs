@@ -211,9 +211,10 @@ impl Offers<'_> {
         row.scroll = row.scroll.clamp(0.0, row.track.max);
         // Others may have come or gone before the one the keys are on.
         let now = chosen.and_then(|path| row.items.iter().position(|p| *p == path));
-        row.chosen = now.or_else(|| row.chosen.map(|k| k.min(row.items.len() - 1)));
-        // The one the keys are on stays in sight as the pane gets narrower.
-        if let Some(k) = row.chosen.filter(|_| was != row.track) {
+        let before = row.chosen;
+        row.chosen = now.or(before).map(|k| k.min(row.items.len() - 1));
+        // The one the keys are on stays in sight as it moves or the pane gets narrower.
+        if let Some(k) = row.chosen.filter(|_| was != row.track || before != row.chosen) {
             row.scroll = row.track.showing(k, row.scroll);
         }
         true

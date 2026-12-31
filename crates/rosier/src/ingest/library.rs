@@ -412,6 +412,7 @@ impl Rosier {
             Err(e) => {
                 self.base.lib.since.read_ended();
                 self.base.ingest.say(index_error(&e));
+                self.base.rescan_if_asked(cx);
                 cx.notify();
             }
         }

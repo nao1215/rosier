@@ -27,7 +27,7 @@ fn pictures(cx: &mut TestAppContext, tag: &str, n: u8, (w, h): (u32, u32)) -> (H
     let dir = TempDir::new(tag);
     let src = dir.0.join("Pictures");
     for k in 1..=n {
-        picture(&src.join(format!("p{k}.png")), w, h, k * 20);
+        picture(&src.join(format!("p{k}.png")), w, h, k.wrapping_mul(20));
     }
     let mut h = Harness::open_in(cx, dir, vec![src]);
     assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
@@ -49,7 +49,8 @@ fn the_question_about_a_folder_is_not_about_the_next_with_its_number(cx: &mut Te
         let mut h = Harness::open(cx, true);
         assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
         let id = h.read(|r| r.base.lib.sources()[0].id);
-        h.update(|r, _| r.shell.ask_to_remove(r.base.lib.sources()[0].clone()));
+        let asked = h.read(|r| r.base.lib.sources()[0].clone());
+        h.update(|r, _| r.shell.ask_to_remove(asked.clone()));
         let other = h._dir.0.join("other");
         picture(&other.join("a.png"), 20, 20, 1);
         let other = other.canonicalize().unwrap();
@@ -69,6 +70,12 @@ fn the_question_about_a_folder_is_not_about_the_next_with_its_number(cx: &mut Te
         );
         assert!(!h.read(|r| r.shell.asks_to_remove()), "still asks, though that folder is gone");
         h.keys("enter");
+        h.settle();
+        assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
+        assert_eq!(crate::db::sources(&conn).unwrap().len(), usize::from(another));
+        // Nor when a row drawn before that asks about it again.
+        h.update(|r, _| r.shell.ask_to_remove(asked));
+        h.update(|r, cx| r.confirm_remove_source(cx));
         h.settle();
         assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
         assert_eq!(crate::db::sources(&conn).unwrap().len(), usize::from(another));
