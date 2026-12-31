@@ -687,6 +687,24 @@ fn a_search_in_prompts_is_back_after_a_restart(cx: &mut TestAppContext) {
     assert_eq!(list(&mut h, 0), ["b.png", "d.png", "fox.png"]);
 }
 
+/// A RAW file that is found alone stays in such a list, though its JPEG stands for it elsewhere.
+#[gpui::test]
+fn a_raw_file_is_back_in_a_search_in_prompts(cx: &mut TestAppContext) {
+    let (mut h, dir) = made(cx, &[("a.png", "a whale"), ("c.png", "a fox")]);
+    put(&dir.join("b.CR2"), 3);
+    put(&dir.join("b.jpg"), 3);
+    read_again(&mut h);
+    assert_eq!(found(&mut h, ".cr2|fox"), ["b.CR2", "c.png"]);
+    let c = at(&mut h, &dir, "c.png");
+    h.update(|r, cx| r.open(c, cx));
+    h.keys("escape");
+    assert_eq!(found(&mut h, "").len(), 3);
+    h.update(|r, _| r.save_session());
+    let mut h = h.restart(cx);
+    assert!(h.wait_for(|r| r.viewer.panes[0].current()).is_some());
+    assert_eq!(list(&mut h, 0), ["b.CR2", "c.png"]);
+}
+
 /// A read stopped for another filter had brought a shape that no list was made with yet.
 #[gpui::test]
 fn a_shape_read_last_joins_a_list_that_is_not_shown(cx: &mut TestAppContext) {
