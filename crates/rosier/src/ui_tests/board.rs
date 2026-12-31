@@ -2579,12 +2579,15 @@ fn an_idle_board_is_not_drawn(cx: &mut TestAppContext) {
         b.settle();
         b.draw();
     };
-    // The fading itself.
-    (0..3).for_each(|_| pass(&mut b));
-    let faded = count.get();
-    assert!(faded > 0);
-    (0..8).for_each(|_| pass(&mut b));
-    assert_eq!(count.get(), faded);
+    // The fading itself, and what is still read for the library.
+    let drawn_on = |b: &mut Open| {
+        let before = count.get();
+        std::thread::sleep(Duration::from_millis(5));
+        (0..8).for_each(|_| pass(b));
+        count.get() > before
+    };
+    assert!(drawn_on(&mut b));
+    assert!((0..20).any(|_| !drawn_on(&mut b)), "it is drawn over and over");
 }
 
 /// Only the nearest of the pictures out of view are kept in memory, and one that comes into

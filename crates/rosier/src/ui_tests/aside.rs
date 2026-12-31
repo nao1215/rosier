@@ -162,12 +162,12 @@ fn a_film_another_rosier_found_written_over_starts_anew(cx: &mut TestAppContext)
 }
 
 /// A new picture under the name of one that another rosier saw go has none of
-/// its marks here either, though it may have its id. An edited one keeps them.
+/// its marks here either. An edited one keeps them.
 #[gpui::test]
 fn marks_go_with_a_file_another_rosier_saw_replaced(cx: &mut TestAppContext) {
     for replaced in [true, false] {
         let mut h = Harness::open(cx, true);
-        // The last file put in, whose id is given out again.
+        // The file with the highest number.
         let path = h.read(|r| r.base.lib.entries().iter().max_by_key(|e| e.id).unwrap().path.clone());
         let i = h.read(|r| r.base.lib.find(&path)).unwrap();
         let id = h.read(|r| r.base.lib.entries()[i].id);
@@ -181,9 +181,6 @@ fn marks_go_with_a_file_another_rosier_saw_replaced(cx: &mut TestAppContext) {
         if replaced {
             std::fs::remove_file(&path).unwrap();
             crate::db::sync_source(&mut conn, &source).unwrap();
-            // Up to 0.23 the number went to the next file.
-            conn.execute("DELETE FROM item WHERE id = ?1", [id]).unwrap();
-            crate::db::give_numbers_again(&conn);
         }
         picture(&path, 77, 33, 200);
         crate::db::sync_source(&mut conn, &source).unwrap();
@@ -194,7 +191,7 @@ fn marks_go_with_a_file_another_rosier_saw_replaced(cx: &mut TestAppContext) {
         let size = std::fs::metadata(&path).unwrap().len();
         let read = |r: &Rosier| r.base.lib.find(&path).filter(|&i| r.base.lib.entries()[i].size == size);
         let i = h.wait_for(read).unwrap();
-        assert_eq!(h.read(|r| r.base.lib.entries()[i].id), id, "the case this is about");
+        assert_eq!(h.read(|r| r.base.lib.entries()[i].id) == id, !replaced, "replaced: {replaced}");
         assert_eq!(h.read(|r| r.base.lib.is_favorite(i)), !replaced, "replaced: {replaced}");
     }
 }

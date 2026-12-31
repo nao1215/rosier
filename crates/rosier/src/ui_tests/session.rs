@@ -622,10 +622,9 @@ fn a_setting_changed_in_another_rosier_stays(cx: &mut TestAppContext) {
     assert!(std::fs::read_to_string(&file).unwrap().lines().any(|l| l == "scheme dark"));
 }
 
-/// Stars given to a picture another rosier took out do not go to the one that has
-/// its number now.
+/// Stars given to a picture another rosier took out go to no other picture.
 #[gpui::test]
-fn stars_do_not_go_to_a_file_with_the_same_number(cx: &mut TestAppContext) {
+fn stars_of_a_file_that_is_out_go_to_no_other(cx: &mut TestAppContext) {
     let dir = TempDir::new("numbers");
     let src = dir.0.join("Pictures");
     picture(&src.join("a.png"), 20, 20, 1);
@@ -636,11 +635,10 @@ fn stars_do_not_go_to_a_file_with_the_same_number(cx: &mut TestAppContext) {
     h.update(|r, _| r.base.hold_rescans = true);
     let mut conn = crate::db::open(&db).unwrap();
     crate::db::remove_source(&conn, source).unwrap();
-    crate::db::give_numbers_again(&conn);
     crate::db::add_source(&conn, &h._dir.0.join("Other")).unwrap();
     let other = crate::db::sources(&conn).unwrap().remove(0);
     crate::db::sync_source(&mut conn, &other).unwrap();
-    assert_eq!(crate::db::present_items(&conn).unwrap()[0].id, id);
+    assert_ne!(crate::db::present_items(&conn).unwrap()[0].id, id);
     h.update(|r, cx| r.browser.set_rating(&mut r.base, nr(0), 5, cx));
     h.settle();
     let saved = h.update(|r, _| r.base.saver.saved());

@@ -55,7 +55,11 @@ pub fn forget_private_sources(conn: &Connection) -> Result<()> {
         forget_private_source(conn, &blob_path(p))?;
     }
     forget_private_tags(conn)?;
-    if any { empty_log(conn) } else { Ok(()) }
+    // One that is still read is emptied when the last rosier closes.
+    if any {
+        empty_log(conn)?;
+    }
+    Ok(())
 }
 
 /// Forgets the private source stored as `path`, and what is kept by path for it
@@ -241,11 +245,4 @@ fn forget_source(conn: &Connection, path: &Path) -> Result<()> {
 #[cfg(test)]
 pub fn remove_source_at(conn: &Connection, path: &Path) -> Result<()> {
     forget_source(conn, &rosier_media::media::canonical_or_original(path))
-}
-
-/// Has the next file take the number of one that went, as with a rosier up to
-/// 0.23 on the same library.
-#[cfg(test)]
-pub fn give_numbers_again(conn: &Connection) {
-    conn.execute_batch("DELETE FROM last_gone").unwrap();
 }

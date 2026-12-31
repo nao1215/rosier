@@ -22,10 +22,10 @@ mod places;
 mod removal;
 mod scan;
 
+#[cfg(test)]
+pub use removal::remove_source_at;
 use removal::{BY_PATH, forget_content, forget_replaced, put_public_marks_by};
 pub use removal::{forget_private_source, forget_private_sources, remove_source};
-#[cfg(test)]
-pub use removal::{give_numbers_again, remove_source_at};
 
 #[cfg(test)]
 pub use learned::set_taken;
@@ -304,16 +304,20 @@ const CLEAN: i64 = 5;
 pub fn clean(conn: &Connection) -> Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if version < CLEAN {
-        conn.execute_batch(&format!("VACUUM; PRAGMA user_version = {CLEAN};"))?;
-        empty_log(conn)?;
+        conn.execute_batch("VACUUM")?;
+        // While another program reads the database, the next start does it again.
+        if empty_log(conn)? {
+            conn.pragma_update(None, "user_version", CLEAN)?;
+        }
     }
     Ok(())
 }
 
 /// Empties the write-ahead log beside the database. Deleted rows stay in it until the last rosier
-/// closes, and longer if that one is killed.
-pub fn empty_log(conn: &Connection) -> Result<()> {
-    Ok(conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")?)
+/// closes, and longer if that one is killed. Returns false when another program was still reading.
+pub fn empty_log(conn: &Connection) -> Result<bool> {
+    let busy: bool = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
+    Ok(!busy)
 }
 
 /// Brings a database made by an older rosier up to `SCHEMA`.
@@ -497,24 +501,13 @@ pub fn source_of(sources: &[Source], path: &Path) -> Option<usize> {
     sources.iter().position(|s| path.starts_with(&s.path))
 }
 
-/// Whether the file `now` is another than `was`, whose number it has. One that another rosier
-/// found moved has the same size and time, and a name changed in case only is the same
-/// file's where the system ignores case. With `content` one written over since is another too.
-pub fn are_two((now, version): (&Path, Version), (was, old): (&Path, Version), content: bool) -> bool {
-    let ignore_case = cfg!(any(windows, target_os = "macos"));
-    let same = || now == was || (ignore_case && same_but_case(now, was));
-    !version.same_as(old) && (content || !same())
-}
-
-/// Whether file `id` of the library is not `file` but another (see `are_two`), or none any more.
-pub fn is_another(conn: &Connection, id: i64, file: &Path, was: Version, content: bool) -> Result<bool> {
-    let row = |r: &rusqlite::Row| {
-        let version =
-            Version { size: r.get::<_, i64>(1)? as u64, mtime: r.get::<_, i64>(2)? as u64, mtime_ns: r.get(3)? };
-        Ok((r.get::<_, Vec<u8>>(0)?, version))
+/// The version of file `id` as the library has it now, or None when it has no such file. No other
+/// file ever gets the number (see `last_gone`).
+pub fn version_of(conn: &Connection, id: i64) -> Result<Option<Version>> {
+    let version = |r: &rusqlite::Row| {
+        Ok(Version { size: r.get::<_, i64>(0)? as u64, mtime: r.get::<_, i64>(1)? as u64, mtime_ns: r.get(2)? })
     };
-    let now = conn.query_row("SELECT path, size, mtime, mtime_ns FROM item WHERE id = ?1", [id], row).optional()?;
-    Ok(now.is_none_or(|(path, version)| are_two((&blob_path(path), version), (file, was), content)))
+    Ok(conn.query_row("SELECT size, mtime, mtime_ns FROM item WHERE id = ?1", [id], version).optional()?)
 }
 
 /// Where the file `id` is, as the library has it now.

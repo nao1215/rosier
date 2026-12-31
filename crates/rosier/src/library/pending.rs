@@ -8,13 +8,8 @@ impl Snapshot {
     /// database has once it is saved (see `saver::writer`).
     pub fn give(&mut self, given: &Marked) {
         let mut mark = given.mark().clone();
-        // A file that left the library takes nothing, and neither does another that has its number.
-        // One written over takes nothing that was about the contents it had before.
-        let another = |now: &rosier_media::media::Entry, (path, was): &(std::path::PathBuf, _), content| {
-            crate::db::are_two((&now.path, now.version()), (path, *was), content)
-        };
-        if let Some((id, was, content)) = given.file()
-            && self.index.by_id(id).is_none_or(|now| another(now, was, content))
+        if let Some(id) = given.file()
+            && !given.fits(self.index.by_id(id).map(|now| now.version()))
         {
             return;
         }

@@ -178,7 +178,8 @@ impl Writer {
             Order::ForgetPrivate(dirs, tags) => {
                 dirs.iter().try_for_each(|d| db::forget_private_source(c, d))?;
                 tags.iter().try_for_each(|name| db::forget_private_tag(c, name))?;
-                db::empty_log(c)
+                // One that is still read is emptied when the last rosier closes.
+                db::empty_log(c).map(|_| ())
             }
             Order::ForgetPrompts => db::forget_prompts(c),
             // Another rosier may hold the database. The next start tries it again.
@@ -217,10 +218,9 @@ fn save_in(c: &rusqlite::Connection, marked: &Marked) -> anyhow::Result<()> {
     {
         return Ok(());
     }
-    // Another rosier may have taken the file out of the library, and its number
-    // may be another's now.
-    if let Some((id, (path, version), content)) = marked.file()
-        && db::is_another(c, id, path, *version, content)?
+    // Another rosier may have taken the file out of the library.
+    if let Some(id) = marked.file()
+        && !marked.fits(db::version_of(c, id)?)
     {
         return Ok(());
     }
@@ -433,14 +433,14 @@ mod tests {
         let other = rosier_media::media::Version { size: 99, mtime: 1, mtime_ns: 0 };
         for (version, saved) in [(other, [0; 3]), (e.version(), [1; 3])] {
             marks().into_iter().for_each(|m| {
-                writer.give(Order::Mark(1, Arc::new(Marked::of_no_library(m, Some((e.path.clone(), version))))));
+                writer.give(Order::Mark(1, Arc::new(Marked::of_no_library(m, Some(version)))));
             });
             assert_eq!(writer.save(), Vec::<String>::new());
             assert_eq!(kept(&c), saved);
         }
         db::set_position(&c, e.id, &finished).unwrap();
         for (version, still) in [(other, true), (e.version(), false)] {
-            let mark = Marked::of_no_library(Mark::Unfinished(e.id), Some((e.path.clone(), version)));
+            let mark = Marked::of_no_library(Mark::Unfinished(e.id), Some(version));
             writer.give(Order::Mark(1, Arc::new(mark)));
             assert_eq!(writer.save(), Vec::<String>::new());
             assert_eq!(db::watch(&c).unwrap()[&e.id].finished, still);
@@ -547,7 +547,9 @@ mod tests {
             ("as it was", &|_| {}),
             ("renamed", &|c| _ = c.execute("UPDATE item SET path = ?1", [path("b.cbz")]).unwrap()),
             ("written over", &|c| _ = c.execute("UPDATE item SET size = 99", []).unwrap()),
-            ("another", &|c| _ = c.execute("UPDATE item SET size = 99, path = ?1", [path("c.cbz")]).unwrap()),
+            ("renamed and written over", &|c| {
+                c.execute("UPDATE item SET size = 99, path = ?1", [path("c.cbz")]).unwrap();
+            }),
             ("with no exact time", &|c| _ = c.execute("UPDATE item SET mtime_ns = 0", []).unwrap()),
             ("gone", &|c| _ = c.execute("DELETE FROM item", []).unwrap()),
         ];
@@ -577,6 +579,11 @@ mod tests {
                     let mut saved = read(&c);
                     c.execute_batch("ROLLBACK TO one; RELEASE one").unwrap();
                     // Listed by when each was used, wherever they are shown.
+                    if let Mark::Rating(id, stars @ 1..) = mark.mark()
+                        && name != "gone"
+                    {
+                        assert_eq!(saved.ratings.get(id), Some(stars), "{what}");
+                    }
                     here.searches.sort_by_key(|s| s.used);
                     saved.searches.sort_by_key(|s| s.used);
                     let differ = [
