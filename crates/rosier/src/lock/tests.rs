@@ -199,3 +199,25 @@ fn a_clock_set_back_brings_no_old_password_back() {
     settle(&db, &mut old, 10);
     assert_eq!(read(&db), None);
 }
+
+/// A picture found gone goes only if it is still the one kept. Another rosier may have picked
+/// a new one meanwhile, which stays. One that found it gone too lets go of its own after.
+#[test]
+fn a_picture_found_gone_takes_no_newer_one_along() {
+    let dir = TempDir::new("lock-newer");
+    let db = dir.join("rosier.db");
+    let (old, new) = (dir.join("old.png"), dir.join("new.png"));
+    for path in [&old, &new] {
+        image::RgbImage::from_pixel(8, 4, image::Rgb([255, 0, 0])).save(path).unwrap();
+    }
+    keep_picture(&db, &picture_of(&old).unwrap(), &old).unwrap();
+    std::fs::remove_file(&old).unwrap();
+    let gone = origin_gone(&db).expect("the old one is gone");
+    keep_picture(&db, &picture_of(&new).unwrap(), &new).unwrap();
+    assert!(!forget_picture_from(&db, &gone));
+    assert!(own_picture(&db).is_some() && origin_gone(&db).is_none());
+    std::fs::remove_file(&new).unwrap();
+    let gone = origin_gone(&db).unwrap();
+    assert!(forget_picture_from(&db, &gone) && own_picture(&db).is_none());
+    assert!(forget_picture_from(&db, &gone), "the other rosier's check");
+}
