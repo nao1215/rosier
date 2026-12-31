@@ -42,7 +42,7 @@ impl Pane {
             ahead: Ahead { s: AheadState { ready, book_ready } },
         } = &mut self.state;
         debug_assert!(ready.is_empty() && book_ready.is_empty(), "let go of before");
-        list.follow();
+        list.follow(to);
         view.follow();
         play.follow();
         reading.follow();

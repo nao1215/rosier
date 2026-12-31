@@ -10,8 +10,10 @@ use rosier_media::media::{Entry, Kind};
 /// What was read in the files themselves, by item id, and the colors of folders.
 #[derive(Default)]
 pub struct Learned {
-    /// The items whose prompt or shape changed since the lists that go by those were last made.
-    pub(super) changed: HashSet<i64>,
+    /// The items whose prompt changed since the lists that go by those were last made, and those
+    /// whose shape did.
+    new_prompts: HashSet<i64>,
+    new_shapes: HashSet<i64>,
     /// When pictures were taken (0: no date in the file), by item id.
     pub(super) taken: HashMap<i64, i64>,
     /// What the search compares of each picture's prompt (empty: it has none),
@@ -39,12 +41,12 @@ impl Learned {
 
     /// Takes note of what the search compares of a picture's prompt (empty: it has none).
     pub fn learn_prompt(&mut self, id: i64, text: String) {
-        self.changed.insert(id);
+        self.new_prompts.insert(id);
         self.prompts.insert(id, text.into());
     }
 
     pub fn forget_prompts(&mut self) {
-        self.changed.extend(self.prompts.keys());
+        self.new_prompts.extend(self.prompts.keys());
         self.prompts = HashMap::default();
     }
 
@@ -52,7 +54,7 @@ impl Learned {
     /// meanwhile, and a header that did not say leaves that. Returns whether that changed the shape.
     pub fn learn_size(&mut self, e: &Entry, wh: (u32, u32)) -> bool {
         let before = self.shape(e);
-        self.changed.insert(e.id);
+        self.new_shapes.insert(e.id);
         let known = self.shapes.entry(e.id).or_insert(wh);
         if wh.0 > 0 {
             *known = wh;
@@ -123,17 +125,35 @@ impl Learned {
         self.taken.remove(&id);
         self.prompts.remove(&id);
         self.shapes.remove(&id);
+        self.new_prompts.remove(&id);
+        self.new_shapes.remove(&id);
     }
 
     /// Whether the prompt or the shape of file `id` changed since the lists were last made. It may
     /// belong to others now.
     pub(super) fn changed(&self, id: i64) -> bool {
-        self.changed.contains(&id)
+        self.new_prompts.contains(&id) || self.new_shapes.contains(&id)
     }
 
-    /// Notes that the lists were made with all that is known.
-    pub fn listed_learned(&mut self) {
-        self.changed = HashSet::new();
+    /// Takes the prompt `text` of item `id` from the database. One read here meanwhile is newer.
+    pub(super) fn take_prompt(&mut self, id: i64, text: Box<str>) {
+        self.new_prompts.insert(id);
+        self.prompts.entry(id).or_insert(text);
+    }
+
+    /// Notes that the lists were made with all the prompts that are known.
+    pub fn listed_prompts(&mut self) {
+        self.new_prompts = HashSet::new();
+    }
+
+    /// The same for the shapes.
+    pub fn listed_shapes(&mut self) {
+        self.new_shapes = HashSet::new();
+    }
+
+    /// Whether a shape came since then.
+    pub fn has_new_shapes(&self) -> bool {
+        !self.new_shapes.is_empty()
     }
 
     /// Whether the colors of the folder `dir` were read.

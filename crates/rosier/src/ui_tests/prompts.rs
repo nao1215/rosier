@@ -43,7 +43,7 @@ fn turn(h: &mut Harness, on: bool) {
     assert_eq!(h.read(|r| r.base.settings.search_prompts), on);
 }
 
-fn kept(h: &mut Harness) -> usize {
+pub(super) fn kept(h: &mut Harness) -> usize {
     let path = h.read(|r| r.base.saver.db_path().clone());
     crate::db::prompts(&crate::db::open(&path).unwrap()).unwrap().len()
 }

@@ -124,6 +124,7 @@ fn a_folder_sharing_a_row_puts_the_sidebar_cursor_on_that_row(cx: &mut TestAppCo
                 favorites: vec![],
                 excluded: vec![],
             },
+            None,
             cx,
         );
     });

@@ -333,12 +333,16 @@ impl Queue {
         true
     }
 
-    /// Has `item` be the last, added if the list lacks it. The one on screen stays.
-    pub fn put_last(&mut self, item: EntryIx) {
+    /// Has `last` be the last, added if the list lacks them. The one on screen stays.
+    pub fn put_last(&mut self, last: &[EntryIx]) {
+        if last.is_empty() {
+            return;
+        }
+        let moved: HashSet<EntryIx> = last.iter().copied().collect();
         let (on, were) = (self.current(), self.items.clone());
         for list in std::iter::once(&mut self.items).chain(&mut self.unshuffled) {
-            list.retain(|&k| k != item);
-            list.push(item);
+            list.retain(|k| !moved.contains(k));
+            list.extend(last);
         }
         self.pos = self.place_of(on).unwrap_or(0);
         self.way_was(&were, Some);

@@ -12,6 +12,7 @@ use crate::entries::{Entries, EntryIx};
 use crate::jobs;
 use crate::library::{Fresh, Index, Library, Looked, Scope, SourceIssue};
 use crate::saver::{Moment, UpTo};
+use crate::viewer::follow::Following;
 use crate::{db, i18n, watch};
 
 /// What the folders are read again with.
@@ -260,6 +261,7 @@ impl Rosier {
         index: Option<(Index, db::Stamp, Vec<PathBuf>)>,
         before: &Before,
         (same_sources, wrote, moment): (bool, bool, Moment),
+        following: Option<Following>,
         cx: &mut Context<Self>,
     ) {
         let Before { sources, looked, excluded } = before;
@@ -283,7 +285,7 @@ impl Rosier {
                 let index = Fresh::Found { index, excluded: hidden };
                 // Those of a folder added since that were looked at before.
                 let early = self.base.marks_on_looked_at();
-                self.replace_library(index, cx);
+                self.replace_library(index, following, cx);
                 self.marker().mark_again(early, cx);
             }
         }
@@ -314,6 +316,8 @@ impl Rosier {
         let old = |p: &PathBuf| lib.find(p).is_none_or(|i| gone.contains(&lib.entries()[i].id));
         total.replaced.retain(old);
         total.moved_onto.retain(old);
+        // Before anything has the new names, as the library lists by the old ones still.
+        let following = (!total.renamed_folders.is_empty()).then(|| self.queues().following());
         self.base.lib.apply_sync(&total);
         self.boards.board_follows(&mut self.base, &total.renamed);
         for (from, to) in &total.renamed_folders {
@@ -350,8 +354,8 @@ impl Rosier {
         if self.base.ingest.reading.failed.try_away_again() {
             self.base.probe_durations(cx);
             self.base.read_taken(cx);
-            self.base.read_shapes(self.browser.listing(), self.browser.grid.is_justified(), cx);
-            self.base.read_prompts(self.browser.listing(), cx);
+            self.queues().read_shapes(cx);
+            self.queues().read_prompts(cx);
         }
         if let Some(e) = failed {
             // Over the count of files, which would hide it.
@@ -369,7 +373,7 @@ impl Rosier {
         // another queued: in a library files keep coming
         // into, every scan has the next one queued.
         let same_sources = same_sources(self.base.lib.sources(), sources);
-        self.take_index(index, before, (same_sources, wrote, moment), cx);
+        self.take_index(index, before, (same_sources, wrote, moment), following, cx);
         // A read of only the new folders tells nothing about the others.
         if !self.base.ingest.index.stale && !self.base.ingest.index.again {
             self.viewer.came_back.forget_files();

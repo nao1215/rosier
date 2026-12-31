@@ -115,9 +115,10 @@ fn own_list(base: &Base, browser: &Browser, p: &Pane) -> Option<Vec<EntryIx>> {
     p.list().map(|list| browser.files_of_list(&base.lib, &base.settings, list))
 }
 
-/// Whether the list of pane `p` lets file `i` through.
-fn fits(lib: &Library, p: &Pane, i: EntryIx) -> bool {
-    p.list().is_none_or(|list| lib.fits(i, list))
+/// Those of `joining` that are in `list`, or all of them for a pane without one.
+fn joining_in(joining: &[EntryIx], list: Option<&Vec<EntryIx>>) -> Vec<EntryIx> {
+    let listed: Option<HashSet<EntryIx>> = list.map(|list| list.iter().copied().collect());
+    joining.iter().copied().filter(|i| listed.as_ref().is_none_or(|listed| listed.contains(i))).collect()
 }
 
 impl Marker<'_> {
@@ -127,12 +128,9 @@ impl Marker<'_> {
         // Its list may be sorted by size, say, which goes before the order they were added in.
         let of_them = |p: &Pane| p.source == Some(PaneSource::Favorites);
         for aside in self.viewer.panes.set_aside.values_mut().filter(|a| of_them(&a.pane)) {
-            for &i in joining {
-                if fits(&self.base.lib, &aside.pane, i) {
-                    aside.made_favorite(i);
-                }
-            }
-            if let Some(list) = own_list(self.base, self.browser, &aside.pane) {
+            let list = own_list(self.base, self.browser, &aside.pane);
+            aside.made_favorites(&joining_in(joining, list.as_ref()));
+            if let Some(list) = list {
                 aside.pane.list_mut().queue_mut().order_as(&list);
             }
         }
@@ -146,13 +144,11 @@ impl Marker<'_> {
                     let pane = &self.viewer.panes[ix];
                     let mut keep: Vec<EntryIx> =
                         pane.items.iter().copied().filter(|&k| self.base.lib.is_favorite(k)).collect();
-                    for &i in joining {
-                        if fits(&self.base.lib, pane, i) && !keep.contains(&i) {
-                            keep.push(i);
-                        }
-                    }
+                    let list = own_list(self.base, self.browser, pane);
+                    let known: HashSet<EntryIx> = keep.iter().copied().collect();
+                    keep.extend(joining_in(joining, list.as_ref()).into_iter().filter(|i| !known.contains(i)));
                     let all: HashSet<EntryIx> = keep.iter().copied().collect();
-                    let list = own_list(self.base, self.browser, pane).filter(|_| pane.unshuffled.is_none());
+                    let list = list.filter(|_| pane.unshuffled.is_none());
                     list.filter(|list| list.len() == keep.len() && list.iter().all(|k| all.contains(k))).unwrap_or(keep)
                 });
                 let pane = &self.viewer.panes[ix];
@@ -160,24 +156,25 @@ impl Marker<'_> {
                 let random = way_back.as_ref().filter(|_| !pane.listed).map(|_| pane.items.clone());
                 let same = self.viewer.panes[ix].items.iter().map(|&i| (i, i)).collect();
                 let pair = self.viewer.panes[ix].pages(&self.base.lib).pair_shown();
-                if self.viewer.refresh_pane_items(&self.base.lib, ix, cur, None, kept, &same) {
-                    self.viewer.panes[ix].screen_mut().forget_shown();
-                    self.viewer.opener_of(self.base, ix).load(cx);
-                } else {
-                    self.viewer.opener_of(self.base, ix).pair_again(pair, cx);
-                }
-                // Read as pages in a random order, it keeps that and the way back.
+                let gone = self.viewer.refresh_pane_items(&self.base.lib, ix, cur, None, kept, &same);
+                // Read as pages in a random order, it keeps that and the way back. It has them
+                // before it shows again, or it would be put in another random order.
                 if let Some(order) = random {
                     self.viewer.panes[ix].list_mut().queue_mut().keep_order(&order);
                 }
                 if let Some(mut order) = way_back {
-                    order.extend(
-                        self.viewer.panes[ix].items.iter().filter(|k| !order.contains(k)).copied().collect::<Vec<_>>(),
-                    );
+                    let known: HashSet<EntryIx> = order.iter().copied().collect();
+                    order.extend(self.viewer.panes[ix].items.iter().filter(|k| !known.contains(k)));
                     self.viewer.panes[ix].list_mut().queue_mut().set_unshuffled(order);
                     if let Some(list) = own_list(self.base, self.browser, &self.viewer.panes[ix]) {
                         self.viewer.panes[ix].list_mut().queue_mut().order_as(&list);
                     }
+                }
+                if gone {
+                    self.viewer.panes[ix].screen_mut().forget_shown();
+                    self.viewer.opener_of(self.base, ix).load(cx);
+                } else {
+                    self.viewer.opener_of(self.base, ix).pair_again(pair, cx);
                 }
                 // The last favorite taken out: nothing is left to show, and
                 // its picture does not stay on as if still listed.

@@ -540,11 +540,10 @@ impl Base {
 impl Browser {
     /// Switches the grid between square tiles and justified rows, keeping
     /// the tile at the screen's top left in view.
-    pub(crate) fn toggle_justified(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
+    pub(crate) fn toggle_justified(&mut self, cx: &mut Context<Rosier>) {
         self.grid.packing.anchor = self.grid.anchor_at(theme::GRID_PAD, 0.0).or(self.grid.packing.anchor);
         self.grid.justified = !self.grid.justified;
         self.grid.pack_again();
-        base.read_shapes(&self.listing, self.grid.justified, cx);
         cx.notify();
     }
 
@@ -645,8 +644,8 @@ impl Rosier {
         tiles.selected.take_if(|i| !tiles.shown.contains(i));
         // A list with nothing left in it goes from the sidebar.
         self.settle_side_cursor();
-        self.base.read_sizes(self.browser.listing(), cx);
-        self.base.read_shapes(self.browser.listing(), self.browser.grid.is_justified(), cx);
+        self.queues().read_sizes(cx);
+        self.queues().read_shapes(cx);
     }
 
     /// Does so once the setting was changed, and writes it down.
@@ -712,7 +711,6 @@ impl Browser {
                     return self.look_for(query);
                 }
                 self.look_for(query);
-                base.read_prompts(self.listing(), cx);
                 self.recompute_shown(base);
                 self.grid.list.scroll_to(ListOffset { item_ix: 0, offset_in_item: px(0.0) });
                 self.tiles.deselect();

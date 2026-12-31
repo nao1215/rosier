@@ -535,7 +535,7 @@ fn video_frame(width: u32) -> rosier_media::video::Msg {
 /// Gives the library `files` in place of those it has, as a rescan does.
 fn relist(r: &mut Rosier, files: Vec<rosier_media::media::Entry>, cx: &mut gpui::Context<Rosier>) {
     let index = crate::library::Index::build(r.base.lib.sources(), files);
-    r.replace_library(crate::library::Fresh::Files(index), cx);
+    r.replace_library(crate::library::Fresh::Files(index), None, cx);
 }
 
 fn remove_from_library(r: &mut Rosier, path: &Path, cx: &mut gpui::Context<Rosier>) {

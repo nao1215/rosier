@@ -10,6 +10,32 @@ pub enum KindFilter {
     Books,
 }
 
+/// The files that one of several filters takes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Kinds {
+    photos: bool,
+    videos: bool,
+    books: bool,
+}
+
+impl Kinds {
+    pub fn and(self, filter: KindFilter) -> Self {
+        Self {
+            photos: self.photos || filter.takes(Kind::Image),
+            videos: self.videos || filter.takes(Kind::Video),
+            books: self.books || filter.takes(Kind::Book),
+        }
+    }
+
+    pub fn takes(self, kind: Kind) -> bool {
+        match kind {
+            Kind::Image => self.photos,
+            Kind::Video => self.videos,
+            Kind::Book => self.books,
+        }
+    }
+}
+
 impl KindFilter {
     const KEYS: [(Self, &str); 4] =
         [(Self::All, "all"), (Self::Photos, "photos"), (Self::Videos, "videos"), (Self::Books, "books")];

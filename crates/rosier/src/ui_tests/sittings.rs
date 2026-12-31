@@ -254,7 +254,7 @@ fn wide_favorites_take_no_tall_one_after_a_restart(cx: &mut TestAppContext) {
         r.set_scope(Scope::Favorites, cx);
         r.browser.filter_orientation(crate::library::Orientation::Wide);
         r.browser.recompute_shown(&mut r.base);
-        r.base.read_shapes(r.browser.listing(), r.browser.grid.is_justified(), cx);
+        r.queues().read_shapes(cx);
     });
     // Once its shape is read.
     let listed =

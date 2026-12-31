@@ -31,8 +31,8 @@ pub(crate) enum Seat {
 #[derive(Default)]
 pub(crate) struct Following {
     seats: Vec<Seat>,
-    /// Those of them, by `Pane::place`, that had the order of their list. They keep to it.
-    in_order: Vec<usize>,
+    /// Those of them that had the order of their list. They keep to it.
+    in_order: Vec<Seat>,
 }
 
 /// The files of the lists that panes were opened from. Two panes often have the same one.
@@ -145,7 +145,11 @@ fn as_before(lib: &Library, list: &[EntryIx], queue: &[EntryIx]) -> (Vec<EntryIx
 impl Rosier {
     /// Gives the library a new list. The selection and the panes keep
     /// pointing at the same files.
-    pub(crate) fn replace_library(&mut self, fresh: Fresh, cx: &mut Context<Self>) {
+    ///
+    /// The panes that follow are settled now, or were before folders were renamed, which the panes
+    /// know already.
+    pub(crate) fn replace_library(&mut self, fresh: Fresh, following: Option<Following>, cx: &mut Context<Self>) {
+        let following = following.unwrap_or_else(|| self.queues().following());
         self.browser.tile_player(&mut self.base).hover(None, (0, 0), cx);
         // The pages under the pointer stop, and its next move starts them again.
         self.viewer.recent.row.iter_mut().for_each(|row| row.flips = None);
@@ -161,7 +165,6 @@ impl Rosier {
         // where it was instead of back at the top.
         let old_top = self.browser.grid.anchor_at(1.0, 0.0).map(|(i, frac, _)| (i, frac));
         let old_scroll = self.browser.grid.scroll_top();
-        let following = self.queues().following();
         let pairs: Vec<_> = (0..self.viewer.panes.len())
             .map(|ix| self.viewer.panes[ix].pages(&self.base.lib).pair_versions())
             .collect();
@@ -191,7 +194,7 @@ impl Rosier {
         self.settle_side_cursor();
         self.browser.recompute_shown(&mut self.base);
         self.queues().take_in_new(following, cx);
-        self.base.lib.learned.listed_learned();
+        self.base.lib.learned.listed_shapes();
         // Every file the viewer showed went and nothing took its place (its
         // folder is empty now): the library, not a pane loading forever.
         if self.base.screen == Screen::Split
@@ -207,8 +210,8 @@ impl Rosier {
             self.base.ingest.try_away_again();
             self.base.probe_durations(cx);
             self.base.read_taken(cx);
-            self.base.read_prompts(self.browser.listing(), cx);
-            self.base.read_shapes(self.browser.listing(), self.browser.grid.is_justified(), cx);
+            self.queues().read_prompts(cx);
+            self.queues().read_shapes(cx);
             self.browser.colors.read_new(&mut self.base, cx);
         }
         self.open_ready(cx);
@@ -348,7 +351,8 @@ impl Follower<'_> {
         // The files shuffle went through, by their new places.
         let p = &self.viewer.panes[self.ix];
         let ways = p.shuffle_back.iter().chain(&p.shuffle_ahead).filter_map(|&at| p.items.get(at).copied());
-        let ways = ways.filter_map(|i| Some((i, self.base.lib.moved(old, i)?))).collect();
+        let raw = self.base.settings.raw_with_jpeg;
+        let ways = ways.filter_map(|i| Some((i, went_to(p, &self.base.lib, old, i, raw)?))).collect();
         let book_was = p.reading.book.as_ref().and_then(|b| old.get(b.entry)).cloned();
         self.viewer.panes[self.ix].follow(&old.replaced(&self.base.lib));
         let moved = self.viewer.refresh_pane_items(&self.base.lib, self.ix, current, next, kept, &ways);
@@ -469,23 +473,28 @@ impl Queues<'_> {
     /// The panes that go through the library's lists they were opened from. The library may
     /// show another by now.
     pub(crate) fn following(&self) -> Following {
+        self.following_of(|_| true)
+    }
+
+    /// Those of them whose list is `such`.
+    pub(crate) fn following_of(&self, such: impl Fn(&ListOf) -> bool) -> Following {
         let mut lists = Lists::default();
         let mut in_order = Vec::new();
-        let mut follows = |p: &Pane| {
-            let Some(list) = p.list() else { return false };
+        let mut follows = |seat: Seat, p: &Pane| {
+            let Some(list) = p.list().filter(|list| such(list)) else { return false };
             let files = lists.of(self.base, self.browser, list);
             if *files == *p.queue.own_order() {
-                in_order.push(p.place);
+                in_order.push(seat);
                 return true;
             }
             // A file may be in the list only since its prompt or shape is known, or be out of it.
             let (files, order) = as_before(&self.base.lib, &files, p.queue.own_order());
             if files == order {
-                in_order.push(p.place);
+                in_order.push(seat);
             }
             files.len() == order.len() && files.iter().collect::<HashSet<_>>() == order.iter().collect()
         };
-        let seats = self.viewer.panes.seats().filter(|(_, p)| follows(p)).map(|(seat, _)| seat).collect();
+        let seats = self.viewer.panes.seats().filter(|&(seat, p)| follows(seat, p)).map(|(seat, _)| seat).collect();
         Following { seats, in_order }
     }
 
@@ -521,7 +530,7 @@ impl Queues<'_> {
         let grown = self.viewer.relist(&base.lib, |seat, p| {
             let Some(list) = p.list().filter(|_| following.seats.contains(&seat)) else { return false };
             let (list, files) = (lists.of(base, browser, list), p.items.len());
-            let in_order = following.in_order.contains(&p.place);
+            let in_order = following.in_order.contains(&seat);
             p.list_mut().queue_mut().take_in(&list);
             let moved = in_order && p.list_mut().queue_mut().order_as(&list);
             moved || p.items.len() != files

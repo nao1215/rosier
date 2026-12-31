@@ -68,6 +68,7 @@ impl SetAside {
     /// Points the pane at the same files after the library was replaced.
     pub(crate) fn follow(&mut self, to: &crate::library::Replaced, raw_with_jpeg: bool) {
         let (lib, old) = (to.lib, to.old);
+        self.pane.list_mut().follow(to);
         let p = &mut self.pane;
         let was = p.current();
         let on = was.and_then(|i| lib.moved(old, i));
@@ -92,12 +93,25 @@ impl SetAside {
     ///
     /// With no file left it is empty but for the settings. A file it did not
     /// show before is opened in the mode it is now (`private`).
-    fn come_back(self, lib: &Library, private: bool) -> Pane {
+    fn come_back(self, base: &Base) -> Pane {
+        let (lib, private) = (&base.lib, base.saver.private());
         let mut p = self.pane;
         let on = p.current();
         let favorites = p.source == Some(PaneSource::Favorites);
         if p.listed && favorites {
+            // On the next one there, should its own have gone.
+            let next = p.items.iter().skip(p.pos).copied().find(|&i| lib.is_favorite(i));
+            let files = p.items.len();
             p.list_mut().queue_mut().retain(|i| lib.is_favorite(i));
+            // One that came in meanwhile had no place among those that are gone now.
+            if p.items.len() < files
+                && let Some(list) = p.list().map(|list| crate::stacks::files_of(lib, &base.settings, list))
+            {
+                p.list_mut().queue_mut().order_as(&list);
+            }
+            let next = next.and_then(|next| p.items.iter().position(|&i| i == next));
+            let last = p.items.len().saturating_sub(1);
+            p.list_mut().go_to(next.unwrap_or(last));
         } else if !p.listed
             && let Some(source) = &p.source
         {
@@ -138,12 +152,12 @@ impl SetAside {
         self.pane.play_mut().pause();
     }
 
-    /// Puts file `i`, made a favorite, at the end of the list, as in a pane on
+    /// Puts `files`, made favorites, at the end of the list, as in a pane on
     /// screen. One taken out and put back meanwhile is still in it.
-    pub(crate) fn made_favorite(&mut self, i: EntryIx) {
+    pub(crate) fn made_favorites(&mut self, files: &[EntryIx]) {
         let p = &mut self.pane;
         if p.listed && p.source == Some(PaneSource::Favorites) {
-            p.list_mut().queue_mut().put_last(i);
+            p.list_mut().queue_mut().put_last(files);
         }
     }
 }
@@ -177,8 +191,7 @@ impl Panes {
         for (place, slot) in slots.into_iter().enumerate() {
             let p = slot.unwrap_or_else(|| {
                 let aside = self.set_aside.remove(&place);
-                let mut p = aside
-                    .map_or_else(|| Pane::at_place(place), |aside| aside.come_back(&base.lib, base.saver.private()));
+                let mut p = aside.map_or_else(|| Pane::at_place(place), |aside| aside.come_back(base));
                 // In sync, a new pane starts with what the others share.
                 if let Some(settings) = self.settings_shared.filter(|_| self.sync_settings) {
                     p.take_settings(settings);
@@ -216,7 +229,7 @@ impl Panes {
         self.list = Vec::new();
         for (place, preferences) in lent.panes {
             let pane = match self.set_aside.remove(&(place + LENT)) {
-                Some(aside) => aside.come_back(&base.lib, base.saver.private()),
+                Some(aside) => aside.come_back(base),
                 None => {
                     let mut empty = Pane::at_place(place);
                     empty.restore_preferences(preferences);

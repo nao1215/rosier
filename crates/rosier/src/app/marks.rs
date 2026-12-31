@@ -291,6 +291,10 @@ impl Marker<'_> {
             // The photo may be one already while its RAW file, marked alone before, is not.
             for raw in self.browser.raws_with(&self.base.lib, &self.base.settings, i) {
                 let marked = self.base.lib.set_favorite(raw, on);
+                // A pane may go through the RAW files alone.
+                if on && marked.as_ref().is_some_and(Marked::lasts) && !self.base.lib.is_hidden(raw) {
+                    joining.push(raw);
+                }
                 changed |= marked.is_some();
                 self.base.keep(marked);
             }

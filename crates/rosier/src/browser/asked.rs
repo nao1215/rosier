@@ -18,8 +18,7 @@ impl Browser {
         if self.listing == *list {
             return self.tiles.files_listed();
         }
-        let mut shown = lib.list(list);
-        crate::stacks::fold(lib, &mut shown, settings).opened(&shown)
+        crate::stacks::files_of(lib, settings, list)
     }
 
     /// Changes the folder listed with `change`, as it was renamed.

@@ -967,7 +967,10 @@ fn justified_rows_keep_each_pictures_shape(cx: &mut TestAppContext) {
     assert!(a == b && b == c, "square: {a} {b} {c}");
     // Justified: the 3:1 PNG nine times as wide as the 1:3 one, the 2:1
     // TIFF six times once its thumbnail is made (less the gaps).
-    h.update(|r, cx| r.browser.toggle_justified(&mut r.base, cx));
+    h.update(|r, cx| {
+        r.browser.toggle_justified(cx);
+        r.queues().read_shapes(cx);
+    });
     assert!(h.read(|r| r.browser.justified()));
     let shaped = h.wait_for(|r| {
         let w = ["a_wide.png", "b_tall.png", "c_wide.tif"].map(|n| r.browser.rows().span(ix(r, n).unwrap()).1);
@@ -984,7 +987,10 @@ fn justified_rows_keep_each_pictures_shape(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.base.lib.shapes().get(&id).copied()), Some((300, 100)));
     // Square again from the other button.
     h.update(|r, cx| r.set_scope(Scope::Folder(dir.clone()), cx));
-    h.update(|r, cx| r.browser.toggle_justified(&mut r.base, cx));
+    h.update(|r, cx| {
+        r.browser.toggle_justified(cx);
+        r.queues().read_shapes(cx);
+    });
     assert!(!h.read(|r| r.browser.justified()));
     let [a, b, _] = widths(&mut h);
     assert_eq!(a, b);
