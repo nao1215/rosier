@@ -426,3 +426,20 @@ fn a_dot_file_given_in_private_stays_out_of_the_row(cx: &mut TestAppContext) {
     h.settle();
     assert_eq!(super::stacks::names(&mut h, |r| r.viewer.panes[1].current().into_iter().collect()), ["p0.png"]);
 }
+
+/// The row goes with the filmstrip: with it turned off an empty pane stays empty, and the keys
+/// of the row do nothing. On again, the row is back.
+#[gpui::test]
+fn the_row_goes_with_the_filmstrip(cx: &mut TestAppContext) {
+    let mut h = opened_all(cx, "recent-strip");
+    assert!(!row(&mut h).is_empty());
+    h.update(|r, cx| r.set_settings(|s| s.filmstrip = false, cx));
+    h.settle();
+    assert!(h.read(|r| r.viewer.recent.row().is_none()) && crate::ui::drawn_bounds("recent-0").is_none());
+    let source = |h: &mut Harness| h.read(|r| r.viewer.panes[1].source.is_some());
+    h.keys("right enter");
+    assert!(!source(&mut h), "nothing opened");
+    h.update(|r, cx| r.set_settings(|s| s.filmstrip = true, cx));
+    h.settle();
+    assert_eq!(row(&mut h)[..2], ["vol.cbz", "f9"]);
+}

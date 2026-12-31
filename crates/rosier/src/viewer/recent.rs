@@ -182,6 +182,11 @@ impl Offers<'_> {
     /// there, or a new one that starts at the item opened last. False when
     /// there is nothing to show.
     pub(crate) fn ready(&mut self, ix: usize, w: f32, cx: &mut Context<Rosier>) -> bool {
+        // It goes with the filmstrip, and an empty pane stays empty without it.
+        if !self.base.settings.filmstrip {
+            self.close(cx);
+            return false;
+        }
         if self.viewer.recent.row.as_ref().is_some_and(|row| row.ix != ix) {
             self.close(cx);
         }
