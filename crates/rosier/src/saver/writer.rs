@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use super::Order;
 use super::given::UpTo;
@@ -79,11 +80,17 @@ pub(crate) struct Writer {
     conn: Option<rusqlite::Connection>,
     waiting: VecDeque<Order>,
     saved: Arc<UpTo>,
+    /// When rosier quits, by which all is to be saved. A database held by another program is
+    /// waited for until then, and no longer.
+    until: Option<Instant>,
 }
+
+/// How long a writer waits to try again what the database refused as rosier quits.
+const AGAIN_AT_QUIT: Duration = Duration::from_millis(50);
 
 impl Writer {
     pub(crate) fn new(db_path: PathBuf) -> Self {
-        Self { db_path, conn: None, waiting: VecDeque::new(), saved: Default::default() }
+        Self { db_path, conn: None, waiting: VecDeque::new(), saved: Default::default(), until: None }
     }
 
     pub(crate) fn saved(&self) -> Arc<UpTo> {
@@ -109,6 +116,26 @@ impl Writer {
             order.saving().inspect(|(saving, _)| saving.skip());
         }
         self.waiting.push_back(given);
+    }
+
+    /// Saves all that waits as rosier quits, trying again what the database refuses until
+    /// `until`. Returns those still not saved then, which are said on stderr, as the window is
+    /// gone.
+    pub(crate) fn finish(&mut self, until: Instant) -> usize {
+        self.until = Some(until);
+        loop {
+            for wrong in self.save() {
+                eprintln!("saving to the library failed: {wrong}");
+            }
+            let (left, now) = (self.waiting.len(), Instant::now());
+            if left == 0 || now >= until {
+                if left > 0 {
+                    eprintln!("rosier quit with {left} change(s) not saved to the library");
+                }
+                return left;
+            }
+            std::thread::sleep(AGAIN_AT_QUIT.min(until - now));
+        }
     }
 
     /// Whether some are still to be tried again.
@@ -173,6 +200,10 @@ impl Writer {
             Some(c) => c,
             none => none.insert(db::open(&self.db_path)?),
         };
+        if let Some(until) = self.until {
+            // At least a moment, which SQLite takes as no wait at all at zero.
+            c.busy_timeout(until.saturating_duration_since(Instant::now()).max(Duration::from_millis(1)))?;
+        }
         match order {
             Order::Mark(_, marked) => save_mark(c, marked),
             Order::ForgetPrivate(dirs, tags) => {
@@ -328,6 +359,49 @@ mod tests {
         let c = db::open(&db_path).unwrap();
         assert_eq!(db::shifts(&c).unwrap()[&book].skipped.iter().copied().collect::<Vec<_>>(), [1, 2]);
         assert_eq!(db::turns(&c).unwrap().len(), 1);
+    }
+
+    /// Another program that holds the database as rosier quits is waited for, and what waited
+    /// is saved once it lets go, the first of them and all after it.
+    #[test]
+    fn what_waits_as_rosier_quits_is_saved_once_the_database_is_free() {
+        let dir = TempDir::new("writer-quit");
+        let db_path = dir.0.join("r.db");
+        let folder = dir.0.canonicalize().unwrap();
+        db::add_source(&db::open(&db_path).unwrap(), &folder).unwrap();
+        let other = db::open(&db_path).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let mut writer = Writer::new(db_path.clone());
+        writer.give(mark(Mark::Turn(folder.join("a.jpg"), 1)));
+        writer.give(mark(Mark::Turn(folder.join("b.jpg"), 2)));
+        writer.conn = Some(db::open(&db_path).unwrap());
+        writer.conn.as_ref().unwrap().busy_timeout(Duration::ZERO).unwrap();
+        assert_eq!(writer.save().len(), 1, "the database is held");
+        let held = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            other.execute_batch("COMMIT").unwrap();
+        });
+        assert_eq!(writer.finish(Instant::now() + Duration::from_secs(4)), 0);
+        held.join().unwrap();
+        assert_eq!(db::turns(&db::open(&db_path).unwrap()).unwrap().len(), 2);
+    }
+
+    /// A database held for longer is waited for until the time given, and no longer.
+    #[test]
+    fn a_database_held_on_is_waited_for_until_the_time_given() {
+        let dir = TempDir::new("writer-held");
+        let db_path = dir.0.join("r.db");
+        let folder = dir.0.canonicalize().unwrap();
+        db::add_source(&db::open(&db_path).unwrap(), &folder).unwrap();
+        let other = db::open(&db_path).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let mut writer = Writer::new(db_path.clone());
+        writer.give(mark(Mark::Turn(folder.join("a.jpg"), 1)));
+        let start = Instant::now();
+        assert_eq!(writer.finish(start + Duration::from_millis(400)), 1);
+        let took = start.elapsed();
+        assert!(took >= Duration::from_millis(400) && took < Duration::from_secs(2), "{took:?}");
+        other.execute_batch("COMMIT").unwrap();
     }
 
     /// A bookmark set before its book was renamed is saved after that, under the new name.

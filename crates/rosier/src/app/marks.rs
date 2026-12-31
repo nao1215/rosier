@@ -20,6 +20,9 @@ use crate::{db, i18n};
 /// How long until the saves that failed are tried again.
 const SAVE_AGAIN: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// How long the last saves may wait for a database another program holds, as rosier quits.
+const SAVE_AT_QUIT: std::time::Duration = std::time::Duration::from_millis(4500);
+
 /// Whether entry `i` is in pane `p` only to be compared, or for scenes of it. Where
 /// it was left stays as it is.
 pub(crate) fn only_looked_into(lib: &Library, p: &crate::pane::Pane, i: EntryIx) -> bool {
@@ -240,7 +243,8 @@ pub(crate) fn start_marks(
                         .detach();
                 }
             }
-            writer.save();
+            // Before quitting waits no longer (see `wait_at_quit`).
+            writer.finish(std::time::Instant::now() + SAVE_AT_QUIT);
         })
         .detach();
     jobs::listen(cx, err_rx, |this: &mut crate::app::Rosier, error, cx| {
