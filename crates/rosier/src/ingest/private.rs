@@ -1,5 +1,6 @@
 //! The files and folders that came in through private mode, which rosier forgets when it quits.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 /// The folders and files of private mode alone.
@@ -9,10 +10,11 @@ pub(crate) struct PrivateFiles {
     added: Vec<PathBuf>,
     /// Folders inside those that were since added for good (see `keep`).
     kept: Vec<PathBuf>,
-    /// The folders of the files in `given`. They are looked at, not added.
-    looked: Vec<PathBuf>,
+    /// The folders of the files in `given`. They are looked at, not added. A set, as each file of
+    /// thousands dropped at once is looked up.
+    looked: HashSet<PathBuf>,
     /// Files opened in private mode, and not outside it since.
-    given: Vec<PathBuf>,
+    given: HashSet<PathBuf>,
     /// Set once they are forgotten, as rosier quits.
     forgotten: bool,
 }
@@ -31,13 +33,17 @@ impl PrivateFiles {
     /// Records `files` opened in private mode, and the `folders` they are in.
     pub(crate) fn give(&mut self, folders: Vec<PathBuf>, files: &[PathBuf]) {
         self.looked.extend(folders);
-        self.given.extend_from_slice(files);
+        self.given.extend(files.iter().cloned());
     }
 
     /// Forgets `files`, and the `folders` they are in, once they are opened outside private mode.
     pub(crate) fn give_in_public(&mut self, folders: &[PathBuf], files: &[PathBuf]) {
-        self.looked.retain(|d| !folders.contains(d));
-        self.given.retain(|f| !files.contains(f));
+        for d in folders {
+            self.looked.remove(d);
+        }
+        for f in files {
+            self.given.remove(f);
+        }
     }
 
     /// Makes the folders `add` the library's for good.
@@ -71,8 +77,8 @@ impl PrivateFiles {
         let within = |dirs: &[PathBuf]| dirs.iter().any(|dir| path.starts_with(dir));
         // A page of a book there is not in the folder itself.
         let seen = || {
-            path.ancestors().any(|p| self.given.iter().any(|f| f == p))
-                || path.ancestors().skip(1).any(|dir| self.looked.iter().any(|d| d == dir))
+            path.ancestors().any(|p| self.given.contains(p))
+                || path.ancestors().skip(1).any(|dir| self.looked.contains(dir))
         };
         (within(&self.added) && !within(&self.kept)) || (seen() && !held())
     }

@@ -965,7 +965,7 @@ fn saved<T>(h: &mut Harness, read: impl Fn(&rusqlite::Connection) -> T) -> T {
     h.settle();
     let done = h.update(|r, _| r.base.saver.saved());
     h.settle();
-    assert!(done.try_recv().is_ok());
+    assert_eq!(done.try_recv(), Ok(true), "all is saved");
     read(&crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap())
 }
 
