@@ -139,7 +139,13 @@ impl MainWindow {
         // Looked up as it moves only.
         let screen = window.display(cx).and_then(|d| d.uuid().ok()).map(|id| id.to_string());
         match &mut self.place {
-            Some(place) if maximized => (place.maximized, place.screen) = (true, screen),
+            Some(place) if maximized => {
+                // Moved to another screen maximized, it goes back there, at the size it had.
+                if place.screen != screen {
+                    (place.at[0], place.at[1]) = (at[0], at[1]);
+                }
+                (place.maximized, place.screen) = (true, screen);
+            }
             _ => self.place = Some(crate::session::WindowPlace { at, maximized, screen }),
         }
     }
