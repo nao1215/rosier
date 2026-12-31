@@ -17,8 +17,7 @@ impl crate::shell::Shell {
 
 impl crate::shell::Shell {
     pub(crate) fn render_confirm_remove(&mut self, base: &mut Base, cx: &mut Context<Rosier>) -> Option<AnyElement> {
-        let id = self.confirm_remove?;
-        let src = base.lib.source(id)?;
+        let src = self.confirm_remove.as_ref()?;
         let (name, path) = base.names().source_words(src);
         let title = tf("remove.title", &[("name", name)]);
         Some(
@@ -55,8 +54,8 @@ impl crate::shell::Shell {
 impl Rosier {
     /// Removes the folder the dialog asked about.
     pub(crate) fn confirm_remove_source(&mut self, cx: &mut Context<Self>) {
-        if let Some(id) = self.shell.confirm_remove.take() {
-            self.browser.remove_source(&mut self.base, id, cx);
+        if let Some(of) = self.shell.confirm_remove.take() {
+            self.browser.remove_source(&mut self.base, of.id, cx);
         }
         cx.notify();
     }

@@ -87,9 +87,12 @@ impl Layer {
 
 impl crate::viewer::panes::Panes {
     /// Moves the animations of the panes on, and has `window`, which shows them,
-    /// drawn again while one plays. They rest while no window with them is in
+    /// drawn again while one plays or a picture fades in. Animations rest while no window with them is in
     /// use. One that is not leaves their time to the one that is.
     pub(crate) fn play_frames(&mut self, window: &Window) {
+        if self.list.iter().any(|p| p.screen.fades()) {
+            window.request_animation_frame();
+        }
         if !window.is_window_active() {
             return;
         }
@@ -172,7 +175,7 @@ impl crate::viewer::Viewer {
             .screen
             .fade_from
             .as_ref()
-            .map(|(old, at)| (old, at.elapsed().as_secs_f32() / crate::app::FADE.as_secs_f32()))
+            .map(|(old, at)| (old, at.elapsed().as_secs_f32() / crate::pane::FADE.as_secs_f32()))
             .filter(|(_, t)| *t < 1.0);
         let (iw, ih) = crate::render_images::size_of(frame);
         let fit = pane.view.base(iw, ih);

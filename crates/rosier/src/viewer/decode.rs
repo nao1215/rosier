@@ -112,11 +112,10 @@ fn join(
         // The spread's full size: pages at the tallest page's height.
         let (w, h) = d.full;
         let tall = full.1.max(h);
-        full = (
-            (u64::from(full.0) * u64::from(tall) / u64::from(full.1.max(1))) as u32
-                + (u64::from(w) * u64::from(tall) / u64::from(h.max(1))) as u32,
-            tall,
-        );
+        let at_tall = |w: u32, h: u32| u64::from(w) * u64::from(tall) / u64::from(h.max(1));
+        // One line of pixels beside a tall picture is wider than a number holds.
+        let wide = at_tall(full.0, full.1) + at_tall(w, h);
+        full = (u32::try_from(wide).unwrap_or(u32::MAX), tall);
         decoded.push(d.image);
     }
     if decoded.is_empty() {
@@ -135,6 +134,14 @@ mod tests {
             frames: Vec::new(),
             more: false,
         })
+    }
+
+    /// A line of pixels beside a column of them has a size.
+    #[test]
+    fn a_spread_too_wide_for_its_number_is_as_wide_as_that_holds() {
+        let (_, full, whole) = join(vec![page((65535, 1)), page((1, 65537))], false).unwrap();
+        assert_eq!((full, whole), ((u32::MAX, 65537), true));
+        assert_eq!(join(vec![page((10, 20)), page((30, 40))], false).unwrap().1, (50, 40));
     }
 
     /// A white 200x300 page with `block` dark, as a file.

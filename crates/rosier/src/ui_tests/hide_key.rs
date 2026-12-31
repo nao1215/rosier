@@ -29,9 +29,16 @@ fn delete_hides_the_picture_and_goes_on(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.viewer.panes[0].items.len()), list.len() - 1);
 }
 
-/// A picture renamed in case only after it was hidden comes back with the undo.
+/// A picture renamed in case only after it was hidden comes back with the undo, whether a scan or
+/// a read of the library brings its name.
 #[gpui::test]
 fn a_hidden_picture_renamed_in_case_comes_back(cx: &mut TestAppContext) {
+    for scan in [true, false] {
+        renamed_while_hidden(cx, scan);
+    }
+}
+
+fn renamed_while_hidden(cx: &mut TestAppContext, scan: bool) {
     let mut h = Harness::open(cx, true);
     open_named(&mut h, "img_1.jpg");
     assert!(h.wait_for(|r| r.viewer.panes.pages(&r.base.lib, 0).and_then(|p| p.mark_target())).is_some());
@@ -46,7 +53,11 @@ fn a_hidden_picture_renamed_in_case_comes_back(cx: &mut TestAppContext) {
     assert_eq!(found.renamed.len(), 1);
     h.update(|r, cx| {
         r.base.hold_rescans = false;
-        r.base.rescan(cx);
+        if scan {
+            r.base.rescan(cx);
+        } else {
+            r.load_library(Vec::new(), cx);
+        }
     });
     let i = h.wait_for(|r| r.base.lib.find(&new).filter(|_| !r.base.ingest.is_reading())).unwrap();
     assert!(h.read(|r| r.base.lib.is_hidden(i)));
@@ -190,7 +201,8 @@ fn a_hidden_file_stays_hidden(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_order_from_before_a_shuffle_stays(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    h.keys("right enter");
+    // Past the file that cannot be read, which would be the first of its pair.
+    h.keys("right right right enter");
     assert!(h.wait_for(|r| r.viewer.panes.pages(&r.base.lib, 0).and_then(|p| p.mark_target())).is_some());
     let list = h.read(|r| r.viewer.panes[0].items.clone());
     let vertical = rosier_media::book::Layout { spread: true, rtl: false, vertical: true, cover: false };

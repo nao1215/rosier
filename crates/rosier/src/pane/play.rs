@@ -358,8 +358,8 @@ impl Play {
             volume: _,
             speed: _,
             video,
-            video_of: _,
-            video_tail: _,
+            video_of,
+            video_tail,
             time,
             ab,
             ab_off,
@@ -368,7 +368,7 @@ impl Play {
             seek_preview,
             reel: _,
         } = &mut self.s;
-        *video = None;
+        (*video, *video_of, *video_tail) = (None, None, None);
         *time = (0.0, 0.0);
         (*ab, *ab_off) = (None, None);
         seek_preview.making.busy = false;

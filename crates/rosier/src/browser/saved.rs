@@ -187,7 +187,10 @@ impl Rosier {
         self.filters_changed(cx);
         self.base.window.give_keys_back();
         if !self.base.saver.private() {
-            let marked = self.base.lib.change_searches(Change::Used(s, crate::app::now_secs() * 1000));
+            let marked = self
+                .base
+                .lib
+                .change_searches(Change::Used(s, self.base.lib.kept.search_used_at(crate::app::now_secs() * 1000)));
             self.base.keep([marked]);
         }
         cx.notify();
@@ -216,7 +219,8 @@ impl crate::browser::Browser {
             },
             None => {
                 let (text, kind, orientation) = self.search.now(&self.listing, cx);
-                Change::New(Search { name, text, kind, orientation, used: crate::app::now_secs() * 1000 })
+                let used = base.lib.kept.search_used_at(crate::app::now_secs() * 1000);
+                Change::New(Search { name, text, kind, orientation, used })
             }
         };
         let marked = base.lib.change_searches(change);

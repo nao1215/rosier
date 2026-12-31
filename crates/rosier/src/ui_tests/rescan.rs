@@ -828,6 +828,31 @@ fn a_new_folder_shows_before_the_others_are_read_again(cx: &mut TestAppContext) 
     assert!(h.read(|r| r.base.lib.find(&new).is_some()));
 }
 
+/// A folder added while the others are read keeps its files when that older read ends.
+#[gpui::test]
+fn a_folder_added_during_a_rescan_keeps_its_files(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
+    let late = h.read(|r| r.base.lib.sources()[0].path.join("late.jpg"));
+    let (open, gate) = async_channel::bounded(1);
+    h.update(|r, _| r.base.test_gates.insert("folders", gate));
+    picture(&late, 20, 20, 1);
+    h.update(|r, cx| r.base.rescan(cx));
+    assert!(h.wait_for(|r| (at_gate(r, "folders").0 == 1).then_some(())).is_some());
+    let new = h._dir.0.join("Added");
+    picture(&new.join("new.jpg"), 20, 20, 1);
+    h.update(|r, cx| r.folders_picked(vec![new.clone()], cx));
+    assert!(h.wait_for(|r| (r.base.lib.sources().len() == 2).then_some(())).is_some());
+    // Were the new folder read already, its files would be here by now.
+    h.settle();
+    std::thread::sleep(Duration::from_millis(300));
+    h.settle();
+    drop(open);
+    let new = rosier_media::media::canonical_or_original(&new).join("new.jpg");
+    assert!(h.wait_for(|r| r.base.lib.find(&late).filter(|_| !r.base.ingest.is_reading())).is_some());
+    assert!(h.read(|r| r.base.lib.find(&new).is_some()), "the older read took its files away");
+}
+
 /// A folder hidden while the folders are read again stays hidden when that read ends.
 #[gpui::test]
 fn a_folder_hidden_during_a_rescan_stays_hidden(cx: &mut TestAppContext) {
@@ -1572,4 +1597,21 @@ fn a_hidden_file_comes_back_in_its_place_after_a_new_one(cx: &mut TestAppContext
     assert_eq!(way_of(&mut h), ["a.png", "p1.png", "p2.png", "p4.png", "p4b.png", "p5.png"]);
     h.keys("ctrl-z");
     assert_eq!(way_of(&mut h), ["a.png", "p1.png", "p2.png", "p3.png", "p4.png", "p4b.png", "p5.png"]);
+}
+
+/// A folder that another rosier hides, or shows again, is so here once the folders are read again,
+/// though nothing in them changed.
+#[gpui::test]
+fn a_folder_hidden_in_another_rosier_is_hidden_here(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
+    let all = h.read(|r| r.base.lib.entries().len());
+    let pngs = h.read(|r| r.base.lib.sources()[0].path.join("pngs"));
+    let conn = crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap();
+    for (hidden, files) in [(true, all - 3), (false, all)] {
+        crate::db::set_excluded(&conn, &pngs, hidden).unwrap();
+        h.update(|r, cx| r.base.rescan(cx));
+        assert!(h.wait_for(|r| (r.base.lib.entries().len() == files).then_some(())).is_some(), "{hidden}");
+        assert_eq!(h.read(|r| r.base.lib.excluded().len()), usize::from(hidden));
+    }
 }

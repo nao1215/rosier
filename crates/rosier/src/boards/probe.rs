@@ -4,6 +4,11 @@ use super::*;
 use crate::render_images::Drawable;
 
 impl Boards {
+    /// Whether something done to the boards is still to be saved.
+    pub(crate) fn owes(&self) -> bool {
+        self.shelf.saving.owes()
+    }
+
     pub(crate) fn board(&self) -> &Board {
         &self.desk.board
     }

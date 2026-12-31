@@ -265,7 +265,7 @@ impl crate::app::Ingest {
     pub(crate) fn busy_with(&self) -> [(bool, &'static str); 7] {
         let r = &self.reading;
         [
-            (self.indexing, "indexing"),
+            (self.is_reading(), "indexing"),
             (self.looks_at_drops(), "what was dropped"),
             (r.lengths, "video lengths"),
             (r.taken, "dates taken"),

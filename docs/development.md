@@ -23,7 +23,7 @@ A new file counts as a part. One that draws is named `ui_*.rs` or added to `SCRE
 
 When the test fails, move the shared code down to a part instead of adding the file to `SCREEN`, unless the file really draws.
 
-The same test limits how large a type may be. A type has at most 50 methods, and a struct with 8 or more methods has at most 17 fields. The types that were already over a limit are listed in `LARGE`, and their numbers only go down. If a type reaches a limit, look for the part of it that has a job of its own and make that a type.
+The same test limits how large a type may be. A type has at most 50 methods, and a struct with 8 or more methods has at most 17 fields. One that `both!` or `job!` makes has at most 20 methods, as it only changes the state of others. The types that were already over a limit are listed in `LARGE`, and their numbers only go down. If a type reaches a limit, look for the part of it that has a job of its own and make that a type.
 
 ## Lints
 

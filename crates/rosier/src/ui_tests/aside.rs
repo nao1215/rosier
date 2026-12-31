@@ -5,7 +5,7 @@ use crate::entries::nr;
 use crate::library::PaneSource;
 use rosier_media::mpv::TrackKind;
 
-fn fixture(name: &str) -> PathBuf {
+pub(super) fn fixture(name: &str) -> PathBuf {
     rosier_media::test_dir::from_root("tests").join(name)
 }
 

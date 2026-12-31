@@ -2,6 +2,7 @@
 //!
 //! Nothing outside sees the fields. Others ask what is open and have it opened or closed.
 
+use crate::library::{Library, Source};
 use crate::ui_scrollbar::Bars;
 
 mod folder_menu;
@@ -25,7 +26,7 @@ pub(crate) struct Shell {
     /// The settings window, while it is open.
     settings_window: Option<settings::SettingsWindow>,
     /// The source folder the remove dialog asks about.
-    confirm_remove: Option<i64>,
+    confirm_remove: Option<Source>,
     pub(crate) menus: Menus,
     pub(crate) bars: Bars,
     pub(crate) lock: Lock,
@@ -44,9 +45,15 @@ impl Shell {
         }
     }
 
-    /// Asks whether folder `id` is to be taken out of the library.
-    pub(crate) fn ask_to_remove(&mut self, id: i64) {
-        self.confirm_remove = Some(id);
+    /// Asks whether folder `of` is to be taken out of the library.
+    pub(crate) fn ask_to_remove(&mut self, of: Source) {
+        self.confirm_remove = Some(of);
+    }
+
+    /// The library has other folders now. What was asked about one that went is not asked about
+    /// the next, which may have its number.
+    pub(crate) fn follow_folders(&mut self, lib: &Library) {
+        self.confirm_remove.take_if(|of| lib.source(of.id).is_none_or(|now| now.path != of.path));
     }
 
     /// Whether that is being asked.

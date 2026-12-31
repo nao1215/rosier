@@ -1,10 +1,10 @@
 //! Takes in the frames and events of the videos in the panes.
 
-use std::path::PathBuf;
-
 use gpui::Context;
 
 use super::controls::Slider;
+use super::load::Failure;
+use super::work::wait_for_file;
 use crate::app::PaneMenu;
 use crate::app::marks::{only_looked_into, plays_listed};
 use crate::app::{Base, Rosier, now_secs};
@@ -102,13 +102,15 @@ impl Film<'_> {
             return;
         }
         let Some(image) = to_render_image(image) else { return };
-        if !pane.take_frame(image) {
+        let shows = pane.take_frame(image);
+        let strip = strip.map(|strip| pane.screen_mut().take_strip(strip));
+        // One that waits brings its strip along when it goes up.
+        if !shows {
             return;
         }
         #[cfg(feature = "devtools")]
         crate::optrace::video_received(pane, epoch);
-        if let Some(strip) = strip {
-            pane.screen_mut().take_strip(strip);
+        if strip.is_some() {
             self.viewer.refresh_glass(&self.base.settings, self.ix, cx);
         }
         cx.notify();
@@ -144,20 +146,26 @@ impl Film<'_> {
     /// Leaves out what cannot play, or says why it does not.
     fn failed(&mut self, nothing_shown: bool, cx: &mut Context<Rosier>) {
         self.close_its_controls();
-        let path = self.pane().current().and_then(|i| self.base.lib.path(i)).map(PathBuf::from);
-        if let Some(path) = path {
-            let failure = crate::viewer::Failure::of(&path);
-            if self.viewer.opener_of(self.base, self.ix).failed(&path, failure, cx)
-                || nothing_shown && self.viewer.stepper_of(self.base, self.ix).leave_scene_out(cx)
+        let entry = self.pane().current().and_then(|i| self.base.lib.entries().get(i)).cloned();
+        let Some(entry) = entry else {
+            let says = crate::pane::PaneError { reason: "pane.reason_format", name: None };
+            self.pane().notes_mut().fail(says);
+            self.pane().play_mut().end_video();
+            return cx.notify();
+        };
+        let path = entry.path.clone();
+        let why = Failure::ask(self.base, path.clone(), cx);
+        wait_for_file(&self.viewer.panes[self.ix], entry, cx, why, move |this, (ix, _), why, cx| {
+            // Copied to the end meanwhile, it may play now.
+            let Some(why) = why else { return this.viewer.opener_of(&mut this.base, ix).reload(cx) };
+            if this.viewer.opener_of(&mut this.base, ix).failed(&path, why, cx)
+                || nothing_shown && this.viewer.stepper_of(&mut this.base, ix).leave_scene_out(cx)
             {
                 return;
             }
-        } else {
-            let says = crate::pane::PaneError { reason: "pane.reason_format", name: None };
-            self.pane().notes_mut().fail(says);
-        }
-        self.pane().play_mut().end_video();
-        cx.notify();
+            this.viewer.panes[ix].play_mut().end_video();
+            cx.notify();
+        });
     }
 
     /// Lets go of its sliders and closes its menus. A button let go of is never heard over a bar

@@ -7,7 +7,6 @@ use std::rc::Rc;
 
 use gpui::Context;
 
-use super::order_of;
 use super::work::run_for;
 use crate::app::{Base, Rosier, Screen};
 use crate::both::Queues;
@@ -104,8 +103,8 @@ impl PaneBefore {
 
 impl Viewer {
     /// Has `edit` change the lists of the panes, on screen and set aside. It says whether it
-    /// changed the one it was given, and the undo of a hidden file then follows that. Returns the
-    /// changed ones on screen, each with the pictures it showed side by side before.
+    /// changed the one it was given. Returns the changed ones on screen, each with the pictures it
+    /// showed side by side before.
     fn relist(
         &mut self,
         lib: &Library,
@@ -113,20 +112,11 @@ impl Viewer {
     ) -> Vec<(usize, Option<Vec<PathBuf>>)> {
         let mut changed = Vec::new();
         for (seat, p) in self.panes.seats_mut() {
-            let before = self.just_hidden.is_some().then(|| order_of(p));
             let pair = p.pages(lib).pair_shown();
-            if !edit(seat, p) {
-                continue;
-            }
-            let key = match seat {
-                Seat::Shown(ix) => {
-                    changed.push((ix, pair));
-                    p.place
-                }
-                Seat::Aside(key) => key,
-            };
-            if let (Some(hidden), Some(before)) = (&mut self.just_hidden, before) {
-                hidden.took_in(key, &before, &order_of(p));
+            if edit(seat, p)
+                && let Seat::Shown(ix) = seat
+            {
+                changed.push((ix, pair));
             }
         }
         changed
@@ -176,6 +166,7 @@ impl Rosier {
             .map(|ix| self.viewer.panes[ix].pages(&self.base.lib).pair_versions())
             .collect();
         let old = self.base.lib.install(fresh);
+        self.shell.follow_folders(&self.base.lib);
         let pairs_raw = self.base.settings.raw_with_jpeg;
         let before: Vec<PaneBefore> = self
             .viewer
@@ -267,7 +258,7 @@ impl Follower<'_> {
             was.is_some_and(|i| lib.rewritten(&old[i]))
         };
         let pages: Vec<_> = p.reading.column.pages.iter().map(|s| s.path.clone()).filter(|q| rewritten(q)).collect();
-        p.reading_mut().column_mut().failed.retain(|path| !rewritten(path));
+        p.reading_mut().column_mut().failed.retain(|path, _| !rewritten(path));
         for page in &pages {
             // Of another shape now, its row is seen from the top.
             let beside = usize::from(p.reading.layout.is_some_and(|l| l.spread));

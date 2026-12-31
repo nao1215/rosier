@@ -260,9 +260,16 @@ impl<'a> Pages<'a> {
         }
         // In a column of pictures it is the topmost, which may still be read.
         let path = p.current().and_then(|i| self.lib.path(i));
-        path.is_some_and(|path| {
-            p.reading.column.pages.iter().any(|s| s.path == path) || p.reading.column.failed.iter().any(|f| f == path)
-        })
+        self.top_drawn() || path.is_some_and(|path| p.reading.column.failed.contains_key(path))
+    }
+
+    /// Whether the page at the top is on screen. In a column it may be read still, or not be
+    /// readable.
+    pub(crate) fn top_drawn(self) -> bool {
+        let column = self.column();
+        let Some((top, _)) = column.at() else { return self.mark_ready() };
+        let page = column.entry(top);
+        page.is_some_and(|page| self.pane.reading.column.pages.iter().any(|s| s.path == page.path))
     }
 
     /// The file that stars and favorites given in the pane go to, which is the one on
@@ -273,7 +280,8 @@ impl<'a> Pages<'a> {
     pub(crate) fn mark_target(self) -> Option<EntryIx> {
         let p = self.pane;
         // Of a pair whose first picture cannot be read, only the other shows.
-        let seen = p.reading.book.is_some() || !p.screen.first_missing;
+        let beside = self.column().at().is_some() && p.reading.layout.is_some_and(|l| l.spread) && !self.top_drawn();
+        let seen = p.reading.book.is_some() || !(p.screen.first_missing || beside);
         if self.mark_ready() && seen { p.current() } else { None }
     }
 

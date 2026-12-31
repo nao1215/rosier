@@ -319,6 +319,10 @@ impl crate::boards::Boards {
         path: &Path,
         cx: &mut Context<Rosier>,
     ) {
+        // Another board is up since the file was asked for, whose picture may have the number.
+        if self.desk.turn != turn {
+            return;
+        }
         let Some(was) = self.desk.board.item(id).and_then(|i| i.source.clone()) else { return };
         let source = Source { path: media::canonical_or_original(path), page: was.page };
         // One from elsewhere is kept as a new one is.

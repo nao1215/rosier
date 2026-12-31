@@ -66,7 +66,7 @@ impl Boards {
         self.keep_draft(base, cx);
         self.put_by();
         let Some(Put { name, board, .. }) = self.shelf.kept.remove(&id) else { return };
-        base.saver.order(Order::BoardGone(id));
+        self.shelf.order(base, |saving| Order::BoardGone(id, saving));
         self.shelf.gone.insert(id);
         self.shelf.list.retain(|b| b.id != id);
         self.shelf.keep_deleted((id, name, board), cx);
@@ -99,9 +99,8 @@ impl Boards {
         // out first, if it has not yet.
         self.shelf.gone.remove(&id);
         self.shelf.list.insert(0, Listed { id, name: name.clone() });
-        self.shelf.saving.gave();
-        let (kept, saving) = (Arc::new(Boards::to_keep(&board)), self.shelf.saving.clone());
-        base.saver.order(Order::BoardBack(id, name.clone(), kept, saving));
+        let kept = Arc::new(Boards::to_keep(&board));
+        self.shelf.order(base, |saving| Order::BoardBack(id, name.clone(), kept, saving));
         self.show(id, Put { name, board });
         self.board_changed(cx);
     }
@@ -184,7 +183,7 @@ use crate::jobs;
 use crate::library::Scope;
 use crate::pane::Compared;
 use crate::render_images::Drawable;
-use crate::saver::Order;
+use crate::saver::{Order, Saving};
 use crate::{db, i18n, thumb};
 use rosier_media::media::{self, Entry, Kind};
 pub(crate) use ui::{BoardView, TileDrag, TileGhost, dock, tile_let_go};
@@ -631,7 +630,7 @@ impl Boards {
             b.name.clone_from(&name);
         }
         self.desk.name.clone_from(&name);
-        base.saver.order(Order::BoardName(id, name));
+        self.shelf.order(base, |saving| Order::BoardName(id, name, saving));
         cx.notify();
     }
 
@@ -650,9 +649,18 @@ impl Boards {
         let shown = if self.private() { &all } else { &renamed };
         let b = &mut *self;
         let shows = b.desk.board.renamed(shown);
-        let others =
-            b.shelf.kept.values_mut().chain(b.shelf.aside.as_mut().map(|(_, put)| put)).map(|put| &mut put.board);
-        others.chain(b.shelf.deleted.as_mut().map(|(_, _, board)| board)).for_each(|b| _ = b.renamed(&renamed));
+        // A board saved after the scan changed the names in the database has put the old ones back
+        // there. Only the rosier that has the boards saves them.
+        let ours = b.shelf.held.is_some();
+        let kept = b.shelf.kept.iter_mut().map(|(id, put)| (Some(*id), &mut put.board));
+        let aside = b.shelf.aside.as_mut().map(|(id, put)| (Some(*id), &mut put.board));
+        let deleted = b.shelf.deleted.as_mut().map(|(_, _, board)| (None, board));
+        let others = kept.chain(aside).chain(deleted).filter_map(|(id, board)| {
+            let again = board.renamed(&renamed) && ours;
+            Some((id.filter(|_| again)?, Boards::to_keep(board)))
+        });
+        let again: Vec<_> = others.collect();
+        again.into_iter().for_each(|(id, board)| b.shelf.save_kept(base, id, board));
         if shows {
             self.save_board(base);
         }
@@ -670,12 +678,11 @@ impl Boards {
             return;
         }
         let Some(id) = self.desk.id else { return };
-        if self.shelf.saving.failed() {
+        if self.shelf.saving.failed(id) {
             return self.save_board(base);
         }
         // What lies there is saved already, and a large board is much to save every second.
-        self.shelf.saving.gave();
-        base.saver.order(Order::BoardView(id, self.desk.board.view, self.shelf.saving.clone()));
+        self.shelf.order(base, |saving| Order::BoardView(id, self.desk.board.view, saving));
     }
 }
 
@@ -688,8 +695,13 @@ impl crate::boards::list::Shelf {
     }
 
     fn save_kept(&self, base: &Base, id: i64, kept: Board) {
+        self.order(base, |saving| Order::Board(id, Arc::new(kept), saving));
+    }
+
+    /// Has the writer save something of a board. The boards stay this rosier's until it is.
+    fn order(&self, base: &Base, order: impl FnOnce(Arc<Saving>) -> Order) {
         self.saving.gave();
-        base.saver.order(Order::Board(id, Arc::new(kept), self.saving.clone()));
+        base.saver.order(order(self.saving.clone()));
     }
 }
 

@@ -197,7 +197,7 @@ fn hiding_and_removing_folders(cx: &mut TestAppContext) {
     let id = h.read(|r| r.base.lib.sources()[0].id);
     // The folder's × asks first. Esc keeps the folder, and the keys pressed
     // while the dialog is open do nothing behind it.
-    h.update(|r, _| r.shell.ask_to_remove(id));
+    h.update(|r, _| r.shell.ask_to_remove(r.base.lib.source(id).unwrap().clone()));
     let selected = h.read(|r| r.browser.tiles.selected());
     h.keys("right end escape");
     assert_eq!(
@@ -205,7 +205,7 @@ fn hiding_and_removing_folders(cx: &mut TestAppContext) {
         (false, selected, 1)
     );
     // Enter removes it.
-    h.update(|r, _| r.shell.ask_to_remove(id));
+    h.update(|r, _| r.shell.ask_to_remove(r.base.lib.source(id).unwrap().clone()));
     h.keys("enter");
     assert!(!h.read(|r| r.shell.asks_to_remove()));
     assert!(h.wait_for(|r| r.base.lib.sources().is_empty().then_some(())).is_some());

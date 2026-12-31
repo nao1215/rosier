@@ -83,7 +83,10 @@ static NAMING: Mutex<()> = Mutex::new(());
 /// Writes `what` to the new file `to`.
 fn write_new(to: &Path, what: &What) -> std::io::Result<()> {
     let mut file = std::fs::File::create_new(to)?;
-    std::io::copy(&mut what.open()?, &mut file)?;
+    // One that is being written over, or still comes in, is not all there.
+    if std::io::copy(&mut what.open()?, &mut file)? != what.len() {
+        return Err(std::io::ErrorKind::UnexpectedEof.into());
+    }
     file.flush()?;
     file.sync_all()
 }
@@ -109,7 +112,13 @@ pub fn keep_in(dir: &Path, name: &str, what: &What) -> std::io::Result<PathBuf> 
             match std::fs::File::create_new(&to) {
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
                 Err(e) => return Err(e),
-                Ok(_) => return std::fs::rename(&part, &to).map(|()| to),
+                Ok(_) => {
+                    let moved = std::fs::rename(&part, &to);
+                    if moved.is_err() {
+                        let _ = std::fs::remove_file(&to);
+                    }
+                    return moved.map(|()| to);
+                }
             }
         }
         unreachable!("one of the names is free")

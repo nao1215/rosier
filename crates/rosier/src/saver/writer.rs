@@ -1,20 +1,32 @@
 //! Saves what the user marks and sets to the library's database, one after
 //! another in the order it was given.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use super::Order;
 use crate::db;
 use crate::library::{Mark, Marked};
 
+/// The part of a board that an order saves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Part {
+    /// What lies on it, with how it is looked at.
+    Items,
+    View,
+    Name,
+    /// All of it, as it is deleted or there again.
+    Whole,
+}
+
 /// How the boards given to be saved fare.
 #[derive(Debug, Default)]
 pub(crate) struct Saving {
     waiting: AtomicUsize,
-    /// The last one could not be saved, and waits no more.
-    failed: AtomicBool,
+    /// The parts given up, by the board's number.
+    failed: Mutex<HashSet<(i64, Part)>>,
 }
 
 impl Saving {
@@ -22,23 +34,33 @@ impl Saving {
         self.waiting.fetch_add(1, Ordering::AcqRel);
     }
 
-    /// One is saved or given up, `all` that lies on the board or only how that is looked at.
-    /// The latter does not make up for what was given up before.
-    fn done(&self, saved: bool, all: bool) {
-        if all || !saved {
-            self.failed.store(!saved, Ordering::Release);
+    /// An order is saved or given up. Saved, it makes up for one of the same part given up before.
+    fn done(&self, (id, part): (i64, Part), saved: bool) {
+        let mut failed = self.failed.lock().unwrap_or_else(PoisonError::into_inner);
+        if saved {
+            let has = |other: Part| part == other || part == Part::Whole || (part, other) == (Part::Items, Part::View);
+            failed.retain(|(of, other)| *of != id || !has(*other));
+        } else {
+            failed.insert((id, part));
         }
         self.waiting.fetch_sub(1, Ordering::AcqRel);
     }
 
-    /// Whether the last one was given up. What is given next has to have all of it.
-    pub(crate) fn failed(&self) -> bool {
-        self.failed.load(Ordering::Acquire)
+    /// An order is dropped, as the next one has all of it.
+    fn skip(&self) {
+        self.waiting.fetch_sub(1, Ordering::AcqRel);
+    }
+
+    /// Whether what lies on board `id` was given up. The next order has to have all of it.
+    pub(crate) fn failed(&self, id: i64) -> bool {
+        let failed = self.failed.lock().unwrap_or_else(PoisonError::into_inner);
+        [Part::Items, Part::Whole].iter().any(|part| failed.contains(&(id, *part)))
     }
 
     /// Whether some are still to be saved.
     pub(crate) fn owes(&self) -> bool {
-        self.waiting.load(Ordering::Acquire) > 0 || self.failed.load(Ordering::Acquire)
+        self.waiting.load(Ordering::Acquire) > 0
+            || !self.failed.lock().unwrap_or_else(PoisonError::into_inner).is_empty()
     }
 }
 
@@ -56,6 +78,10 @@ impl Writer {
     }
 
     pub(crate) fn give(&mut self, given: Order) {
+        // Nothing to save, one would stay for every try while the database is away.
+        if matches!(given, Order::Again) {
+            return;
+        }
         // A board is given whole, so that the last of several that wait is all of
         // them. A drive that is away for hours does not have one for every change.
         let place = |o: &Order| match o {
@@ -67,7 +93,7 @@ impl Writer {
             && let Some(at) = self.waiting.iter().rposition(|o| place(o) == Some(this))
             && let Some(order) = self.waiting.remove(at)
         {
-            order.saving().inspect(|(s, all)| s.done(true, *all));
+            order.saving().inspect(|(saving, _)| saving.skip());
         }
         self.waiting.push_back(given);
     }
@@ -84,8 +110,8 @@ impl Writer {
         while let Some(order) = self.waiting.pop_front() {
             let done = self.save_one(&order);
             let again = done.as_ref().is_err_and(passes);
-            if let Some((saving, all)) = order.saving().filter(|_| !again) {
-                saving.done(done.is_ok(), all);
+            if let Some((saving, what)) = order.saving().filter(|_| !again) {
+                saving.done(what, done.is_ok());
             }
             let Err(e) = done else { continue };
             wrong.push(format!("{e:#}"));
@@ -97,7 +123,7 @@ impl Writer {
                 // Those who wait for the saves are not held up by it.
                 self.waiting.retain(|order| {
                     let Order::Saved(tell) = order else { return true };
-                    let _ = tell.try_send(());
+                    let _ = tell.try_send(false);
                     false
                 });
                 break;
@@ -120,13 +146,13 @@ impl Writer {
             Order::ForgetPrompts => db::forget_prompts(c),
             Order::Board(id, board, _) => db::boards::save(c, *id, board),
             Order::BoardView(id, view, _) => db::boards::save_view(c, *id, *view),
-            Order::BoardName(id, name) => db::boards::rename(c, *id, name),
-            Order::BoardGone(id) => db::boards::delete(c, *id),
+            Order::BoardName(id, name, _) => db::boards::rename(c, *id, name),
+            Order::BoardGone(id, _) => db::boards::delete(c, *id),
             Order::BoardBack(id, name, board, _) => {
                 db::boards::bring_back(c, *id, name, crate::app::now_secs() * 1000, board)
             }
             Order::Saved(tell) => {
-                let _ = tell.try_send(());
+                let _ = tell.try_send(true);
                 Ok(())
             }
             Order::Again => Ok(()),
@@ -136,9 +162,9 @@ impl Writer {
 
 fn save_mark(c: &rusqlite::Connection, marked: &Marked) -> anyhow::Result<()> {
     let mark = marked.mark();
-    // A scan that finds the file written over does so before the look at it here or
+    // A scan that finds the file written over or renamed does so before the look at it here or
     // after the save. A search looks for a free name first.
-    let held = (marked.of_content() || matches!(mark, Mark::Search(..)))
+    let held = (marked.of_content() || marked.named().is_some() || matches!(mark, Mark::Search(..)))
         .then(|| rusqlite::Transaction::new_unchecked(c, rusqlite::TransactionBehavior::Immediate))
         .transpose()?;
     // Another rosier may have taken the file out of the library, and its number
@@ -148,7 +174,17 @@ fn save_mark(c: &rusqlite::Connection, marked: &Marked) -> anyhow::Result<()> {
     {
         return Ok(());
     }
-    match mark {
+    // Renamed since, it has what is kept by its path under the new name. One deleted since leaves
+    // nothing to another file of its name.
+    let now = match marked.named() {
+        Some((id, path)) => match db::path_of(c, id)? {
+            Some(now) => Some(marked.renamed(now)),
+            None if db::has_file(c, path)? => return Ok(()),
+            None => None,
+        },
+        None => None,
+    };
+    match now.as_ref().unwrap_or(mark) {
         Mark::Rating(id, stars) => db::set_rating(c, *id, *stars),
         Mark::Favorite(id, on) => db::set_favorite(c, *id, *on),
         Mark::Hidden(id, on) => db::set_hidden_item(c, *id, *on),
@@ -195,15 +231,24 @@ mod tests {
         Order::Mark(Box::new(Marked::of_no_library(m, None)))
     }
 
-    /// A view that is saved does not hide that what lies on the board was not.
+    /// Only a save that has what was lost makes up for it.
     #[test]
-    fn a_saved_view_hides_no_lost_board() {
+    fn a_board_is_owed_until_the_same_is_saved() {
         let saving = Saving::default();
-        for (saved, all, owes) in [(false, true, true), (true, false, true), (true, true, false), (true, false, false)]
-        {
+        for (id, part, saved, owes) in [
+            (1, Part::Items, false, true),
+            (1, Part::View, true, true),
+            (2, Part::Items, true, true),
+            (1, Part::Items, true, false),
+            (1, Part::Name, false, true),
+            (1, Part::Items, true, true),
+            (1, Part::Name, true, false),
+            (1, Part::Name, false, true),
+            (1, Part::Whole, true, false),
+        ] {
             saving.gave();
-            saving.done(saved, all);
-            assert_eq!(saving.owes(), owes, "{saved} {all}");
+            saving.done((id, part), saved);
+            assert_eq!(saving.owes(), owes, "{id} {part:?} {saved}");
         }
     }
 
@@ -223,7 +268,9 @@ mod tests {
         let (tell, told) = async_channel::bounded(1);
         writer.give(Order::Saved(tell));
         assert_eq!(writer.save().len(), 1);
-        assert!(writer.owes() && told.try_recv().is_ok(), "nobody waits for a database that is gone");
+        assert_eq!((writer.owes(), told.try_recv()), (true, Ok(false)), "nobody waits for a database that is gone");
+        writer.give(Order::Again);
+        assert_eq!((writer.save().len(), writer.waiting.len()), (1, 2), "the two shifts");
 
         std::fs::remove_dir(&db_path).unwrap();
         // No file has this number.
@@ -234,6 +281,83 @@ mod tests {
         let c = db::open(&db_path).unwrap();
         assert_eq!(db::shifts(&c).unwrap()[&book].skipped.iter().copied().collect::<Vec<_>>(), [1, 2]);
         assert_eq!(db::turns(&c).unwrap().len(), 1);
+    }
+
+    /// A bookmark set before its book was renamed is saved after that, under the new name.
+    #[test]
+    fn a_mark_kept_by_path_goes_along_with_a_rename() {
+        let dir = TempDir::new("writer-renamed");
+        let media = dir.0.join("media");
+        std::fs::create_dir(&media).unwrap();
+        let media = media.canonicalize().unwrap();
+        let (old, new) = (media.join("old.cbz"), media.join("new.cbz"));
+        std::fs::write(&old, "book").unwrap();
+        let db_path = dir.0.join("r.db");
+        let mut c = db::open(&db_path).unwrap();
+        db::add_source(&c, &media).unwrap();
+        let src = db::sources(&c).unwrap().remove(0);
+        db::sync_source(&mut c, &src).unwrap();
+        let mut lib = crate::library::Library::default();
+        let index = crate::library::Index::build(std::slice::from_ref(&src), db::present_items(&c).unwrap());
+        lib.replace(vec![src.clone()], index, vec![], vec![]);
+        let shift = BookShift { pages: [3].into(), ..Default::default() };
+        let marks = [
+            Mark::Bookmarks(old.clone(), vec![(1, true)]),
+            Mark::Crop(old.clone(), true),
+            Mark::Layout(old.clone(), Some(1)),
+            Mark::Turn(old.clone(), 1),
+            Mark::Recent(old.clone(), Some(5)),
+        ];
+        let mut writer = Writer::new(db_path);
+        marks.into_iter().for_each(|m| writer.give(Order::Mark(Box::new(lib.as_marked(m)))));
+        std::fs::rename(&old, &new).unwrap();
+        db::sync_source(&mut c, &src).unwrap();
+        let e = db::present_items(&c).unwrap().remove(0);
+        assert_eq!(e.path, new);
+        let shift = BookShift { size: e.size, mtime: e.mtime, mtime_ns: e.mtime_ns, ..shift };
+        let was = BookShift { pages: Default::default(), ..shift.clone() };
+        writer.give(Order::Mark(Box::new(lib.as_marked(Mark::Shift(old, was, shift)))));
+        assert_eq!(writer.save(), Vec::<String>::new());
+        let kept = [
+            db::bookmarks(&c).unwrap().into_keys().collect::<Vec<_>>(),
+            db::crops(&c).unwrap().into_keys().collect(),
+            db::layouts(&c).unwrap().into_keys().collect(),
+            db::turns(&c).unwrap().into_keys().collect(),
+            db::recent(&c).unwrap().into_iter().map(|(path, _)| path).collect(),
+            db::shifts(&c).unwrap().into_keys().collect(),
+        ];
+        assert_eq!(kept, [const { Vec::new() }; 6].map(|_: Vec<PathBuf>| vec![new.clone()]));
+    }
+
+    /// A bookmark set before its book was deleted does not go to another book that has its name since.
+    #[test]
+    fn a_mark_kept_by_path_is_not_the_next_files() {
+        let dir = TempDir::new("writer-anew");
+        let media = dir.0.join("media");
+        std::fs::create_dir(&media).unwrap();
+        let book = media.canonicalize().unwrap().join("a.cbz");
+        std::fs::write(&book, "book").unwrap();
+        let db_path = dir.0.join("r.db");
+        let mut c = db::open(&db_path).unwrap();
+        db::add_source(&c, book.parent().unwrap()).unwrap();
+        let src = db::sources(&c).unwrap().remove(0);
+        db::sync_source(&mut c, &src).unwrap();
+        let mut lib = crate::library::Library::default();
+        let index = crate::library::Index::build(std::slice::from_ref(&src), db::present_items(&c).unwrap());
+        lib.replace(vec![src.clone()], index, vec![], vec![]);
+        let mut writer = Writer::new(db_path);
+        let give = |writer: &mut Writer| {
+            writer.give(Order::Mark(Box::new(lib.as_marked(Mark::Bookmarks(book.clone(), vec![(1, true)])))));
+            assert_eq!(writer.save(), Vec::<String>::new());
+        };
+        give(&mut writer);
+        assert_eq!(db::bookmarks(&c).unwrap().len(), 1);
+        std::fs::remove_file(&book).unwrap();
+        db::sync_source(&mut c, &src).unwrap();
+        std::fs::write(&book, "another book").unwrap();
+        db::sync_source(&mut c, &src).unwrap();
+        give(&mut writer);
+        assert!(db::bookmarks(&c).unwrap().is_empty());
     }
 
     /// Each kind of mark on what is in a video is saved, but not to another video that
@@ -254,6 +378,7 @@ mod tests {
             let watch = db::Watch { duration: Some(9.0), position: 3.0, at: 1, ..Default::default() };
             [Mark::Watch(e.id, watch), Mark::Heat(e.id, vec![1.0]), Mark::Loop(e.id, Some((1.0, 2.0)))]
         };
+        let finished = db::Watch { duration: Some(9.0), position: 9.0, at: 1, finished: true };
         let kept = |c: &rusqlite::Connection| {
             [db::watch(c).unwrap().len(), db::heat(c).unwrap().len(), db::loops(c).unwrap().len()]
         };
@@ -265,6 +390,13 @@ mod tests {
             });
             assert_eq!(writer.save(), Vec::<String>::new());
             assert_eq!(kept(&c), saved);
+        }
+        db::set_position(&c, e.id, &finished).unwrap();
+        for (version, still) in [(other, true), (e.version(), false)] {
+            let mark = Marked::of_no_library(Mark::Unfinished(e.id), Some((e.path.clone(), version)));
+            writer.give(Order::Mark(Box::new(mark)));
+            assert_eq!(writer.save(), Vec::<String>::new());
+            assert_eq!(db::watch(&c).unwrap()[&e.id].finished, still);
         }
     }
 }

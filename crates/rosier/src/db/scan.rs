@@ -221,7 +221,7 @@ fn rename_folder(conn: &Connection, was: &Path, now: &Path) -> Result<()> {
         conn.prepare_cached(&format!(
             "UPDATE OR REPLACE {table} SET path = CAST(?2 || substr(path, length(?1) + 1) AS BLOB)
              WHERE substr(path, 1, length(?1)) = ?1 {of_folders}
-               AND (length(path) = length(?1) OR substr(path, length(?1) + 1, 1) IN (x'2f', x'5c'))"
+               AND (length(path) = length(?1) OR substr(path, length(?1) + 1, 1) IN ({SEPARATORS}))"
         ))?
         .execute(params![path_blob(was), path_blob(now)])?;
     }
@@ -552,7 +552,7 @@ fn note_found(
     tx: &Connection,
     src: &Source,
     ignore_case: bool,
-    scan: &media::Scan,
+    (scan, newest): (&media::Scan, i64),
     known: &mut Known,
     moved: &Moves,
     stats: &mut SyncStats,
@@ -628,6 +628,10 @@ fn note_found(
                 stats.added += 1;
             }
             Some((id, was, missing)) => {
+                // Put in since this scan began, it may be newer than what the scan saw.
+                if id > newest {
+                    continue;
+                }
                 let missing = missing != 0;
                 let edited = !(was.same_as(e.version()) || renamed && same_set(was, e));
                 if edited || missing {
@@ -767,12 +771,10 @@ fn sync_scan_since(
     // Not one that another rosier added since this scan began, nor one on a drive that is out.
     let gone = {
         let on_disk: HashSet<&Path> = scanned.iter().map(|e| e.path.as_path()).collect();
-        let gone = |old: &Path, id, missing| {
-            id <= newest && missing != OUT && !on_disk.contains(old) && !scan.unseen(old) && !is_out(old)
-        };
+        let gone = |old: &Path, id, _| id <= newest && !on_disk.contains(old) && !scan.unseen(old) && !is_out(old);
         moves(scanned, &known, &on_disk, gone)
     };
-    note_found(&tx, src, ignore_case, &scan, &mut known, &gone, &mut stats)?;
+    note_found(&tx, src, ignore_case, (&scan, newest), &mut known, &gone, &mut stats)?;
     note_away(&tx, &scan, newest, known, is_out, &mut stats)?;
     tx.commit()?;
     stats.unreadable = scan.unreadable.len();
@@ -783,6 +785,44 @@ fn sync_scan_since(
 mod tests {
     use super::super::tests::tmpdb;
     use super::*;
+
+    /// A file moved to another folder of its drive while that was out is found there, with its
+    /// marks.
+    #[test]
+    fn a_file_moved_while_its_drive_was_out_keeps_its_marks() {
+        let (d, mut c) = tmpdb();
+        let photos = d.0.join("photos");
+        std::fs::create_dir_all(photos.join("a")).unwrap();
+        std::fs::write(photos.join("a/x.jpg"), b"x").unwrap();
+        add_source(&c, &photos).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        set_rating(&c, id, 4).unwrap();
+        let drive = d.0.join("drive");
+        std::fs::rename(&photos, &drive).unwrap();
+        sync_source(&mut c, &src).unwrap();
+        assert!(present_items(&c).unwrap().is_empty());
+        std::fs::rename(drive.join("a"), drive.join("b")).unwrap();
+        std::fs::rename(&drive, &photos).unwrap();
+        sync_source(&mut c, &src).unwrap();
+        let now = present_items(&c).unwrap();
+        assert_eq!((now.len(), now[0].id, now[0].path.ends_with("b/x.jpg")), (1, id, true));
+        assert_eq!(ratings(&c).unwrap()[&id], 4);
+    }
+
+    /// A folder with a backslash in its name is not in the one whose name comes before that.
+    #[cfg(unix)]
+    #[test]
+    fn a_renamed_folder_takes_no_other_along() {
+        let (_d, c) = tmpdb();
+        let (one, other) = (Path::new("/p/Books"), Path::new("/p/Books\\old"));
+        for hidden in [one.join("in"), other.to_path_buf()] {
+            set_excluded(&c, &hidden, true).unwrap();
+        }
+        rename_folder(&c, one, Path::new("/p/Comics")).unwrap();
+        assert_eq!(excluded(&c).unwrap(), [other, Path::new("/p/Comics/in")]);
+    }
 
     /// Every comic of a folder renamed keeps its layout, and so does the folder, whether in case
     /// only or not, and whether one of them is opened before the scan.
@@ -1396,6 +1436,61 @@ mod tests {
         });
         assert_eq!(sync_source(&mut c, &src).unwrap().missing, 0);
         assert_eq!(present_items(&c).unwrap().len(), 2);
+    }
+
+    /// The scan saw a video that was still being copied. Added whole before the scan ends, it stays
+    /// as it was added, with the place the user is at.
+    #[test]
+    fn a_file_put_in_since_the_scan_began_is_newer_than_the_scan() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        let film = folder.canonicalize().unwrap().join("a.mp4");
+        std::fs::write(&film, b"half").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        let db = d.0.join("t.db");
+        AFTER_SCAN.with(|h| {
+            h.set(Some(Box::new(move || {
+                std::fs::write(&film, b"all of it").unwrap();
+                let other = open(&db).unwrap();
+                add_file(&other, &film).unwrap();
+                let id = present_items(&other).unwrap()[0].id;
+                set_position(&other, id, &Watch { position: 30.0, at: 1, ..Default::default() }).unwrap();
+            })));
+        });
+        assert!(sync_source(&mut c, &src).unwrap().changed_ids.is_empty());
+        assert_eq!(present_items(&c).unwrap()[0].size, 9);
+        assert_eq!(watch(&c).unwrap().len(), 1);
+    }
+
+    /// The marks are read without a write. A read transaction could not make one after another
+    /// rosier has written.
+    #[test]
+    fn marks_are_read_without_writing() {
+        let (_d, c) = tmpdb();
+        c.execute_batch("PRAGMA query_only = ON").unwrap();
+        assert!(favorites(&c).unwrap().is_empty());
+        marked(&c).unwrap();
+    }
+
+    /// A broken watch profile in the database does not get into the next one saved.
+    #[test]
+    fn a_broken_watch_profile_is_not_added_to() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("a.mp4"), b"x").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        for broken in [f32::INFINITY, f32::NAN, -1.0] {
+            c.execute("DELETE FROM heat", []).unwrap();
+            set_heat(&c, id, &[broken, 1.0]).unwrap();
+            set_heat(&c, id, &[0.0, 2.0]).unwrap();
+            assert_eq!(heat(&c).unwrap()[&id], [0.0, 2.0]);
+        }
     }
 
     /// A sync while another rosier writes waits for it, instead of failing

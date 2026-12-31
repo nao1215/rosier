@@ -48,10 +48,6 @@ impl Library {
         &mut self.marks.tags
     }
 
-    pub fn excluded_mut(&mut self) -> &mut Vec<PathBuf> {
-        &mut self.files.excluded
-    }
-
     pub fn searches_mut(&mut self) -> &mut Searches {
         &mut self.kept.searches
     }

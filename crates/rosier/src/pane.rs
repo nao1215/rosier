@@ -59,6 +59,9 @@ pub struct PaneError {
     pub name: Option<String>,
 }
 
+/// How long a picture takes to fade into the next.
+pub const FADE: std::time::Duration = std::time::Duration::from_millis(350);
+
 /// Video speeds the speed keys step through.
 pub const SPEEDS: [f64; 9] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0];
 
@@ -498,7 +501,7 @@ impl Pane {
     /// `frame` is of the current item from now on.
     pub fn frame_arrived(&mut self) {
         self.state.screen.s.shown_gen = self.generation;
-        self.state.screen.s.gray_left = None;
+        (self.state.screen.s.leaving, self.state.screen.s.gray_left) = (None, None);
     }
 
     /// Whether the slideshow should move on now.

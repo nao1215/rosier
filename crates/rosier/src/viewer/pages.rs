@@ -330,7 +330,7 @@ impl Reader<'_> {
         // As stars: only pages on screen. Right after a jump, the spread
         // before still shows while the one jumped to loads, and D would
         // mark (or unmark) pages not seen.
-        if !self.viewer.panes.pages(&self.base.lib, self.ix).is_some_and(|p| p.mark_ready()) {
+        if !self.viewer.panes.pages(&self.base.lib, self.ix).is_some_and(|p| p.top_drawn()) {
             return;
         }
         let Some(page) = self.viewer.panes.get(self.ix).and_then(|p| p.reading.bookmark_page()) else { return };

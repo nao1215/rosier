@@ -3,6 +3,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::index::kept;
+use super::since::Touched;
 use super::{HEAT_BINS, Library, Mark, Marked, RESUME_MARGIN, note_end};
 use crate::db::Watch;
 use crate::entries::EntryIx;
@@ -66,7 +67,7 @@ impl Library {
     #[must_use]
     pub fn toggle_hidden(&mut self, i: EntryIx) -> Option<Marked> {
         let id = self.files.entries.get(i)?.id;
-        self.since.touched.insert(id);
+        self.since.changed.marks.insert((Touched::Hidden, id));
         let on = self.marks.hidden.insert(id);
         if !on {
             self.marks.hidden.remove(&id);
@@ -94,7 +95,7 @@ impl Library {
             return None;
         }
         let id = self.files.entries.get(i)?.id;
-        self.since.touched.insert(id);
+        self.since.changed.marks.insert((Touched::Favorite, id));
         if on {
             self.marks.favorite_set.insert(id);
             self.marks.favorites.push(id);
@@ -114,7 +115,7 @@ impl Library {
     #[must_use]
     pub fn set_rating(&mut self, i: EntryIx, stars: u8) -> Option<Marked> {
         let id = self.files.entries.get(i)?.id;
-        self.since.touched.insert(id);
+        self.since.changed.marks.insert((Touched::Rating, id));
         let stars = stars.min(5);
         if stars == 0 {
             self.marks.ratings.remove(&id);
@@ -138,7 +139,7 @@ impl Library {
             Some(ab) => self.marks.loops.insert(id, ab),
             None => self.marks.loops.remove(&id),
         };
-        (before != ab).then(|| self.since.touched.insert(id))?;
+        (before != ab).then(|| self.since.changed.marks.insert((Touched::Loop, id)))?;
         Some(self.marked(Mark::Loop(id, ab)))
     }
 
@@ -183,7 +184,7 @@ impl Library {
         }
         w.position = position;
         w.at = now;
-        self.since.noted.insert(id);
+        self.since.changed.places.insert(id);
         Some((id, Watch { finished, ..*w }))
     }
 
@@ -196,7 +197,7 @@ impl Library {
         let id = self.files.entries.get(i)?.id;
         let w = self.marks.watch.get_mut(&id).filter(|w| w.position > 0.0)?;
         w.position = 0.0;
-        self.since.noted.insert(id);
+        self.since.changed.places.insert(id);
         Some((id, Watch { finished: false, ..*w }))
     }
 
@@ -236,7 +237,7 @@ impl Library {
         w.duration = Some(pages as f64);
         w.position = position;
         w.at = now;
-        self.since.noted.insert(id);
+        self.since.changed.places.insert(id);
         Some((id, Watch { finished, ..*w }))
     }
 
@@ -254,7 +255,7 @@ impl Library {
         w.finished = false;
         let w = *w;
         self.since.ended.remove(&id);
-        self.since.noted.insert(id);
+        self.since.changed.places.insert(id);
         Some((self.marked(Mark::Unfinished(id)), w))
     }
 
@@ -268,6 +269,7 @@ impl Library {
         let bins = self.marks.heat.entry(id).or_insert_with(|| vec![0.0; HEAT_BINS]);
         let b = ((pos * HEAT_BINS as f64 / dur) as usize).min(HEAT_BINS - 1);
         bins[b] += secs as f32;
+        self.since.changed.watched.insert(id);
         Some(id)
     }
 

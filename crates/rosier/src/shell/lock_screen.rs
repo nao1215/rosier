@@ -290,6 +290,9 @@ impl Lock {
         }
         const EVERY: Duration = Duration::from_secs(1);
         jobs::repeat(cx, EVERY, |this: &mut Rosier, cx| {
+            if let Some(password) = &mut this.shell.lock.password {
+                lock::settle(this.base.saver.db_path(), password, now_secs() as u64);
+            }
             cx.notify();
             (this.shell.lock.wait() > 0).then_some(EVERY)
         });

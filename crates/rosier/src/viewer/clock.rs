@@ -57,7 +57,9 @@ impl Viewer {
                 self.pip.away_since = None;
                 if since.elapsed() >= FULL_KEPT {
                     for ix in 0..self.panes.len() {
-                        if self.panes.get(ix).is_some_and(|p| p.reading.reads_pages()) {
+                        if self.panes.in_column(&base.lib, ix) {
+                            // It has pages of its own, which are there still.
+                        } else if self.panes[ix].reading.reads_pages() {
                             self.reader_of(base, ix).prefetch_spread(cx);
                         } else {
                             self.stepper_of(base, ix).prefetch(cx);

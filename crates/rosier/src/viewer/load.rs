@@ -5,7 +5,7 @@ use crate::both::Marker;
 use crate::library::Library;
 use crate::viewer::Viewer;
 use crate::viewer::jobs_on_a_pane::{Opener, Sight};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use gpui::Context;
@@ -14,17 +14,19 @@ use super::decode::decode_ready;
 use super::early::{Early, EarlyFile};
 use super::scenes;
 use super::work::{listen_for, run_for, wait_for_file};
-use crate::app::{Base, FADE, PaneMenu, Rosier, Screen};
+use crate::app::{Base, PaneMenu, Rosier, Screen};
 use crate::entries::EntryIx;
 use crate::i18n;
 use crate::jobs;
 use crate::open_book::OpenBook;
+use crate::pane::FADE;
 use crate::pane::{Pane, PaneError, Ready};
 use crate::render_images::to_render_image;
 use rosier_media::media::{Entry, Kind};
 use rosier_media::video::Video;
 
-/// Why `path` cannot be shown, as said under "Can't open this file".
+/// Why `path` cannot be shown, as said under "Can't open this file". It asks the disk, which may
+/// take half a minute for a share that is gone, so it belongs in the background.
 ///
 /// It is gone, not readable, a video with no libmpv to play it, or its contents
 /// could not be read (damaged, or a format rosier does not read).
@@ -54,6 +56,14 @@ impl Failure {
         let gone = matches!(std::fs::metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
         let folder_gone = gone && path.parent().is_some_and(|d| !d.exists());
         Failure { error: cannot_open(path), gone, folder_gone }
+    }
+
+    /// Asks the disk about `path` in the background, as a share that is gone answers after half a
+    /// minute.
+    pub(super) fn ask(base: &mut Base, path: PathBuf, cx: &Context<Rosier>) -> impl Future<Output = Self> + use<> {
+        let gate = base.gate("failure");
+        let background = cx.background_executor().clone();
+        gate.hold(async move { background.spawn(async move { Self::of(&path) }).await })
     }
 }
 
@@ -283,12 +293,15 @@ impl Opener<'_> {
                     Some(rx) => rx.recv().await.ok(),
                     None => None,
                 };
-                listed.unwrap_or_else(|| rosier_media::book::pages(&work_path)).map(|pages| {
-                    let (wide, unread) = rosier_media::book::wide_pages(&work_path, &pages, upto);
-                    let comic = rosier_media::book::comic_info(&work_path, pages.first().map(String::as_str));
-                    let says = rosier_media::book::says(&work_path, comic.as_ref());
-                    (pages, wide, unread, says, comic)
-                })
+                listed
+                    .unwrap_or_else(|| rosier_media::book::pages(&work_path))
+                    .map(|pages| {
+                        let (wide, unread) = rosier_media::book::wide_pages(&work_path, &pages, upto);
+                        let comic = rosier_media::book::comic_info(&work_path, pages.first().map(String::as_str));
+                        let says = rosier_media::book::says(&work_path, comic.as_ref());
+                        (pages, wide, unread, says, comic)
+                    })
+                    .map_err(|_| cannot_open(&work_path))
             })),
             move |this, (ix, entry_ix), res, cx| {
                 // Written over, it has other pages now. Under its old name it may not have been
@@ -317,7 +330,7 @@ impl Opener<'_> {
                             super::pages::read_wide_pages(path, pages, known, cx);
                         }
                     }
-                    Err(_) => p.notes_mut().fail(cannot_open(&path)),
+                    Err(why) => p.notes_mut().fail(why),
                 }
                 cx.notify();
             },
@@ -486,7 +499,13 @@ impl Opener<'_> {
             return;
         }
         match entry.kind {
-            Kind::Book => self.viewer.panes[self.ix].notes_mut().fail(cannot_open(&entry.path)),
+            Kind::Book => {
+                let why = async move { cannot_open(&entry.path) };
+                run_for(&self.viewer.panes[self.ix], cx, why, |this, ix, why, cx| {
+                    this.viewer.panes[ix].notes_mut().fail(why);
+                    cx.notify();
+                });
+            }
             Kind::Image => self.read_picture(entry_ix, entry, cx),
             Kind::Video => self.start_video(entry_ix, entry, cx),
         }
@@ -518,8 +537,13 @@ impl Opener<'_> {
                 self.viewer.follower_of(self.base, self.ix).know_a_growing_file(of, cx);
             }
             Err(_) => {
-                let path = entry.path;
-                self.failed(&path, Failure::of(&path), cx);
+                let path = entry.path.clone();
+                let why = Failure::ask(self.base, path.clone(), cx);
+                wait_for_file(&self.viewer.panes[self.ix], entry, cx, why, move |this, (ix, _), why, cx| {
+                    let Some(why) = why else { return this.viewer.opener_of(&mut this.base, ix).reload(cx) };
+                    this.viewer.opener_of(&mut this.base, ix).failed(&path, why, cx);
+                    cx.notify();
+                });
             }
         }
     }

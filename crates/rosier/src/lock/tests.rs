@@ -68,6 +68,9 @@ fn every_fifth_wrong_password_in_a_row_waits() {
     p.answered(false, 100);
     assert_eq!((p.wait(100), p.wait(101), p.wait(129), p.wait(130)), (30, 29, 1, 0));
     assert_eq!(p.wait(50), 30, "no longer than that with the clock set back");
+    let mut back = Password::parse(&p.to_text()).unwrap();
+    assert!(back.settle(50) && !back.settle(51));
+    assert_eq!((back.wait(51), back.wait(80)), (29, 0), "and it goes on from there");
     let p2 = Password::parse(&p.to_text()).unwrap();
     assert_eq!(p2.wait(110), 20, "also after a start");
     p.answered(false, 200);
@@ -179,4 +182,20 @@ fn a_password_that_cannot_be_read_now_is_still_known() {
     // A folder in its place is there and cannot be read as a file.
     std::fs::create_dir(file(&db)).unwrap();
     assert!(read_again(&db, Some(known)).is_some());
+}
+
+/// The clock was set back while the password waits, and another window has set another one since.
+#[test]
+fn a_clock_set_back_brings_no_old_password_back() {
+    let dir = TempDir::new("lock-clock");
+    let db = dir.join("rosier.db");
+    let (mut old, new) = (Password::new("1234").unwrap(), Password::new("5678").unwrap());
+    (old.wrong, old.wrong_at) = (TRIES, 1000);
+    write(&db, Some(&new)).unwrap();
+    settle(&db, &mut old, 10);
+    assert_eq!((read(&db), &old), (Some(new.clone()), &new));
+    (old.wrong, old.wrong_at) = (TRIES, 1000);
+    write(&db, None).unwrap();
+    settle(&db, &mut old, 10);
+    assert_eq!(read(&db), None);
 }

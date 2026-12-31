@@ -46,8 +46,7 @@ pub(crate) use controls::PaneMenu;
 pub(crate) use controls::Slider;
 pub(crate) use early::{Early, EarlyPage};
 pub(crate) use frames::show_waiting_frame_later;
-pub(crate) use hide::order_of;
-pub(crate) use load::{Failure, NOTE_TIME, PRESS_HELD, cannot_open, page_long, view_long};
+pub(crate) use load::{NOTE_TIME, PRESS_HELD, cannot_open, page_long, view_long};
 pub(crate) use panes::Panes;
 pub(crate) use playing::Asked;
 pub(crate) use recent::{Fan, RecentRow};
@@ -150,12 +149,12 @@ impl Viewer {
             rng: _,
             recent: _,
             pip: _,
-            // It follows with the lists it is of.
-            just_hidden: _,
+            just_hidden,
         } = self;
         // What was decoded early is known by its file.
         let _ = early;
         panes.follow(to, raw_with_jpeg);
         books.follow(to);
+        just_hidden.iter_mut().for_each(|hidden| hidden.follow(to));
     }
 }

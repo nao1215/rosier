@@ -5,7 +5,7 @@ use crate::entries::nr;
 
 /// Opens ten folders f0 to f9 of three pictures each and a comic in turn from
 /// the library (the comic last), then two panes, the second empty.
-fn opened_all(cx: &mut TestAppContext, tag: &str) -> Harness {
+pub(super) fn opened_all(cx: &mut TestAppContext, tag: &str) -> Harness {
     let dir = TempDir::new(tag);
     let src = dir.0.join("Pictures");
     for f in 0..10u8 {

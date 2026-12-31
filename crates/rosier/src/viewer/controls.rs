@@ -130,7 +130,13 @@ pub(crate) struct Controls {
 impl Controls {
     /// Takes hold of `slider`, with the pointer at `at`.
     pub(crate) fn hold(&mut self, slider: Slider, at: gpui::Point<gpui::Pixels>) {
-        (self.slider, self.slider_at) = (Some(slider), Some(at));
+        self.slider = Some(slider);
+        self.drag_from(at);
+    }
+
+    /// Takes note that what `follow_drag` follows was pressed at `at`.
+    pub(crate) fn drag_from(&mut self, at: gpui::Point<gpui::Pixels>) {
+        self.slider_at = Some(at);
     }
 
     /// Opens the row of stars of pane `ix`, with the pointer on none yet.

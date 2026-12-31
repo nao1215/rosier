@@ -155,15 +155,6 @@ impl crate::viewer::panes::Panes {
 
 impl Rosier {
     pub(crate) fn render_split(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        // Keep drawing while a picture fades in.
-        if self
-            .viewer
-            .panes
-            .iter()
-            .any(|p| p.screen.fade_from.as_ref().is_some_and(|(_, at)| at.elapsed() < crate::app::FADE))
-        {
-            window.request_animation_frame();
-        }
         self.viewer.panes.play_frames(window);
         if self.viewer.panes.settings_differ() {
             cx.defer_in(window, |this, _, cx| this.viewer.share_settings(&mut this.base, cx));

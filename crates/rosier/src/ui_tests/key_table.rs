@@ -329,7 +329,7 @@ macro_rules! under {
 
 under! {
     keys_under_the_help, "library-help", library_open, |r, cx| r.toggle_help(cx);
-    keys_under_the_remove_dialog, "library-remove", library_open, |r, _| r.shell.ask_to_remove(r.base.lib.sources()[0].id);
+    keys_under_the_remove_dialog, "library-remove", library_open, |r, _| r.shell.ask_to_remove(r.base.lib.sources()[0].clone());
     keys_under_the_folder_menu, "library-folder-menu", library_open, |r, cx| {
         let dir = r.base.lib.sources()[0].path.clone();
         r.open_folder_menu(dir, point(px(40.0), px(200.0)), cx);

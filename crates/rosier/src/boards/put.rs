@@ -77,8 +77,9 @@ impl crate::viewer::Viewer {
         let path = |i: EntryIx| lib.path(i).map(Path::to_path_buf);
         let picture = lib.entries()[now].kind == Kind::Image;
         let single = p.reading.book.is_none() && p.reading.layout.is_none();
-        if single && p.screen.frame.is_some() && p.screen.shown != Some(now) && (picture || p.screen.shown.is_some()) {
-            let before = p.screen.shown.filter(|&i| lib.entries()[i].kind != Kind::Book).and_then(path);
+        let of = p.screen.shown.or(p.screen.leaving);
+        if single && p.screen.frame.is_some() && of != Some(now) && (picture || of.is_some()) {
+            let before = of.filter(|&i| lib.entries()[i].kind != Kind::Book).and_then(path);
             return before.map(|path| Source { path, page: None }).into_iter().collect();
         }
         let Some(path) = path(now) else { return Vec::new() };
