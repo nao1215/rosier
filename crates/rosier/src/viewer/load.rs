@@ -241,6 +241,10 @@ impl Opener<'_> {
                 let p = &mut this.viewer.panes[ix];
                 let Some(clip) = clip else { return };
                 p.motion_mut().has = true;
+                // Asked for twice while it was looked for, it plays once.
+                if p.motion.video.is_some() {
+                    return;
+                }
                 let Ok((video, rx)) = Video::start(&clip, true, false, p.play.volume, 1.0, 0.0) else { return };
                 video.set_target(p.view.px_size.0, p.view.px_size.1);
                 video.set_turn(turn);

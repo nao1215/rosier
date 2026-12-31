@@ -219,6 +219,9 @@ const SETTINGS_KEYS: [&str; 28] = [
     "book-view",
 ];
 
+/// The lines about the window of the boards, which one rosier at a time has.
+const BOARD_KEYS: [&str; 2] = ["board", "board-side"];
+
 /// The session `text` with the settings of `now` in the place of its own, and
 /// as it is when they are the same.
 ///
@@ -233,15 +236,15 @@ pub fn with_settings(text: &str, now: &Session) -> String {
     now.lines().filter(set).chain(text.lines().filter(|l| !set(l))).flat_map(|l| [l, "\n"]).collect()
 }
 
-/// The session `now` with the settings another rosier wrote to the file since this
-/// one did. Its text is `there`, and `before` is what this one wrote last. A
+/// The session `now` with the settings, and where its boards were, that another rosier wrote to the
+/// file since this one did. Its text is `there`, and `before` is what this one wrote last. A
 /// setting changed here too is as it is here.
 pub fn with_changes_of_others(now: &str, before: &str, there: &str) -> String {
     fn line<'a>(text: &'a str, key: &str) -> Option<&'a str> {
         text.lines().find(|l| l.split_once(' ').is_some_and(|(k, _)| k == key))
     }
     let theirs = |key: &&str| line(now, key) == line(before, key) && line(there, key) != line(before, key);
-    let taken: Vec<&str> = SETTINGS_KEYS.into_iter().filter(theirs).collect();
+    let taken: Vec<&str> = SETTINGS_KEYS.into_iter().chain(BOARD_KEYS).filter(theirs).collect();
     if there.is_empty() || taken.is_empty() {
         return now.to_string();
     }

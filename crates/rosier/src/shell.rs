@@ -50,10 +50,9 @@ impl Shell {
         self.confirm_remove = Some(of);
     }
 
-    /// The library has other folders now. What was asked about one that went is not asked about
-    /// the next, which may have its number.
+    /// The library has other folders now. Nothing is asked about one that went.
     pub(crate) fn follow_folders(&mut self, lib: &Library) {
-        self.confirm_remove.take_if(|of| lib.source(of.id).is_none_or(|now| now.path != of.path));
+        self.confirm_remove.take_if(|of| lib.source(of.id).is_none());
     }
 
     /// Whether that is being asked.

@@ -668,19 +668,15 @@ fn the_keys_leave_a_folder_that_is_hidden(cx: &mut TestAppContext) {
     );
 }
 
-/// The answer to "remove this folder?" is about that folder, though another
-/// rosier took it out meanwhile and added one that has its number now.
+/// A folder that another rosier took out meanwhile is not taken out once more when it was added
+/// again.
 #[gpui::test]
-fn removing_a_folder_leaves_one_with_its_number_alone(cx: &mut TestAppContext) {
+fn removing_a_folder_leaves_it_when_added_again(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let (id, path) = h.read(|r| (r.base.lib.sources()[0].id, r.base.lib.sources()[0].path.clone()));
-    let other = h._dir.0.join("other");
-    picture(&other.join("a.png"), 20, 20, 1);
     let conn = crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap();
     crate::db::remove_source(&conn, id).unwrap();
-    crate::db::add_source(&conn, &other).unwrap();
-    let now = crate::db::sources(&conn).unwrap();
-    assert!(now.len() == 1 && now[0].id == id && now[0].path != path, "{now:?}");
+    crate::db::add_source(&conn, &path).unwrap();
     h.update(|r, cx| r.browser.remove_source(&mut r.base, id, cx));
     h.settle();
     assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());

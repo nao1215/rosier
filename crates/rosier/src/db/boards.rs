@@ -1,5 +1,6 @@
 //! Boards as they are kept in the database.
 
+use std::collections::HashMap;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::Path;
 use std::sync::Arc;
@@ -118,6 +119,24 @@ pub fn save_view(conn: &Connection, id: i64, View { x, y, zoom }: View) -> Resul
     Ok(())
 }
 
+/// The names that a scan of another rosier gave pictures of board `id`, where `board` has the ones
+/// before. This rosier learns of them later.
+fn renamed_since(conn: &Connection, id: i64, board: &Board) -> Result<HashMap<i64, Vec<u8>>> {
+    let mut there = conn.prepare_cached("SELECT id, path FROM board_item WHERE board_id = ?1 AND path IS NOT NULL")?;
+    let there: HashMap<i64, Vec<u8>> =
+        there.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    let mut found = conn.prepare_cached("SELECT EXISTS (SELECT 1 FROM item WHERE path = ?1 AND missing = 0)")?;
+    let mut renamed = HashMap::new();
+    for i in board.items() {
+        let Some((source, now)) = i.source.as_ref().zip(there.get(&(i.id as i64))) else { continue };
+        let before = path_blob(&source.path);
+        if now != before && found.query_row([now], |r| r.get(0))? && !found.query_row([before], |r| r.get(0))? {
+            renamed.insert(i.id as i64, now.clone());
+        }
+    }
+    Ok(renamed)
+}
+
 /// Keeps what lies on board `id` and how it is looked at. Stopped halfway, it
 /// leaves the board as it was before. A board deleted since stays deleted.
 pub fn save(conn: &Connection, id: i64, board: &Board) -> Result<()> {
@@ -130,6 +149,7 @@ pub fn save(conn: &Connection, id: i64, board: &Board) -> Result<()> {
         if there == 0 {
             return Ok(());
         }
+        let renamed = renamed_since(conn, id, board)?;
         conn.execute("DELETE FROM board_item WHERE board_id = ?1", [id])?;
         let mut st = conn.prepare_cached(
             "INSERT INTO board_item (board_id, id, z, path, page, size, mtime, mtime_ns, x, y, w, h, note, color,
@@ -138,6 +158,7 @@ pub fn save(conn: &Connection, id: i64, board: &Board) -> Result<()> {
         )?;
         for (z, i) in board.items().iter().enumerate() {
             let (path, page) = i.source.as_ref().map_or((None, None), |s| (Some(path_blob(&s.path)), s.page));
+            let path = renamed.get(&(i.id as i64)).map(Vec::as_slice).or(path);
             let (size, mtime, ns) =
                 i.stamp.map_or((None, None, None), |(s, m, n)| (Some(s as i64), Some(m as i64), Some(n)));
             st.execute(params![
@@ -253,6 +274,29 @@ mod tests {
         // A save that was still to come does not bring it back.
         save(&c, one, &b).unwrap();
         assert!(load(&c, one).unwrap().is_none());
+    }
+
+    /// The scan of another rosier gave a picture its new name on the board. Saved here with a note
+    /// added before that is known, the board keeps the name.
+    #[test]
+    fn a_name_found_elsewhere_stays_on_the_board() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("a.jpg"), b"x").unwrap();
+        crate::db::add_source(&c, &folder).unwrap();
+        let src = crate::db::sources(&c).unwrap().remove(0);
+        crate::db::sync_source(&mut c, &src).unwrap();
+        let (a, b) = (src.path.join("a.jpg"), src.path.join("b.jpg"));
+        let mut board = Board::default();
+        board.add(vec![new(a.to_str().unwrap(), None)], None, None);
+        let id = create(&c, "A", 1, &board).unwrap();
+        std::fs::rename(&a, &b).unwrap();
+        crate::db::sync_source(&mut c, &src).unwrap();
+        board.add_note("birds", (5.0, 5.0, 60.0, 20.0), 3);
+        save(&c, id, &board).unwrap();
+        let now = read(&c, id);
+        assert_eq!((now.items().len(), now.items()[0].source.as_ref().map(|s| &s.path)), (2, Some(&b)));
     }
 
     /// A save cut off halfway leaves the board as it was before, and the next one

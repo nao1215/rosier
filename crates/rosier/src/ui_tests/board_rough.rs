@@ -412,6 +412,26 @@ fn a_late_picture_comes_to_a_deleted_board(cx: &mut TestAppContext) {
     assert_eq!(b.items().len(), 3);
 }
 
+/// A picture renamed while it is read for the board is there by its new name.
+#[gpui::test]
+fn what_comes_follows_a_rename(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    let (shut, gate) = async_channel::bounded::<()>(1);
+    let dir = b.h.read(|r| r.base.lib.sources()[0].path.join("trip"));
+    let (was, now) = (dir.join("img_0.jpg"), dir.join("renamed.jpg"));
+    b.h.update(|r, cx| {
+        r.base.test_gates.insert("board", gate);
+        r.boards.put(&mut r.base, vec![Source { path: was.clone(), page: None }], cx);
+    });
+    assert!(b.h.wait_for(|r| (r.boards.work.came_so_far() == 1).then_some(())).is_some());
+    std::fs::rename(&was, &now).unwrap();
+    b.h.update(|r, cx| r.base.rescan(cx));
+    assert!(b.h.wait_for(|r| r.base.lib.find(&now)).is_some());
+    drop(shut);
+    assert!(b.h.wait_for(|r| (!r.boards.busy()).then_some(())).is_some());
+    assert_eq!(b.items()[0].source.as_ref().map(|s| s.path.clone()), Some(now));
+}
+
 /// What was read already is on the board after a restart, also when rosier ends before it
 /// was put there.
 #[gpui::test]

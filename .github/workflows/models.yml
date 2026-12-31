@@ -4,17 +4,26 @@ name: Models
 # saves end. A pull request that changes a model looks for a trace that breaks it. Once a week many
 # more are looked through, others each time. `cargo test` has rosier take the steps of the traces
 # in library.json (crates/rosier/src/ui_tests/models.rs).
+#
+# tests/proofs has what Lean proves of the rules rosier works by. `cargo test` compares rosier with
+# the cases Lean writes out (crates/rosier/src/proofs.rs).
 on:
   pull_request:
     paths:
       - "tests/models/**"
+      - "tests/proofs/**"
+      - "scripts/contained.py"
       - "scripts/models.py"
+      - "scripts/proofs.py"
       - ".github/workflows/models.yml"
   push:
     branches: [main]
     paths:
       - "tests/models/**"
+      - "tests/proofs/**"
+      - "scripts/contained.py"
       - "scripts/models.py"
+      - "scripts/proofs.py"
       - ".github/workflows/models.yml"
   schedule:
     - cron: "17 5 * * 0"
@@ -49,3 +58,14 @@ jobs:
         env:
           RUN: ${{ github.run_number }}
         run: python3 scripts/models.py search "${RUN}"
+
+  proofs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Lean runs in a container without a network (tests/proofs/Dockerfile).
+      - name: Check the proofs
+        run: python3 scripts/proofs.py check

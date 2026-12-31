@@ -36,13 +36,14 @@ pub fn watch(conn: &Connection) -> Result<HashMap<i64, Watch>> {
 
 /// Saves where the user is in a video or a book (0 at its end), and whether it
 /// was watched or read to its end. One finished in another rosier stays so (see
-/// [`set_unfinished`]).
+/// [`set_unfinished`]), and so does a place that was reached there later.
 pub fn set_position(conn: &Connection, item_id: i64, w: &Watch) -> Result<()> {
     conn.execute(
         "INSERT INTO watch (item_id, duration, position, at, finished) VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT(item_id) DO UPDATE SET
              duration = COALESCE(excluded.duration, watch.duration),
-             position = excluded.position, at = excluded.at,
+             position = IIF(excluded.at >= watch.at, excluded.position, watch.position),
+             at = MAX(excluded.at, watch.at),
              finished = MAX(excluded.finished, watch.finished)",
         params![item_id, w.duration, w.position, w.at, w.finished],
     )?;
@@ -79,11 +80,7 @@ pub fn most_watched(kept: Option<&[f32]>, now: &[f32]) -> Vec<f32> {
 /// Saves the watch profile of a video. What was watched of it in another rosier
 /// since stays.
 pub fn set_heat(conn: &Connection, item_id: i64, bins: &[f32]) -> Result<()> {
-    // The caller may hold the database already.
-    let tx = conn
-        .is_autocommit()
-        .then(|| rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate))
-        .transpose()?;
+    let tx = super::alone(conn)?;
     let kept =
         conn.query_row("SELECT bins FROM heat WHERE item_id = ?1", [item_id], |r| r.get::<_, Vec<u8>>(0)).optional()?;
     let most = most_watched(kept.map(|b| bins_of(&b)).as_deref(), bins);
@@ -268,11 +265,7 @@ pub fn set_shift(conn: &Connection, path: &Path, shift: &BookShift) -> Result<()
 /// `now`. What another rosier changed in them since stays.
 pub fn change_shift(conn: &Connection, path: &Path, was: &BookShift, now: &BookShift) -> Result<()> {
     let of = |s: &BookShift| (s.size, s.mtime, s.mtime_ns);
-    // The caller may hold the database already.
-    let tx = conn
-        .is_autocommit()
-        .then(|| rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate))
-        .transpose()?;
+    let tx = super::alone(conn)?;
     // Another file is under the name by now, and has pages of its own.
     let there = conn
         .query_row("SELECT size, mtime, mtime_ns FROM item WHERE path = ?1", [path_blob(path)], |r| {

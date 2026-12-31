@@ -178,19 +178,26 @@ impl Follower<'_> {
             p.play_mut().forget_ab_marks();
             return;
         }
-        let now = now.clone();
-        let path = now.path.clone();
+        let grew = now.clone();
+        let gate = self.base.gate("growing");
+        let path = grew.path.clone();
         run_for(
             &self.viewer.panes[self.ix],
             cx,
-            async move { rosier_media::media::tail(&path, tail.size) },
+            gate.hold(async move { rosier_media::media::tail(&path, tail.size) }),
             move |this, ix, same, _| {
+                // It grew more since, and a later look says how that is.
+                let lib = &this.base.lib;
+                let now = this.viewer.panes[ix].current().and_then(|i| lib.entries().get(i));
+                if !now.is_some_and(|now| now.path == grew.path && now.same_version(&grew)) {
+                    return;
+                }
                 let p = &mut this.viewer.panes[ix];
                 if same != Some(tail) {
                     p.play_mut().forget_ab_marks();
                     return;
                 }
-                p.video_grew(now);
+                p.video_grew(grew);
                 // The scan let go of the loop and the place noted before. In the
                 // library nothing notes them again.
                 this.viewer.film_of(&mut this.base, ix).keep_loop();

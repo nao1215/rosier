@@ -342,6 +342,11 @@ impl Rosier {
         let old = |p: &PathBuf| lib.find(p).is_none_or(|i| gone.contains(&lib.entries()[i].id));
         total.replaced.retain(old);
         total.moved_onto.retain(old);
+        if past {
+            // The library shows them by their new names already. What has an old name there is
+            // another file.
+            total.renamed.retain(|(from, _)| self.base.lib.find(from).is_none());
+        }
         // Before anything has the new names, as the library lists by the old ones still.
         let following = (!total.renamed_folders.is_empty()).then(|| self.queues().following());
         self.base.lib.apply_sync(&total);

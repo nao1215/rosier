@@ -479,7 +479,7 @@ fn a_paused_film_does_not_undo_what_was_watched_elsewhere(cx: &mut TestAppContex
     h.update(|r, _| r.save_video_places());
     let before = saved(&mut h, |c| crate::db::watch(c).unwrap()[&id]);
     assert!(before.position > 5.0, "{before:?}");
-    let seen = crate::db::Watch { position: 0.0, at: before.at + 60, finished: true, ..before };
+    let seen = crate::db::Watch { position: 0.0, finished: true, ..before };
     saved(&mut h, |c| crate::db::set_position(c, id, &seen).unwrap());
     // The save on the timer, and the one on the way out.
     h.update(|r, cx| (0..30).for_each(|_| r.tick(cx)));
@@ -636,6 +636,50 @@ fn a_growing_film_is_followed_in_the_pane_kept_from_a_split(cx: &mut TestAppCont
         r.set_split(1, cx);
     });
     assert!(h.wait_for(|r| r.viewer.panes[0].play.video_tail.map(|_| ())).is_some());
+}
+
+/// A film that is written on is looked at each time. A look that ends after a later one does not
+/// take the film back to what it was.
+#[gpui::test]
+fn a_look_at_a_growing_film_that_ends_late_changes_nothing(cx: &mut TestAppContext) {
+    if !rosier_media::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    let whole = std::fs::read(fixture("fixtures/tracks.mkv")).unwrap();
+    let dir = TempDir::new("growing-film");
+    let src = library(&dir.0);
+    let film = src.join("films/film.mkv");
+    std::fs::create_dir_all(film.parent().unwrap()).unwrap();
+    let written = |less: usize| std::fs::write(&film, &whole[..whole.len() - less]).unwrap();
+    written(9000);
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    let path = film.canonicalize().unwrap();
+    let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
+    h.update(|r, cx| {
+        r.play_in_pane(0, i, cx);
+        r.viewer.panes[0].play_pause();
+    });
+    assert!(h.wait_frame(0));
+    assert!(h.wait_for(|r| r.viewer.panes[0].play.video_tail.map(|_| ())).is_some());
+    let grown = |h: &mut Harness, less: usize| {
+        written(less);
+        h.update(|r, cx| r.base.rescan(cx));
+        let size = (whole.len() - less) as u64;
+        let read = |r: &Rosier| r.base.lib.find(&path).filter(|&i| r.base.lib.entries()[i].size == size);
+        assert!(h.wait_for(read).is_some());
+        size
+    };
+    let (late, gate) = async_channel::bounded::<()>(1);
+    h.update(|r, _| drop(r.base.test_gates.insert("growing", gate)));
+    grown(&mut h, 6000);
+    let size = grown(&mut h, 0);
+    let plays = |r: &Rosier| r.viewer.panes[0].play.video_of.as_ref().map(|e| e.size);
+    assert!(h.wait_for(|r| (plays(r) == Some(size)).then_some(())).is_some());
+    drop(late);
+    std::thread::sleep(Duration::from_millis(50));
+    h.settle();
+    assert_eq!(h.read(plays), Some(size));
 }
 
 /// A film opened while it is still copied in keeps its place and its loop once

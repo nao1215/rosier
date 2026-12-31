@@ -155,6 +155,37 @@ fn the_only_file_comes_back_too(cx: &mut TestAppContext) {
 /// The note belongs to the pane, not to its number, and the other pane goes
 /// past the hidden file as well.
 #[gpui::test]
+fn undo_leaves_the_next_file_of_the_name_hidden(cx: &mut TestAppContext) {
+    let dir = TempDir::new("next-of-the-name");
+    let src = dir.0.join("Pictures");
+    for k in 0..4 {
+        picture(&src.join(format!("{k}.png")), 20 + k, 20, k as u8 * 40);
+    }
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    let src = h.read(|r| r.base.lib.sources()[0].path.clone());
+    let (a, b) = (src.join("0.png"), src.join("1.png"));
+    let of = |h: &mut Harness, path: &Path| h.read(|r| r.base.lib.find(path)).unwrap();
+    let (first, second) = (of(&mut h, &a), of(&mut h, &b));
+    h.update(|r, _| {
+        let marked = r.base.lib.toggle_hidden(second);
+        r.base.keep(marked);
+    });
+    h.update(|r, cx| r.play_in_pane(0, first, cx));
+    assert!(h.wait_frame(0));
+    h.keys("delete");
+    assert!(h.read(|r| r.base.lib.is_hidden(first)));
+    std::fs::remove_file(&a).unwrap();
+    h.update(|r, cx| r.base.rescan(cx));
+    assert!(h.wait_for(|r| r.base.lib.find(&a).is_none().then_some(())).is_some());
+    std::fs::rename(&b, &a).unwrap();
+    h.update(|r, cx| r.base.rescan(cx));
+    let now = h.wait_for(|r| r.base.lib.find(&a)).unwrap();
+    assert!(h.read(|r| r.base.lib.is_hidden(now)));
+    h.keys("ctrl-z");
+    assert!(h.read(|r| r.base.lib.is_hidden(now)));
+}
+
+#[gpui::test]
 fn undo_goes_to_the_pane_it_came_from(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let (a, b) = h.read(|r| (r.browser.tiles.shown()[5], r.browser.tiles.shown()[7]));

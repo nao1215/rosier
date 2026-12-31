@@ -7,16 +7,18 @@ use rusqlite::{Connection, OptionalExtension as _, params};
 
 use super::marks::forget_private_tags;
 use super::{
-    Source, all_or_nothing, blob_path, empty_log, entry_row, has_column, is_private, now, path_blob, source_of, sources,
+    Source, all_or_nothing, blob_path, empty_log, entry_row, has_column, insert_source, is_private, path_blob,
+    source_of, sources,
 };
 use rosier_media::media::Entry;
 
 /// Forgets a source, its files (and their playlist entries) and the colors of
 /// its folders. The folder on disk is untouched.
 ///
-/// Returns the files that went with it, missing ones too. SQLite gives their ids
-/// to the next files that come in.
+/// Returns the files that went with it, missing ones too.
 pub fn remove_source(conn: &Connection, id: i64) -> Result<Vec<Entry>> {
+    // Another rosier must not take it out and add it again between the look and the removal.
+    let tx = super::alone(conn)?;
     let path = conn.query_row("SELECT path FROM source WHERE id = ?1", [id], |r| r.get(0)).optional()?;
     let Some(path) = path else { return Ok(Vec::new()) };
     let files = conn
@@ -31,6 +33,9 @@ pub fn remove_source(conn: &Connection, id: i64) -> Result<Vec<Entry>> {
         forget_source(conn, &path)?;
         if private { forget_private_marks(conn, &path) } else { Ok(()) }
     })?;
+    if let Some(tx) = tx {
+        tx.commit()?;
+    }
     Ok(files)
 }
 
@@ -97,8 +102,7 @@ fn keep_folders_in(conn: &Connection, path: &Path) -> Result<()> {
         if done.iter().any(|d| folder.starts_with(d)) {
             continue;
         }
-        conn.execute("INSERT INTO source (path, added) VALUES (?1, ?2)", params![path_blob(&folder), now()])?;
-        let to = conn.last_insert_rowid();
+        let to = insert_source(conn, &folder, false)?;
         for table in ["item", "drive"] {
             conn.execute(
                 &format!(

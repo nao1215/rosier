@@ -30,7 +30,8 @@ impl Snapshot {
             Mark::Watch(id, now) => {
                 let read = self.watch.entry(id).or_default();
                 let (duration, finished) = (now.duration.or(read.duration), now.finished || read.finished);
-                *read = Watch { duration, finished, ..now };
+                let later = if now.at >= read.at { now } else { *read };
+                *read = Watch { duration, finished, ..later };
             }
             Mark::Unfinished(id) => self.watch.get_mut(&id).into_iter().for_each(|w| w.finished = false),
             Mark::Heat(id, now) => {

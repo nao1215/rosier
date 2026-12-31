@@ -241,6 +241,8 @@ impl crate::boards::Boards {
                 cx.notify();
                 let for_it = |p: &&mut Picture| p.reading == Some(this_one);
                 let Some(p) = this.boards.desk.pictures.get_mut(&id).filter(for_it) else { return };
+                // The page it was, which the user may have turned since.
+                let of = p.of.clone();
                 p.image = done.image;
                 (p.long, p.shows, p.seen, p.reading, p.read) = (long, done.shows, done.seen, None, this_one);
                 (p.pages, p.rtl, p.turn) = (done.pages, done.rtl, turn);
@@ -251,7 +253,7 @@ impl crate::boards::Boards {
                     let pixels = (i32::from(s.width).max(1) as u32, i32::from(s.height).max(1) as u32);
                     // As they are in the file.
                     let pixels = rosier_media::turn::size(pixels, turn);
-                    this.boards.change(&mut this.base, |b| b.desk.board.shape_as(id, pixels), cx);
+                    this.boards.change(&mut this.base, |b| b.desk.board.shape_as(id, &of, pixels), cx);
                 }
                 if !plays {
                     this.boards.plays.end(|p| p.id == id, cx);

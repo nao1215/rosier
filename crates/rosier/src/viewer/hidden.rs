@@ -14,6 +14,8 @@ use rosier_media::media::Entry;
 pub(crate) struct JustHidden {
     /// The file, and the RAW files that went with it.
     files: Vec<PathBuf>,
+    /// The numbers they had. Another file may have the name of one that was deleted.
+    ids: Vec<i64>,
     /// The lists they were in, that of the pane it was on screen in first.
     queues: Vec<Queue>,
     /// Where the pane was in the file, as that was then.
@@ -220,7 +222,7 @@ impl JustHidden {
     /// `files` were hidden, and went from `queues`. The first was at `place` in a pane that is in
     /// private mode if `private`.
     pub(crate) fn of(
-        files: Vec<PathBuf>,
+        files: Vec<&Entry>,
         mut queues: Vec<Queue>,
         place: Option<(Entry, BackAt)>,
         private: bool,
@@ -228,15 +230,19 @@ impl JustHidden {
         if let Some(first) = queues.first_mut().filter(|_| private) {
             first.quiet_at = place.as_ref().map(|(_, place)| place.at);
         }
-        Self { files, queues, place, at: Instant::now() }
+        let (files, ids) = files.into_iter().map(|e| (e.path.clone(), e.id)).unzip();
+        Self { files, ids, queues, place, at: Instant::now() }
     }
 
     pub(crate) fn at(&self) -> Instant {
         self.at
     }
 
-    pub(crate) fn files(&self) -> &[PathBuf] {
-        &self.files
+    /// Where they are in the library now, if they still are.
+    pub(crate) fn found(&self, lib: &Library) -> Vec<Option<EntryIx>> {
+        // What is only looked at gets other numbers.
+        let same = |i: EntryIx, id: i64| !crate::library::kept(id) || lib.entries()[i].id == id;
+        self.files.iter().zip(&self.ids).map(|(f, id)| lib.find(f).filter(|&i| same(i, *id))).collect()
     }
 
     /// How many lists they were in.

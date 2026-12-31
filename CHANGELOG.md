@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- With two Rosier windows on one library, a scan that began before a video was written over no longer takes away where you were in the new one. Nor does the older window save an older place over one you reached later in the other.
+- The question whether to remove a folder no longer removes it when another window removed it and added it again meanwhile.
+- Stars and tags given to a file you opened from outside the library do not go to another file that has its name when you add the folder.
+- A picture renamed while the board still reads it, or by a scan of another window, keeps its new name on the board.
+- Ctrl + Z after Delete no longer shows another hidden file that got the name of the deleted one.
+- When another book gets the name of one you renamed, each keeps its own bookmarks.
+- Settings you change while the library is still loading stay when you quit before it is there.
+- A page of a comic on the board does not get the shape of the next one when you turn back at once.
+- A video that is still being written keeps saving where you are when it grows twice in a row.
 - The names of files in a folder you added in private mode no longer stay in the database file after Rosier forgets the folder. What an earlier version left there is removed about a minute after the start.
 - Stars, tags and favorites that wait to be saved while another program holds the database are saved also when their file is renamed and edited by then.
 - In vertical scroll with two pages side by side, Shift + B pressed twice puts the pages back also when the book says that two pages in a row stand alone.

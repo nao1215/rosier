@@ -13,7 +13,7 @@ use crate::library::{Fresh, Index, Library, Looked, Scope, Snapshot, Subfolders}
 use crate::saver::{Moment, UpTo};
 use crate::viewer::Viewer;
 use crate::{db, i18n, watch};
-use rosier_media::media::Kind;
+use rosier_media::media::{Entry, Kind};
 
 /// How long after the start an old database is cleaned (see `db::clean`).
 const CLEAN_AFTER: std::time::Duration = std::time::Duration::from_secs(60);
@@ -164,8 +164,8 @@ pub(crate) fn shown_sources(conn: &rusqlite::Connection, elsewhere: &[PathBuf]) 
     Ok(sources)
 }
 
-/// What was marked of a file by its path, as its stars, whether it is a favorite and its tags.
-type MarksOf = (PathBuf, u8, bool, Vec<String>);
+/// What was marked of a file with no number yet, as its stars, whether it is a favorite and its tags.
+type MarksOf = (Entry, u8, bool, Vec<String>);
 
 impl crate::ingest::Ingest {
     /// Watches the source folders, rescanning when files appear, change or
@@ -209,7 +209,7 @@ impl Base {
     pub(crate) fn marks_on_looked_at(&self) -> Vec<MarksOf> {
         let looked_at = self.lib.entries().numbered().filter(|(_, e)| !crate::library::kept(e.id));
         looked_at
-            .map(|(i, e)| (e.path.clone(), self.lib.rating(i), self.lib.is_favorite(i), self.lib.marks.tags().of(e.id)))
+            .map(|(i, e)| (e.clone(), self.lib.rating(i), self.lib.is_favorite(i), self.lib.marks.tags().of(e.id)))
             .collect()
     }
 }
@@ -413,8 +413,9 @@ impl Marker<'_> {
     /// Gives the library's own files the `marks` made before they were in it.
     pub(crate) fn mark_again(&mut self, marks: Vec<MarksOf>, cx: &mut Context<Rosier>) {
         for (file, stars, favorite, tags) in marks {
-            let Some(i) = self.base.lib.find(&file).filter(|&i| crate::library::kept(self.base.lib.entries()[i].id))
-            else {
+            // Another file may have its name by now.
+            let same = |now: &Entry| crate::library::kept(now.id) && now.same_version(&file);
+            let Some(i) = self.base.lib.find(&file.path).filter(|&i| same(&self.base.lib.entries()[i])) else {
                 continue;
             };
             if stars > 0 {

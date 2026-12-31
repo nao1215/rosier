@@ -100,4 +100,22 @@ mod tests {
         file.write();
         assert_eq!((std::fs::read_to_string(&path).unwrap().as_str(), file.owes()), ("split 2\n", false));
     }
+
+    /// Where another rosier left the window of its board stays when this one, which has no board,
+    /// saves something else.
+    #[test]
+    fn the_board_of_another_stays() {
+        let dir = TempDir::new("session-board");
+        let path = dir.0.join("session");
+        let [one, other] = [(); 2].map(|()| SessionFile::new(path.clone()));
+        let was = "fade 1\nboard 0 0 300 200\n";
+        std::fs::write(&path, was).unwrap();
+        [&one, &other].iter().for_each(|file| file.was(was.into()));
+        one.give("fade 1\nboard 50 60 300 200\n".into());
+        one.write();
+        other.give("fade 0\nboard 0 0 300 200\n".into());
+        other.write();
+        let now = std::fs::read_to_string(&path).unwrap();
+        assert!(now.contains("fade 0\n") && now.contains("board 50 60 300 200\n") && now.lines().count() == 2, "{now}");
+    }
 }
