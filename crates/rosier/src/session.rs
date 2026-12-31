@@ -255,7 +255,7 @@ macro_rules! named {
 }
 
 /// Every setting of `Settings`, in the order they are written.
-pub(crate) const SETTINGS: [Line; 29] = {
+pub(crate) const SETTINGS: [Line; 30] = {
     use Group::*;
     [
         flag!("start", Some(General), start_in_library, "library", "last"),
@@ -287,6 +287,7 @@ pub(crate) const SETTINGS: [Line; 29] = {
         flag!("tags", Some(Library), tags, "1", "0"),
         flag!("folder-colors", Some(Library), folder_colors, "1", "0"),
         flag!("boards", Some(Library), boards, "1", "0"),
+        flag!("seek-frames", Some(Viewer), seek_frames, "1", "0"),
     ]
 };
 
@@ -683,6 +684,7 @@ mod tests {
             tags: false,
             folder_colors: false,
             boards: false,
+            seek_frames: false,
         }
     }
 

@@ -334,6 +334,7 @@ settings-raw-jpeg = RAW 与 JPEG 合为一张
 settings-organize = 整理
 settings-stars = 星级
 settings-folder-colors = 文件夹颜色标签
+settings-seek-frames = 在进度条上显示画面
 settings-bursts = 连拍合为一张
 settings-search = 搜索
 settings-search-prompts = 同时搜索 AI 图片的提示词

@@ -334,6 +334,7 @@ settings-raw-jpeg = RAW と JPEG を 1 枚に
 settings-organize = 整理
 settings-stars = スター
 settings-folder-colors = フォルダの色タグ
+settings-seek-frames = シークバーにコマを表示
 settings-bursts = 連写を 1 枚に
 settings-search = 検索
 settings-search-prompts = AI 画像のプロンプトも検索

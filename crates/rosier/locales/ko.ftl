@@ -334,6 +334,7 @@ settings-raw-jpeg = RAW와 JPEG를 하나로
 settings-organize = 정리
 settings-stars = 별점
 settings-folder-colors = 폴더 색상 태그
+settings-seek-frames = 탐색 막대에 프레임 표시
 settings-bursts = 연속 촬영을 하나로
 settings-search = 검색
 settings-search-prompts = AI 이미지의 프롬프트도 검색
