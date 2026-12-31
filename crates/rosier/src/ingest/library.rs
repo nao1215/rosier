@@ -216,6 +216,15 @@ impl crate::ingest::Ingest {
 impl Base {
     /// The stars, favorites and tags of files only looked at, or shown before the library
     /// said which it has.
+    /// Lets go of what private mode set for the files only looked at among `early` that the
+    /// library takes in now, with `incoming`. What it reads for them then is what the database
+    /// has: another rosier may have saved some of it meanwhile.
+    pub(crate) fn let_go_of_private(&mut self, early: &[MarksOf], incoming: &crate::library::Index) {
+        let taken = |m: &&MarksOf| m.private && incoming.holds(&m.file.path);
+        let private: Vec<PathBuf> = early.iter().filter(taken).map(|m| m.file.path.clone()).collect();
+        self.lib.forget_looked_at(&private);
+    }
+
     pub(crate) fn marks_on_looked_at(&self) -> Vec<MarksOf> {
         let looked_at = self.lib.entries().numbered().filter(|(_, e)| !crate::library::kept(e.id));
         looked_at
@@ -399,10 +408,7 @@ impl Rosier {
                     self.base.ingest.restore = None;
                 }
                 let early = self.base.marks_on_looked_at();
-                // What private mode set for them goes before the read, which gives them what the
-                // database has: another rosier may have saved some of it meanwhile.
-                let private: Vec<PathBuf> = early.iter().filter(|m| m.private).map(|m| m.file.path.clone()).collect();
-                self.base.lib.forget_looked_at(&private);
+                self.base.let_go_of_private(&early, &snapshot.index);
                 let just = self.replace_library(Fresh::Read(Box::new(snapshot)), None, cx);
                 // They may bring a file into the list or move it.
                 let just = early.is_empty().then_some(just);
@@ -450,7 +456,7 @@ impl Marker<'_> {
                 continue;
             }
             // The turn it was given here, saved, upright too. One only opened has the library's.
-            if let Some(given) = self.base.lib.take_turned(&file.path) {
+            if let Some(given) = self.base.lib.take_turned(&file) {
                 let by = rosier_media::turn::between(rosier_media::turn::of(&file.path), given);
                 let marked = self.base.lib.turn(i, by);
                 self.base.keep(marked);

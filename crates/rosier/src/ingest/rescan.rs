@@ -317,9 +317,10 @@ impl Rosier {
                 // Files that the library has now are no longer among those only looked at.
                 self.base.ingest.looked = self.base.ingest.looked.without_held(sources, &hidden);
                 // One renamed in case only has another path now.
-                let index = Fresh::Found { index, excluded: hidden };
                 // Those of a folder added since that were looked at before.
                 let early = self.base.marks_on_looked_at();
+                self.base.let_go_of_private(&early, &index);
+                let index = Fresh::Found { index, excluded: hidden };
                 self.replace_library(index, following, cx);
                 self.marker().mark_again(early, cx);
                 return true;

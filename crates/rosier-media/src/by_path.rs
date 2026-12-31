@@ -13,11 +13,14 @@ pub struct ByPath<V> {
     /// Changed here since the database read under way began, which may not have
     /// them.
     changed: HashSet<PathBuf>,
+    /// Set here at all, which a read does not forget. Only what was set here is let go of (see
+    /// `let_go`); what a read brought stays.
+    here: HashSet<PathBuf>,
 }
 
 impl<V> Default for ByPath<V> {
     fn default() -> Self {
-        ByPath { kept: HashMap::new(), changed: HashSet::new() }
+        ByPath { kept: HashMap::new(), changed: HashSet::new(), here: HashSet::new() }
     }
 }
 
@@ -33,17 +36,20 @@ impl<V> ByPath<V> {
     /// Sets what is kept for `path`, or nothing any more.
     pub fn set(&mut self, path: &Path, value: Option<V>) {
         self.changed.insert(path.to_path_buf());
+        self.here.insert(path.to_path_buf());
         match value {
             Some(v) => self.kept.insert(path.to_path_buf(), v),
             None => self.kept.remove(path),
         };
     }
 
-    /// Lets go of what was set for `path`, also of that it was set. A read gives it what the
-    /// database has then.
+    /// Lets go of what was set here for `path`, also of that it was set. A read gives it what the
+    /// database has then. What a read brought stays.
     pub fn let_go(&mut self, path: &Path) {
-        self.kept.remove(path);
         self.changed.remove(path);
+        if self.here.remove(path) {
+            self.kept.remove(path);
+        }
     }
 
     /// The file `from` has the name `to` now. What it had goes over what an

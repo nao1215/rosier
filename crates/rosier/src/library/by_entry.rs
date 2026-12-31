@@ -155,8 +155,8 @@ impl Library {
     pub fn turn(&mut self, i: EntryIx, by: u8) -> Option<Marked> {
         let path = self.files.path(i)?.to_path_buf();
         let now = rosier_media::turn::turn(&path, by);
-        if self.files.entries.id(i).is_some_and(|id| !kept(id)) {
-            self.kept.turned.insert(path.clone(), now);
+        if let Some(e) = self.files.entries.get(i).filter(|e| !kept(e.id)) {
+            self.kept.turned.insert(path.clone(), (now, e.clone()));
         }
         Some(self.marked(Mark::Turn(path, now)))
     }

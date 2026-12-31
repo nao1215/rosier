@@ -3,9 +3,6 @@
 use std::io::Write as _;
 use std::path::Path;
 
-/// Writes `data` to the file at `path`, whole or not at all. It is written
-/// beside it first, then moved over it. `private` keeps it readable by this
-/// user alone.
 /// Holds the lock file at `path` for one process at a time until what is returned is dropped,
 /// waiting `wait` at most for another that holds it. A file system that has no locks gives
 /// None, and the work goes on without one.
@@ -35,6 +32,9 @@ pub fn hold(path: &Path, wait: std::time::Duration) -> std::io::Result<Option<st
     }
 }
 
+/// Writes `data` to the file at `path`, whole or not at all. It is written
+/// beside it first, then moved over it. `private` keeps it readable by this
+/// user alone.
 pub fn write_whole(path: &Path, data: &[u8], private: bool) -> std::io::Result<()> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);

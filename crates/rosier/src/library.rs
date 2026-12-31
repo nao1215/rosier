@@ -415,12 +415,12 @@ impl Library {
         self.marks.forget(&stats.replaced_ids.iter().copied().collect());
     }
 
-    /// Forgets what is kept in memory for the file at `path` by its path: its turn, and a book's
-    /// bookmarks, margins, view and pages set alone.
     /// The turn the picture at `path`, only looked at, was given here, which is let go of once
     /// it is told. It goes into the library with the picture.
-    pub fn take_turned(&mut self, path: &Path) -> Option<u8> {
-        self.kept.turned.remove(path)
+    /// One given to another file that had that name before is let go of too.
+    pub fn take_turned(&mut self, file: &rosier_media::media::Entry) -> Option<u8> {
+        let (turn, of) = self.kept.turned.remove(&file.path)?;
+        file.same_version(&of).then_some(turn)
     }
 
     /// Forgets all that was given to `paths`, files only looked at, as private mode gave it.
@@ -433,6 +433,9 @@ impl Library {
             .filter(|&id| !kept(id))
             .collect();
         self.marks.forget(&ids);
+        // What the library has of its own files stays.
+        let ours = |p: &Path| self.find(p).is_some_and(|i| kept(self.files.entries[i].id));
+        let paths: Vec<&PathBuf> = paths.iter().filter(|p| !ours(p)).collect();
         for p in paths {
             self.kept.turned.remove(p);
             rosier_media::turn::let_go(p);
@@ -443,6 +446,8 @@ impl Library {
         }
     }
 
+    /// Forgets what is kept in memory for the file at `path` by its path: its turn, and a book's
+    /// bookmarks, margins, view and pages set alone.
     pub fn forget_set_for(&mut self, path: &Path) {
         rosier_media::turn::forget(path);
         self.kept.bookmarks.set(path, None);

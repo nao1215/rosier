@@ -1157,3 +1157,47 @@ fn a_picture_turned_back_before_its_folder_is_added_is_saved_upright(cx: &mut Te
     let turns = saved(&mut h, |c| crate::db::turns(c).unwrap());
     assert_eq!((turns.get(&photo).copied().unwrap_or(0), rosier_media::turn::of(&photo)), (0, 0));
 }
+
+/// Two pictures of a folder outside the library looked at in private mode, one of them starred.
+/// The other is opened again outside private mode and the folder added: the starred one takes
+/// nothing of private mode along either.
+#[gpui::test]
+fn marks_of_private_mode_stay_out_for_the_rest_of_the_folder(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let folder = h._dir.0.join("Elsewhere");
+    picture(&folder.join("a.png"), 30, 20, 1);
+    picture(&folder.join("b.png"), 30, 20, 2);
+    let folder = folder.canonicalize().unwrap();
+    let (a, b) = (folder.join("a.png"), folder.join("b.png"));
+    look_at_in_private(&mut h, &a);
+    h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&b), None, cx));
+    let shown = h.wait_for(|r| r.base.lib.find(&b));
+    h.update(|r, cx| {
+        r.browser.set_rating(&mut r.base, shown.unwrap(), 4, cx);
+        r.toggle_private(cx);
+    });
+    h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&a), None, cx));
+    h.settle();
+    let i = add_folder_of(&mut h, &folder, &b, false);
+    let id = h.read(|r| r.base.lib.entries()[i].id);
+    let stars = saved(&mut h, |c| crate::db::ratings(c).unwrap());
+    assert_eq!((stars.get(&id), h.read(|r| r.base.lib.rating(i))), (None, 0));
+}
+
+/// A picture of the library looked at in private mode and opened again outside it keeps the
+/// turn the library has, and turned again it is saved with both.
+#[gpui::test]
+fn a_picture_of_the_library_opened_again_keeps_its_turn(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let photo = h.read(|r| r.base.lib.sources()[0].path.join("trip/img_0.jpg"));
+    let i = h.read(|r| r.base.lib.find(&photo).unwrap());
+    h.update(|r, _| {
+        let marked = r.base.lib.turn(i, 1);
+        r.base.keep(marked);
+    });
+    look_at_in_private(&mut h, &photo);
+    h.update(|r, cx| r.toggle_private(cx));
+    h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&photo), None, cx));
+    h.settle();
+    assert_eq!(rosier_media::turn::of(&photo), 1);
+}

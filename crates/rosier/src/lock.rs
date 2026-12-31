@@ -249,7 +249,8 @@ pub fn origin_gone(db_path: &Path) -> Option<Vec<u8>> {
 /// Forgets the picture kept if it is still the one made from `origin`, as `origin_gone` said.
 /// Another rosier may have picked another since. Returns whether it was.
 pub fn forget_picture_from(db_path: &Path, origin: &[u8]) -> bool {
-    let _held = hold(db_path);
+    // Held by another rosier all the while, it may be picking a new one, and this one stays.
+    let Ok(_held) = hold(db_path) else { return false };
     match std::fs::read(origin_file(db_path)) {
         Ok(now) if now == origin => {
             remove_picture(db_path);
@@ -263,10 +264,8 @@ pub fn forget_picture_from(db_path: &Path, origin: &[u8]) -> bool {
 
 /// Holds the lock of the lock screen's picture, so that one rosier keeps or forgets it while
 /// another checks it. Without it, as on a file system with no locks, all goes on.
-fn hold(db_path: &Path) -> Option<std::fs::File> {
+fn hold(db_path: &Path) -> std::io::Result<Option<std::fs::File>> {
     rosier_media::files::hold(&db_path.with_file_name("lockscreen.lock"), std::time::Duration::from_secs(2))
-        .ok()
-        .flatten()
 }
 
 /// The drive the folder of `from` is on, as it is kept.
@@ -304,7 +303,7 @@ pub fn small(from: &Path, long: u32) -> Result<Bgra> {
 
 /// Keeps what `picture_of` made of `from` for the lock screen.
 pub fn keep_picture(db_path: &Path, jpeg: &[u8], from: &Path) -> Result<()> {
-    let _held = hold(db_path);
+    let _held = hold(db_path).ok().flatten();
     rosier_media::files::write_whole(&picture_file(db_path), jpeg, true)?;
     // UTF-8 on Windows, and the bytes the system has elsewhere.
     let kept = [device_of(from).as_bytes(), b"\n", from.as_os_str().as_encoded_bytes()].concat();
@@ -353,7 +352,7 @@ fn decoded(file: &[u8], format: image::ImageFormat) -> Option<Bgra> {
 }
 
 pub fn forget_picture(db_path: &Path) {
-    let _held = hold(db_path);
+    let _held = hold(db_path).ok().flatten();
     remove_picture(db_path);
 }
 

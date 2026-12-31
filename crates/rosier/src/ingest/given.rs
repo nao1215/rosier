@@ -290,9 +290,13 @@ impl Rosier {
         if self.base.saver.private() {
             self.base.ingest.private_files.give(folders, &files);
         } else {
-            // What private mode gave one opened then is not for it now.
+            // What private mode gave one opened then is not for it now, nor for another of its
+            // folders, which is no longer private once the folder is not.
             let private = &self.base.ingest.private_files;
-            let was: Vec<PathBuf> = files.iter().filter(|f| private.has(f, || false)).cloned().collect();
+            let in_folders =
+                |p: &PathBuf| files.contains(p) || p.parent().is_some_and(|d| folders.iter().any(|f| f == d));
+            let looked = self.base.lib.entries().iter().filter(|e| !crate::library::kept(e.id)).map(|e| &e.path);
+            let was: Vec<PathBuf> = looked.filter(|p| in_folders(p) && private.has(p, || false)).cloned().collect();
             self.base.lib.forget_looked_at(&was);
             self.base.ingest.private_files.give_in_public(&folders, &files);
         }
