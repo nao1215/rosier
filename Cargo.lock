@@ -5672,7 +5672,6 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "sevenz-rust2",
- "syn 2.0.119",
  "sys-locale",
  "tiff",
  "unicode-normalization",

@@ -82,7 +82,8 @@ static SHIPPED: LazyLock<PathBuf> = LazyLock::new(|| {
     std::fs::write(to.join("Cargo.lock"), read("Cargo.lock")).unwrap();
     let media = "crates/rosier-media";
     std::fs::create_dir_all(to.join(media).join("src")).unwrap();
-    std::fs::write(to.join(media).join("src/lib.rs"), "").unwrap();
+    let lib = whole_module(&root.join(media).join("src/lib.rs"));
+    std::fs::write(to.join(media).join("src/lib.rs"), lib).unwrap();
     std::fs::write(to.join(media).join("Cargo.toml"), read(&format!("{media}/Cargo.toml"))).unwrap();
     to
 });
@@ -97,7 +98,9 @@ fn module_file(line: &str) -> Option<&str> {
 fn whole_module(file: &Path) -> String {
     let mut out = String::new();
     for line in without_tests(&std::fs::read_to_string(file).unwrap()).lines() {
-        let part = module_file(line).map(|name| file.with_extension("").join(format!("{name}.rs")));
+        // The modules of a crate are beside its root.
+        let under = if file.ends_with("lib.rs") { file.with_file_name("") } else { file.with_extension("") };
+        let part = module_file(line).map(|name| under.join(format!("{name}.rs")));
         match part.filter(|p| p.exists()) {
             Some(part) => {
                 let open = line.trim_end_matches(';');
@@ -457,6 +460,79 @@ fn images_go_back_by_themselves() {
     let mut names: Vec<_> = files.iter().map(|file| file.strip_prefix(&src).unwrap().to_str().unwrap()).collect();
     names.sort_unstable();
     assert_eq!(names, ["boards/ui/items.rs", "render_images.rs", "ui.rs"]);
+}
+
+/// The most methods and other functions a type may have, and the most fields a struct may have.
+const MEMBERS: usize = 50;
+const FIELDS: usize = 17;
+/// The most methods of a type that `both!` or `job!` makes. It has no state of its own and changes
+/// that of others.
+const JOB_MEMBERS: usize = 20;
+
+/// The types over a limit, as ArchUnitRust names them, with their members and fields as they are.
+/// A number here only goes down. When a type has to grow, first look for the part of it with a job
+/// of its own. What a macro writes is not counted.
+const LARGE: [(&str, usize, usize); 8] = [
+    ("Rosier", 149, 5),
+    ("Viewer", 100, 17),
+    ("Pane", 96, 1),
+    ("Library", 79, 5),
+    ("ui::BoardView", 70, 23),
+    ("Boards", 63, 8),
+    ("Browser", 62, 11),
+    ("panes::Panes", 51, 8),
+];
+
+/// No type grows into one that does everything. A new one needs no entry here to be held to the
+/// limits.
+#[test]
+fn no_type_does_everything() {
+    let project = archunit::metrics_in(SHIPPED.as_path()).analyze().unwrap();
+    // A struct with few methods holds settings, or what is read from a file. It may be long.
+    let record = |t: &archunit::TypeInfo| t.kind() != archunit::TypeKind::Struct || t.methods().len() < 8;
+    let sizes = project.types().iter().map(|t| {
+        let members = t.methods().len() + t.associated_functions().len();
+        (t.name(), members, t.fields().len(), record(t))
+    });
+    let large = sizes.filter(|&(_, members, fields, record)| members > MEMBERS || (fields > FIELDS && !record));
+    let mut large: Vec<_> = large.map(|(name, members, fields, _)| (name, members, fields)).collect();
+    large.sort_by_key(|&(_, members, _)| std::cmp::Reverse(members));
+    assert_eq!(large, LARGE, "see LARGE before a number goes up");
+
+    let mut jobs = std::collections::BTreeMap::new();
+    for of in project.files().iter().flat_map(|file| file.impls()) {
+        let name = of.target_type().rsplit("::").next().unwrap();
+        if !project.types().iter().any(|t| t.simple_name() == name) {
+            *jobs.entry(name).or_default() += of.methods().len() + of.associated_functions().len();
+        }
+    }
+    jobs.retain(|_, members: &mut usize| *members > JOB_MEMBERS);
+    assert_eq!(jobs, [].into(), "more than one job each");
+}
+
+/// A function outside of it that changes the whole struct is a method by another name, and would
+/// hide from the counts above. Panes are left out, as the viewer hands them to what works on one.
+#[test]
+fn no_free_function_changes_a_large_struct() {
+    for path in source_files() {
+        // The first writes down what the main object does. The second keeps a place in the library
+        // and in the database at once.
+        if path.ends_with("optrace.rs") || path.ends_with("saver/places.rs") {
+            continue;
+        }
+        let text = without_tests(&std::fs::read_to_string(&path).unwrap());
+        for start in text.split("\n").filter(|l| l.starts_with("fn ") || (l.starts_with("pub") && l.contains(" fn "))) {
+            let from = text.find(start).unwrap();
+            let head = text[from..].split_once('{').map_or("", |(head, _)| head);
+            let changed = LARGE.iter().filter(|(name, ..)| *name != "Pane").find(|(name, ..)| {
+                head.split(": &mut ").skip(1).any(|rest| {
+                    let word = rest.split(|c: char| !(c.is_alphanumeric() || "_:".contains(c))).next();
+                    word.and_then(|word| word.rsplit("::").next()) == name.rsplit("::").next()
+                })
+            });
+            assert_eq!(changed, None, "{} {start}", path.display());
+        }
+    }
 }
 
 /// The ways back to the main thread that are not in `jobs.rs`. They belong to the app or to a
