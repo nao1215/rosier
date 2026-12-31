@@ -254,7 +254,8 @@ impl Rosier {
 impl BoardPlace<'_> {
     /// Opens the board's window, or brings it to the front (G).
     pub(crate) fn open(&mut self, cx: &mut Context<Rosier>) {
-        if self.lock.is_locked() || self.boards.stand.opening {
+        // With the boards turned off, there is none to open.
+        if self.lock.is_locked() || self.boards.stand.opening || !self.base.settings.boards {
             return;
         }
         if let Some(window) = self.boards.stand.window {
@@ -300,6 +301,10 @@ impl BoardPlace<'_> {
                     }
                     if this.shell.lock.is_locked() {
                         this.board_place().hide(cx);
+                    }
+                    // Turned off while it opened.
+                    if !this.base.settings.boards {
+                        this.boards.put_away(&mut this.base, cx);
                     }
                     cx.notify();
                 });

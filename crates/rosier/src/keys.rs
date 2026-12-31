@@ -225,7 +225,10 @@ impl Rosier {
         // Those picked are meant wherever they are.
         let opens = command::of_library(press, false) == Some(Command::Open);
         let of_picked = !opens && self.browser.tiles.picked_any();
-        if command::acts_on_selected(press) && !of_picked && self.browser.select_in_view(&self.base.lib) {
+        // A key of a feature turned off does nothing, nor moves the selection.
+        let asked = [command::of_library(press, false), command::of_both(press), command::of_window(press, false)];
+        let off = asked.into_iter().flatten().any(|c| c.feature().is_some_and(|f| !self.base.settings.has(f)));
+        if command::acts_on_selected(press) && !of_picked && !off && self.browser.select_in_view(&self.base.lib) {
             cx.notify();
             return true;
         }
