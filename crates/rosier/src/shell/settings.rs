@@ -645,6 +645,31 @@ fn drawn_row(id: &'static str, ic: Icon, name: impl Into<SharedString>, control:
         .child(control)
 }
 
+/// A row like `drawn_row` whose drawing has parts of their own colors over the gray, the heart
+/// or the stars, which show only while it is `on`.
+fn layered_row(
+    id: &'static str,
+    (ic, colored): (Icon, &[(Icon, gpui::Rgba)]),
+    name: impl Into<SharedString>,
+    on: bool,
+    control: impl IntoElement,
+) -> Stateful<Div> {
+    let (w, h) = (88.0, 42.0);
+    let parts =
+        colored.iter().filter(|_| on).map(|&(ic, color)| drawing(ic, (w, h), color).absolute().top_0().left_0());
+    let picture = div().relative().flex_none().w(px(w)).h(px(h)).child(drawing(ic, (w, h), theme::text_dim()));
+    identified(id)
+        .min_h(px(56.0))
+        .px(px(14.0))
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(16.0))
+        .child(picture.children(parts))
+        .child(name_and_about(name, None))
+        .child(control)
+}
+
 /// One of the wide drawings among the icons.
 fn drawing(ic: Icon, (w, h): (f32, f32), color: gpui::Rgba) -> gpui::Svg {
     gpui::svg().path(ic.path()).w(px(w)).h(px(h)).flex_none().text_color(color)

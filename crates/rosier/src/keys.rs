@@ -252,6 +252,10 @@ impl Rosier {
 
     /// Does what a key asked for. In the viewer it is for the chosen pane.
     fn run(&mut self, asked: Command, window: &mut Window, cx: &mut Context<Self>) {
+        // A feature turned off has no keys.
+        if asked.feature().is_some_and(|feature| !self.base.settings.has(feature)) {
+            return;
+        }
         let f = self.viewer.panes.focused();
         let viewing = self.base.screen == Screen::Split;
         match asked {

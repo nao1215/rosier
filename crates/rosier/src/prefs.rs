@@ -121,6 +121,25 @@ pub struct Settings {
     /// The pages of books are, with a small model that draws their lines again.
     /// It would make drawn lines of fur and grass in a photo.
     pub sharp_books: bool,
+    /// Files can be favorites, by the heart.
+    pub favorites: bool,
+    /// Files can have stars.
+    pub stars: bool,
+    pub tags: bool,
+    /// Folders can have the color tags of the system.
+    pub folder_colors: bool,
+    /// Pictures can be put on boards.
+    pub boards: bool,
+}
+
+/// What can be turned off as a whole, and is gone from the screen and the keys then. What it
+/// left on files stays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Feature {
+    Favorites,
+    Stars,
+    Tags,
+    Boards,
 }
 
 impl Default for Settings {
@@ -149,6 +168,11 @@ impl Default for Settings {
             first_book: FirstBook::default(),
             sharp_photos: false,
             sharp_books: false,
+            favorites: true,
+            stars: true,
+            tags: true,
+            folder_colors: true,
+            boards: true,
         }
     }
 }
@@ -158,6 +182,16 @@ impl Default for Settings {
 const BLURS: [f32; 2] = [176.0, 24.0];
 
 impl Settings {
+    /// Whether `feature` is on.
+    pub fn has(&self, feature: Feature) -> bool {
+        match feature {
+            Feature::Favorites => self.favorites,
+            Feature::Stars => self.stars,
+            Feature::Tags => self.tags,
+            Feature::Boards => self.boards,
+        }
+    }
+
     /// How many times as large as usual the filmstrip is, 0.6 to 1.7.
     pub fn filmstrip_scale(&self) -> f32 {
         1.7f32.powf(f32::from(self.filmstrip_size.min(100)) / 50.0 - 1.0)
@@ -233,6 +267,8 @@ pub struct Changes {
     pub prompts: bool,
     /// Whether files are named, which the status bar may do.
     pub file_names: bool,
+    /// A feature turned on or off, which a list, a sort or a window may go with.
+    pub features: bool,
 }
 
 impl Settings {
@@ -247,6 +283,8 @@ impl Settings {
             first_book: self.first_book != to.first_book,
             prompts: self.search_prompts != to.search_prompts,
             file_names: self.hide_file_names != to.hide_file_names,
+            features: (self.favorites, self.stars, self.tags, self.folder_colors, self.boards)
+                != (to.favorites, to.stars, to.tags, to.folder_colors, to.boards),
         }
     }
 }

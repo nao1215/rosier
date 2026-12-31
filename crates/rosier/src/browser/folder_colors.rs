@@ -44,7 +44,7 @@ impl Colors {
     pub(crate) fn read_new(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
         // Not for the one picture shown before the library is loaded: its
         // folders are not watched yet.
-        if !base.ingest.is_loaded() {
+        if !base.ingest.is_loaded() || !base.settings.folder_colors {
             return;
         }
         let listed: HashSet<PathBuf> = base.sidebar_folders().cloned().collect();

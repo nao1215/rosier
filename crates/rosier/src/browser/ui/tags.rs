@@ -216,25 +216,31 @@ pub(crate) fn chosen_row(browser: &Browser, base: &Base, w: f32, cx: &mut Contex
                 })),
         )
         .child(line())
-        .when(stars, |d| d.child(base.tagging.chosen_stars(&base.lib, &chosen, cx)).child(line()))
-        .child(
-            action("chosen-favorite", if loved { Icon::HeartFill } else { Icon::Heart }, "help.fav", loved)
-                .on_click(cx.listener(|this, _, _, cx| this.marker().toggle_favorites_picked(cx))),
-        )
-        .child(
-            div()
-                .relative()
-                .child(
-                    action("chosen-tags", Icon::Tag, "side.tags", open)
-                        .when(open, |d| d.bg(theme::raised_active()))
-                        .on_click(cx.listener(|this, ev, window, cx| {
-                            if !this.base.input.click_closed(ev, "tag-list") {
-                                this.open_tags(window, cx);
-                            }
-                        })),
-                )
-                .children(open.then(|| tag_list(base, &chosen, cx))),
-        )
+        .when(stars && base.settings.stars, |d| {
+            d.child(base.tagging.chosen_stars(&base.lib, &chosen, cx)).child(line())
+        })
+        .when(base.settings.favorites, |d| {
+            d.child(
+                action("chosen-favorite", if loved { Icon::HeartFill } else { Icon::Heart }, "help.fav", loved)
+                    .on_click(cx.listener(|this, _, _, cx| this.marker().toggle_favorites_picked(cx))),
+            )
+        })
+        .when(base.settings.tags, |d| {
+            d.child(
+                div()
+                    .relative()
+                    .child(
+                        action("chosen-tags", Icon::Tag, "side.tags", open)
+                            .when(open, |d| d.bg(theme::raised_active()))
+                            .on_click(cx.listener(|this, ev, window, cx| {
+                                if !this.base.input.click_closed(ev, "tag-list") {
+                                    this.open_tags(window, cx);
+                                }
+                            })),
+                    )
+                    .children(open.then(|| tag_list(base, &chosen, cx))),
+            )
+        })
         .child(
             action(
                 "chosen-hide",

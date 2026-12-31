@@ -132,7 +132,7 @@ impl Rosier {
             .h(px(theme::TOOLBAR_H - 8.0))
             .px_2()
             .child(layout_button(&self.viewer, cx))
-            .child(self.board_buttons(cx))
+            .children(self.base.settings.boards.then(|| self.board_buttons(cx)))
             .when(!narrow, |d| d.child(div().w(px(1.0)).h(px(20.0)).bg(theme::line())))
             .children(view_settings)
             .when(self.viewer.panes.len() > 1 && !narrow, |d| d.child(sync_btn(cx)))

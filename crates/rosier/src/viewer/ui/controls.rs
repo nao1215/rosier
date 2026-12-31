@@ -543,18 +543,22 @@ fn interval_steps(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) -> AnyEl
 fn mark_buttons(viewer: &Viewer, base: &Base, ix: usize, with_list: bool, cx: &mut Context<Rosier>) -> Vec<AnyElement> {
     let pane = &viewer.panes[ix];
     let fav = pane.current().is_some_and(|i| base.lib.is_favorite(i));
-    let mut marks = vec![
+    let settings = &base.settings;
+    let heart = settings.favorites.then(|| {
         bar_toggle(format!("fav-{ix}").into(), if fav { Icon::HeartFill } else { Icon::Heart }, fav, Some("help.fav"))
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(i) = this.viewer.panes.pages(&this.base.lib, ix).and_then(|p| p.mark_target()) {
                     this.marker().toggle_favorite(i, cx);
                 }
             }))
-            .into_any_element(),
-    ];
+            .into_any_element()
+    });
+    let mut marks: Vec<AnyElement> = heart.into_iter().collect();
     if let Some(i) = pane.current() {
-        marks.push(viewer.controls.star_row(ix, base.lib.rating(i), cx));
-        if let Some(e) = base.lib.entries().get(i).filter(|e| crate::library::kept(e.id)) {
+        if settings.stars {
+            marks.push(viewer.controls.star_row(ix, base.lib.rating(i), cx));
+        }
+        if let Some(e) = base.lib.entries().get(i).filter(|e| settings.tags && crate::library::kept(e.id)) {
             let (open, on) = (base.tagging.open_for_pane(ix), base.lib.marks.tags().any_on(e.id));
             marks.push(
                 div()

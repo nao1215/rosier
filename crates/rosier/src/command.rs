@@ -173,6 +173,20 @@ pub fn acts_on_selected(press: Press) -> bool {
 
 /// What `press` asks for on either screen before anything else there hears it. `board`
 /// says whether a board is in view, for what is pasted.
+impl Command {
+    /// The feature it is of, which the settings may have turned off.
+    pub fn feature(self) -> Option<crate::prefs::Feature> {
+        use crate::prefs::Feature;
+        Some(match self {
+            Self::Stars(_) => Feature::Stars,
+            Self::PasteOnBoard | Self::AddToBoard | Self::Board => Feature::Boards,
+            Self::Tags => Feature::Tags,
+            Self::Favorite | Self::FavoritePicked => Feature::Favorites,
+            _ => return None,
+        })
+    }
+}
+
 pub fn of_window(press: Press, board: bool) -> Option<Command> {
     if let Some(stars) = press.stars() {
         return Some(Command::Stars(stars));

@@ -272,8 +272,11 @@ impl Rosier {
             (Scope::Unfinished, "side-unfinished", Icon::CircleDashed, "side.unfinished", n.unfinished, false),
             (Scope::Continue, "side-continue", Icon::Play, "side.continue", n.continued, false),
         ];
+        // Those of a feature turned off are not there.
+        let settings = &self.base.settings;
         lists
             .into_iter()
+            .filter(|(scope, ..)| scope.feature().is_none_or(|f| settings.has(f)))
             .filter(|(scope, _, _, _, n, always)| *always || *n > 0 || self.browser.listing.scope == *scope)
             .map(|(scope, id, ic, label, n, _)| (scope, id, ic, label, n))
             .collect()
@@ -301,7 +304,8 @@ impl Rosier {
                 open: self.browser.sidebar.open.contains(&f.path),
             }));
         }
-        let tags = self.base.tagging.counts.iter().map(|(name, _)| Scope::Tag(name.clone()));
+        let tags = self.base.tagging.counts.iter().filter(|_| self.base.settings.tags);
+        let tags = tags.map(|(name, _)| Scope::Tag(name.clone()));
         let hidden = self.browser.side_hidden_files(&self.base.lib).map(|_| Scope::Hidden);
         let lists = tags.chain(hidden);
         rows.extend(lists.map(|scope| SideRow { scope, depth: 0, has_subfolders: false, open: false }));

@@ -140,13 +140,7 @@ impl Rosier {
 
     /// Makes the board a window of its own, or has it beside the library again.
     pub(crate) fn set_board_apart(&mut self, apart: bool, cx: &mut Context<Self>) {
-        self.boards.close_dock(&mut self.base, cx);
-        if let Some(window) = self.boards.stand.window.take() {
-            self.boards.leave_the_screen(&mut self.base, cx);
-            cx.defer(move |app| {
-                let _ = window.update(app, |_, window, _| window.remove_window());
-            });
-        }
+        self.boards.put_away(&mut self.base, cx);
         (self.boards.stand.apart, self.boards.stand.homing, self.boards.stand.to_front) = (apart, false, apart);
         self.board_place().open(cx);
         if !apart {
@@ -184,6 +178,17 @@ impl crate::boards::Boards {
     }
 
     /// Takes the board from beside the library. What is on it stays.
+    /// Takes the board off the screen, beside the library or a window of its own.
+    pub(crate) fn put_away(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+        self.close_dock(base, cx);
+        if let Some(window) = self.stand.window.take() {
+            self.leave_the_screen(base, cx);
+            cx.defer(move |app| {
+                let _ = window.update(app, |_, window, _| window.remove_window());
+            });
+        }
+    }
+
     pub(crate) fn close_dock(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
         if self.stand.dock.take().is_none() {
             return;
