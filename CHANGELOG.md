@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When two Rosier windows save their settings at the same moment, both changes stay. One of them could be lost.
 - Quitting while another program holds the database no longer drops the stars, tags, bookmarks and board changes that wait to be saved. Rosier tries again until just before it closes; it tried once, and what failed was lost with everything after it.
 - A check of the lock screen picture at the start no longer deletes a new one that another Rosier window picked meanwhile.
+- A setting changed in private mode no longer puts back the panes and the window place that another Rosier window saved meanwhile.
+- Stars, a heart or a turn given in private mode to a picture from outside the library no longer reach the library when you open it again outside private mode and add its folder. A turn another window saved for it meanwhile stays.
+- A picture from outside the library that you turned and turned back is saved upright when you add its folder, and one you only opened keeps the turn the library has.
 - The place of the board window and whether it stands beside the library are taken together from another Rosier window, not one from each.
 - With two Rosier windows on one library, a scan that began before a video was written over no longer takes away where you were in the new one. Nor does the older window save an older place over one you reached later in the other.
 - The question whether to remove a folder no longer removes it when another window removed it and added it again meanwhile.
