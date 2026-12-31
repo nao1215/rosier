@@ -203,7 +203,50 @@ impl Marked {
     }
 }
 
+/// Where the user is in a video or book. It knows the version of the file from the moment it is
+/// noted, as another file may have the name by the time it is saved.
+#[derive(Clone, Debug)]
+#[must_use = "it has to be saved (see `Saver::note`)"]
+pub struct Place {
+    id: i64,
+    watch: Watch,
+    file: Option<(PathBuf, Version)>,
+    lasts: bool,
+}
+
+impl Place {
+    /// The number of the file.
+    pub fn id(&self) -> i64 {
+        self.id
+    }
+
+    pub fn watch(&self) -> Watch {
+        self.watch
+    }
+
+    /// The same, but seen to its end if `earlier` was. That is a place noted before and not saved,
+    /// which only counts for the same version.
+    pub fn after(mut self, earlier: Option<&Self>) -> Self {
+        let version = |place: &Self| place.file.as_ref().map(|(_, version)| *version);
+        let same = |was: &&Self| version(was).zip(version(&self)).is_some_and(|(was, now)| was.same_as(now));
+        self.watch.finished |= earlier.filter(same).is_some_and(|was| was.watch.finished);
+        self
+    }
+}
+
+impl From<Place> for Marked {
+    fn from(Place { id, watch, file, lasts }: Place) -> Self {
+        Self { mark: Mark::Watch(id, watch), file, named: None, lasts }
+    }
+}
+
 impl Library {
+    /// The place `watch` in file `id` as that is now.
+    pub(super) fn place(&self, id: i64, watch: Watch) -> Place {
+        let Marked { file, lasts, .. } = self.marked(Mark::Watch(id, watch));
+        Place { id, watch, file, lasts }
+    }
+
     /// `mark` as it is to be saved.
     pub(super) fn marked(&self, mark: Mark) -> Marked {
         // A file in a library folder may be only looked at too, as in a hidden

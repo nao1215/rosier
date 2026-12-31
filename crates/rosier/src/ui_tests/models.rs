@@ -131,7 +131,7 @@ impl Replay {
                 let i = self.file(arg / 10);
                 self.act(|r, _| {
                     let noted = r.base.lib.record(i, (arg % 10) as f64 * 30.0, 99.0, false, 1).unwrap();
-                    r.base.saver.note(&r.base.lib, noted);
+                    r.base.saver.note(noted);
                     r.browser.save_watch(&mut r.base);
                 });
                 self.saved();

@@ -48,7 +48,7 @@ impl SetAside {
         let path = p.current().and_then(|i| lib.path(i)).map(|path| path.to_path_buf());
         // Written over since, the old one played on, and its place and loop are
         // not those of the file that opens when the pane is back.
-        let other = p.play.video.is_some() && p.current().is_some_and(|i| !crate::app::marks::plays_listed(lib, &p, i));
+        let other = p.play.video.is_some() && p.current().is_some_and(|i| !crate::pane::plays_listed(lib, &p, i));
         p.put_away(path);
         if other {
             p.reading_mut().forget_place();

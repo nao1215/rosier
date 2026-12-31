@@ -22,9 +22,7 @@ pub fn add_found_by_another(
     let own: HashSet<i64> = total.changed_ids.iter().copied().collect();
     let was: HashMap<i64, &Entry> = entries.iter().map(|e| (e.id, e)).collect();
     let edited = |w: &Entry, e: &Entry| !(w.same_version(e) || w.path != e.path && db::same_set(w.version(), e));
-    let written_over = |e: &&Entry| {
-        !own.contains(&e.id) && was.get(&e.id).is_some_and(|w| db::same_but_case(&w.path, &e.path) && edited(w, e))
-    };
+    let written_over = |e: &&Entry| !own.contains(&e.id) && was.get(&e.id).is_some_and(|w| edited(w, e));
     let over: Vec<&Entry> = items.iter().filter(written_over).collect();
     // One with no marks at all in the database may be a
     // new file under a deleted one's name and id, whose
@@ -126,5 +124,6 @@ mod tests {
         assert_eq!(total.renamed_folders, [(PathBuf::from("/p/old"), PathBuf::from("/p/new"))]);
         let edited = found(&was[..1], &[picture(1, "/p/new/a.jpg", 9)], &[]);
         assert!(edited.renamed.is_empty(), "one edited meanwhile may be another file");
+        assert_eq!(edited.changed_ids, [1], "and nothing seen in the old one is of it");
     }
 }

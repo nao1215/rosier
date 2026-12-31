@@ -30,9 +30,12 @@ pub struct Files {
 }
 
 impl Files {
-    /// Adds entry `i` to the sidebar counts, or takes it off.
+    /// Adds entry `i` to the sidebar counts, or takes it off. A file only looked at is not counted.
     pub(super) fn count(&mut self, i: EntryIx, add: bool) {
         let e = &self.entries[i];
+        if !kept(e.id) {
+            return;
+        }
         let Some(si) = crate::db::source_of(&self.sources, &e.path) else {
             return;
         };
@@ -234,6 +237,11 @@ impl Files {
     /// The library folders the last scan could not read in full, by their number.
     pub fn source_issues(&self) -> &HashMap<i64, SourceIssue> {
         &self.source_issues
+    }
+
+    /// Where those of the files `ids` are that the library has now.
+    pub(super) fn with_ids(&self, ids: impl Iterator<Item = i64>) -> impl Iterator<Item = EntryIx> {
+        ids.filter(|&id| kept(id)).filter_map(|id| self.id_index.get(&id).copied())
     }
 
     /// How many of the entries `v` the kind filter `kind` keeps.

@@ -496,7 +496,8 @@ fn listed(r: &Rosier, p: &crate::pane::Pane) -> Vec<PathBuf> {
 /// What the next start must show. None in private mode, which leaves the
 /// session as it was before.
 fn kept(r: &Rosier, pages: bool) -> Option<Kept> {
-    if r.base.saver.private() || r.base.screen == Screen::Onboarding {
+    // Without a folder in the library, rosier starts on the first screen.
+    if r.base.saver.private() || r.base.screen == Screen::Onboarding || r.base.lib.sources().is_empty() {
         return None;
     }
     let shown = |p: &crate::pane::Pane| {

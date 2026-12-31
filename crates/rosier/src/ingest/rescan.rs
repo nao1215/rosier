@@ -325,7 +325,7 @@ impl Rosier {
         let lib = &self.base.lib;
         self.viewer.panes.forget_loops_of(|p, i| {
             let id = lib.entries().get(i).map(|e| e.id);
-            let old = |id| total.changed_ids.contains(&id) || !crate::app::plays_listed(lib, p, i);
+            let old = |id| total.changed_ids.contains(&id) || !crate::pane::plays_listed(lib, p, i);
             id.is_some_and(|id| edited.contains(&id) && old(id))
         });
         self.base.saver.forget_files(&total.replaced_ids.iter().chain(&total.changed_ids).copied().collect());

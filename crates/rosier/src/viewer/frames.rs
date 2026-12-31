@@ -6,9 +6,10 @@ use super::controls::Slider;
 use super::load::Failure;
 use super::work::wait_for_file;
 use crate::app::PaneMenu;
-use crate::app::marks::{only_looked_into, plays_listed};
+use crate::app::marks::only_looked_into;
 use crate::app::{Base, Rosier, now_secs};
 use crate::pane::Step;
+use crate::pane::plays_listed;
 use crate::render_images::to_render_image;
 use crate::viewer::Viewer;
 use crate::viewer::jobs_on_a_pane::Film;
@@ -134,9 +135,9 @@ impl Film<'_> {
             && plays_listed(lib, pane, i)
             && !only_looked_into(lib, pane, i)
             && let Some(d) = lib.duration(i)
-            && let Some((id, w)) = lib.record(i, d, d, !pane.reading.end_seen, now_secs())
+            && let Some(place) = lib.record(i, d, d, !pane.reading.end_seen, now_secs())
         {
-            self.base.saver.note(&self.base.lib, (id, w));
+            self.base.saver.note(place);
         }
         // Not a step by hand: in order, the last one stays at its end.
         self.viewer.stepper_of(self.base, self.ix).advance(Step::AUTO, cx);

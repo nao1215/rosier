@@ -3,7 +3,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 
-use super::{BookShift, Index, Library, Marked};
+use super::{BookShift, Dir, Index, KindFilter, Library, ListOf, Marked, Orientation, Scope, SortBy, Subfolders};
 use crate::db::{Source, Watch};
 use crate::entries::EntryIx;
 use crate::recent::Recent;
@@ -33,8 +33,7 @@ macro_rules! inside {
 inside! {
     marks.favorites: Vec<i64>;
     marks.ratings: HashMap<i64, u8>;
-    marks.watch, watch_mut: HashMap<i64, Watch>;
-    marks.heat, heat_mut: HashMap<i64, Vec<f32>>;
+    watched.heat, heat_mut: HashMap<i64, Vec<f32>>;
     marks.loops: HashMap<i64, (f64, f64)>;
     learned.shapes, shapes_mut: HashMap<i64, (u32, u32)>;
     learned.prompts: HashMap<i64, Box<str>>;
@@ -44,6 +43,49 @@ inside! {
 }
 
 impl Library {
+    /// A place in file `id`, as if noted.
+    pub fn a_place(&self, id: i64, watch: Watch) -> super::Place {
+        self.place(id, watch)
+    }
+
+    pub fn watch(&self) -> &HashMap<i64, Watch> {
+        &self.watched.places
+    }
+
+    pub fn watch_mut(&mut self) -> &mut HashMap<i64, Watch> {
+        &mut self.watched.places
+    }
+
+    pub fn continue_entries(&self) -> Vec<EntryIx> {
+        self.all_of(&Scope::Continue)
+    }
+
+    pub fn rated_entries(&self) -> Vec<EntryIx> {
+        self.all_of(&Scope::Rated)
+    }
+
+    pub fn hidden_entries(&self) -> Vec<EntryIx> {
+        self.all_of(&Scope::Hidden)
+    }
+
+    /// The files of `scope`, in the order it has by itself.
+    fn all_of(&self, scope: &Scope) -> Vec<EntryIx> {
+        self.shown(scope, Subfolders::Included, KindFilter::All, SortBy::Name, None)
+    }
+
+    /// `list` with nothing typed in the search box.
+    pub fn shown(
+        &self,
+        scope: &Scope,
+        subfolders: Subfolders,
+        kind: KindFilter,
+        sort: SortBy,
+        dir: Option<Dir>,
+    ) -> Vec<EntryIx> {
+        let (scope, orientation) = (scope.clone(), Orientation::All);
+        self.list(&ListOf { scope, subfolders, kind, orientation, sort, dir, query: crate::query::Query::default() })
+    }
+
     pub fn tags_mut(&mut self) -> &mut Tags {
         &mut self.marks.tags
     }
@@ -77,7 +119,7 @@ impl Library {
         last: bool,
         finished: bool,
         now: i64,
-    ) -> Option<(i64, Watch)> {
+    ) -> Option<super::Place> {
         self.record_in_book(i, page as f64, pages, last, finished, now)
     }
 
@@ -89,5 +131,11 @@ impl Library {
     pub fn hold(&mut self, files: Vec<Entry>) {
         let index = Index::build(&self.files.sources, files);
         let _ = self.install(super::Fresh::Files(index));
+    }
+}
+
+impl super::Place {
+    pub fn parts(self) -> (i64, Watch) {
+        (self.id(), self.watch())
     }
 }

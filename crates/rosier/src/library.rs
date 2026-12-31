@@ -53,13 +53,6 @@ fn is_square((w, h): (u32, u32)) -> bool {
 /// The fewest stars a file needs to be listed under Rated.
 const RATED_MIN: u8 = 3;
 
-/// How many stretches a video is split into for its watch profile.
-const HEAT_BINS: usize = 100;
-
-/// Positions this many seconds from the start or the end are not kept, and the
-/// video starts from the beginning next time.
-const RESUME_MARGIN: f64 = 10.0;
-
 /// The ids `visit_entries` gave, by path, and the next one to give.
 static VISIT_IDS: std::sync::Mutex<Option<(i64, HashMap<PathBuf, i64>)>> = std::sync::Mutex::new(None);
 
@@ -99,9 +92,7 @@ pub struct Library {
     pub(crate) marks: Marks,
     pub(crate) kept: Kept,
     pub(crate) learned: Learned,
-    /// Files at their end now that were given to save as finished. The mark here
-    /// may be from before, and taken off in another rosier since.
-    ended: HashSet<i64>,
+    watched: Watched,
 }
 
 /// The files are read through the library itself, and changed by it alone.
@@ -116,6 +107,7 @@ impl std::ops::Deref for Library {
 pub use crate::filters::{KindFilter, Orientation};
 pub use crate::page_shift::BookShift;
 
+mod by_entry;
 mod files;
 mod index;
 mod kept;
@@ -128,16 +120,18 @@ mod pending;
 #[cfg(test)]
 mod probe;
 mod shown;
+mod watched;
 
 use files::Files;
 use kept::Kept;
 use learned::Learned;
 use marks::Marks;
 
-pub use marked::{Mark, Marked, Revisions};
-pub use marks::at_video_end;
+pub use marked::{Mark, Marked, Place, Revisions};
 pub use names::{folder_crumbs, folder_title, source_name};
 pub use others::add_found_by_another;
+use watched::HEAT_BINS;
+pub use watched::{Watched, at_video_end};
 
 pub use shown::{Dir, Narrowed, SortBy, next_sort};
 
@@ -192,14 +186,6 @@ impl ListOf {
     pub fn sifts_shapes(&self) -> bool {
         self.orientation != Orientation::All
     }
-}
-
-/// Notes in `ended` whether file `id` is at its end. Returns true as it gets there.
-fn note_end(ended: &mut HashSet<i64>, id: i64, at_end: bool) -> bool {
-    if !at_end {
-        ended.remove(&id);
-    }
-    at_end && ended.insert(id)
 }
 
 /// A new list of files for the library.
@@ -264,6 +250,9 @@ pub enum Unread {
     Taken,
     /// The shape of a picture, which its header says.
     Shape,
+    /// The size of those files of the library that are of this kind and whose header does not say
+    /// it, or that have none. A picture whose header is still to be read is not among them.
+    Size(KindFilter),
     /// The length of a video.
     Length,
     /// The prompt of a picture or video.
@@ -292,10 +281,6 @@ impl Library {
             new.extend(old.drain().filter(|(id, _)| !kept(*id)));
         }
         keep_ids(&mut self.marks.ratings, &mut s.ratings);
-        keep_ids(&mut self.marks.watch, &mut s.watch);
-        // A profile of another length would be written past its end as the video plays.
-        s.heat.retain(|_, bins| bins.len() == HEAT_BINS && bins.iter().all(|b| b.is_finite() && *b >= 0.0));
-        keep_ids(&mut self.marks.heat, &mut s.heat);
         keep_ids(&mut self.marks.loops, &mut s.loops);
         keep_ids(&mut self.learned.taken, &mut s.taken);
         self.marks.tags.take_read(s.tags, kept);
@@ -334,9 +319,7 @@ impl Library {
         prompts.retain(|id, _| same_file(id));
         self.learned.prompts = prompts;
         self.take_list(s.sources, s.index, s.favorites, s.excluded);
-        self.marks.watch = s.watch;
-        self.ended.retain(|id| self.marks.watch.get(id).is_some_and(|w| w.finished));
-        self.marks.heat = s.heat;
+        self.watched.take_read(s.watch, s.heat);
         self.marks.loops = s.loops;
         self.marks.ratings = s.ratings;
         self.learned.taken = s.taken;
@@ -389,39 +372,16 @@ impl Library {
             self.kept.bookmarks.set(p, None);
             self.kept.crops.set(p, None);
         }
-        // A new file under a deleted one's name may have its id: it starts
-        // without the old one's marks.
-        self.forget_ids(&stats.replaced_ids);
-        // An edited file keeps its stars. Its date, shape and length are read
-        // again, and where the user stopped was in the old one.
-        self.forget_content(&stats.changed_ids);
-    }
-
-    /// Forgets what the files `ids` had that is not so any more once they are edited, as
-    /// `db::forget_content` does.
-    fn forget_content(&mut self, ids: &[i64]) {
-        for id in ids {
-            self.learned.taken.remove(id);
-            self.learned.prompts.remove(id);
-            self.learned.shapes.remove(id);
-            self.marks.watch.remove(id);
-            self.ended.remove(id);
-            self.marks.heat.remove(id);
+        // Its date, shape and length are read again, and where the user stopped was in the old one,
+        // as `db::forget_content` has it.
+        for id in stats.replaced_ids.iter().chain(&stats.changed_ids) {
+            self.learned.forget(*id);
+            self.watched.forget(*id);
             self.marks.loops.remove(id);
         }
-    }
-
-    /// Forgets what is kept by id for `ids`. These are files dropped for new
-    /// ones under their names, and SQLite may give the new files the same ids.
-    fn forget_ids(&mut self, ids: &[i64]) {
-        self.forget_content(ids);
-        let ids: HashSet<i64> = ids.iter().copied().collect();
-        self.marks.favorites.retain(|id| !ids.contains(id));
-        self.marks.favorite_set.retain(|id| !ids.contains(id));
-        self.marks.hidden.retain(|id| !ids.contains(id));
-        self.marks.lingering.retain(|id| !ids.contains(id));
-        self.marks.ratings.retain(|id, _| !ids.contains(id));
-        self.marks.tags.forget(&ids);
+        // An edited file keeps its stars. A new file under a deleted one's name may have its id, and
+        // starts without its marks.
+        self.marks.forget(&stats.replaced_ids.iter().copied().collect());
     }
 
     /// Takes a new list of files, and gives the one before. There is no other way to change which
@@ -458,8 +418,7 @@ impl Library {
         self.files.side_folders = side_folders;
         self.marks.favorite_set = self.marks.favorites.iter().copied().collect();
         // The sidebar counts leave hidden files out.
-        let hidden: Vec<EntryIx> =
-            self.marks.hidden.iter().filter_map(|id| self.files.id_index.get(id).copied()).collect();
+        let hidden: Vec<EntryIx> = self.files.with_ids(self.marks.hidden.iter().copied()).collect();
         for i in hidden {
             self.files.count(i, false);
         }
@@ -477,9 +436,9 @@ impl Library {
         !self.marks.hidden.contains(&id) || self.marks.lingering.contains(&id)
     }
 
-    /// Hidden files in the library now, in no order.
-    fn hidden_iter(&self) -> impl Iterator<Item = EntryIx> + '_ {
-        self.marks.hidden.iter().filter(|&&id| kept(id)).filter_map(|id| self.files.id_index.get(id).copied())
+    /// Those of the files `ids` that the lists have, in their order.
+    fn listed_of(&self, ids: impl Iterator<Item = i64>) -> impl Iterator<Item = EntryIx> {
+        self.files.with_ids(ids).filter(|&i| self.listed(i))
     }
 
     /// The same, and where a JPEG went that stood for its RAW file, that one.
@@ -494,23 +453,13 @@ impl Library {
         })
     }
 
-    /// The files of the library of `kind` whose shape is not known. A picture
-    /// whose header is still to be read is not among them.
-    pub fn without_size(&self, kind: KindFilter) -> Vec<Entry> {
-        let unknown = |e: &Entry| match self.learned.shapes.get(&e.id) {
-            Some(wh) => wh.0 == 0 || wh.1 == 0,
-            None => e.kind != Kind::Image,
-        };
-        let wanted = |&(i, e): &(EntryIx, &Entry)| kept(e.id) && self.files.is_kind(i, kind) && unknown(e);
-        self.files.entries.numbered().filter(wanted).map(|(_, e)| e.clone()).collect()
-    }
-
     /// The files whose `what` has not been read yet.
     pub fn unread(&self, what: Unread) -> Vec<Entry> {
         let new = |e: &&Entry| match what {
             Unread::Taken => e.kind == Kind::Image && !self.learned.taken.contains_key(&e.id),
             Unread::Shape => e.kind == Kind::Image && !self.learned.shapes.contains_key(&e.id),
-            Unread::Length => e.kind == Kind::Video && self.marks.watch.get(&e.id).is_none_or(|w| w.duration.is_none()),
+            Unread::Size(kind) => kept(e.id) && kind.takes(e.kind) && self.learned.lacks_size(e),
+            Unread::Length => e.kind == Kind::Video && self.watched.of(e.id).duration.is_none(),
             // Only of files that can hold one.
             Unread::Prompt => {
                 e.kind != Kind::Book
@@ -531,39 +480,6 @@ impl Library {
                 self.learned.prompts.entry(id).or_insert(text);
             }
         }
-    }
-
-    /// Entry `i`'s width over height in the justified grid. It is what was read
-    /// or learned, else a video's usual 16:9, a book's page or a square.
-    pub fn shape(&self, i: EntryIx) -> f32 {
-        let Some(e) = self.files.entries.get(i) else { return 1.0 };
-        match self.learned.shapes.get(&e.id) {
-            Some(&(w, h)) if w > 0 && h > 0 => {
-                // A quarter turn by the user swaps the sides.
-                if rosier_media::turn::of(&e.path) % 2 == 1 { h as f32 / w as f32 } else { w as f32 / h as f32 }
-            }
-            _ => match e.kind {
-                Kind::Video => 16.0 / 9.0,
-                Kind::Book => 1.0 / 1.414,
-                Kind::Image => 1.0,
-            },
-        }
-    }
-
-    /// Takes entry `i`'s shape from its whole-picture thumbnail when no
-    /// header said it. Returns whether that changed its shape.
-    pub fn learn_shape(&mut self, i: EntryIx, wh: (u32, u32)) -> bool {
-        let Some(e) = self.files.entries.get(i) else { return false };
-        // Kept as the file has it: the thumbnail is turned as the user turned it.
-        let wh = if rosier_media::turn::of(&e.path) % 2 == 1 { (wh.1, wh.0) } else { wh };
-        if e.id == 0 || wh.0 == 0 || wh.1 == 0 || self.learned.shapes.get(&e.id).is_some_and(|&(w, h)| w > 0 && h > 0) {
-            return false;
-        }
-        let before = self.shape(i);
-        let id = e.id;
-        self.learned.changed.insert(id);
-        self.learned.shapes.insert(id, wh);
-        (self.shape(i) - before).abs() > 0.01
     }
 }
 

@@ -282,7 +282,7 @@ impl Browser {
         {
             self.list(Scope::Folder(to));
             self.list_subfolders(Subfolders::Included);
-            base.lib.marks.settle_hidden();
+            base.lib.settle_hidden();
             self.tiles.deselect();
         }
     }

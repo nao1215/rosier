@@ -6,9 +6,9 @@ use std::time::Instant;
 
 use gpui::Context;
 
-use crate::app::marks::plays_listed;
 use crate::app::{Base, FULL_KEPT, Rosier, Screen};
 use crate::pane::Step;
+use crate::pane::plays_listed;
 use crate::viewer::Viewer;
 
 /// Whether a video's place, length or volume moved since the last tick,
@@ -114,9 +114,9 @@ impl crate::viewer::panes::Panes {
                     && (0.0..2.0).contains(&(pos - last))
                     && pos > last
                     && let Some(i) = p.current()
-                    && let Some(id) = base.lib.add_watched(i, last, dur, pos - last)
+                    && let Some(watched) = base.lib.add_watched(i, last, dur, pos - last)
                 {
-                    base.saver.note_watched(id);
+                    base.saver.note_watched(watched);
                 }
                 // Redrawn only when something shown changed: a paused video
                 // redrew the whole window five times a second.

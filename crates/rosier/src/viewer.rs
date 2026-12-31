@@ -15,6 +15,7 @@ mod details;
 mod early;
 pub(crate) mod follow;
 mod frames;
+mod hidden;
 mod hide;
 mod jobs_on_a_pane;
 mod keys;
@@ -46,6 +47,7 @@ pub(crate) use controls::PaneMenu;
 pub(crate) use controls::Slider;
 pub(crate) use early::{Early, EarlyPage};
 pub(crate) use frames::show_waiting_frame_later;
+pub(crate) use hidden::{Again, JustHidden, Regroup};
 pub(crate) use load::{NOTE_TIME, PRESS_HELD, cannot_open, page_long, view_long};
 pub(crate) use panes::Panes;
 pub(crate) use playing::Asked;
@@ -83,7 +85,7 @@ pub(crate) struct Viewer {
     pub(crate) recent: recent::Recent,
     pub(crate) pip: little_window::Pip,
     /// The file hidden last from the viewer, while it can be brought back.
-    just_hidden: Option<hide::JustHidden>,
+    just_hidden: Option<JustHidden>,
 }
 
 impl Viewer {

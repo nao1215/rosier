@@ -231,7 +231,7 @@ fn a_scene_past_the_end_of_its_video_is_left_out(cx: &mut TestAppContext) {
     h.update(|r, _| {
         for video in &videos {
             let id = r.base.lib.entries()[r.base.lib.find(video).unwrap()].id;
-            r.base.lib.marks.set_duration(id, 30.0);
+            r.base.lib.set_duration(id, 30.0);
         }
         r.browser.count_narrowed(&mut r.base);
         assert_eq!(r.base.scenes.scene_count(), 0);
@@ -371,7 +371,7 @@ fn end_goes_to_the_last_scene(cx: &mut TestAppContext) {
     h.update(|r, _| {
         let i = r.base.lib.find(&videos[1]).unwrap();
         let id = r.base.lib.entries()[i].id;
-        r.base.lib.marks.set_duration(id, 30.0);
+        r.base.lib.set_duration(id, 30.0);
         let mut watched = vec![0.3; 100];
         watched[60..70].fill(3.0);
         r.base.lib.heat_mut().insert(id, watched);

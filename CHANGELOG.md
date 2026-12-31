@@ -31,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On a slow disk the window no longer stands still while Rosier reads which boards there are.
 - While another program holds the database, stars, bookmarks and tags you just gave stay when the library is read again. They could go from the screen until the next read.
 - Where you were in a video and its A-B loop no longer go to another video that was written over it while the library was read.
+- Where you were in a video or book stays when its file is away for a moment just after, as while another program writes it anew.
+- When another Rosier window finds a video moved and then written over, what you watched of the old one no longer shows for the new one.
+- The grid with rows of even width lays out a video in its own shape when you change the filter while its size is being read.
+- Hiding a file that Rosier leaves out of the library, such as one whose name starts with a dot, no longer changes the number beside its folder.
 - A video finished in another Rosier window stays finished when you go on in it here.
 - A favorite you take out and add again while the library is read stays at the end of the list.
 - New files that come in while the library is read show even if that read fails.

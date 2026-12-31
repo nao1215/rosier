@@ -20,18 +20,6 @@ use crate::{db, i18n};
 /// How long until the saves that failed are tried again.
 const SAVE_AGAIN: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// Whether the video pane `p` plays is still the file entry `i` lists, so where
-/// it is in it can be kept for that file.
-///
-/// When the file was written over (a new export under its name), the old one
-/// plays on and its place is not the new file's.
-pub(crate) fn plays_listed(lib: &Library, p: &crate::pane::Pane, i: EntryIx) -> bool {
-    match (&p.play.video_of, lib.entries().get(i)) {
-        (Some(was), Some(now)) => was.path == now.path && was.same_version(now),
-        _ => true,
-    }
-}
-
 /// Whether entry `i` is in pane `p` only to be compared, or for scenes of it. Where
 /// it was left stays as it is.
 pub(crate) fn only_looked_into(lib: &Library, p: &crate::pane::Pane, i: EntryIx) -> bool {
@@ -129,7 +117,7 @@ impl Browser {
     ) {
         if hidden && matches!(&self.listing().scope, Scope::Folder(p) if p.starts_with(&path)) {
             self.list(Scope::All);
-            base.lib.marks.settle_hidden();
+            base.lib.settle_hidden();
         }
         base.change_db(move |conn| db::set_excluded(conn, &path, hidden), |_, ()| (), cx);
     }
@@ -152,16 +140,15 @@ impl Browser {
             Scope::Continue => true,
             Scope::Unfinished => {
                 let id = |&i: &EntryIx| base.lib.entries().get(i).map(|e| e.id);
-                saved.iter().any(|(k, (w, _))| w.finished && self.tiles.shown().iter().any(|i| id(i) == Some(*k)))
+                saved
+                    .iter()
+                    .any(|(k, place)| place.watch().finished && self.tiles.shown().iter().any(|i| id(i) == Some(*k)))
             }
             _ => false,
         };
-        for (id, (w, of)) in saved {
-            let marked = base.lib.place_to_save(id, w, of);
-            base.keep([marked]);
-        }
-        for id in watched {
-            let heat = base.lib.heat_to_save(id);
+        base.keep(saved.into_values().map(Marked::from));
+        for (id, of) in watched {
+            let heat = base.lib.heat_to_save(id, of);
             base.keep(heat);
         }
         if listed {
@@ -325,20 +312,9 @@ impl Marker<'_> {
     /// Hides tile `i` from the library, or shows it again. The tile stays
     /// where it is until the grid changes list.
     pub(crate) fn toggle_hidden(&mut self, i: EntryIx, cx: &mut Context<Rosier>) {
-        let Some(marked) = self.base.lib.toggle_hidden(i) else { return };
-        // A pane it was asked for in while hidden has it as any other now.
-        let path = self.base.lib.path(i).filter(|_| marked.lasts());
-        for p in self.viewer.panes.all_mut().filter(|p| path.is_some() && p.asked.as_deref() == path) {
-            p.list_mut().no_longer_asked();
-        }
-        self.base.keep([marked]);
-        let on = self.base.lib.is_hidden(i);
-        for raw in self.browser.raws_with(&self.base.lib, &self.base.settings, i) {
-            if self.base.lib.is_hidden(raw) != on {
-                let marked = self.base.lib.toggle_hidden(raw);
-                self.base.keep(marked);
-            }
-        }
+        let with = self.browser.raws_with(&self.base.lib, &self.base.settings, i);
+        let marked = crate::flows::hide::toggle(&mut self.base.lib, &mut self.viewer.panes, i, &with);
+        self.base.keep(marked);
         cx.notify();
     }
 
@@ -359,13 +335,13 @@ impl Marker<'_> {
     /// Takes entry `i` off Continue watching (its button on the tile). The list
     /// shows without it at once.
     pub(crate) fn drop_from_continue(&mut self, i: EntryIx, cx: &mut Context<Rosier>) {
-        let Some((id, mut w)) = self.base.lib.forget_place(i) else { return };
-        w.finished = self.base.saver.take_place(id).is_some_and(|w| w.finished);
+        let Some(place) = self.base.lib.forget_place(i) else { return };
+        let id = place.id();
+        let place = place.after(self.base.saver.take_place(id).as_ref());
         if let Some(at) = self.viewer.panes.leaves_continue(&self.base.lib, i) {
             self.base.saver.dropped_at(id, at);
         }
-        let marked = self.base.lib.place_to_save(id, w, self.base.lib.entries()[i].version());
-        self.base.keep([marked]);
+        self.base.keep([place.into()]);
         if self.browser.listing().scope == Scope::Continue {
             self.browser.reshow(self.base);
         }
@@ -376,12 +352,10 @@ impl Marker<'_> {
     /// that show it do not put it back until another part of it is seen
     /// there, or it is opened again.
     pub(crate) fn unfinish(&mut self, i: EntryIx, cx: &mut Context<Rosier>) {
-        let Some((unfinished, w)) = self.base.lib.unfinish(i) else { return };
-        let id = self.base.lib.entries()[i].id;
+        let Some((unfinished, place)) = self.base.lib.unfinish(i) else { return };
         // Only a place not saved yet. Another rosier may have saved a later one.
-        if self.base.saver.take_place(id).is_some() {
-            let marked = self.base.lib.place_to_save(id, w, self.base.lib.entries()[i].version());
-            self.base.keep([marked]);
+        if self.base.saver.take_place(place.id()).is_some() {
+            self.base.keep([place.into()]);
         }
         self.base.keep([unfinished]);
         self.viewer.panes.end_of_file_was_seen(i);

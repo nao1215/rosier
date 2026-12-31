@@ -109,6 +109,11 @@ pub struct Entries {
 }
 
 impl Entries {
+    /// The number of the file at `i`.
+    pub fn id(&self, i: EntryIx) -> Option<i64> {
+        Some(self.get(i)?.id)
+    }
+
     /// Takes `all`, which are in natural path order.
     pub fn new(all: Vec<Entry>) -> Self {
         #[cfg(test)]

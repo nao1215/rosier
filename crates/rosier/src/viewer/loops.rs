@@ -3,8 +3,8 @@
 use gpui::Context;
 
 use crate::app::Rosier;
-use crate::app::marks::plays_listed;
 use crate::i18n;
+use crate::pane::plays_listed;
 use crate::viewer::jobs_on_a_pane::Film;
 
 impl Film<'_> {

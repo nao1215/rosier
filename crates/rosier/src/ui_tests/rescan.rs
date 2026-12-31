@@ -979,11 +979,36 @@ fn regression_stars_outlast_a_place_saved_after_them(cx: &mut TestAppContext) {
     star_the_first(&mut h);
     h.update(|r, _| {
         let noted = r.base.lib.record(nr(1), 30.0, 99.0, false, 1).unwrap();
-        r.base.saver.note(&r.base.lib, noted);
+        r.base.saver.note(noted);
     });
     drop(open);
     assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
     assert_eq!(h.read(|r| r.base.lib.rating(nr(0))), 3);
+}
+
+/// A place is saved even if its file is away for a while, as when another program writes it anew.
+#[gpui::test]
+fn a_place_outlasts_a_file_that_is_away(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let file = h.read(|r| r.base.lib.path(nr(1)).unwrap().to_path_buf());
+    let away = h._dir.0.join("away.jpg");
+    h.update(|r, _| {
+        let noted = r.base.lib.record(nr(1), 30.0, 99.0, false, 1).unwrap();
+        r.base.saver.note(noted);
+    });
+    let rescan = |h: &mut Harness, there: bool| {
+        h.update(|r, cx| r.base.rescan(cx));
+        let settled = |r: &Rosier| !r.base.ingest.is_reading() && r.base.lib.find(&file).is_some() == there;
+        assert!(h.wait_for(|r| settled(r).then_some(())).is_some());
+    };
+    std::fs::rename(&file, &away).unwrap();
+    rescan(&mut h, false);
+    h.update(|r, _| _ = r.browser.save_watch(&mut r.base));
+    std::fs::rename(&away, &file).unwrap();
+    rescan(&mut h, true);
+    h.update(|r, cx| r.load_library(Vec::new(), cx));
+    assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
+    assert_eq!(h.read(|r| r.base.lib.resume_at(r.base.lib.find(&file)?)), Some(30.0));
 }
 
 /// The same with two reads, where the one asked for first looks into the database last.
@@ -1229,7 +1254,7 @@ fn a_file_another_rosier_found_made_anew_has_no_old_marks(cx: &mut TestAppContex
         .unwrap();
     h.update(|r, _| {
         r.base.lib.bookmarks_mut().set(&book, Some(std::collections::BTreeSet::from([1])));
-        r.base.lib.record_page(i, 1, 9, false, false, 1).unwrap();
+        let _ = r.base.lib.record_page(i, 1, 9, false, false, 1).unwrap();
         r.base.hold_rescans = true;
     });
     let (db, source) = h.read(|r| (r.base.saver.db_path().clone(), r.base.lib.sources()[0].clone()));
