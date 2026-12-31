@@ -284,6 +284,12 @@ impl std::ops::AddAssign for Counts {
 }
 
 impl Index {
+    /// Whether the library holds the file at `path` as one of its own.
+    pub fn holds(&self, path: &Path) -> bool {
+        let files = path.parent().and_then(|dir| self.dirs.get(dir));
+        files.is_some_and(|files| files.iter().any(|&i| self.entries[i].path == path && kept(self.entries[i].id)))
+    }
+
     /// The file with the number `id`.
     pub fn by_id(&self, id: i64) -> Option<&Entry> {
         self.entries.get(*self.id_index.get(&id)?)

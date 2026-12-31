@@ -32,7 +32,7 @@ pub struct Kept {
     /// may give them another meanwhile. Their turns go into the library with
     /// their folders, as they are shown then, upright too; the others' stay as the library has
     /// them.
-    pub(super) turned: std::collections::HashMap<std::path::PathBuf, u8>,
+    pub(super) turned: std::collections::HashMap<std::path::PathBuf, (u8, Entry)>,
 }
 
 impl Kept {

@@ -37,7 +37,10 @@ impl SessionFile {
     }
 
     pub(super) fn give(&self, text: String, only_settings: bool) {
-        *lock(&self.next) = Some((text, only_settings));
+        let mut next = lock(&self.next);
+        // One that is not only settings, still to be written, stays so: this one has its panes.
+        let only = only_settings && next.as_ref().is_none_or(|(_, only)| *only);
+        *next = Some((text, only));
     }
 
     /// Whether one is still to be written.
@@ -55,7 +58,12 @@ impl SessionFile {
             Ok(()) => *written = text,
             Err(e) => {
                 log::warn!("writing {}: {e}", self.path.display());
-                lock(&self.next).get_or_insert((text, only));
+                // A newer one that came meanwhile has this one's panes, and is written whole too.
+                let mut next = lock(&self.next);
+                match next.as_mut() {
+                    Some((_, newer)) => *newer &= only,
+                    None => *next = Some((text, only)),
+                }
             }
         }
     }
@@ -182,6 +190,21 @@ mod tests {
         let now = std::fs::read_to_string(&path).unwrap();
         assert!(now.contains("fade 0\n") && now.contains("pane-folder /b\n"), "{now}");
         assert!(now.contains("window 300 40 1200 800 1\n"), "{now}");
+    }
+
+    /// The session asked for whole as private mode begins, and then a setting of private mode,
+    /// are written whole: the panes it had stay.
+    #[test]
+    fn a_setting_after_a_whole_session_keeps_it_whole() {
+        let dir = TempDir::new("session-whole");
+        let path = dir.0.join("session");
+        std::fs::write(&path, "fade 1\npane-folder /a\n").unwrap();
+        let file = SessionFile::new(path.clone());
+        file.was("fade 1\npane-folder /a\n".into());
+        file.give("fade 1\npane-folder /b\n".into(), false);
+        file.give("fade 0\npane-folder /b\n".into(), true);
+        file.write();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "fade 0\npane-folder /b\n");
     }
 
     /// A test's window that saves after its folder was removed makes nothing again.
