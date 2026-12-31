@@ -120,6 +120,14 @@ impl Pane {
         fits
     }
 
+    /// Where the video is, how long it is and how loud. Once it is over the player has
+    /// let go of the file and says 0, so it is at the end that was known before.
+    pub fn video_status(&self) -> Option<(f64, f64, f64)> {
+        let (pos, length, volume) = self.play.video.as_ref()?.status();
+        let known = self.play.time.1;
+        Some(if length <= 0.0 && known > 0.0 { (known, known, volume) } else { (pos, length, volume) })
+    }
+
     /// Takes over what the video says of itself. Returns whether something shown changed besides
     /// its time and volume.
     pub fn is_at(&mut self, (pos, dur, volume): (f64, f64, f64)) -> bool {
@@ -136,7 +144,8 @@ impl Pane {
             self.state.view.s.full = size;
             changed = true;
         }
-        if let Some(tracks) = v.new_tracks() {
+        // Once it is over the player names no tracks, and those from before stay.
+        if let Some(tracks) = v.new_tracks().filter(|tracks| !tracks.is_empty()) {
             self.state.play.s.tracks = tracks;
             changed = true;
         }

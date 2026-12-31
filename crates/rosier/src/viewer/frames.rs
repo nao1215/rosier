@@ -149,7 +149,7 @@ impl Film<'_> {
         if let Some(i) = noted_for(lib, pane, self.base.saver.private())
             && !only_looked_into(lib, pane, i)
             // Its length may not have been read yet.
-            && let Some(d) = lib.duration(i).or_else(|| Some(pane.play.video.as_ref()?.status().1).filter(|d| *d > 0.0))
+            && let Some(d) = lib.duration(i).or_else(|| Some(pane.video_status()?.1).filter(|d| *d > 0.0))
             && let Some(place) = lib.record(i, d, d, !pane.reading.end_seen, now_secs())
         {
             self.base.saver.note(place);

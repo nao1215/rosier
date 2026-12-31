@@ -98,7 +98,7 @@ impl crate::viewer::panes::Panes {
                 if !p.play.paused {
                     v.keep_playing();
                 }
-                let (pos, dur, vol) = v.status();
+                let Some((pos, dur, vol)) = p.video_status() else { continue };
                 // Playback since the last tick counts toward the profile;
                 // a jump (a seek) does not.
                 let last = p.play.time.0;
