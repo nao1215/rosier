@@ -359,6 +359,7 @@ impl SettingsWindow {
                 self.samples.filmstrip_row(settings, cx),
                 self.samples.magnifier_row(settings, cx),
                 self.samples.sharp_row(settings, cx),
+                seek_frames_row(settings, cx),
             ]))
     }
 
@@ -660,4 +661,12 @@ fn organize_rows(settings: &Settings, cx: &mut Context<Rosier>) -> Vec<Stateful<
             layered_row(row_id, (ic, &colored), t(name), on, control)
         })
         .collect()
+}
+
+/// Whether the seek bar of a video shows the frame under the pointer, over the bar.
+fn seek_frames_row(settings: &Settings, cx: &mut Context<Rosier>) -> Stateful<Div> {
+    let control = switch("settings-seek-frames", settings.seek_frames, cx, |this, cx| {
+        this.set_settings(|s| s.seek_frames ^= true, cx);
+    });
+    drawn_row("settings-row-seek-frames", Icon::SetSeekFrames, t("settings.seek-frames"), control)
 }

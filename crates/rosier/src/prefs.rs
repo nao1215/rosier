@@ -130,6 +130,8 @@ pub struct Settings {
     pub folder_colors: bool,
     /// Pictures can be put on boards.
     pub boards: bool,
+    /// The seek bar of a video shows the frame under the pointer.
+    pub seek_frames: bool,
 }
 
 /// What can be turned off as a whole, and is gone from the screen and the keys then. What it
@@ -173,6 +175,7 @@ impl Default for Settings {
             tags: true,
             folder_colors: true,
             boards: true,
+            seek_frames: true,
         }
     }
 }
@@ -269,6 +272,8 @@ pub struct Changes {
     pub file_names: bool,
     /// A feature turned on or off, which a list, a sort or a window may go with.
     pub features: bool,
+    /// Whether the seek bar shows frames, which are let go of when it does no longer.
+    pub seek_frames: bool,
 }
 
 impl Settings {
@@ -285,6 +290,7 @@ impl Settings {
             file_names: self.hide_file_names != to.hide_file_names,
             features: (self.favorites, self.stars, self.tags, self.folder_colors, self.boards)
                 != (to.favorites, to.stars, to.tags, to.folder_colors, to.boards),
+            seek_frames: self.seek_frames != to.seek_frames,
         }
     }
 }

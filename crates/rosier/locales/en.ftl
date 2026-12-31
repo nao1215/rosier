@@ -340,6 +340,7 @@ settings-raw-jpeg = RAW and JPEG of a photo
 settings-organize = Organize
 settings-stars = Stars
 settings-folder-colors = Folder color tags
+settings-seek-frames = Frames on the seek bar
 settings-bursts = Bursts
 settings-search = Search
 settings-search-prompts = Search the prompts of AI pictures

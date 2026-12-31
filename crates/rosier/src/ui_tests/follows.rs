@@ -158,3 +158,17 @@ fn undoing_a_hide_tells_no_private_place(cx: &mut TestAppContext) {
     h.update(|r, _| r.viewer.panes.note_video_places(&mut r.base));
     assert_eq!(h.read(resume), public);
 }
+
+/// With the frames of the seek bar turned off, the bar says the time alone and asks for no frame.
+/// One that was there goes as they are turned off.
+#[gpui::test]
+fn a_seek_bar_without_frames_asks_for_none(cx: &mut TestAppContext) {
+    let Some((mut h, _)) = beside_a_film(cx) else { return };
+    h.update(|r, cx| r.viewer.film_of(&mut r.base, 1).hover_seek(Some(0.5), cx));
+    assert!(h.wait_for(|r| r.viewer.panes[1].play.seek_preview.image.as_ref().map(|_| ())).is_some());
+    h.update(|r, cx| r.set_settings(|s| s.seek_frames = false, cx));
+    assert!(h.read(|r| r.viewer.panes[1].play.seek_preview.image.is_none()), "let go of");
+    let asked = h.read(|r| r.base.test_seek_requests);
+    h.update(|r, cx| r.viewer.film_of(&mut r.base, 1).hover_seek(Some(0.8), cx));
+    assert_eq!(h.read(|r| (r.base.test_seek_requests, r.viewer.panes[1].play.seek_preview.at)), (asked, Some(0.8)));
+}

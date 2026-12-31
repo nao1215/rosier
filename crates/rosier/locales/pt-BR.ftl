@@ -340,6 +340,7 @@ settings-raw-jpeg = RAW e JPEG de uma foto
 settings-organize = Organizar
 settings-stars = Estrelas
 settings-folder-colors = Etiquetas de cor das pastas
+settings-seek-frames = Quadros na barra de busca
 settings-bursts = Sequências de fotos
 settings-search = Busca
 settings-search-prompts = Buscar nos prompts de imagens de IA

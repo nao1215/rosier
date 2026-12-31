@@ -35,6 +35,9 @@ impl Rosier {
         if changes.first_book {
             self.viewer.first_book_changed(&mut self.base, cx);
         }
+        if changes.seek_frames {
+            self.viewer.panes.all_mut().for_each(|p| p.play_mut().seek_preview_mut().image = None);
+        }
         if changes.file_names {
             // The status bar may still say what was done to a file by name.
             self.base.ingest.close_note();

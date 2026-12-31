@@ -497,6 +497,10 @@ impl Film<'_> {
         p.play_mut().seek_preview_mut().at = f;
         cx.notify();
         let (Some(f), Some(i)) = (f, p.current()) else { return };
+        // The bar says the time alone.
+        if !self.base.settings.seek_frames {
+            return;
+        }
         // The frame would be of the file written over the video that plays.
         if !crate::pane::plays_listed(&self.base.lib, p, i) {
             return;
@@ -526,8 +530,9 @@ impl Film<'_> {
                 let p = &mut this.viewer.panes[ix];
                 p.play_mut().seek_preview_mut().making.end();
                 // When there is none, that of another moment goes too.
+                let wanted = this.base.settings.seek_frames;
                 p.play_mut().seek_preview_mut().image =
-                    grabbed.ok().and_then(to_render_image).map(|image| (key, image));
+                    grabbed.ok().filter(|_| wanted).and_then(to_render_image).map(|image| (key, image));
                 // A paused video draws nothing new by itself.
                 cx.notify();
                 // The pointer moved on while this one was grabbed.

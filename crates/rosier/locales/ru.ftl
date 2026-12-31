@@ -342,6 +342,7 @@ settings-raw-jpeg = RAW и JPEG одного снимка
 settings-organize = Упорядочивание
 settings-stars = Звёзды
 settings-folder-colors = Цветные метки папок
+settings-seek-frames = Кадры над шкалой перемотки
 settings-bursts = Серии снимков
 settings-search = Поиск
 settings-search-prompts = Искать в промптах ИИ-изображений
