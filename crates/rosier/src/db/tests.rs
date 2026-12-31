@@ -730,6 +730,38 @@ fn tags_are_kept_with_their_files() {
     assert_eq!(tags(&c).unwrap(), of(&[("Owl", &[])]), "the tag stays for other files");
 }
 
+/// When two searches have one name, the list on screen names them as the database does.
+#[test]
+fn a_change_of_the_searches_is_the_same_here_and_in_the_database() {
+    use crate::saved::{Change, Search};
+    let one = |name: &str, text: &str, used| Search {
+        name: name.into(),
+        text: text.into(),
+        kind: crate::filters::KindFilter::All,
+        orientation: crate::filters::Orientation::All,
+        used,
+    };
+    let there = [one("night", "other", 1), one("night 2", "third", 2), one("day", "sun", 3)];
+    let names = ["night", "night 2", "day", "new"];
+    let searches_of = names.iter().flat_map(|n| ["other", "third", "sun", "local"].map(|t| one(n, t, 9)));
+    let changes = searches_of.flat_map(|s| {
+        let renamed = names.map(|to| Change::Rename { search: s.clone(), to: to.into() });
+        [Change::New(s.clone()), Change::Used(s.clone(), 12), Change::Delete(s)].into_iter().chain(renamed)
+    });
+    for change in changes {
+        let (_d, c) = tmpdb();
+        there.iter().for_each(|s| change_searches(&c, &Change::New(s.clone())).unwrap());
+        let mut here = there.to_vec();
+        change_searches(&c, &change).unwrap();
+        crate::saved::make(&mut here, &change);
+        let sorted = |mut all: Vec<Search>| {
+            all.sort_by(|a, b| a.name.cmp(&b.name));
+            all
+        };
+        assert_eq!(sorted(here), sorted(searches(&c).unwrap()), "{change:?}");
+    }
+}
+
 #[test]
 fn searches_are_kept_by_their_names() {
     use crate::filters::{KindFilter, Orientation};

@@ -53,6 +53,9 @@ impl Snapshot {
                     self.bookmarks.remove(&path);
                 }
             }
+            // The book was written over, and what is kept is for the new one.
+            Mark::Shift(_, _, now)
+                if given.named().and_then(|id| self.index.by_id(id)).is_some_and(|e| !now.is_for(e)) => {}
             Mark::Shift(path, was, now) => {
                 let kept = self.shifts.remove(&path).unwrap_or_else(|| BookShift::with_nothing_of(&now));
                 let kept = kept.changed(&was, &now);

@@ -117,9 +117,9 @@ impl crate::viewer::panes::Panes {
 
     /// Forgets the A and B marks of the videos whose file was written over, as `changed` says.
     /// One still being written may be the same video (see `follow_a_growing_file`).
-    pub(crate) fn forget_loops_of(&mut self, changed: impl Fn(EntryIx) -> bool) {
+    pub(crate) fn forget_loops_of(&mut self, changed: impl Fn(&Pane, EntryIx) -> bool) {
         for p in self.list.iter_mut().filter(|p| p.play.ab_off.is_some() && p.play.video_tail.is_none()) {
-            let written_over = p.current().is_some_and(&changed);
+            let written_over = p.current().is_some_and(|i| changed(p, i));
             if written_over {
                 p.play_mut().forget_ab_marks();
             }

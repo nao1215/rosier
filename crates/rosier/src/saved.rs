@@ -58,28 +58,57 @@ impl Searches {
     }
 }
 
-/// Makes `change` in `all`.
+/// Makes `change` in `all`. Another rosier can have kept another search under the name meanwhile.
+/// Both stay then, and the later one has a number after its name (see `db::change_searches`).
 pub fn make(all: &mut Vec<Search>, change: &Change) {
     match change {
         Change::New(new) => {
-            all.retain(|s| s.name != new.name);
-            all.insert(0, new.clone());
-        }
-        Change::Rename { search: Search { name, .. }, to } if name != to && all.iter().any(|s| s.name == *name) => {
-            all.retain(|s| s.name != *to);
-            if let Some(s) = all.iter_mut().find(|s| s.name == *name) {
-                s.name.clone_from(to);
+            if find(all, new).is_none() {
+                let name = free(all, &new.name, None);
+                all.insert(0, Search { name, ..new.clone() });
             }
         }
-        Change::Rename { .. } => {}
-        Change::Used(Search { name, .. }, at) => {
-            if let Some(k) = all.iter().position(|s| s.name == *name) {
+        Change::Rename { search, to } => {
+            if let Some(k) = find(all, search) {
+                all[k].name = free(all, to, Some(k));
+            }
+        }
+        Change::Used(search, at) => {
+            if let Some(k) = find(all, search) {
                 let used = Search { used: *at, ..all.remove(k) };
                 all.insert(0, used);
             }
         }
-        Change::Delete(Search { name, .. }) => all.retain(|s| s.name != *name),
+        Change::Delete(search) => {
+            if let Some(k) = find(all, search) {
+                all.remove(k);
+            }
+        }
     }
+}
+
+/// Where `search` is. It may have a number after its name by now.
+fn find(all: &[Search], search: &Search) -> Option<usize> {
+    let same = |s: &Search| (&s.text, s.kind, s.orientation) == (&search.text, search.kind, search.orientation);
+    let numbered = |s: &Search| {
+        let number = s.name.strip_prefix(search.name.as_str()).and_then(|n| n.strip_prefix(' '));
+        number.is_some_and(|n| n.parse::<u32>().is_ok())
+    };
+    let named = all.iter().position(|s| same(s) && s.name == search.name);
+    named.or_else(|| all.iter().position(|s| same(s) && numbered(s)))
+}
+
+/// `name`, with a number if another than the `but`th has it.
+fn free(all: &[Search], name: &str, but: Option<usize>) -> String {
+    let taken = |name: &str| all.iter().enumerate().any(|(k, s)| Some(k) != but && s.name == name);
+    let mut new = name.to_string();
+    for n in 2.. {
+        if !taken(&new) {
+            break;
+        }
+        new = format!("{name} {n}");
+    }
+    new
 }
 
 #[cfg(test)]
@@ -117,13 +146,13 @@ mod tests {
         assert_eq!((all.used_at(50), all.used_at(200)), (101, 200));
     }
 
-    /// The renamed one takes the place of another with its new name, as in the database.
+    /// The renamed one gets a number when another has its new name, as in the database.
     #[test]
     fn two_never_have_one_name() {
         let mut all = Searches::default();
         all.take_read(vec![search("a", 1), search("b", 2)]);
         all.change(&Change::Rename { search: search("a", 0), to: "b".into() });
-        assert_eq!((names(&all), all.all()[0].used), (vec!["b"], 1));
+        assert_eq!(names(&all), ["b", "b 2"]);
     }
 
     #[test]

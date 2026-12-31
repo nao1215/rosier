@@ -303,6 +303,7 @@ impl Rosier {
             let now = self.base.lib.find_id(id).and_then(|i| self.base.lib.entries().get(i));
             past || found.zip(now).is_some_and(|(found, now)| found.same_version(now))
         };
+        let edited: HashSet<i64> = total.changed_ids.iter().copied().collect();
         total.changed_ids.retain(|&id| !known(id));
         total.replaced_ids.retain(|&id| !known(id));
         if !total.changed_ids.is_empty() {
@@ -320,8 +321,13 @@ impl Rosier {
         }
         self.queues().follow_folders(&total.renamed_folders);
         self.viewer.panes.compared_were_renamed(&total.renamed);
-        let id = |i: EntryIx| self.base.lib.entries().get(i).map(|e| e.id);
-        self.viewer.panes.forget_loops_of(|i| id(i).is_some_and(|id| total.changed_ids.contains(&id)));
+        // A read may show the new file by now, while a pane still plays the old one.
+        let lib = &self.base.lib;
+        self.viewer.panes.forget_loops_of(|p, i| {
+            let id = lib.entries().get(i).map(|e| e.id);
+            let old = |id| total.changed_ids.contains(&id) || !crate::app::plays_listed(lib, p, i);
+            id.is_some_and(|id| edited.contains(&id) && old(id))
+        });
         self.base.saver.forget_files(&total.replaced_ids.iter().chain(&total.changed_ids).copied().collect());
         // A folder that just went missing or unreadable says
         // so, in place of the count of files gone.

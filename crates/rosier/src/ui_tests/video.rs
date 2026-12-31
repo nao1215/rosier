@@ -600,6 +600,12 @@ fn a_video_keeps_its_ab_loop(cx: &mut TestAppContext) {
     std::fs::create_dir_all(&clips).unwrap();
     let clip = clips.canonicalize().unwrap().join("a.webm");
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), &clip).unwrap();
+    // Written long ago, as rosier follows a new one that may still be recording.
+    let long_ago = std::time::SystemTime::now() - Duration::from_secs(3600);
+    let age = |clip: &Path| {
+        std::fs::File::options().write(true).open(clip).unwrap().set_modified(long_ago).unwrap();
+    };
+    age(&clip);
     h.update(|r, cx| r.base.rescan(cx));
     fn open(h: &mut Harness, clip: &Path) -> f64 {
         let i = h.wait_for(|r| r.base.lib.find(clip)).unwrap();
@@ -646,17 +652,41 @@ fn a_video_keeps_its_ab_loop(cx: &mut TestAppContext) {
     h.update(|r, cx| r.toggle_private(cx));
     h.update(|r, cx| r.viewer.film_of(&mut r.base, 0).toggle_ab(cx));
     assert_eq!(h.read(|r| r.base.lib.loops().get(&id).copied()), marks);
-    // Written over, its marks go from the pane that still plays the old one.
-    open(&mut h, &clip);
-    assert_eq!(h.read(state), (None, marks));
-    let mut other = std::fs::read(&clip).unwrap();
-    *other.last_mut().unwrap() ^= 1;
-    other.push(0);
-    std::fs::write(&clip, other).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
-    assert!(h.wait_for(|r| r.viewer.panes[0].play.ab_marks().is_none().then_some(())).is_some());
-    open(&mut h, &clip);
-    set(&mut h, 0.25, 0.75);
+    // Written over, its marks go from the pane that still plays the old one. They do too when a
+    // read shows the new file before the scan that found it ends.
+    for read_first in [false, true] {
+        open(&mut h, &clip);
+        assert_eq!(h.read(state), (None, marks));
+        // At its end the pane would open the new file by itself.
+        h.update(|r, _| r.viewer.panes[0].play_pause());
+        let mut other = std::fs::read(&clip).unwrap();
+        *other.last_mut().unwrap() ^= 1;
+        other.push(0);
+        let size = other.len() as u64;
+        std::fs::write(&clip, other).unwrap();
+        age(&clip);
+        let (go_on, gate) = async_channel::bounded::<()>(1);
+        let before = h.read(|r| at_gate(r, "folders").0);
+        h.update(|r, cx| {
+            r.base.test_gates.insert("folders", gate);
+            r.base.rescan(cx);
+        });
+        assert!(h.wait_for(|r| (at_gate(r, "folders").0 > before).then_some(())).is_some());
+        if read_first {
+            h.update(|r, cx| r.load_library(Vec::new(), cx));
+            let new = |r: &Rosier| r.base.lib.find(&clip).is_some_and(|i| r.base.lib.entries()[i].size == size);
+            assert!(h.wait_for(|r| new(r).then_some(())).is_some());
+        }
+        drop(go_on);
+        assert!(
+            h.wait_for(|r| r.viewer.panes[0].play.ab_marks().is_none().then_some(())).is_some(),
+            "read first: {read_first}"
+        );
+        open(&mut h, &clip);
+        set(&mut h, 0.25, 0.75);
+        // The mark is off again, as before.
+        h.update(|r, cx| r.viewer.film_of(&mut r.base, 0).toggle_ab(cx));
+    }
     // Dragged back to the ends of the video, there is none.
     open(&mut h, &clip);
     set(&mut h, 0.0, 1.0);
