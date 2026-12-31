@@ -619,54 +619,66 @@ fn blur_slider(settings: &Settings, cx: &mut Context<Rosier>) -> Div {
     div().drawn_as(|| "settings-blur-strength".into()).w(px(SIZE_W)).child(slider)
 }
 
+/// One switch under Organize: its ids, its name, its drawing with the parts that have colors,
+/// whether it is on, and what turns it over.
+struct Organize {
+    ids: [&'static str; 2],
+    name: &'static str,
+    drawing: (Icon, Vec<(Icon, gpui::Rgba)>),
+    on: bool,
+    flip: fn(&mut Settings),
+}
+
 /// The switches of what files and folders can be given: the heart, stars, tags, the color tags of
 /// folders, and the boards. Off, the drawing has no colors, as the files then show none.
 fn organize_rows(settings: &Settings, cx: &mut Context<Rosier>) -> Vec<Stateful<Div>> {
     use crate::folder_colors::Color;
-    type Flip = fn(&mut Settings);
-    let rows: [([&'static str; 2], &'static str, Icon, Vec<(Icon, gpui::Rgba)>, bool, Flip); 5] = [
-        (
-            ["settings-favorites", "settings-row-favorites"],
-            "side.favorites",
-            Icon::SetFavorites,
-            vec![(Icon::SetFavoritesOn, theme::heart())],
-            settings.favorites,
-            |s| s.favorites ^= true,
-        ),
-        (
-            ["settings-stars", "settings-row-stars"],
-            "settings.stars",
-            Icon::SetStars,
-            vec![(Icon::SetStarsOn, theme::star())],
-            settings.stars,
-            |s| s.stars ^= true,
-        ),
-        (["settings-tags", "settings-row-tags"], "side.tags", Icon::SetTags, Vec::new(), settings.tags, |s| {
-            s.tags ^= true
-        }),
-        (
-            ["settings-folder-colors", "settings-row-folder-colors"],
-            "settings.folder-colors",
-            Icon::SetFolderColors,
-            vec![
-                (Icon::SetDotRed, theme::folder_color(Color::Red)),
-                (Icon::SetDotBlue, theme::folder_color(Color::Blue)),
-                (Icon::SetDotGreen, theme::folder_color(Color::Green)),
-            ],
-            settings.folder_colors,
-            |s| s.folder_colors ^= true,
-        ),
-        (
-            ["settings-boards", "settings-row-boards"],
-            "side.boards",
-            Icon::SetBoards,
-            Vec::new(),
-            settings.boards,
-            |s| s.boards ^= true,
-        ),
+    let rows = [
+        Organize {
+            ids: ["settings-favorites", "settings-row-favorites"],
+            name: "side.favorites",
+            drawing: (Icon::SetFavorites, vec![(Icon::SetFavoritesOn, theme::heart())]),
+            on: settings.favorites,
+            flip: |s| s.favorites ^= true,
+        },
+        Organize {
+            ids: ["settings-stars", "settings-row-stars"],
+            name: "settings.stars",
+            drawing: (Icon::SetStars, vec![(Icon::SetStarsOn, theme::star())]),
+            on: settings.stars,
+            flip: |s| s.stars ^= true,
+        },
+        Organize {
+            ids: ["settings-tags", "settings-row-tags"],
+            name: "side.tags",
+            drawing: (Icon::SetTags, Vec::new()),
+            on: settings.tags,
+            flip: |s| s.tags ^= true,
+        },
+        Organize {
+            ids: ["settings-folder-colors", "settings-row-folder-colors"],
+            name: "settings.folder-colors",
+            drawing: (
+                Icon::SetFolderColors,
+                vec![
+                    (Icon::SetDotRed, theme::folder_color(Color::Red)),
+                    (Icon::SetDotBlue, theme::folder_color(Color::Blue)),
+                    (Icon::SetDotGreen, theme::folder_color(Color::Green)),
+                ],
+            ),
+            on: settings.folder_colors,
+            flip: |s| s.folder_colors ^= true,
+        },
+        Organize {
+            ids: ["settings-boards", "settings-row-boards"],
+            name: "side.boards",
+            drawing: (Icon::SetBoards, Vec::new()),
+            on: settings.boards,
+            flip: |s| s.boards ^= true,
+        },
     ];
     rows.into_iter()
-        .map(|([id, row_id], name, ic, colored, on, flip)| {
+        .map(|Organize { ids: [id, row_id], name, drawing: (ic, colored), on, flip }| {
             let control = switch(id, on, cx, move |this, cx| this.set_settings(flip, cx));
             layered_row(row_id, (ic, &colored), t(name), on, control)
         })
