@@ -277,36 +277,19 @@ impl Marker<'_> {
 
     /// Makes all of `files` favorites, or takes them out.
     pub(crate) fn set_favorites(&mut self, files: &[EntryIx], on: bool, cx: &mut Context<Rosier>) {
-        let (mut changed, mut joining) = (false, Vec::new());
-        for &i in files {
-            // Saved in the order they were added, which is the list's own.
-            if let Some(marked) = self.base.lib.set_favorite(i, on) {
-                // Not a file only looked at, nor a hidden one, which the favorites leave out.
-                if on && marked.lasts() && !self.base.lib.is_hidden(i) {
-                    joining.push(i);
-                }
-                changed = true;
-                self.base.keep([marked]);
-            }
-            // The photo may be one already while its RAW file, marked alone before, is not.
-            for raw in self.browser.raws_with(&self.base.lib, &self.base.settings, i) {
-                let marked = self.base.lib.set_favorite(raw, on);
-                // A pane may go through the RAW files alone.
-                if on && marked.as_ref().is_some_and(Marked::lasts) && !self.base.lib.is_hidden(raw) {
-                    joining.push(raw);
-                }
-                changed |= marked.is_some();
-                self.base.keep(marked);
-            }
-        }
-        if !changed {
+        let with = |&i: &EntryIx| (i, self.browser.raws_with(&self.base.lib, &self.base.settings, i));
+        let files: Vec<_> = files.iter().map(with).collect();
+        let mut changed = crate::flows::lists::favorites(&mut self.base.lib, &files, on);
+        if changed.marked.is_empty() {
             return;
         }
+        self.base.keep(std::mem::take(&mut changed.marked));
+        let mut just = None;
         if self.browser.listing().scope == Scope::Favorites {
-            self.browser.recompute_keeping_place(self.base);
+            just = Some(self.browser.recompute_keeping_place(self.base));
             self.browser.count_again();
         }
-        self.panes_take_favorites(&joining, cx);
+        self.queues().take_favorites(&changed, just, cx);
         if self.base.screen == Screen::Split && self.viewer.panes.iter().all(|p| p.current().is_none()) {
             self.screens().browse(None, cx);
         }

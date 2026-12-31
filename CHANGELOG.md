@@ -44,6 +44,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When you delete a JPEG while its pane is shuffled, the way back goes to its RAW file.
 - A pane lent to the board keeps its own order when new files come in.
 - A picture whose prompt has a word you searched away leaves the pane, also when new files came in before the prompts were listed.
+- When a pane goes through your favorites and has a RAW file alone, making its JPEG a favorite too puts that in its place. It had both. Take the JPEG out again and the RAW file is back.
+- When you take several favorites out at once, a pane that was on one of them goes on to the next. It could leave one out.
+- A pane that goes through a folder you rename has its new files also when you open a file from elsewhere at that moment.
+- After you skip a page of a comic in vertical scroll, the page that moves up is read. It could stay empty until you scrolled.
 - After a restart, a pane that goes through a search in prompts has the pictures found by their prompt alone again, also when the search box is empty.
 - A video finished in another Rosier window stays finished when you go on in it here.
 - A favorite you take out and add again while the library is read stays at the end of the list.

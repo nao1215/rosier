@@ -393,7 +393,9 @@ impl Rosier {
                     self.base.ingest.restore = None;
                 }
                 let early = self.base.marks_on_looked_at();
-                self.replace_library(Fresh::Read(Box::new(snapshot)), None, cx);
+                let just = self.replace_library(Fresh::Read(Box::new(snapshot)), None, cx);
+                // They may bring a file into the list or move it.
+                let just = early.is_empty().then_some(just);
                 // Another rosier may have taken the private folder out.
                 self.base.ingest.private_files.retain_kept(|k| self.base.lib.source_of(k).is_some());
                 self.marker().mark_again(early, cx);
@@ -403,7 +405,7 @@ impl Rosier {
                     _ if first && self.boards.stand.takes_place_now() => self.board_place().open_after_lock(cx),
                     _ => {}
                 }
-                self.restore_panes(cx);
+                self.restore_panes(just, cx);
                 // The lists of the panes may need more of the files than that of the grid.
                 self.queues().read_prompts(cx);
                 self.queues().read_shapes(cx);

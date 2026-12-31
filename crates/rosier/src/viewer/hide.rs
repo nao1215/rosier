@@ -9,10 +9,8 @@ use crate::app::{Base, Rosier, Screen};
 use crate::both::Marker;
 use crate::flows::hide::{self, Back, Hidden};
 use crate::jobs;
-use crate::library::Scope;
-use crate::pane::Pane;
 use crate::viewer::jobs_on_a_pane::Opener;
-use crate::viewer::{Again, Viewer};
+use crate::viewer::{Again, Check, Viewer};
 
 /// How long the note about a hidden file stays, and Ctrl+Z brings it back. In a
 /// devtools build it is ROSIER_UNDO_MS, for a screenshot test to find it there
@@ -33,11 +31,12 @@ impl Viewer {
 }
 
 impl Viewer {
-    /// Has the panes go past the files hidden in the library, once its list is without them. The
-    /// one on screen stays, and a pane that goes through the hidden files keeps them.
-    pub(crate) fn panes_leave_out_hidden(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
-        let keeps = |p: &Pane| p.given || p.list().is_some_and(|list| list.scope == Scope::Hidden);
-        self.panes_leave_out(base, |lib, _, p, k| !keeps(p) && lib.is_hidden(k), cx);
+    /// Has the files hidden in the library leave its list and those of the panes (see
+    /// `flows::lists::settle_hidden`).
+    pub(crate) fn settle_hidden(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
+        for Check { ix, before } in crate::flows::lists::settle_hidden(&mut base.lib, &mut self.panes) {
+            self.opener_of(base, ix).pair_again(before, cx);
+        }
     }
 }
 

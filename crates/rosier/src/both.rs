@@ -45,7 +45,8 @@ both!(
     /// The favorites, stars, tags and hidden files.
     Marker,
     marker,
-    screens -> Screens
+    screens -> Screens,
+    queues -> Queues
 );
 
 both!(

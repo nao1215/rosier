@@ -281,8 +281,7 @@ impl Marker<'_> {
         }
         if list {
             self.browser.list(to);
-            self.base.lib.settle_hidden();
-            self.viewer.panes_leave_out_hidden(self.base, cx);
+            self.viewer.settle_hidden(self.base, cx);
             self.browser.tiles.deselect();
             self.browser.recompute_shown(self.base);
         }

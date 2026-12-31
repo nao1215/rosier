@@ -2,23 +2,21 @@
 
 use super::Browser;
 use crate::app::Base;
-use crate::entries::EntryIx;
 use crate::library::Scope;
+use crate::lists::{JustListed, Tiled};
 use gpui::{App, Window};
 
 /// What is listed.
 impl Browser {
-    /// The files of `list`, which the library may show now or not.
-    pub(crate) fn files_of_list(
-        &self,
-        lib: &crate::library::Library,
-        settings: &crate::prefs::Settings,
-        list: &crate::library::ListOf,
-    ) -> Vec<EntryIx> {
-        if self.listing == *list {
-            return self.tiles.files_listed();
-        }
-        crate::stacks::files_of(lib, settings, list)
+    /// The tiles, with the list they are of. The library may have changed since.
+    pub(crate) fn tiled(&self) -> Option<Tiled<'_>> {
+        let list = self.tiles.of.as_ref()?;
+        Some(Tiled { list, shown: &self.tiles.shown, stacks: &self.tiles.stacks })
+    }
+
+    /// The same once they were `just` listed.
+    pub(crate) fn just_tiled(&self, just: JustListed) -> Option<(Tiled<'_>, JustListed)> {
+        self.tiled().map(|tiled| (tiled, just))
     }
 
     /// Changes the folder listed with `change`, as it was renamed.

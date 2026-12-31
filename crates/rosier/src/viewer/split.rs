@@ -67,18 +67,17 @@ impl SetAside {
 
     /// Points the pane at the same files after the library was replaced.
     pub(crate) fn follow(&mut self, to: &crate::library::Replaced, raw_with_jpeg: bool) {
-        let (lib, old) = (to.lib, to.old);
         self.pane.list_mut().follow(to);
         let p = &mut self.pane;
         let was = p.current();
-        let on = was.and_then(|i| lib.moved(old, i));
-        let to: std::collections::HashMap<EntryIx, EntryIx> =
-            p.items.iter().filter_map(|&i| Some((i, super::follow::went_to(p, lib, old, i, raw_with_jpeg)?))).collect();
-        p.list_mut().queue_mut().follow(|i| to.get(&i).copied());
+        let on = was.and_then(|i| to.now(i));
+        let went: std::collections::HashMap<EntryIx, EntryIx> =
+            p.items.iter().filter_map(|&i| Some((i, super::routes::went_to(p, to, i, raw_with_jpeg)?))).collect();
+        p.list_mut().queue_mut().follow(|i| went.get(&i).copied());
         self.moved_on |= was.is_some() && on.is_none();
         // Written over, it is another video or book.
-        let on = on.filter(|&k| was.is_some_and(|i| lib.entries()[k].same_version(&old[i])));
-        match on.and_then(|i| lib.path(i)) {
+        let on = was.and_then(|i| to.unchanged(i));
+        match on.and_then(|i| to.lib.path(i)) {
             // Renamed in case only, it is the same file still.
             Some(path) => p.reading_mut().place_is_in(path),
             // The place in the file gone or written over is not one in what
@@ -105,7 +104,7 @@ impl SetAside {
             p.list_mut().queue_mut().retain(|i| lib.is_favorite(i));
             // One that came in meanwhile had no place among those that are gone now.
             if p.items.len() < files
-                && let Some(list) = p.list().map(|list| crate::stacks::files_of(lib, &base.settings, list))
+                && let Some(list) = p.list().map(|list| crate::lists::opened_from(lib, &base.settings, list))
             {
                 p.list_mut().queue_mut().order_as(&list);
             }
@@ -150,15 +149,6 @@ impl SetAside {
     /// Has a video wait when the pane is back.
     pub(crate) fn pause(&mut self) {
         self.pane.play_mut().pause();
-    }
-
-    /// Puts `files`, made favorites, at the end of the list, as in a pane on
-    /// screen. One taken out and put back meanwhile is still in it.
-    pub(crate) fn made_favorites(&mut self, files: &[EntryIx]) {
-        let p = &mut self.pane;
-        if p.listed && p.source == Some(PaneSource::Favorites) {
-            p.list_mut().queue_mut().put_last(files);
-        }
     }
 }
 

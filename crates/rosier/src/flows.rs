@@ -4,3 +4,4 @@
 //! left to do there, such as reading a file again.
 
 pub(crate) mod hide;
+pub(crate) mod lists;

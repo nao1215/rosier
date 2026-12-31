@@ -963,17 +963,18 @@ impl Queues<'_> {
 
     /// Whether the grid or a pane goes through a list that is `such`.
     fn any_list(&self, such: impl Fn(&ListOf) -> bool) -> bool {
-        such(self.browser.listing()) || self.viewer.panes.all().filter_map(|p| p.list()).any(such)
+        such(self.browser.listing()) || self.viewer.panes.lists().any(such)
     }
 
     /// Puts the grid and the panes in order again where that goes by the dates taken, as more of
     /// them came in.
     fn list_by_dates(&mut self, cx: &mut Context<Rosier>) {
+        let mut just = None;
         if self.browser.listing().sort == SortBy::Taken || self.base.settings.stack_bursts {
-            self.browser.reshow(self.base);
+            just = Some(self.browser.reshow(self.base));
         }
         let bursts = self.base.settings.stack_bursts;
-        self.order(|list| bursts || list.sort == SortBy::Taken, cx);
+        self.order(|list| bursts || list.sort == SortBy::Taken, just, cx);
     }
 
     fn show_prompts_found(&mut self, cx: &mut Context<Rosier>) {
@@ -981,12 +982,10 @@ impl Queues<'_> {
         if self.any_list(|list| !list.query.is_empty()) {
             // As in `list_sizes`, a picture made meanwhile is found now.
             let following = self.following_of(|list| !list.query.is_empty());
-            if listed {
-                self.browser.reshow(self.base);
-            }
+            let just = listed.then(|| self.browser.reshow(self.base));
             // The search may leave out one that it let through before its prompt was known.
-            self.viewer.leave_out_unfit(self.base, &following, cx);
-            self.take_in_new(following, cx);
+            self.leave_out_unfit(&following, cx);
+            self.take_in_new(&following, just, cx);
         }
         self.base.lib.learned.listed_prompts();
         cx.notify();
@@ -1033,14 +1032,15 @@ impl Queues<'_> {
             let following = self.following_of(ListOf::sifts_shapes);
             // Still on the first file, it stays on the first as others come in
             // before it. That is where a new list starts.
+            let mut just = None;
             if listed && self.browser.tiles.is_on_first() {
                 let first = self.browser.tiles.selected();
-                self.browser.recompute_shown(self.base);
+                just = Some(self.browser.recompute_shown(self.base));
                 self.browser.tiles.stay_on_first(first);
             } else if listed {
-                self.browser.reshow(self.base);
+                just = Some(self.browser.reshow(self.base));
             }
-            self.take_in_new(following, cx);
+            self.take_in_new(&following, just, cx);
             self.base.lib.learned.listed_shapes();
             self.base.ingest.reading.sizes_listed = Some((Instant::now(), EVERY.max(began.elapsed() * 9)));
             cx.notify();

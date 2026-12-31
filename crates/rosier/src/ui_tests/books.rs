@@ -3174,6 +3174,37 @@ fn a_folder_of_pages_is_gray(cx: &mut TestAppContext) {
     assert!(h.read(|r| !r.viewer.panes[0].screen.draws_gray()));
 }
 
+/// The page after a skipped one comes nearer in vertical scroll, and is read, wherever the column
+/// stands.
+#[gpui::test]
+fn a_page_that_moves_up_for_a_skipped_one_is_read(cx: &mut TestAppContext) {
+    let dir = TempDir::new("skip-in-column");
+    let src = dir.0.join("Pictures");
+    std::fs::create_dir_all(&src).unwrap();
+    comic(&src.join("a.cbz"), (0..12).map(|k| png(60, 90, k * 20)));
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    assert!(h.wait_for(|r| (!r.base.lib.entries().is_empty() && !r.base.ingest.is_reading()).then_some(())).is_some());
+    h.update(|r, cx| r.play_in_pane(0, nr(0), cx));
+    assert!(h.wait_frame(0));
+    let column = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+    h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).set_layout(Some(column), cx));
+    let read = |r: &Rosier| {
+        let wanted = r.viewer.panes[0].pages(&r.base.lib).column().wanted(&r.base.settings)?;
+        let there = |path: &Path| r.viewer.panes[0].reading.column.pages.iter().any(|page| page.path == path);
+        wanted.iter().all(|(e, _)| there(&e.path)).then_some(())
+    };
+    for k in 0..6 {
+        assert!(h.wait_for(read).is_some());
+        h.update(|r, cx| {
+            let tall = r.viewer.panes[0].view.rect.3;
+            r.viewer.strip_of(&mut r.base, 0).scroll(tall / 4.0, cx);
+        });
+        assert!(h.wait_for(read).is_some());
+        h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).toggle_skip(4 + k, cx));
+        assert!(h.wait_for(read).is_some(), "after {k} quarters");
+    }
+}
+
 /// A slideshow that ends with a book stops on its last page, also when a page of it is
 /// skipped, and the book is read through.
 #[gpui::test]
