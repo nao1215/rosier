@@ -481,6 +481,8 @@ fn view_of(r: &Rosier) -> Session {
         split_side: false,
         in_player: false,
         board: None,
+        // A test's window opens where the test has it, not maximized again.
+        window: None,
         focused: 0,
         panes: Vec::new(),
         ..s

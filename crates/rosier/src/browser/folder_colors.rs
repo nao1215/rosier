@@ -74,6 +74,10 @@ impl Colors {
     /// It reads those of the changed folders, or of every folder when the
     /// watcher cannot say where.
     pub(crate) fn attributes_changed(&mut self, base: &mut Base, changed: Changed, cx: &mut Context<Rosier>) {
+        // Turned off, they are read once they are on again (see `read_new`).
+        if !base.settings.folder_colors {
+            return;
+        }
         match changed {
             Changed::Paths(paths) => self.read_again(base, paths, cx),
             Changed::Unknown => self.read_all(base, cx),
