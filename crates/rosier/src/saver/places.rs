@@ -7,6 +7,7 @@ use crate::app::marks::{only_looked_into, plays_listed};
 use crate::db;
 use crate::library::Library;
 use crate::pane::Pane;
+use rosier_media::media::Version;
 
 /// Whether item `id`, taken off Continue watching at a place kept in `dropped`,
 /// still stands there at `at`, not `apart` from it (a second, or half a page).
@@ -56,8 +57,8 @@ fn note_place(
 /// Watching and reading not saved yet.
 #[derive(Default)]
 pub(super) struct Unsaved {
-    /// Places in videos and books, by item id.
-    watch: HashMap<i64, db::Watch>,
+    /// Places in videos and books, by item id, with the version of the file they are in.
+    watch: HashMap<i64, (db::Watch, Version)>,
     /// Videos whose watch profile changed.
     heat: HashSet<i64>,
     /// Videos and books taken off Continue watching while a pane holds
@@ -69,10 +70,10 @@ pub(super) struct Unsaved {
 impl Unsaved {
     /// Adds what was `noted`. A file seen to its end since the last save stays finished, wherever
     /// it is now.
-    fn note(&mut self, noted: Option<(i64, db::Watch)>) {
-        let Some((id, w)) = noted else { return };
-        let finished = w.finished || self.watch.get(&id).is_some_and(|w| w.finished);
-        self.watch.insert(id, db::Watch { finished, ..w });
+    fn note(&mut self, (id, w): (i64, db::Watch), of: Version) {
+        let before = self.watch.get(&id).filter(|(_, was)| was.same_as(of));
+        let finished = w.finished || before.is_some_and(|(w, _)| w.finished);
+        self.watch.insert(id, (db::Watch { finished, ..w }, of));
     }
 
     /// Forgets everything about the files `ids`.
@@ -86,18 +87,21 @@ impl Unsaved {
 impl Saver {
     /// Takes note of where the video in pane `p` is, `at` of its length (see `note_place`).
     pub(crate) fn note_video(&mut self, lib: &mut Library, p: &mut Pane, at: (f64, f64), now: i64) {
-        let noted = note_place(lib, &mut self.unsaved.dropped, p, at, now);
-        self.unsaved.note(noted);
+        if let Some(noted) = note_place(lib, &mut self.unsaved.dropped, p, at, now) {
+            self.note(lib, noted);
+        }
     }
 
     #[cfg(test)]
-    pub(crate) fn note_any(&mut self, noted: Option<(i64, db::Watch)>) {
-        self.unsaved.note(noted);
+    pub(crate) fn note_any(&mut self, lib: &Library, noted: Option<(i64, db::Watch)>) {
+        noted.into_iter().for_each(|noted| self.note(lib, noted));
     }
 
-    /// Takes note of a place, to be saved.
-    pub(crate) fn note(&mut self, noted: (i64, db::Watch)) {
-        self.unsaved.note(Some(noted));
+    /// Takes note of a place in a file as `lib` has it now, to be saved.
+    pub(crate) fn note(&mut self, lib: &Library, noted: (i64, db::Watch)) {
+        if let Some(e) = lib.find_id(noted.0).and_then(|i| lib.entries().get(i)) {
+            self.unsaved.note(noted, e.version());
+        }
     }
 
     /// Takes note that more of the video `id` was watched.
@@ -117,13 +121,13 @@ impl Saver {
     }
 
     /// The places and the videos watched since the last save.
-    pub(crate) fn take_places(&mut self) -> (HashMap<i64, db::Watch>, HashSet<i64>) {
+    pub(crate) fn take_places(&mut self) -> (HashMap<i64, (db::Watch, Version)>, HashSet<i64>) {
         (std::mem::take(&mut self.unsaved.watch), std::mem::take(&mut self.unsaved.heat))
     }
 
     /// Takes back the place of `id` that is not saved yet.
     pub(crate) fn take_place(&mut self, id: i64) -> Option<db::Watch> {
-        self.unsaved.watch.remove(&id)
+        self.unsaved.watch.remove(&id).map(|(w, _)| w)
     }
 
     /// Forgets everything about the files `ids`.
@@ -139,12 +143,8 @@ impl Saver {
         self.db_path = path;
     }
 
-    pub(crate) fn places(&self) -> &HashMap<i64, db::Watch> {
-        &self.unsaved.watch
-    }
-
-    pub(crate) fn places_mut(&mut self) -> &mut HashMap<i64, db::Watch> {
-        &mut self.unsaved.watch
+    pub(crate) fn places(&self) -> HashMap<i64, db::Watch> {
+        self.unsaved.watch.iter().map(|(id, (w, _))| (*id, *w)).collect()
     }
 
     pub(crate) fn watched(&self) -> &HashSet<i64> {
@@ -162,7 +162,7 @@ mod tests {
         let watch = crate::db::Watch { position: 7.0, ..Default::default() };
         let mut unsaved = Unsaved::default();
         for id in [1, 2] {
-            unsaved.note(Some((id, watch)));
+            unsaved.note((id, watch), Version { size: 1, mtime: 1, mtime_ns: 0 });
             unsaved.heat.insert(id);
             unsaved.dropped.insert(id, 7.0);
         }

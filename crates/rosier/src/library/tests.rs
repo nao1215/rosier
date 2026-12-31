@@ -318,14 +318,10 @@ fn stars_do_not_move_a_favorite() {
     let items: Vec<Entry> = (1..=5).map(|n| entry(n, &format!("/a/{n}.jpg"), Kind::Image, 1, 1)).collect();
     let mut lib = Library::default();
     lib.replace(sources.clone(), Index::build(&sources, items.clone()), vec![1, 2, 3], vec![]);
-    let _ = lib.set_rating(nr(0), 5);
-    lib.toggle_favorite(nr(4));
-    lib.toggle_favorite(nr(3));
-    lib.toggle_favorite(nr(1));
+    let given = [(4, true), (3, true), (1, false)].map(|(at, on)| lib.set_favorite(nr(at), on).unwrap());
     // One from outside the library, which the database does not have.
     lib.marks.favorites.push(-1);
-    lib.since.changed.marks.insert((Touched::Favorite, -1));
-    lib.apply(Snapshot { favorites: vec![1, 2, 3], ..snapshot(&sources, items) });
+    take(&mut lib, Snapshot { favorites: vec![1, 2, 3], ..snapshot(&sources, items) }, &given);
     assert_eq!(lib.marks.favorites, vec![1, 3, 5, 4, -1]);
 }
 
@@ -374,8 +370,20 @@ fn sorting_reads_each_date_once() {
     assert_eq!(count("099"), (11, 11), "0099 and 0990 to 0999");
 }
 
-/// Where reading stopped and which books are finished, changed while the
-/// library was read, stay too.
+/// Takes what was `read` before the marks `given`.
+fn take(lib: &mut Library, mut read: Snapshot, given: &[Marked]) {
+    given.iter().for_each(|marked| read.give(marked));
+    lib.apply(read);
+}
+
+/// What `record` and the like gave, to be saved.
+fn noted(lib: &Library, (id, w): (i64, Watch)) -> Marked {
+    let of = lib.find_id(id).unwrap();
+    lib.place_to_save(id, w, lib.entries()[of].version())
+}
+
+/// A place noted while the library was being read, and the mark of a finished book taken off or
+/// put on meanwhile, stay when the read arrives.
 #[test]
 fn places_noted_while_the_library_was_read_stay_when_it_arrives() {
     let sources = vec![Source { id: 1, path: "/b".into() }];
@@ -386,47 +394,26 @@ fn places_noted_while_the_library_was_read_stay_when_it_arrives() {
     // Read before the changes below, with the third book's pages counted.
     let counted = Watch { duration: Some(8.0), ..Default::default() };
     let read = Snapshot { watch: HashMap::from([(1, done), (3, counted)]), ..snapshot(&sources, items()) };
-    let _ = lib.unfinish(nr(0)).unwrap();
-    lib.record_page(nr(1), 19, 20, true, true, 2).unwrap();
-    lib.apply(read);
+    let off = lib.unfinish(nr(0)).unwrap().0;
+    let place = lib.record_page(nr(1), 19, 20, true, true, 2).unwrap();
+    let given = [off, noted(&lib, place)];
+    take(&mut lib, read, &given);
     assert!(!lib.is_finished(nr(0)), "the mark taken off");
     assert!(lib.is_finished(nr(1)), "the mark put on");
     assert_eq!(lib.duration(nr(1)), Some(20.0), "the pages counted here");
     assert_eq!(lib.duration(nr(2)), Some(8.0), "what only the read knew");
 }
 
-/// With two reads under way, both taken before a change, the change
-/// stays through the second one too.
+/// A finished book whose mark was taken off elsewhere is finished again when its end is reached
+/// again.
 #[test]
-fn a_change_outlasts_every_read_taken_before_it() {
+fn an_end_reached_again_is_saved_again() {
     let sources = vec![Source { id: 1, path: "/b".into() }];
-    let read = || {
-        let done = Watch { duration: Some(20.0), position: 0.0, at: 1, finished: true };
-        let items = vec![entry(1, "/b/vol1.cbz", Kind::Book, 60, 1)];
-        let ratings = HashMap::from([(1, 3)]);
-        Snapshot { watch: HashMap::from([(1, done)]), ratings, ..snapshot(&sources, items) }
-    };
+    let read = || snapshot(&sources, vec![entry(1, "/b/vol1.cbz", Kind::Book, 60, 1)]);
     let mut lib = Library::default();
     lib.apply(read());
-    lib.read_started();
-    assert!(lib.read_started(), "it waits for what was changed before the first");
-    let _ = lib.unfinish(nr(0)).unwrap();
-    let _ = lib.set_rating(nr(0), 0);
-    for which in ["first", "second"] {
-        lib.apply(read());
-        assert!(!lib.is_finished(nr(0)), "{which}");
-        assert_eq!(lib.rating(nr(0)), 0, "{which}");
-    }
-    // One taken after the change is believed again.
-    lib.read_started();
-    lib.apply(read());
-    assert_eq!(lib.rating(nr(0)), 3);
-    // Finished here, then taken off elsewhere: the end reached again is saved.
     lib.record_page(nr(0), 19, 20, true, true, 2).unwrap();
-    for _ in 0..2 {
-        lib.read_started();
-        lib.apply(Snapshot { watch: HashMap::new(), ..read() });
-    }
+    lib.apply(read());
     assert!(!lib.is_finished(nr(0)));
     assert!(lib.record_page(nr(0), 19, 20, true, true, 3).is_some_and(|(_, w)| w.finished));
 }
@@ -464,40 +451,66 @@ fn marks_made_while_the_library_was_read_stay_when_it_arrives() {
         bookmarks: HashMap::new(),
         turns: HashMap::new(),
     };
-    let _ = lib.set_rating(nr(0), 5);
-    lib.toggle_favorite(nr(0));
-    let _ = lib.toggle_hidden(nr(0));
-    let _ = lib.set_rating(nr(1), 0);
-    lib.apply(snapshot);
+    let given = [
+        lib.set_rating(nr(0), 5),
+        lib.set_favorite(nr(0), true),
+        lib.toggle_hidden(nr(0)),
+        lib.set_rating(nr(1), 0),
+        lib.set_favorite(nr(1), true),
+        lib.set_favorite(nr(0), false),
+        lib.set_favorite(nr(0), true),
+    ];
+    take(&mut lib, snapshot, &given.map(Option::unwrap));
     assert_eq!(lib.marks.ratings.get(&1), Some(&5));
-    assert!(lib.marks.favorites.contains(&1) && lib.marks.hidden.contains(&1));
+    assert_eq!(
+        (&lib.marks.favorites[..], lib.marks.hidden.contains(&1)),
+        (&[2, 1][..], true),
+        "the last one added is last"
+    );
     assert_eq!(lib.marks.ratings.get(&2), None, "the stars taken away stay away");
 }
 
-/// So do what is kept by path. A bookmark added while a folder came in was
-/// saved, and gone from the screen until rosier started again.
+/// So does what is kept by path, and tags and searches. A mark of a file renamed since goes to its
+/// new name, and one of a file that is gone goes nowhere.
 #[test]
 fn what_is_kept_by_path_and_set_while_the_library_was_read_stays() {
     let sources = vec![Source { id: 1, path: PathBuf::from("/by-path-read") }];
-    let book = Path::new("/by-path-read/a.cbz");
+    let book = |name: &str| entry(1, &format!("/by-path-read/{name}.cbz"), Kind::Book, 1, 1);
     let mut lib = Library::default();
-    let before = snapshot(&sources, vec![]);
-    lib.kept.bookmarks.set(book, Some([3].into()));
-    lib.kept.crops.set(book, Some(true));
-    lib.kept.shifts.set(book, Some(BookShift::default()));
-    lib.kept.layouts.set(book, Some(rosier_media::book::Layout::from_bits(1)));
-    rosier_media::turn::turn(book, 1);
-    lib.apply(before);
-    let kept = |lib: &Library| {
-        let maps = [lib.kept.bookmarks.len(), lib.kept.crops.len(), lib.kept.shifts.len(), lib.kept.layouts.len()];
-        (maps, rosier_media::turn::of(book))
+    lib.apply(snapshot(&sources, vec![book("a")]));
+    let shift = BookShift { pages: [3].into(), ..BookShift::of(&book("a")) };
+    let tag = crate::tags::Change::Put { id: 1, name: "owl".into(), on: true };
+    let given = [
+        lib.bookmark(nr(0), vec![(3, true)]),
+        lib.set_crop(nr(0), true),
+        lib.set_shift(nr(0), shift),
+        lib.set_layout(nr(0), Some(rosier_media::book::Layout::from_bits(1))),
+        lib.turn(nr(0), 1),
+        lib.change_tags(tag),
+    ]
+    .map(Option::unwrap);
+    let kept = |lib: &Library, name: &str| {
+        let path = book(name).path;
+        let has = [
+            lib.kept.bookmarks.contains_key(&path),
+            lib.kept.crops.contains_key(&path),
+            lib.kept.shifts.contains_key(&path),
+            lib.kept.layouts.contains_key(&path),
+            lib.marks.tags.is_on(1, "owl"),
+        ];
+        (has, rosier_media::turn::of(&path))
     };
-    assert_eq!(kept(&lib), ([1; 4], 1));
+    take(&mut lib, snapshot(&sources, vec![book("a")]), &given);
+    assert_eq!(kept(&lib, "a"), ([true; 5], 1));
+    take(&mut lib, snapshot(&sources, vec![book("b")]), &given);
+    assert_eq!((kept(&lib, "b"), kept(&lib, "a").0[..4].to_vec()), (([true; 5], 1), vec![false; 4]));
     // The database has none of them at the next read.
-    assert!(lib.read_started(), "it waits until they are saved");
-    lib.apply(snapshot(&sources, vec![]));
-    assert_eq!(kept(&lib).0, [0; 4]);
-    rosier_media::turn::forget(book);
+    lib.apply(snapshot(&sources, vec![book("b")]));
+    assert_eq!(kept(&lib, "b").0, [false; 5]);
+    let another = vec![Entry { id: 2, ..book("b") }];
+    take(&mut lib, snapshot(&sources, another), &given);
+    assert_eq!(kept(&lib, "b").0, [false; 5], "it is another file");
+    ["a", "b"].iter().for_each(|name| rosier_media::turn::forget(&book(name).path));
 }
 
 #[test]
@@ -1249,15 +1262,14 @@ fn what_is_watched_while_the_library_is_read_stays() {
     let dur = HEAT_BINS as f64;
     let mut lib = Library::default();
     lib.apply(snapshot(&sources, items()));
-    lib.read_started();
     lib.add_watched(nr(0), 7.5, dur, 2.0);
+    let given = [lib.heat_to_save(1).unwrap()];
     let mut elsewhere = vec![0.0; HEAT_BINS];
     (elsewhere[3], elsewhere[7]) = (1.0, 0.5);
-    lib.apply(Snapshot { heat: HashMap::from([(1, elsewhere.clone())]), ..snapshot(&sources, items()) });
+    let read = Snapshot { heat: HashMap::from([(1, elsewhere.clone())]), ..snapshot(&sources, items()) };
+    take(&mut lib, read, &given);
     elsewhere[7] = 2.0;
     assert_eq!(lib.marks.heat[&1], elsewhere);
-    // The next read is believed again.
-    lib.read_started();
     let not_a_number = [vec![f32::NAN], vec![1.0; HEAT_BINS - 1]].concat();
     let broken = HashMap::from([(1, vec![1.0; 3]), (2, not_a_number)]);
     lib.apply(Snapshot { heat: broken, ..snapshot(&sources, items()) });
@@ -1273,14 +1285,57 @@ fn stars_leave_the_other_marks_of_a_file_to_the_read() {
     let items = || vec![entry(1, "/a/1.mp4", Kind::Video, 1, 1)];
     let mut lib = Library::default();
     lib.apply(snapshot(&sources, items()));
-    lib.read_started();
-    let _ = lib.set_rating(nr(0), 4);
-    lib.apply(Snapshot {
+    let given = [lib.set_rating(nr(0), 4).unwrap()];
+    let read = Snapshot {
         favorites: vec![1],
         hidden: HashSet::from([1]),
         loops: HashMap::from([(1, (1.0, 2.0))]),
         ..snapshot(&sources, items())
-    });
+    };
+    take(&mut lib, read, &given);
     assert_eq!((lib.rating(nr(0)), lib.is_favorite(nr(0)), lib.is_hidden(nr(0))), (4, true, true));
     assert_eq!(lib.loop_of(nr(0)), Some((1.0, 2.0)));
+}
+
+/// When a video is written over while the library is read, the new one does not get the place, the
+/// loop and the watched parts of the old one. It does get the stars.
+#[test]
+fn what_is_of_a_video_does_not_go_to_the_next_version() {
+    let sources = vec![Source { id: 1, path: PathBuf::from("/a") }];
+    let mut lib = Library::default();
+    lib.apply(snapshot(&sources, vec![entry(1, "/a/1.mp4", Kind::Video, 1, 1)]));
+    let place = lib.record(nr(0), 30.0, 60.0, false, 1).unwrap();
+    lib.add_watched(nr(0), 30.0, 60.0, 9.0);
+    let given = [
+        noted(&lib, place),
+        lib.heat_to_save(1).unwrap(),
+        lib.set_loop(nr(0), Some((1.0, 2.0))).unwrap(),
+        lib.set_rating(nr(0), 5).unwrap(),
+    ];
+    take(&mut lib, snapshot(&sources, vec![entry(1, "/a/1.mp4", Kind::Video, 2, 2)]), &given);
+    assert_eq!((lib.resume_at(nr(0)), lib.loop_of(nr(0)), lib.marks.heat.len()), (None, None, 0));
+    assert_eq!(lib.rating(nr(0)), 5);
+}
+
+/// A video finished in another rosier, or not any more, stays so when only the place in it changed
+/// here. It keeps the place it has there when only the mark was taken off here.
+#[test]
+fn a_place_and_the_end_of_a_video_are_kept_apart() {
+    let sources = vec![Source { id: 1, path: PathBuf::from("/a") }];
+    let of = |position, finished| Watch { duration: Some(60.0), position, at: 1, finished };
+    let items = || vec![entry(1, "/a/1.mp4", Kind::Video, 1, 1)];
+    let read = |w| Snapshot { watch: HashMap::from([(1, w)]), ..snapshot(&sources, items()) };
+    for (here, there) in [(false, true), (true, false)] {
+        let mut lib = Library::default();
+        lib.apply(read(of(0.0, here)));
+        let place = lib.record(nr(0), 30.0, 60.0, false, 2).unwrap();
+        let given = [noted(&lib, place)];
+        take(&mut lib, read(of(0.0, there)), &given);
+        assert_eq!((lib.resume_at(nr(0)), lib.is_finished(nr(0))), (Some(30.0), there));
+    }
+    let mut lib = Library::default();
+    lib.apply(read(of(0.0, true)));
+    let given = [lib.unfinish(nr(0)).unwrap().0];
+    take(&mut lib, read(of(40.0, true)), &given);
+    assert_eq!((lib.resume_at(nr(0)), lib.is_finished(nr(0))), (Some(40.0), false));
 }

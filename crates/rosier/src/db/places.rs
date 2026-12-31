@@ -240,7 +240,7 @@ fn shift_row(r: &rusqlite::Row) -> rusqlite::Result<(PathBuf, BookShift)> {
 /// none it forgets them. A paired one has a "p" before it and a skipped one an
 /// "s", which older versions pass over.
 pub fn set_shift(conn: &Connection, path: &Path, shift: &BookShift) -> Result<()> {
-    if shift.pages.is_empty() && shift.paired.is_empty() && shift.skipped.is_empty() {
+    if shift.is_empty() {
         conn.execute("DELETE FROM book_shift WHERE path = ?1", [path_blob(path)])?;
         return Ok(());
     }
@@ -274,7 +274,6 @@ pub fn change_shift(conn: &Connection, path: &Path, was: &BookShift, now: &BookS
     if there.is_some_and(|there| there != of(now)) {
         return Ok(());
     }
-    let empty = || BookShift { size: now.size, mtime: now.mtime, mtime_ns: now.mtime_ns, ..Default::default() };
     let kept = conn
         .query_row(
             "SELECT path, size, mtime, mtime_ns, pages FROM book_shift WHERE path = ?1",
@@ -282,20 +281,7 @@ pub fn change_shift(conn: &Connection, path: &Path, was: &BookShift, now: &BookS
             shift_row,
         )
         .optional()?;
-    let mut kept = kept.map_or_else(empty, |(_, shift)| shift);
-    // Those of the file that was there before are no longer its own.
-    if of(&kept) != of(now) {
-        kept = now.clone();
-    }
-    let sets: [fn(&mut BookShift) -> &mut std::collections::BTreeSet<usize>; 3] =
-        [|s| &mut s.pages, |s| &mut s.paired, |s| &mut s.skipped];
-    let (mut was, mut now) = (was.clone(), now.clone());
-    for set in sets {
-        let (was, now) = (set(&mut was), set(&mut now));
-        let kept = set(&mut kept);
-        kept.retain(|p| now.contains(p) || !was.contains(p));
-        kept.extend(now.difference(was));
-    }
+    let kept = kept.map_or_else(|| BookShift::with_nothing_of(now), |(_, shift)| shift).changed(was, now);
     set_shift(conn, path, &kept)?;
     if let Some(tx) = tx {
         tx.commit()?;

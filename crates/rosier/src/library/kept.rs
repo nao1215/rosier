@@ -38,6 +38,15 @@ impl Kept {
         self.searches.all()
     }
 
+    /// Lets the next read of the database replace what is here.
+    pub(super) fn read_began(&mut self) {
+        self.bookmarks.read_began();
+        self.layouts.read_began();
+        self.crops.read_began();
+        self.shifts.read_began();
+        rosier_media::turn::read_began();
+    }
+
     /// When a kept search used at `now` is said to be (see `Searches::used_at`).
     pub fn search_used_at(&self, now: i64) -> i64 {
         self.searches.used_at(now)
@@ -72,7 +81,7 @@ impl Library {
     }
 
     pub fn change_searches(&mut self, change: crate::saved::Change) -> Marked {
-        self.kept.searches.change(change.clone());
+        self.kept.searches.change(&change);
         self.marked(Mark::Search(change))
     }
 
@@ -152,7 +161,7 @@ impl Library {
         let e = self.files.entries.get(i)?;
         let path = e.path.clone();
         let was = self.shift_of(i).cloned().unwrap_or_else(|| BookShift::of(e));
-        self.kept.shifts.set(&path, Some(shift.clone()));
+        self.kept.shifts.set(&path, (!shift.is_empty()).then(|| shift.clone()));
         Some(self.marked(Mark::Shift(path, was, shift)))
     }
 

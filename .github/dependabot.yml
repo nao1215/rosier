@@ -28,3 +28,8 @@ updates:
     directory: "/.clusterfuzzlite"
     schedule:
       interval: monthly
+  # Quint, which checks the models.
+  - package-ecosystem: npm
+    directory: "/tests/models"
+    schedule:
+      interval: monthly

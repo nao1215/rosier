@@ -3,10 +3,12 @@
 
 use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use super::Order;
+use super::given::UpTo;
 use crate::db;
 use crate::library::{Mark, Marked};
 
@@ -66,17 +68,26 @@ impl Saving {
     }
 }
 
+/// The databases that refuse saves for now, as if another program held them.
+#[cfg(test)]
+pub(crate) static BUSY: Mutex<std::collections::BTreeSet<PathBuf>> = Mutex::new(std::collections::BTreeSet::new());
+
 /// Saves marks in the order given. One that finds the database out of reach
 /// waits, with all after it, to be tried again.
 pub(crate) struct Writer {
     db_path: PathBuf,
     conn: Option<rusqlite::Connection>,
     waiting: VecDeque<Order>,
+    saved: Arc<UpTo>,
 }
 
 impl Writer {
     pub(crate) fn new(db_path: PathBuf) -> Self {
-        Self { db_path, conn: None, waiting: VecDeque::new() }
+        Self { db_path, conn: None, waiting: VecDeque::new(), saved: Default::default() }
+    }
+
+    pub(crate) fn saved(&self) -> Arc<UpTo> {
+        self.saved.clone()
     }
 
     pub(crate) fn give(&mut self, given: Order) {
@@ -110,8 +121,22 @@ impl Writer {
     pub(crate) fn save(&mut self) -> Vec<String> {
         let mut wrong = Vec::new();
         while let Some(order) = self.waiting.pop_front() {
-            let done = self.save_one(&order);
-            let again = done.as_ref().is_err_and(passes);
+            let (mut done, saved) = (Ok(()), self.saved.clone());
+            let mut save = || {
+                done = self.save_one(&order);
+                !done.as_ref().is_err_and(passes)
+            };
+            let again = match &order {
+                Order::Mark(number, _) => {
+                    let mut again = false;
+                    saved.save(*number, || {
+                        again = !save();
+                        !again
+                    });
+                    again
+                }
+                _ => !save(),
+            };
             if let Some((saving, what)) = order.saving().filter(|_| !again) {
                 saving.done(what, done.is_ok());
             }
@@ -135,12 +160,21 @@ impl Writer {
     }
 
     fn save_one(&mut self, order: &Order) -> anyhow::Result<()> {
+        // Everything given before it is saved, even if the database cannot be reached now.
+        if let Order::Saved(tell) = order {
+            let _ = tell.try_send(true);
+            return Ok(());
+        }
+        #[cfg(test)]
+        if BUSY.lock().unwrap().contains(&self.db_path) {
+            return Err(std::io::Error::other("busy for the test").into());
+        }
         let c = match &mut self.conn {
             Some(c) => c,
             none => none.insert(db::open(&self.db_path)?),
         };
         match order {
-            Order::Mark(marked) => save_mark(c, marked),
+            Order::Mark(_, marked) => save_mark(c, marked),
             Order::ForgetPrivate(dirs, tags) => {
                 dirs.iter().try_for_each(|d| db::forget_private_source(c, d))?;
                 tags.iter().try_for_each(|name| db::forget_private_tag(c, name))
@@ -154,11 +188,7 @@ impl Writer {
             Order::BoardBack(id, name, board, _) => {
                 db::boards::bring_back(c, *id, name, crate::app::now_secs() * 1000, board)
             }
-            Order::Saved(tell) => {
-                let _ = tell.try_send(true);
-                Ok(())
-            }
-            Order::Again => Ok(()),
+            Order::Saved(_) | Order::Again => Ok(()),
         }
     }
 }
@@ -166,10 +196,14 @@ impl Writer {
 fn save_mark(c: &rusqlite::Connection, marked: &Marked) -> anyhow::Result<()> {
     let mark = marked.mark();
     // A scan that finds the file written over or renamed does so before the look at it here or
-    // after the save. A search looks for a free name first.
-    let held = (marked.of_content() || marked.named().is_some() || matches!(mark, Mark::Search(..)))
-        .then(|| rusqlite::Transaction::new_unchecked(c, rusqlite::TransactionBehavior::Immediate))
-        .transpose()?;
+    // after the save.
+    let held = rusqlite::Transaction::new_unchecked(c, rusqlite::TransactionBehavior::Immediate)?;
+    // Nothing is kept of a folder that left the library.
+    if let Some(path) = marked.unnumbered()
+        && db::source_of(&db::sources(c)?, path).is_none()
+    {
+        return Ok(());
+    }
     // Another rosier may have taken the file out of the library, and its number
     // may be another's now.
     if let Some((id, (path, version), content)) = marked.file()
@@ -177,13 +211,12 @@ fn save_mark(c: &rusqlite::Connection, marked: &Marked) -> anyhow::Result<()> {
     {
         return Ok(());
     }
-    // Renamed since, it has what is kept by its path under the new name. One deleted since leaves
-    // nothing to another file of its name.
+    // Renamed since, it has what is kept by its path under the new name. One that went from the
+    // library leaves nothing, as another file may have its name.
     let now = match marked.named() {
-        Some((id, path)) => match db::path_of(c, id)? {
+        Some(id) => match db::path_of(c, id)? {
             Some(now) => Some(marked.renamed(now)),
-            None if db::has_file(c, path)? => return Ok(()),
-            None => None,
+            None => return Ok(()),
         },
         None => None,
     };
@@ -204,9 +237,7 @@ fn save_mark(c: &rusqlite::Connection, marked: &Marked) -> anyhow::Result<()> {
         Mark::Crop(path, crop) => db::set_crop(c, path, *crop),
         Mark::Recent(path, at) => db::set_recent(c, path, *at),
     }?;
-    if let Some(tx) = held {
-        tx.commit()?;
-    }
+    held.commit()?;
     Ok(())
 }
 
@@ -231,7 +262,7 @@ mod tests {
     use rosier_media::test_dir::TempDir;
 
     fn mark(m: Mark) -> Order {
-        Order::Mark(Box::new(Marked::of_no_library(m, None)))
+        Order::Mark(1, Arc::new(Marked::of_no_library(m, None)))
     }
 
     /// Only a save that has what was lost makes up for it.
@@ -264,7 +295,8 @@ mod tests {
         std::fs::create_dir(&db_path).unwrap();
         let mut writer = Writer::new(db_path.clone());
         let skipped = |pages: &[usize]| BookShift { skipped: pages.iter().copied().collect(), ..Default::default() };
-        let book = PathBuf::from("/b.cbz");
+        let folder = dir.0.canonicalize().unwrap();
+        let book = folder.join("b.cbz");
         writer.give(mark(Mark::Shift(book.clone(), skipped(&[]), skipped(&[1]))));
         assert_eq!(writer.save().len(), 1);
         writer.give(mark(Mark::Shift(book.clone(), skipped(&[1]), skipped(&[1, 2]))));
@@ -276,9 +308,10 @@ mod tests {
         assert_eq!((writer.save().len(), writer.waiting.len()), (1, 2), "the two shifts");
 
         std::fs::remove_dir(&db_path).unwrap();
+        db::add_source(&db::open(&db_path).unwrap(), &folder).unwrap();
         // No file has this number.
         writer.give(mark(Mark::Rating(99, 5)));
-        writer.give(mark(Mark::Turn("/a.jpg".into(), 1)));
+        writer.give(mark(Mark::Turn(folder.join("a.jpg"), 1)));
         assert_eq!(writer.save().len(), 1, "the stars alone");
         assert!(!writer.owes());
         let c = db::open(&db_path).unwrap();
@@ -312,14 +345,14 @@ mod tests {
             Mark::Recent(old.clone(), Some(5)),
         ];
         let mut writer = Writer::new(db_path);
-        marks.into_iter().for_each(|m| writer.give(Order::Mark(Box::new(lib.as_marked(m)))));
+        marks.into_iter().for_each(|m| writer.give(Order::Mark(1, Arc::new(lib.as_marked(m)))));
         std::fs::rename(&old, &new).unwrap();
         db::sync_source(&mut c, &src).unwrap();
         let e = db::present_items(&c).unwrap().remove(0);
         assert_eq!(e.path, new);
         let shift = BookShift { size: e.size, mtime: e.mtime, mtime_ns: e.mtime_ns, ..shift };
         let was = BookShift { pages: Default::default(), ..shift.clone() };
-        writer.give(Order::Mark(Box::new(lib.as_marked(Mark::Shift(old, was, shift)))));
+        writer.give(Order::Mark(1, Arc::new(lib.as_marked(Mark::Shift(old, was, shift)))));
         assert_eq!(writer.save(), Vec::<String>::new());
         let kept = [
             db::bookmarks(&c).unwrap().into_keys().collect::<Vec<_>>(),
@@ -350,7 +383,7 @@ mod tests {
         lib.replace(vec![src.clone()], index, vec![], vec![]);
         let mut writer = Writer::new(db_path);
         let give = |writer: &mut Writer| {
-            writer.give(Order::Mark(Box::new(lib.as_marked(Mark::Bookmarks(book.clone(), vec![(1, true)])))));
+            writer.give(Order::Mark(1, Arc::new(lib.as_marked(Mark::Bookmarks(book.clone(), vec![(1, true)])))));
             assert_eq!(writer.save(), Vec::<String>::new());
         };
         give(&mut writer);
@@ -389,7 +422,7 @@ mod tests {
         let other = rosier_media::media::Version { size: 99, mtime: 1, mtime_ns: 0 };
         for (version, saved) in [(other, [0; 3]), (e.version(), [1; 3])] {
             marks().into_iter().for_each(|m| {
-                writer.give(Order::Mark(Box::new(Marked::of_no_library(m, Some((e.path.clone(), version))))));
+                writer.give(Order::Mark(1, Arc::new(Marked::of_no_library(m, Some((e.path.clone(), version))))));
             });
             assert_eq!(writer.save(), Vec::<String>::new());
             assert_eq!(kept(&c), saved);
@@ -397,7 +430,7 @@ mod tests {
         db::set_position(&c, e.id, &finished).unwrap();
         for (version, still) in [(other, true), (e.version(), false)] {
             let mark = Marked::of_no_library(Mark::Unfinished(e.id), Some((e.path.clone(), version)));
-            writer.give(Order::Mark(Box::new(mark)));
+            writer.give(Order::Mark(1, Arc::new(mark)));
             assert_eq!(writer.save(), Vec::<String>::new());
             assert_eq!(db::watch(&c).unwrap()[&e.id].finished, still);
         }

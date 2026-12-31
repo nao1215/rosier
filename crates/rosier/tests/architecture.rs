@@ -476,7 +476,7 @@ const LARGE: [(&str, usize, usize); 8] = [
     ("Rosier", 149, 5),
     ("Viewer", 99, 17),
     ("Pane", 96, 1),
-    ("Library", 79, 5),
+    ("Library", 78, 5),
     ("ui::BoardView", 70, 23),
     ("Boards", 63, 8),
     ("Browser", 62, 11),

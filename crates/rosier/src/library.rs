@@ -99,7 +99,9 @@ pub struct Library {
     pub(crate) marks: Marks,
     pub(crate) kept: Kept,
     pub(crate) learned: Learned,
-    pub(crate) since: Since,
+    /// Files at their end now that were given to save as finished. The mark here
+    /// may be from before, and taken off in another rosier since.
+    ended: HashSet<i64>,
 }
 
 /// The files are read through the library itself, and changed by it alone.
@@ -122,16 +124,15 @@ mod marked;
 mod marks;
 mod names;
 mod others;
+mod pending;
 #[cfg(test)]
 mod probe;
 mod shown;
-mod since;
 
 use files::Files;
 use kept::Kept;
 use learned::Learned;
 use marks::Marks;
-use since::{Since, Touched};
 
 pub use marked::{Mark, Marked, Revisions};
 pub use marks::at_video_end;
@@ -270,40 +271,16 @@ pub enum Unread {
 }
 
 impl Library {
-    /// Takes note that a database read is under way, until `apply` takes what
-    /// it gave or `read_ended` says it failed.
-    ///
-    /// Returns whether it has to wait for the changes made here by path to be
-    /// saved. It then has them, or what another rosier made of them since.
-    pub fn read_started(&mut self) -> bool {
-        self.since.reads += 1;
-        // One under way may be from before changes that are no longer noted.
-        self.since.reads > 1
-            || [
-                self.kept.bookmarks.read_began(),
-                self.kept.layouts.read_began(),
-                self.kept.crops.read_began(),
-                self.kept.shifts.read_began(),
-                self.marks.tags.read_began(),
-                self.kept.searches.read_began(),
-                rosier_media::turn::read_began(),
-            ]
-            .contains(&true)
-    }
-
-    /// Lets go of the changes noted here for the files `ids`, whose source went
-    /// from the database with their marks.
-    ///
-    /// The next read has none of them, and must not take the ones made here for
-    /// newer, as the ids go to the next files that come in.
+    /// Forgets the files `ids`. Their source went from the database, and their marks with it.
     pub fn source_removed(&mut self, ids: &HashSet<i64>) {
-        self.since.forget(ids);
         self.marks.tags.forget(ids);
         self.learned.prompts.retain(|id, _| !ids.contains(id));
         self.learned.shapes.retain(|id, _| !ids.contains(id));
     }
 
     /// Takes everything a database read gave.
+    ///
+    /// It has to have what was marked here and not saved by then (see `Snapshot::give`).
     fn apply(&mut self, mut s: Snapshot) {
         // The database has nothing about files only looked at (see
         // `with_visit`), nor about books and folders outside every library
@@ -312,57 +289,20 @@ impl Library {
         fn keep_ids<V>(old: &mut HashMap<i64, V>, new: &mut HashMap<i64, V>) {
             new.extend(old.drain().filter(|(id, _)| !kept(*id)));
         }
-        self.since.read_ended();
-        // Marks made since the read was taken stay as they are now.
-        let changed = self.since.take();
-        fn keep_one<V: Clone>(now: &HashMap<i64, V>, read: &mut HashMap<i64, V>, id: i64) {
-            match now.get(&id) {
-                Some(v) => read.insert(id, v.clone()),
-                None => read.remove(&id),
-            };
-        }
-        for &(mark, id) in &changed.marks {
-            match mark {
-                Touched::Rating => keep_one(&self.marks.ratings, &mut s.ratings, id),
-                Touched::Loop => keep_one(&self.marks.loops, &mut s.loops, id),
-                Touched::Hidden if self.marks.hidden.contains(&id) => _ = s.hidden.insert(id),
-                Touched::Hidden => _ = s.hidden.remove(&id),
-                Touched::Favorite => {}
-            }
-        }
-        // The favorites keep their order: one given stars stays in its place,
-        // and those added since go last, in the order they were added.
-        let touched = |id: &i64| changed.marks.contains(&(Touched::Favorite, *id));
-        s.favorites.retain(|id| !touched(id) || self.marks.favorite_set.contains(id));
-        let read: HashSet<i64> = s.favorites.iter().copied().collect();
-        let added = |id: &&i64| kept(**id) && touched(id) && !read.contains(id);
-        s.favorites.extend(self.marks.favorites.iter().filter(added));
         keep_ids(&mut self.marks.ratings, &mut s.ratings);
-        // So do places. A length only the read has is taken.
-        for id in changed.places {
-            if let Some(&now) = self.marks.watch.get(&id) {
-                let read = s.watch.entry(id).or_default();
-                *read = Watch { duration: now.duration.or(read.duration), ..now };
-            }
-        }
         keep_ids(&mut self.marks.watch, &mut s.watch);
         // A profile of another length would be written past its end as the video plays.
         s.heat.retain(|_, bins| bins.len() == HEAT_BINS && bins.iter().all(|b| b.is_finite() && *b >= 0.0));
-        // What was watched meanwhile adds to what the read has, as it does when it is saved.
-        for id in changed.watched {
-            if let Some(now) = self.marks.heat.get(&id) {
-                let read = s.heat.entry(id).or_insert_with(|| vec![0.0; HEAT_BINS]);
-                read.iter_mut().zip(now).for_each(|(read, now)| *read = read.max(*now));
-            }
-        }
         keep_ids(&mut self.marks.heat, &mut s.heat);
         keep_ids(&mut self.marks.loops, &mut s.loops);
         keep_ids(&mut self.learned.taken, &mut s.taken);
-        self.marks.tags.take_read(s.tags, self.since.reads == 0, kept);
-        self.kept.searches.take_read(s.searches, self.since.reads == 0);
+        self.marks.tags.take_read(s.tags, kept);
+        self.kept.searches.take_read(s.searches);
         s.hidden.extend(self.marks.hidden.iter().copied().filter(|&id| !kept(id)));
         s.favorites.extend(self.marks.favorites.iter().copied().filter(|&id| !kept(id)));
         let layouts = s.layouts.into_iter().map(|(p, b)| (p, rosier_media::book::Layout::from_bits(b))).collect();
+        // It has all that was marked here (see `Snapshot::give`), so nothing here outranks it.
+        self.kept.read_began();
         self.kept.layouts.take_read(layouts, outside);
         self.kept.shifts.take_read(s.shifts, outside);
         self.kept.bookmarks.take_read(s.bookmarks, outside);
@@ -393,7 +333,7 @@ impl Library {
         self.learned.prompts = prompts;
         self.take_list(s.sources, s.index, s.favorites, s.excluded);
         self.marks.watch = s.watch;
-        self.since.ended.retain(|id| self.marks.watch.get(id).is_some_and(|w| w.finished));
+        self.ended.retain(|id| self.marks.watch.get(id).is_some_and(|w| w.finished));
         self.marks.heat = s.heat;
         self.marks.loops = s.loops;
         self.marks.ratings = s.ratings;
@@ -463,7 +403,7 @@ impl Library {
             self.learned.prompts.remove(id);
             self.learned.shapes.remove(id);
             self.marks.watch.remove(id);
-            self.since.ended.remove(id);
+            self.ended.remove(id);
             self.marks.heat.remove(id);
             self.marks.loops.remove(id);
         }

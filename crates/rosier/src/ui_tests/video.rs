@@ -889,7 +889,7 @@ fn a_replaced_video_forgets_the_old_ones_length_and_place(cx: &mut TestAppContex
             .insert(id, crate::db::Watch { duration: Some(60.0), position: 30.0, at: 1, ..Default::default() });
         r.base.lib.heat_mut().insert(id, vec![1.0; 100]);
         r.base.saver.note_watched(id);
-        r.base.saver.places_mut().insert(id, r.base.lib.watch()[&id]);
+        r.base.saver.note(&r.base.lib, (id, r.base.lib.watch()[&id]));
     });
     assert_eq!(h.read(|r| r.base.lib.resume_at(i)), Some(30.0));
     std::fs::copy(screens.join("library/clip.webm"), &clip).unwrap();

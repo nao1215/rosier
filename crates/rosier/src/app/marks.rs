@@ -5,7 +5,9 @@ use crate::app::Base;
 use crate::both::Marker;
 use crate::browser::Browser;
 use crate::prefs::Settings;
+use crate::saver::UpTo;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use gpui::Context;
 
@@ -67,6 +69,9 @@ impl Base {
         for marked in marked {
             self.revisions.count(marked.mark());
             self.saver.save(marked);
+        }
+        if !self.ingest.reads_library() {
+            self.saver.given().let_go_of_saved();
         }
     }
 
@@ -147,12 +152,12 @@ impl Browser {
             Scope::Continue => true,
             Scope::Unfinished => {
                 let id = |&i: &EntryIx| base.lib.entries().get(i).map(|e| e.id);
-                saved.iter().any(|(k, w)| w.finished && self.tiles.shown().iter().any(|i| id(i) == Some(*k)))
+                saved.iter().any(|(k, (w, _))| w.finished && self.tiles.shown().iter().any(|i| id(i) == Some(*k)))
             }
             _ => false,
         };
-        for (id, w) in saved {
-            let marked = base.lib.place_to_save(id, w);
+        for (id, (w, of)) in saved {
+            let marked = base.lib.place_to_save(id, w, of);
             base.keep([marked]);
         }
         for id in watched {
@@ -206,8 +211,13 @@ impl Browser {
 /// change of mind ends with the last one saved. A save that fails says so
 /// in the status bar instead of going unnoticed, and is tried again while the
 /// database is only out of reach (see `Writer`).
-pub(crate) fn start_marks(db_path: PathBuf, cx: &mut Context<crate::app::Rosier>) -> async_channel::Sender<Order> {
+pub(crate) fn start_marks(
+    db_path: PathBuf,
+    cx: &mut Context<crate::app::Rosier>,
+) -> (async_channel::Sender<Order>, Arc<UpTo>) {
     let (tx, rx) = async_channel::unbounded::<Order>();
+    let mut writer = crate::saver::Writer::new(db_path);
+    let saved = writer.saved();
     let (err_tx, err_rx) = async_channel::unbounded::<String>();
     let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
     let timer = cx.background_executor().clone();
@@ -216,7 +226,6 @@ pub(crate) fn start_marks(db_path: PathBuf, cx: &mut Context<crate::app::Rosier>
     cx.background_executor()
         .spawn(async move {
             let _done = done_tx;
-            let mut writer = crate::saver::Writer::new(db_path);
             let mut asked = false;
             while let Ok(given) = rx.recv().await {
                 let by_itself = matches!(given, Order::Again);
@@ -271,7 +280,7 @@ pub(crate) fn start_marks(db_path: PathBuf, cx: &mut Context<crate::app::Rosier>
     // after the one above, so it runs after it; and on the app, not the
     // view, so it runs even when the view is gone.
     super::wait_at_quit(tx.clone(), done_rx, cx);
-    tx
+    (tx, saved)
 }
 
 impl Marker<'_> {
@@ -355,7 +364,7 @@ impl Marker<'_> {
         if let Some(at) = self.viewer.panes.leaves_continue(&self.base.lib, i) {
             self.base.saver.dropped_at(id, at);
         }
-        let marked = self.base.lib.place_to_save(id, w);
+        let marked = self.base.lib.place_to_save(id, w, self.base.lib.entries()[i].version());
         self.base.keep([marked]);
         if self.browser.listing().scope == Scope::Continue {
             self.browser.reshow(self.base);
@@ -371,7 +380,7 @@ impl Marker<'_> {
         let id = self.base.lib.entries()[i].id;
         // Only a place not saved yet. Another rosier may have saved a later one.
         if self.base.saver.take_place(id).is_some() {
-            let marked = self.base.lib.place_to_save(id, w);
+            let marked = self.base.lib.place_to_save(id, w, self.base.lib.entries()[i].version());
             self.base.keep([marked]);
         }
         self.base.keep([unfinished]);
