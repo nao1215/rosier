@@ -108,31 +108,31 @@ fn the_picture_is_a_copy() {
     image::RgbImage::from_pixel(8, 4, image::Rgb([255, 0, 0])).save(&from).unwrap();
     assert!(own_picture(&db).is_none());
     keep_picture(&db, &picture_of(&from).unwrap(), &from).unwrap();
-    assert!(!origin_gone(&db));
+    assert!(origin_gone(&db).is_none());
     // Its folder gone with it, as with a drive taken out, says nothing.
     let away = dir.join("away");
     std::fs::create_dir(&away).unwrap();
     std::fs::rename(&from, away.join("mine.png")).unwrap();
     keep_picture(&db, &picture_of(&away.join("mine.png")).unwrap(), &away.join("mine.png")).unwrap();
     std::fs::rename(&away, dir.join("elsewhere")).unwrap();
-    assert!(!origin_gone(&db));
+    assert!(origin_gone(&db).is_none());
     std::fs::create_dir(&away).unwrap();
-    assert!(origin_gone(&db), "the folder is there and the picture is not");
+    assert!(origin_gone(&db).is_some(), "the folder is there and the picture is not");
     // On another drive now, the empty folder is where the picture's was mounted.
     let kept = std::fs::read(origin_file(&db)).unwrap();
     let path = kept.iter().position(|&b| b == b'\n').unwrap();
     std::fs::write(origin_file(&db), [b"elsewhere", &kept[path..]].concat()).unwrap();
-    assert!(!origin_gone(&db));
+    assert!(origin_gone(&db).is_none());
     std::fs::write(away.join("another.png"), "x").unwrap();
-    assert!(origin_gone(&db), "not an empty one");
+    assert!(origin_gone(&db).is_some(), "not an empty one");
     #[cfg(target_os = "linux")]
     {
         let odd = dir.join(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"caf\xe9.png"));
         std::fs::copy(dir.join("elsewhere/mine.png"), &odd).unwrap();
         keep_picture(&db, &picture_of(&odd).unwrap(), &odd).unwrap();
-        assert!(!origin_gone(&db));
+        assert!(origin_gone(&db).is_none());
         std::fs::remove_file(&odd).unwrap();
-        assert!(origin_gone(&db), "under a name that is not UTF-8 too");
+        assert!(origin_gone(&db).is_some(), "under a name that is not UTF-8 too");
     }
     let kept = own_picture(&db).unwrap();
     assert_eq!((kept.width, kept.height), (8, 4));
@@ -144,7 +144,7 @@ fn the_picture_is_a_copy() {
     }
     assert!(own_picture(&db).is_some(), "the one before stays");
     forget_picture(&db);
-    assert!(own_picture(&db).is_none() && !origin_gone(&db));
+    assert!(own_picture(&db).is_none() && origin_gone(&db).is_none());
 }
 
 #[test]
