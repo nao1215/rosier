@@ -10,7 +10,8 @@ RUN curl -fsSL --retry 3 -o /lean.tar.zst \
  && echo "${SHA256}  /lean.tar.zst" | sha256sum -c - \
  && mkdir /lean && tar --zstd -xf /lean.tar.zst -C /lean --strip-components=1
 # What the proofs need of it. The rest is a compiler for C, sources and Lake.
-RUN mkdir /slim && cd /lean && cp --parents bin/lean /slim \
+WORKDIR /lean
+RUN mkdir /slim && cp --parents bin/lean /slim \
  && find lib/lean \( -name '*.so' -o -path 'lib/lean/Init*.olean*' -o -path 'lib/lean/Init*.ir*' \) \
       -exec cp --parents -t /slim {} +
 
