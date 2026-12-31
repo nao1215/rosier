@@ -53,7 +53,7 @@ impl Boards {
             return;
         }
         self.flush(base, cx);
-        match db::open(base.saver.db_path()).and_then(|conn| self.start_board(&conn)) {
+        match db::open(base.saver.db_path()).and_then(|conn| self.start_board(base, &conn)) {
             Ok(()) => self.board_changed(cx),
             Err(e) => self.say_error(base, &e, cx),
         }
@@ -77,7 +77,7 @@ impl Boards {
                 self.show(id, put);
                 Ok(())
             }
-            None => db::open(base.saver.db_path()).and_then(|conn| self.start_board(&conn)),
+            None => db::open(base.saver.db_path()).and_then(|conn| self.start_board(base, &conn)),
         };
         if let Err(e) = shown {
             (self.shelf.loaded, self.shelf.unread) = (false, Some("board.unread"));
@@ -480,9 +480,11 @@ fn measured(mut source: Source) -> Option<New> {
 
 impl Boards {
     /// Makes an empty board and shows it.
-    fn start_board(&mut self, conn: &rusqlite::Connection) -> anyhow::Result<()> {
+    fn start_board(&mut self, base: &Base, conn: &rusqlite::Connection) -> anyhow::Result<()> {
         let (name, board) = (new_name(&self.shelf.list), Board::default());
         let id = boards::create(conn, &name, now_ms(), &board)?;
+        // That a board was shown just before may still wait to be saved. It would count as the last.
+        self.shelf.order(base, |saving| Order::BoardShown(id, now_ms(), saving));
         self.put_by();
         self.shelf.list.insert(0, Listed { id, name: name.clone() });
         self.show(id, Put { name, board });
@@ -589,19 +591,19 @@ impl Boards {
         self.desk.board.item(id).and_then(|i| i.source.as_ref()).is_some_and(|s| !self.hidden_on_board(base, s))
     }
 
-    /// Reads the board shown last, or makes the first one.
-    pub(crate) fn have_board(&mut self, base: &mut Base) {
+    /// Reads the board shown last, or makes the first one. Returns whether it made one.
+    pub(crate) fn have_board(&mut self, base: &mut Base) -> bool {
         if self.shelf.loaded {
-            return;
+            return false;
         }
         if base.saver.private() {
             self.shelf.loaded = true;
             self.desk.name = i18n::t("board.private").to_string();
-            return;
+            return false;
         }
         let Some(mut held) = self.shelf.held.take().or_else(|| boards::hold(base.saver.db_path())) else {
             self.shelf.unread = Some(ELSEWHERE);
-            return;
+            return false;
         };
         // Another rosier may have changed any of them.
         if !held.same {
@@ -610,22 +612,23 @@ impl Boards {
         held.same = true;
         self.shelf.held = Some(held);
         self.shelf.find_home(base);
-        if let Err(e) = self.read_first_board(base) {
+        self.read_first_board(base).unwrap_or_else(|e| {
             log::warn!("reading the boards: {e:#}");
             self.shelf.unread = Some("board.unread");
-        }
+            false
+        })
     }
 
-    fn read_first_board(&mut self, base: &mut Base) -> anyhow::Result<()> {
+    fn read_first_board(&mut self, base: &mut Base) -> anyhow::Result<bool> {
         let conn = db::open(base.saver.db_path())?;
         // One that was just deleted may still be there.
         self.shelf.list = boards::list(&conn)?.into_iter().filter(|b| !self.shelf.gone.contains(&b.id)).collect();
         let Some(first) = self.shelf.list.first().map(|b| b.id) else {
-            return self.start_board(&conn);
+            return self.start_board(base, &conn).map(|()| true);
         };
         let put = self.shelf.find(base, first)?;
         self.show(first, put);
-        Ok(())
+        Ok(false)
     }
 
     pub(crate) fn rename_board(&mut self, base: &mut Base, name: &str, cx: &mut Context<Rosier>) {
@@ -738,6 +741,8 @@ impl Rosier {
                     if self.boards.stand.is_open() {
                         self.boards.have_board(&mut self.base);
                     }
+                    // A list that was read during the mode was thrown away.
+                    self.boards.list_boards(&mut self.base, cx);
                 }
             }
             // Nothing opened from the private board stays in the panes.

@@ -155,7 +155,8 @@ impl crate::boards::Boards {
         }
         self.shelf.find_home(base);
         let db_path = base.saver.db_path().clone();
-        let read = async move { boards::list(&db::open(&db_path)?) };
+        let gate = base.gate("boards");
+        let read = gate.hold(async move { boards::list(&db::open(&db_path)?) });
         jobs::run(cx, read, move |this: &mut Rosier, read, cx| match read {
             // A board was opened meanwhile, which has the list of them.
             _ if known(&this.boards) || this.base.saver.private() => {}
@@ -238,13 +239,11 @@ impl Rosier {
     /// Makes a board from the list, and opens it.
     pub(crate) fn new_listed(&mut self, cx: &mut Context<Self>) {
         self.browser.sidebar.give_keys_back();
-        // The first one is made as a board is looked for.
-        let first = self.boards.shelf.list.is_empty();
-        self.boards.have_board(&mut self.base);
+        let made = self.boards.have_board(&mut self.base);
         if let Some(why) = self.boards.shelf.unread {
             return self.boards.say(&mut self.base, why, cx);
         }
-        if !first {
+        if !made {
             self.boards.new_board(&mut self.base, cx);
         }
         self.boards.gallery.at = self.boards.desk.id.map(At::Board);

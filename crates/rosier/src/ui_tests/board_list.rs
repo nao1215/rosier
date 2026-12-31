@@ -81,6 +81,50 @@ fn the_list_of_boards_comes_back(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.boards.stand.is_open()));
 }
 
+/// A board made from the list before the others are read is added to them. The one made last is on
+/// screen at the next start.
+#[gpui::test]
+fn a_board_made_before_the_list_is_read_is_one_more(cx: &mut TestAppContext) {
+    let mut h = two_boards(cx);
+    h.update(|r, cx| r.set_scope(Scope::Boards, cx));
+    let (open, gate) = async_channel::bounded::<()>(1);
+    GATES_AT_START.set(std::collections::HashMap::from([("boards", gate)]));
+    let mut h = h.restart(cx);
+    assert!(h.wait_for(|r| (at_gate(r, "boards").0 == 1).then_some(())).is_some());
+    h.update(|r, cx| r.new_listed(cx));
+    drop(open);
+    h.settle();
+    assert_eq!(h.read(|r| r.boards.list().len()), 3);
+    let made = h.read(|r| r.boards.desk.id());
+    // Another is opened and one is made in one go, before anything is saved.
+    let last = h.update(|r, cx| {
+        let other = r.boards.shelf.listed()[0].id;
+        r.boards.open_board(&mut r.base, other, cx);
+        r.boards.new_board(&mut r.base, cx);
+        r.boards.desk.id()
+    });
+    assert_ne!(last, made);
+    let mut h = h.restart(cx);
+    assert!(h.wait_for(|r| (r.boards.list().len() == 4).then_some(())).is_some());
+    assert_eq!(h.read(|r| r.boards.desk.id()), last);
+}
+
+/// The boards are in the sidebar after private mode, though they were read during it.
+#[gpui::test]
+fn boards_read_during_private_mode_are_listed_after_it(cx: &mut TestAppContext) {
+    let h = two_boards(cx);
+    let (open, gate) = async_channel::bounded::<()>(1);
+    GATES_AT_START.set(std::collections::HashMap::from([("boards", gate)]));
+    let mut h = h.restart(cx);
+    assert!(h.wait_for(|r| (at_gate(r, "boards").0 == 1).then_some(())).is_some());
+    h.update(|r, cx| r.toggle_private(cx));
+    drop(open);
+    h.settle();
+    assert_eq!(h.read(|r| r.boards.list().len()), 0);
+    h.update(|r, cx| r.toggle_private(cx));
+    assert!(h.wait_for(|r| (r.boards.list().len() == 2).then_some(())).is_some());
+}
+
 /// Private mode lists none, and a file hidden from the library is blank in the list.
 #[gpui::test]
 fn the_list_shows_nothing_hidden(cx: &mut TestAppContext) {
