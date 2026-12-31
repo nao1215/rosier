@@ -6,6 +6,35 @@ use std::path::Path;
 /// Writes `data` to the file at `path`, whole or not at all. It is written
 /// beside it first, then moved over it. `private` keeps it readable by this
 /// user alone.
+/// Holds the lock file at `path` for one process at a time until what is returned is dropped,
+/// waiting `wait` at most for another that holds it. A file system that has no locks gives
+/// None, and the work goes on without one.
+pub fn hold(path: &Path, wait: std::time::Duration) -> std::io::Result<Option<std::fs::File>> {
+    use std::fs::TryLockError;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut open = std::fs::File::options();
+    open.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+    let file = open.open(path)?;
+    let until = std::time::Instant::now() + wait;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(Some(file)),
+            Err(TryLockError::WouldBlock) if std::time::Instant::now() < until => {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            Err(TryLockError::WouldBlock) => {
+                return Err(std::io::Error::new(std::io::ErrorKind::WouldBlock, "another process holds it"));
+            }
+            Err(TryLockError::Error(e)) if e.kind() == std::io::ErrorKind::Unsupported => return Ok(None),
+            Err(TryLockError::Error(e)) => return Err(e),
+        }
+    }
+}
+
 pub fn write_whole(path: &Path, data: &[u8], private: bool) -> std::io::Result<()> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);

@@ -229,6 +229,11 @@ pub(crate) fn start_marks(
             let _done = done_tx;
             let mut asked = false;
             while let Ok(given) = rx.recv().await {
+                // Quitting closed the channel. What it gave last waits for a database another
+                // program holds no longer than quitting does, from now on.
+                if rx.is_closed() {
+                    writer.quit_by(std::time::Instant::now() + SAVE_AT_QUIT);
+                }
                 let by_itself = matches!(given, Order::Again);
                 asked &= !by_itself;
                 writer.give(given);

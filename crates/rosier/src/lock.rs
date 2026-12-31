@@ -249,11 +249,24 @@ pub fn origin_gone(db_path: &Path) -> Option<Vec<u8>> {
 /// Forgets the picture kept if it is still the one made from `origin`, as `origin_gone` said.
 /// Another rosier may have picked another since. Returns whether it was.
 pub fn forget_picture_from(db_path: &Path, origin: &[u8]) -> bool {
-    let same = std::fs::read(origin_file(db_path)).is_ok_and(|now| now == origin);
-    if same {
-        forget_picture(db_path);
+    let _held = hold(db_path);
+    match std::fs::read(origin_file(db_path)) {
+        Ok(now) if now == origin => {
+            remove_picture(db_path);
+            true
+        }
+        // Another rosier found it gone first, and the picture went with it.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => !picture_file(db_path).exists(),
+        _ => false,
     }
-    same
+}
+
+/// Holds the lock of the lock screen's picture, so that one rosier keeps or forgets it while
+/// another checks it. Without it, as on a file system with no locks, all goes on.
+fn hold(db_path: &Path) -> Option<std::fs::File> {
+    rosier_media::files::hold(&db_path.with_file_name("lockscreen.lock"), std::time::Duration::from_secs(2))
+        .ok()
+        .flatten()
 }
 
 /// The drive the folder of `from` is on, as it is kept.
@@ -291,6 +304,7 @@ pub fn small(from: &Path, long: u32) -> Result<Bgra> {
 
 /// Keeps what `picture_of` made of `from` for the lock screen.
 pub fn keep_picture(db_path: &Path, jpeg: &[u8], from: &Path) -> Result<()> {
+    let _held = hold(db_path);
     rosier_media::files::write_whole(&picture_file(db_path), jpeg, true)?;
     // UTF-8 on Windows, and the bytes the system has elsewhere.
     let kept = [device_of(from).as_bytes(), b"\n", from.as_os_str().as_encoded_bytes()].concat();
@@ -339,6 +353,11 @@ fn decoded(file: &[u8], format: image::ImageFormat) -> Option<Bgra> {
 }
 
 pub fn forget_picture(db_path: &Path) {
+    let _held = hold(db_path);
+    remove_picture(db_path);
+}
+
+fn remove_picture(db_path: &Path) {
     let _ = std::fs::remove_file(picture_file(db_path));
     let _ = std::fs::remove_file(origin_file(db_path));
 }

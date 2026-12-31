@@ -122,7 +122,7 @@ impl Writer {
     /// `until`. Returns those still not saved then, which are said on stderr, as the window is
     /// gone.
     pub(crate) fn finish(&mut self, until: Instant) -> usize {
-        self.until = Some(until);
+        let until = self.quit_by(until);
         loop {
             for wrong in self.save() {
                 eprintln!("saving to the library failed: {wrong}");
@@ -136,6 +136,12 @@ impl Writer {
             }
             std::thread::sleep(AGAIN_AT_QUIT.min(until - now));
         }
+    }
+
+    /// Rosier quits, and all is to be saved by `until`, or by the time given before. Returns
+    /// that time.
+    pub(crate) fn quit_by(&mut self, until: Instant) -> Instant {
+        *self.until.get_or_insert(until)
     }
 
     /// Whether some are still to be tried again.
@@ -384,6 +390,24 @@ mod tests {
         assert_eq!(writer.finish(Instant::now() + Duration::from_secs(4)), 0);
         held.join().unwrap();
         assert_eq!(db::turns(&db::open(&db_path).unwrap()).unwrap().len(), 2);
+    }
+
+    /// Quitting gives the time when it begins, and the last saves keep to it.
+    #[test]
+    fn the_time_quitting_gave_first_is_kept() {
+        let dir = TempDir::new("writer-quit-by");
+        let db_path = dir.0.join("r.db");
+        let folder = dir.0.canonicalize().unwrap();
+        db::add_source(&db::open(&db_path).unwrap(), &folder).unwrap();
+        let other = db::open(&db_path).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let mut writer = Writer::new(db_path);
+        writer.give(mark(Mark::Turn(folder.join("a.jpg"), 1)));
+        let start = Instant::now();
+        writer.quit_by(start + Duration::from_millis(300));
+        assert_eq!(writer.finish(start + Duration::from_secs(10)), 1);
+        assert!(start.elapsed() < Duration::from_secs(2), "{:?}", start.elapsed());
+        other.execute_batch("COMMIT").unwrap();
     }
 
     /// A database held for longer is waited for until the time given, and no longer.

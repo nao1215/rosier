@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::session;
 
@@ -62,6 +62,11 @@ impl SessionFile {
     fn write_over(&self, text: &str, before: &str) -> std::io::Result<()> {
         // Another rosier that read the file before this one writes it would write over what this
         // one puts there. The lock is a file of its own, as the session is replaced.
+        // A test's window closes after its folder was removed, which the lock would make again.
+        #[cfg(test)]
+        if self.path.parent().and_then(std::path::Path::parent).is_some_and(|d| !d.exists()) {
+            return Ok(());
+        }
         let _held = self.hold()?;
         let there = match std::fs::read_to_string(&self.path) {
             Ok(there) => there,
@@ -80,28 +85,8 @@ impl SessionFile {
     }
 
     /// Holds the lock beside the session until what is returned is dropped.
-    fn hold(&self) -> std::io::Result<std::fs::File> {
-        if let Some(dir) = self.path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let mut open = std::fs::File::options();
-        open.read(true).write(true).create(true).truncate(false);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
-        let file = open.open(self.path.with_file_name("session.lock"))?;
-        let until = Instant::now() + WAIT_FOR_OTHER;
-        loop {
-            match file.try_lock() {
-                Ok(()) => return Ok(file),
-                Err(std::fs::TryLockError::WouldBlock) if Instant::now() < until => {
-                    std::thread::sleep(Duration::from_millis(5));
-                }
-                Err(std::fs::TryLockError::WouldBlock) => {
-                    return Err(std::io::Error::new(std::io::ErrorKind::WouldBlock, "another rosier writes it"));
-                }
-                Err(std::fs::TryLockError::Error(e)) => return Err(e),
-            }
-        }
+    fn hold(&self) -> std::io::Result<Option<std::fs::File>> {
+        rosier_media::files::hold(&self.path.with_file_name("session.lock"), WAIT_FOR_OTHER)
     }
 }
 
@@ -174,6 +159,17 @@ mod tests {
         let now = std::fs::read_to_string(&path).unwrap();
         assert!(now.contains("fade 0\n") && now.contains("wheel pages\n"), "{now}");
         assert!(!one.owes() && !other.owes());
+    }
+
+    /// A test's window that saves after its folder was removed makes nothing again.
+    #[test]
+    fn a_save_after_the_folder_went_makes_nothing() {
+        let dir = TempDir::new("session-gone");
+        let root = dir.0.join("test");
+        let file = SessionFile::new(root.join("data/session"));
+        file.give("fade 1\n".into());
+        file.write();
+        assert!(!root.exists());
     }
 
     /// Where another rosier left the window of its board stays when this one, which has no board,
