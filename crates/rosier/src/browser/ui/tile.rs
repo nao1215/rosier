@@ -86,13 +86,18 @@ fn star_mark(n: u8, stars: u8) -> Div {
 /// How large a star of a tile is.
 const STAR: f32 = 15.0;
 
+/// How far from a tile's right the stars end, left of the heart and the eye, and between them.
+const STARS_RIGHT: f32 = 60.0;
+const STAR_GAP: f32 = 1.0;
+
 /// How much a star's shape sits above the middle of its box, by which it is put lower.
 const STAR_LOW: f32 = 1.0;
 
 /// Where the stars of a tile are: at its top right, left of the heart and the eye, in the order
 /// of the bar of chosen files.
 fn star_row() -> Div {
-    div().absolute().top(px(BUTTON_MIDDLE - STAR / 2.0 + STAR_LOW)).right(px(60.0)).flex().flex_row().gap(px(1.0))
+    let row = div().absolute().top(px(BUTTON_MIDDLE - STAR / 2.0 + STAR_LOW)).right(px(STARS_RIGHT));
+    row.flex().flex_row().gap(px(STAR_GAP))
 }
 
 /// How far down a tile the middle of its heart and eye is: 8 above the button, 4 inside it,
@@ -153,8 +158,15 @@ fn board_mark(i: EntryIx) -> Div {
 
 /// The × left of the eye, in Continue watching only. A click takes the file off
 /// the list.
-fn drop_button(i: EntryIx, file: &std::rc::Rc<Path>, view: &gpui::WeakEntity<Rosier>) -> gpui::Stateful<Div> {
-    tile_button(("tile-drop", i.row()), px(64.0), false, icon(Icon::Close, 14.0, gpui::rgba(0xffffffe0)))
+/// It is left of the eye and the heart, and of the stars when the tile has room for them.
+fn drop_button(
+    i: EntryIx,
+    file: &std::rc::Rc<Path>,
+    stars: bool,
+    view: &gpui::WeakEntity<Rosier>,
+) -> gpui::Stateful<Div> {
+    let right = if stars { STARS_RIGHT + 5.0 * STAR + 4.0 * STAR_GAP + 6.0 } else { 64.0 };
+    tile_button(("tile-drop", i.row()), px(right), false, icon(Icon::Close, 14.0, gpui::rgba(0xffffffe0)))
         .tooltip(crate::ui::tip(t("tip.drop-continue")))
         .on_click(on_file(file, view, |this, i, cx| this.marker().drop_from_continue(i, cx)))
 }
@@ -439,7 +451,7 @@ impl Rosier {
                 all.children((!is_hidden).then(|| hide_button(i, &file, false, &view)))
                     .children((favorites && !is_fav).then(|| heart(i, &file, false, &view)))
                     .children(stars.map(|stars| star_buttons(i, &file, stars, &view)))
-                    .children(of_continue.then(|| drop_button(i, &file, &view)))
+                    .children(of_continue.then(|| drop_button(i, &file, stars.is_some(), &view)))
                     .child(name_and_size(&file, named, size))
                     .into_any_element()
             }
