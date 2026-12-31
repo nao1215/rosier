@@ -83,9 +83,7 @@ impl Rosier {
                 p.play_mut().count_slide_anew();
             }
         }
-        if let Some(generation) = self.base.tagging.take_ended() {
-            self.viewer.on_video(&mut self.base, generation, rosier_media::video::Msg::Ended, cx);
-        }
+        self.viewer.go_on_after_tags(&mut self.base, cx);
         self.viewer.move_slides_on(&mut self.base, cx);
         if self.viewer.controls.are_over() {
             changed = true;

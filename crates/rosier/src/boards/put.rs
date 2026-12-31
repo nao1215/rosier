@@ -70,7 +70,7 @@ impl crate::boards::Boards {
 
 impl crate::viewer::Viewer {
     /// What pane `ix` has on screen. While the next file loads, that is still the one
-    /// before.
+    /// before. Of pages that are still read there is none.
     pub(crate) fn sources_of_pane(&self, lib: &Library, ix: usize) -> Vec<Source> {
         let Some(p) = self.panes.get(ix) else { return Vec::new() };
         let Some(now) = p.current() else { return Vec::new() };
@@ -84,8 +84,7 @@ impl crate::viewer::Viewer {
         }
         let Some(path) = path(now) else { return Vec::new() };
         if p.reading.book.is_some() && p.reading.layout.is_some() {
-            let shown = p.pages(lib).shown();
-            let mut pages: Vec<usize> = shown.into_iter().map(|k| p.reading.orig_page(k)).collect();
+            let mut pages: Vec<usize> = p.pages(lib).drawn().into_iter().map(|k| p.reading.orig_page(k)).collect();
             pages.dedup();
             return pages.into_iter().map(|page| Source { path: path.clone(), page: Some(page) }).collect();
         }
@@ -93,14 +92,11 @@ impl crate::viewer::Viewer {
         if lib.entries()[now].kind == Kind::Book {
             return Vec::new();
         }
-        // The row at the top of a column of a folder.
-        if picture && p.reading.layout.is_some_and(|l| l.vertical) {
-            let paths = p.pages(lib).shown().into_iter().filter_map(|k| lib.path(p.items[k]));
+        // The row at the top of a column of a folder, or its pictures side by side.
+        if picture && (p.reading.layout.is_some_and(|l| l.vertical) || p.pages(lib).side_by_side(p.place().0).is_some())
+        {
+            let paths = p.pages(lib).drawn().into_iter().filter_map(|k| lib.path(p.items[k]));
             return paths.map(|path| Source { path: path.to_path_buf(), page: None }).collect();
-        }
-        // Pictures of a folder side by side.
-        if let Some((two, _)) = self.panes[ix].pages(lib).view() {
-            return two.iter().map(|e| Source { path: e.path.clone(), page: None }).collect();
         }
         vec![Source { path, page: None }]
     }

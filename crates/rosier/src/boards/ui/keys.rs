@@ -56,7 +56,7 @@ impl BoardView {
             "right" | "down" if looking => self.look_on(true, cx),
             // What it would change is not on screen.
             _ if looking && ctrl => return,
-            "v" if ctrl && !ev.is_held => self.paste(window, cx),
+            "v" if ctrl && !held => self.paste(window, cx),
             "z" if ctrl && m.shift => self.on_board(|b| b.desk.board.redo(), cx),
             "y" if ctrl => self.on_board(|b| b.desk.board.redo(), cx),
             "z" if ctrl => self.on_board(|b| b.desk.board.undo(), cx),
@@ -66,7 +66,7 @@ impl BoardView {
                 b.desk.picked = b.desk.board.items().iter().filter(seen).map(|i| i.id).collect();
                 cx.notify();
             }),
-            _ if ctrl || m.alt || ev.is_held => return,
+            _ if ctrl || m.alt || held => return,
             "?" => self.help = true,
             "/" if m.shift => self.help = true,
             "z" => self.padlock(cx),

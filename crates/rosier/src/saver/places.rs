@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::Saver;
 use crate::app::marks::only_looked_into;
+use crate::entries::EntryIx;
 use crate::library::{Library, Place};
 use crate::pane::{Pane, plays_listed};
 use rosier_media::media::Version;
@@ -23,6 +24,12 @@ fn still_dropped(dropped: &mut HashMap<i64, f64>, id: Option<i64>, at: f64, apar
     false
 }
 
+/// The file in pane `p` whose place, end, loop and watched parts may be noted. None in `private`
+/// mode, for a file opened in it, and for one written over while the old one plays on.
+pub(crate) fn noted_for(lib: &Library, p: &Pane, private: bool) -> Option<EntryIx> {
+    p.current().filter(|&i| !private && !p.opened_private && plays_listed(lib, p, i))
+}
+
 /// Notes in `lib` where the video in pane `p` is now, `pos` of `dur` seconds
 /// in, and gives the place to save.
 ///
@@ -39,10 +46,9 @@ fn note_place(
     now: i64,
 ) -> Option<Place> {
     let finished = p.reading_mut().video_finished(pos, dur);
-    let i = p.current().filter(|&i| {
-        (pos > crate::pane::START || p.reading.noted.sought_start) && !p.opened_private && plays_listed(lib, p, i)
-    })?;
-    if only_looked_into(lib, p, i) {
+    // The caller notes nothing in private mode.
+    let i = noted_for(lib, p, false)?;
+    if pos <= crate::pane::START && !p.reading.noted.sought_start || only_looked_into(lib, p, i) {
         return None;
     }
     if !p.reading_mut().noted_mut().is_at(pos, finished)

@@ -918,6 +918,25 @@ fn the_log_names_nothing_private(cx: &mut TestAppContext) {
     assert_eq!(name(&mut h, &public), public.display().to_string());
 }
 
+/// A drive that wakes slowly may say what a folder is only once private mode is on a second time.
+#[gpui::test]
+fn a_folder_dropped_in_private_mode_is_not_for_the_next_time(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let folder = h._dir.0.join("elsewhere");
+    picture(&folder.join("a.png"), 20, 20, 3);
+    let sources = h.read(|r| r.base.lib.sources().len());
+    h.update(|r, cx| {
+        r.toggle_private(cx);
+        r.viewer.dropped(&mut r.base, &[folder], None, cx);
+        r.toggle_private(cx);
+        r.toggle_private(cx);
+    });
+    h.settle();
+    assert!(h.wait_for(|r| (!r.base.ingest.looks_at_drops() && !r.base.ingest.is_reading()).then_some(())).is_some());
+    h.settle();
+    assert_eq!(h.read(|r| r.base.lib.sources().len()), sources);
+}
+
 /// A folder dropped in private mode and dropped again after it, still listed, is the
 /// library's for good, with the stars its pictures get then.
 #[gpui::test]

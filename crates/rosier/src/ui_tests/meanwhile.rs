@@ -125,6 +125,30 @@ fn the_picture_on_screen_goes_on_the_board_while_the_next_is_read(cx: &mut TestA
     assert_eq!(h.read(on_board), [src.join("p6.png")]);
 }
 
+/// Shift+G right after a jump in a book puts none of the pages on the board that are read still.
+#[gpui::test]
+fn pages_not_seen_yet_do_not_go_on_the_board(cx: &mut TestAppContext) {
+    for layout in [COLUMN, rosier_media::book::Layout { spread: true, vertical: false, ..COLUMN }] {
+        let mut h = Harness::open(cx, true);
+        let path = h.read(|r| r.base.lib.sources()[0].path.join("long.cbz"));
+        comic(&path, std::iter::repeat_n(png(60, 90, 90), 60));
+        h.update(|r, cx| r.base.rescan(cx));
+        assert!(h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).is_some());
+        open_file(&mut h, 0, &path);
+        h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).set_layout(Some(layout), cx));
+        let pages = |r: &Rosier| -> Vec<usize> {
+            r.viewer.sources_of_pane(&r.base.lib, 0).into_iter().filter_map(|s| s.page).collect()
+        };
+        assert!(h.wait_for(|r| (!pages(r).is_empty()).then_some(())).is_some());
+        let early = h.update(|r, cx| {
+            r.viewer.reader_of(&mut r.base, 0).go_to_page(50, cx);
+            pages(r)
+        });
+        assert!(early.is_empty(), "{early:?}");
+        assert!(h.wait_for(|r| pages(r).contains(&50).then_some(())).is_some());
+    }
+}
+
 /// Stars go to no picture that cannot be read, in a column of pairs as side by side.
 #[gpui::test]
 fn a_picture_that_cannot_be_read_takes_no_stars_in_a_column(cx: &mut TestAppContext) {

@@ -23,6 +23,8 @@ pub(crate) struct SearchBox {
     pub writing: Option<(Option<String>, Entity<SearchInput>)>,
     pub scroll: gpui::ScrollHandle,
     pub next: Option<Next>,
+    /// What it narrows the grid to was typed in private mode.
+    pub(super) private: bool,
 }
 
 impl SearchBox {
@@ -36,7 +38,13 @@ impl SearchBox {
             writing: None,
             scroll: gpui::ScrollHandle::new(),
             next: None,
+            private: false,
         }
+    }
+
+    /// Whether what is searched for was typed in private mode.
+    pub(crate) fn is_of_private_mode(&self) -> bool {
+        self.private
     }
 
     /// Chooses no search of the list, as the text changed.

@@ -310,7 +310,7 @@ impl Rosier {
                 input: Input::new(),
                 window: MainWindow::new(lang_system, focus),
                 ingest: Ingest::new(),
-                saver: Saver::new(db_path, marks),
+                saver: Saver::new(db_path, marks, cx),
                 revisions: Default::default(),
                 tagging: Default::default(),
                 #[cfg(test)]
@@ -433,6 +433,7 @@ impl Drop for Rosier {
         }
         self.save_video_places();
         self.save_session();
+        self.base.saver.finish_session();
         self.base.forget_private_sources();
         self.base.forget_prompts_at_quit();
     }

@@ -110,7 +110,7 @@ impl Rosier {
             listed: own_list,
             given: is_given,
             opened_from: from_grid.then(|| self.browser.listing().clone()),
-            private_list: self.base.saver.private(),
+            private_list: self.base.saver.private() || from_grid && self.browser.search.is_of_private_mode(),
             asked,
             compared,
             reel,
