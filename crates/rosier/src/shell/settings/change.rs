@@ -49,6 +49,8 @@ impl Rosier {
                 self.set_scope(crate::library::Scope::All, cx);
             }
             if !settings.boards {
+                // What the panes showed before pictures of the board were compared comes back.
+                self.back_from_board(cx);
                 self.boards.put_away(&mut self.base, cx);
             }
             // Those of the folders listed now are read, once they are on.
