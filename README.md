@@ -100,6 +100,8 @@ More from the same machine:
 | <img src="docs/images/search.webp" alt="Typing owl in the search box leaves only the owls, one letter at a time; typing sunset leaves the sunsets, and Esc brings every picture back" width="400"> | <img src="docs/images/search-keep.webp" alt="A search for owl is kept under the name Owls with the bookmark in the search box, and picked again from the empty box" width="400"> |
 | Choose several files and tag them at once | Colors and a menu on sidebar folders |
 | <img src="docs/images/tags.webp" alt="Three pictures are chosen with Ctrl + click and get the tag to print. A click on the tag in the sidebar shows the three" width="400"> | <img src="docs/images/folders.webp" alt="A right-click on a sidebar folder opens its menu. Color shows the colors beside it, and the folder takes the one picked. Then the library folder closes and opens with the arrow left of its icon" width="260"> |
+| Stars from the tile, under the pointer | Turn off what you do not use |
+| <img src="docs/images/stars.webp" alt="The pointer goes onto a photo of an owl and five stars show at the bottom right of its tile. A click on the fourth gives it four stars, which stay on the tile" width="400"> | <img src="docs/images/organize.jpg" alt="The Library page of the settings, with switches for favorites, stars, tags, folder color tags and boards, each beside a gray drawing" width="400"> |
 
 ### Board
 

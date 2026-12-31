@@ -49,7 +49,7 @@ export TMPDIR=~/rosier-bench/readme-out/tmp
 Every flow but library-23k runs over /tmp/Pictures (`setsid -w` keeps the shell waiting for it):
 
 ```sh
-ROSIER_SCREENS_FRAMES=1 ROSIER_SCREENS_LIB=/tmp/Pictures ROSIER_SCREENS_FLOWS=scripts/screens/readme setsid -w scripts/screens/capture.sh target/release/rosier ~/rosier-bench/readme-out/capture library library-light compare info picture-4k tour-library tour-owls video scenes comics comics-vertical slideshow pip library-video motion-photo filmstrip folders search tags book-flip recent privacy names
+ROSIER_SCREENS_FRAMES=1 ROSIER_SCREENS_LIB=/tmp/Pictures ROSIER_SCREENS_FLOWS=scripts/screens/readme setsid -w scripts/screens/capture.sh target/release/rosier ~/rosier-bench/readme-out/capture library library-light compare info picture-4k tour-library tour-owls video scenes comics comics-vertical slideshow pip library-video motion-photo filmstrip folders search tags book-flip recent privacy names organize stars
 ```
 
 ```sh
@@ -65,6 +65,8 @@ python3 scripts/screens/readme/cut.py scripts/screens/readme/media.txt ~/rosier-
 ```
 
 names.jpg and names-settings.jpg are parts of a window, cut from screenshots of names.flow at twice the density so that the text can be read.
+
+stars.webp and organize.jpg are parts of a window too. stars.webp is each frame of stars.flow, kept with ROSIER_SCREENS_FRAMES=1, cut to the box from (640, 40) to (1040, 340) and shown for the frame's own duration. organize.jpg is organize.flow's shot cut to the box from (465, 385) to (1005, 700).
 
 Look at every frame before committing: a wrong click, an empty pane or a thumbnail still loading means a flow needs another wait or another unrecorded pass.
 
