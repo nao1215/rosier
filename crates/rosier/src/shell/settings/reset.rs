@@ -7,7 +7,8 @@ use super::Page;
 use super::pages::small_button;
 use crate::app::{Base, Rosier};
 use crate::i18n::{self, t};
-use crate::prefs::Settings;
+use crate::prefs::{Group, Settings};
+use crate::session::SETTINGS;
 use crate::viewer::Viewer;
 
 /// All that a page can put back.
@@ -29,38 +30,22 @@ impl Kept {
     /// picture for the lock screen and private mode are no settings to lose
     /// with the others.
     fn as_it_comes(self, page: Page) -> Option<Kept> {
-        let usual = Settings::default();
         let mut new = self;
-        let s = &mut new.settings;
-        match page {
+        let group = match page {
             Page::General => {
-                (s.start_in_library, s.save_memory) = (usual.start_in_library, usual.save_memory);
                 (new.language, new.light) = (None, None);
+                Group::General
             }
-            Page::Viewer => {
-                s.wheel_zooms = usual.wheel_zooms;
-                s.magnifier = usual.magnifier;
-                s.sharp_photos = usual.sharp_photos;
-                (s.filmstrip, s.filmstrip_size) = (usual.filmstrip, usual.filmstrip_size);
-            }
+            Page::Viewer => Group::Viewer,
             Page::Books => {
-                s.first_book = usual.first_book;
-                s.sharp_books = usual.sharp_books;
                 (new.crop_margins, new.split_wide) = (false, false);
+                Group::Books
             }
-            Page::Library => {
-                (s.video_tiles, s.book_tiles) = (usual.video_tiles, usual.book_tiles);
-                s.scenes = usual.scenes;
-                (s.raw_with_jpeg, s.stack_bursts) = (usual.raw_with_jpeg, usual.stack_bursts);
-            }
-            Page::Privacy => {
-                (s.blur_thumbs, s.blur_strength) = (usual.blur_thumbs, usual.blur_strength);
-                (s.hide_file_names, s.hide_folder_names) = (usual.hide_file_names, usual.hide_folder_names);
-                (s.background, s.own_background) = (usual.background, usual.own_background);
-                s.lock_after = usual.lock_after;
-            }
+            Page::Library => Group::Library,
+            Page::Privacy => Group::Privacy,
             Page::Search | Page::Support | Page::About => return None,
-        }
+        };
+        SETTINGS.iter().filter(|l| l.page == Some(group)).for_each(|l| (l.reset)(&mut new.settings));
         Some(new)
     }
 }

@@ -60,6 +60,16 @@ pub fn clamp_interval(secs: u64) -> Duration {
     Duration::from_secs(secs.clamp(1, 60))
 }
 
+/// The pages of the settings window that put their settings back as rosier comes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Group {
+    General,
+    Viewer,
+    Books,
+    Library,
+    Privacy,
+}
+
 /// What the settings window sets that no pane, book or list keeps for itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Settings {

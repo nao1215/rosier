@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 
 use crate::library::PaneSource;
 use crate::library::{Dir, KindFilter, ListOf, Orientation, Scope, SortBy, Subfolders};
-use crate::prefs::{Background, Fit, PanePreferences, PlayOrder, ScenesOf, Settings, TileMotion, clamp_interval};
+use crate::prefs::{
+    Background, Fit, Group, PanePreferences, PlayOrder, ScenesOf, Settings, TileMotion, clamp_interval,
+};
 use rosier_media::book::FirstView;
 use rosier_media::video::MAX_VOLUME;
 
@@ -187,37 +189,110 @@ pub struct PaneState {
     pub preferences: PanePreferences,
 }
 
-/// The lines of the session file that the settings window sets.
-const SETTINGS_KEYS: [&str; 28] = [
-    "scheme",
-    "fade",
-    "crop-margins",
-    "split-wide",
-    "start",
-    "save-memory",
-    "wheel",
-    "video-tiles",
-    "book-tiles",
-    "scenes",
-    "raw-with-jpeg",
-    "stack-bursts",
-    "search-prompts",
-    "blur-thumbs",
-    "blur-strength",
-    "hide-file-names",
-    "hide-folder-names",
-    "background",
-    "own-background",
-    "lock-after",
-    "magnifier",
-    "histogram",
-    "filmstrip",
-    "filmstrip-size",
-    "sharp-photos",
-    "sharp-books",
-    "book-direction",
-    "book-view",
-];
+/// The lines of the session file that the settings window sets and the session keeps itself.
+const OF_THE_SESSION: [&str; 4] = ["scheme", "fade", "crop-margins", "split-wide"];
+
+/// A setting of `Settings` as a line of the session file. Each is here once: what is written,
+/// read, merged with what another rosier wrote, and put back by its page comes from this.
+pub(crate) struct Line {
+    pub key: &'static str,
+    /// The page that puts it back as rosier comes. None for one that no page does.
+    pub page: Option<Group>,
+    /// What follows the key, or None as rosier comes, which is not written.
+    put: fn(&Settings) -> Option<String>,
+    /// Reads what follows the key. One it cannot read leaves the setting as it is.
+    read: fn(&mut Settings, &str),
+    /// Puts it as rosier comes.
+    pub reset: fn(&mut Settings),
+}
+
+/// A setting that is on or off, written as `$on` or `$off`. Only the one that is not as rosier
+/// comes is ever written; anything else read is that one.
+macro_rules! flag {
+    ($key:literal, $page:expr, $($f:ident).+, $on:literal, $off:literal) => {
+        Line {
+            key: $key,
+            page: $page,
+            put: |s| (s.$($f).+ != Settings::default().$($f).+).then(|| (if s.$($f).+ { $on } else { $off }).into()),
+            read: |s, v| s.$($f).+ = if Settings::default().$($f).+ { v != $off } else { v == $on },
+            reset: |s| s.$($f).+ = Settings::default().$($f).+,
+        }
+    };
+}
+
+/// A setting that is a number up to `$max`.
+macro_rules! number {
+    ($key:literal, $page:expr, $($f:ident).+, $max:expr) => {
+        Line {
+            key: $key,
+            page: $page,
+            put: |s| (s.$($f).+ != Settings::default().$($f).+).then(|| s.$($f).+.to_string()),
+            read: |s, v| {
+                if let Some(n) = v.parse().ok().filter(|&n: &u8| n <= $max) {
+                    s.$($f).+ = n;
+                }
+            },
+            reset: |s| s.$($f).+ = Settings::default().$($f).+,
+        }
+    };
+}
+
+/// A setting that is one of `$t`, by its key.
+macro_rules! named {
+    ($key:literal, $page:expr, $($f:ident).+, $t:ty) => {
+        Line {
+            key: $key,
+            page: $page,
+            put: |s| (s.$($f).+ != Settings::default().$($f).+).then(|| s.$($f).+.key().into()),
+            read: |s, v| {
+                if let Some(x) = <$t>::from_key(v) {
+                    s.$($f).+ = x;
+                }
+            },
+            reset: |s| s.$($f).+ = Settings::default().$($f).+,
+        }
+    };
+}
+
+/// Every setting of `Settings`, in the order they are written.
+pub(crate) const SETTINGS: [Line; 24] = {
+    use Group::*;
+    [
+        flag!("start", Some(General), start_in_library, "library", "last"),
+        flag!("save-memory", Some(General), save_memory, "1", "0"),
+        flag!("wheel", Some(Viewer), wheel_zooms, "zoom", "step"),
+        flag!("hide-file-names", Some(Privacy), hide_file_names, "1", "0"),
+        flag!("hide-folder-names", Some(Privacy), hide_folder_names, "1", "0"),
+        named!("video-tiles", Some(Library), video_tiles, TileMotion),
+        named!("book-tiles", Some(Library), book_tiles, TileMotion),
+        named!("scenes", Some(Library), scenes, ScenesOf),
+        flag!("raw-with-jpeg", Some(Library), raw_with_jpeg, "1", "0"),
+        flag!("stack-bursts", Some(Library), stack_bursts, "1", "0"),
+        flag!("search-prompts", None, search_prompts, "1", "0"),
+        flag!("blur-thumbs", Some(Privacy), blur_thumbs, "1", "0"),
+        number!("blur-strength", Some(Privacy), blur_strength, 100),
+        flag!("own-background", Some(Privacy), own_background, "1", "0"),
+        number!("lock-after", Some(Privacy), lock_after, u8::MAX),
+        number!("magnifier", Some(Viewer), magnifier, 100),
+        flag!("histogram", None, histogram, "1", "0"),
+        flag!("sharp-photos", Some(Viewer), sharp_photos, "1", "0"),
+        flag!("sharp-books", Some(Books), sharp_books, "1", "0"),
+        flag!("filmstrip", Some(Viewer), filmstrip, "1", "0"),
+        number!("filmstrip-size", Some(Viewer), filmstrip_size, 100),
+        named!("background", Some(Privacy), background, Background),
+        flag!("book-direction", Some(Books), first_book.rtl, "rtl", "ltr"),
+        named!("book-view", Some(Books), first_book.view, FirstView),
+    ]
+};
+
+/// The keys of all lines that the settings window sets.
+fn setting_keys() -> impl Iterator<Item = &'static str> {
+    OF_THE_SESSION.into_iter().chain(SETTINGS.iter().map(|l| l.key))
+}
+
+fn is_setting(key: &str) -> bool {
+    setting_keys().any(|k| k == key)
+}
 
 /// The lines about the window of the boards, which one rosier at a time has.
 const BOARD_KEYS: [&str; 2] = ["board", "board-side"];
@@ -228,7 +303,7 @@ const BOARD_KEYS: [&str; 2] = ["board", "board-side"];
 /// It is for private mode, which keeps what was looked at out of the file but
 /// not a setting changed meanwhile.
 pub fn with_settings(text: &str, now: &Session) -> String {
-    let set = |line: &&str| line.split_once(' ').is_some_and(|(k, _)| SETTINGS_KEYS.contains(&k));
+    let set = |line: &&str| line.split_once(' ').is_some_and(|(k, _)| is_setting(k));
     let now = now.to_text();
     if now.lines().filter(set).eq(text.lines().filter(set)) {
         return text.to_string();
@@ -244,7 +319,7 @@ pub fn with_changes_of_others(now: &str, before: &str, there: &str) -> String {
         text.lines().find(|l| l.split_once(' ').is_some_and(|(k, _)| k == key))
     }
     let theirs = |key: &&str| line(now, key) == line(before, key) && line(there, key) != line(before, key);
-    let taken: Vec<&str> = SETTINGS_KEYS.into_iter().chain(BOARD_KEYS).filter(theirs).collect();
+    let taken: Vec<&str> = setting_keys().chain(BOARD_KEYS).filter(theirs).collect();
     if there.is_empty() || taken.is_empty() {
         return now.to_string();
     }
@@ -285,78 +360,10 @@ fn line_path(p: &Path) -> Option<&str> {
 
 /// Puts each setting that is not as it usually is.
 fn put_settings(s: &Settings, put: &mut impl FnMut(&str, &str)) {
-    let usual = Settings::default();
-    if s.start_in_library {
-        put("start", "library");
-    }
-    if s.save_memory {
-        put("save-memory", "1");
-    }
-    if s.wheel_zooms {
-        put("wheel", "zoom");
-    }
-    if s.hide_file_names {
-        put("hide-file-names", "1");
-    }
-    if s.hide_folder_names {
-        put("hide-folder-names", "1");
-    }
-    if s.video_tiles != usual.video_tiles {
-        put("video-tiles", s.video_tiles.key());
-    }
-    if s.book_tiles != usual.book_tiles {
-        put("book-tiles", s.book_tiles.key());
-    }
-    if s.scenes != ScenesOf::None {
-        put("scenes", s.scenes.key());
-    }
-    if !s.raw_with_jpeg {
-        put("raw-with-jpeg", "0");
-    }
-    if !s.stack_bursts {
-        put("stack-bursts", "0");
-    }
-    if s.search_prompts {
-        put("search-prompts", "1");
-    }
-    if s.blur_thumbs {
-        put("blur-thumbs", "1");
-    }
-    if s.blur_strength != usual.blur_strength {
-        put("blur-strength", &s.blur_strength.to_string());
-    }
-    if s.own_background {
-        put("own-background", "1");
-    }
-    if s.lock_after != 0 {
-        put("lock-after", &s.lock_after.to_string());
-    }
-    if s.magnifier != usual.magnifier {
-        put("magnifier", &s.magnifier.to_string());
-    }
-    if !s.histogram {
-        put("histogram", "0");
-    }
-    if s.sharp_photos {
-        put("sharp-photos", "1");
-    }
-    if s.sharp_books {
-        put("sharp-books", "1");
-    }
-    if !s.filmstrip {
-        put("filmstrip", "0");
-    }
-    if s.filmstrip_size != usual.filmstrip_size {
-        put("filmstrip-size", &s.filmstrip_size.to_string());
-    }
-    if s.background != usual.background {
-        put("background", s.background.key());
-    }
-    if !s.first_book.rtl {
-        put("book-direction", "ltr");
-    }
-    if s.first_book.view != usual.first_book.view {
-        put("book-view", s.first_book.view.key());
+    for line in &SETTINGS {
+        if let Some(value) = (line.put)(s) {
+            put(line.key, &value);
+        }
     }
 }
 
@@ -429,6 +436,10 @@ impl Session {
         s.panes.clear();
         for line in text.lines() {
             let Some((k, v)) = line.split_once(' ') else { continue };
+            if let Some(setting) = SETTINGS.iter().find(|l| l.key == k) {
+                (setting.read)(&mut s.settings, v);
+                continue;
+            }
             match (k, v) {
                 ("scope" | "scope-tag" | "scope-folder", v) => s.scope = read_scope(k, v).unwrap_or(s.scope),
                 ("kind", kind) => s.kind = KindFilter::from_key(kind).unwrap_or(s.kind),
@@ -446,52 +457,6 @@ impl Session {
                 ("sync-settings", v) => s.sync_settings = v == "1",
                 ("crop-margins", v) => s.crop_margins = v == "1",
                 ("split-wide", v) => s.split_wide = v == "1",
-                ("start", v) => s.settings.start_in_library = v == "library",
-                ("save-memory", v) => s.settings.save_memory = v == "1",
-                ("hide-file-names", v) => s.settings.hide_file_names = v == "1",
-                ("hide-folder-names", v) => s.settings.hide_folder_names = v == "1",
-                ("wheel", v) => s.settings.wheel_zooms = v == "zoom",
-                ("video-tiles", v) => {
-                    s.settings.video_tiles = TileMotion::from_key(v).unwrap_or(s.settings.video_tiles);
-                }
-                ("book-tiles", v) => {
-                    s.settings.book_tiles = TileMotion::from_key(v).unwrap_or(s.settings.book_tiles);
-                }
-                ("scenes", v) => s.settings.scenes = ScenesOf::from_key(v).unwrap_or(s.settings.scenes),
-                ("raw-with-jpeg", v) => s.settings.raw_with_jpeg = v != "0",
-                ("stack-bursts", v) => s.settings.stack_bursts = v != "0",
-                ("search-prompts", v) => s.settings.search_prompts = v == "1",
-                ("blur-thumbs", v) => s.settings.blur_thumbs = v == "1",
-                ("blur-strength", v) => {
-                    if let Some(strength) = v.parse().ok().filter(|&n| n <= 100) {
-                        s.settings.blur_strength = strength;
-                    }
-                }
-                ("own-background", v) => s.settings.own_background = v == "1",
-                ("lock-after", v) => s.settings.lock_after = v.parse().unwrap_or(0),
-                ("histogram", v) => s.settings.histogram = v != "0",
-                ("sharp-photos", v) => s.settings.sharp_photos = v == "1",
-                ("sharp-books", v) => s.settings.sharp_books = v == "1",
-                ("filmstrip", v) => s.settings.filmstrip = v != "0",
-                ("filmstrip-size", v) => {
-                    if let Some(size) = v.parse().ok().filter(|&n| n <= 100) {
-                        s.settings.filmstrip_size = size;
-                    }
-                }
-                ("magnifier", v) => {
-                    if let Some(size) = v.parse().ok().filter(|&n| n <= 100) {
-                        s.settings.magnifier = size;
-                    }
-                }
-                ("background", v) => {
-                    if let Some(b) = Background::from_key(v) {
-                        s.settings.background = b;
-                    }
-                }
-                ("book-direction", v) => s.settings.first_book.rtl = v != "ltr",
-                ("book-view", v) => {
-                    s.settings.first_book.view = FirstView::from_key(v).unwrap_or(s.settings.first_book.view);
-                }
                 ("split", v) => s.split = v.parse().ok().filter(|n| [1, 2, 4].contains(n)).unwrap_or(s.split),
                 ("side", v) => s.split_side = v == "1",
                 ("player", v) => s.in_player = v == "1",
@@ -672,6 +637,46 @@ mod tests {
         assert!(s.to_text().ends_with("pane favorites\nshuffle 0\ninterval 5\nvolume 80\nspeed 1\n"));
     }
 
+    /// Settings of which none is as rosier comes.
+    fn all_changed() -> Settings {
+        Settings {
+            start_in_library: true,
+            save_memory: true,
+            wheel_zooms: true,
+            video_tiles: TileMotion::Never,
+            book_tiles: TileMotion::All,
+            scenes: ScenesOf::Watched,
+            sharp_photos: true,
+            sharp_books: true,
+            raw_with_jpeg: false,
+            stack_bursts: false,
+            search_prompts: true,
+            blur_thumbs: true,
+            blur_strength: 80,
+            hide_file_names: true,
+            hide_folder_names: true,
+            own_background: true,
+            lock_after: 10,
+            magnifier: 90,
+            histogram: false,
+            filmstrip: false,
+            filmstrip_size: 20,
+            background: Background::Mist,
+            first_book: FirstBook { rtl: false, view: FirstView::Vertical },
+        }
+    }
+
+    /// Every setting has a line of its own, which puts it back as rosier comes.
+    #[test]
+    fn each_setting_has_one_line() {
+        let mut s = all_changed();
+        SETTINGS.iter().for_each(|l| (l.reset)(&mut s));
+        assert_eq!(s, Settings::default());
+        let keys: std::collections::HashSet<&str> = setting_keys().collect();
+        assert_eq!(keys.len(), OF_THE_SESSION.len() + SETTINGS.len());
+        assert!(SETTINGS.iter().all(|l| (l.put)(&all_changed()).is_some()), "each is written");
+    }
+
     #[test]
     fn round_trips_through_text() {
         let s = Session {
@@ -690,31 +695,7 @@ mod tests {
             sync_settings: true,
             crop_margins: true,
             split_wide: true,
-            settings: Settings {
-                start_in_library: true,
-                save_memory: true,
-                wheel_zooms: true,
-                video_tiles: TileMotion::Never,
-                book_tiles: TileMotion::All,
-                scenes: ScenesOf::Watched,
-                sharp_photos: true,
-                sharp_books: true,
-                raw_with_jpeg: false,
-                stack_bursts: false,
-                search_prompts: true,
-                blur_thumbs: true,
-                blur_strength: 80,
-                hide_file_names: true,
-                hide_folder_names: true,
-                own_background: true,
-                lock_after: 10,
-                magnifier: 90,
-                histogram: false,
-                filmstrip: false,
-                filmstrip_size: 20,
-                background: Background::Mist,
-                first_book: FirstBook { rtl: false, view: FirstView::Vertical },
-            },
+            settings: all_changed(),
             split: 2,
             split_side: true,
             in_player: true,
