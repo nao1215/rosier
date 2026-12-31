@@ -58,7 +58,7 @@ fn heart(i: EntryIx, file: &std::rc::Rc<Path>, is_fav: bool, view: &gpui::WeakEn
         14.0,
         if is_fav { theme::heart() } else { gpui::rgba(0xffffffe0) },
     );
-    tile_button(("tile-fav", i.row()), px(8.0), is_fav, mark).floats_as(|| format!("tile-fav-{i}")).on_click(on_file(
+    tile_button(("tile-fav", i.row()), px(36.0), is_fav, mark).floats_as(|| format!("tile-fav-{i}")).on_click(on_file(
         file,
         view,
         |this, i, cx| {
@@ -73,21 +73,42 @@ fn heart(i: EntryIx, file: &std::rc::Rc<Path>, is_fav: bool, view: &gpui::WeakEn
 /// How wide a tile is at least that has stars to click.
 const STARS_FROM: f32 = 140.0;
 
-/// The five stars at the bottom right of tile `i`, rated `stars`, which show over it. A click on
-/// one gives its file that many, and on the one it has, none.
+/// Star `n` of a file rated `stars`. One it has is filled yellow. One it has not is a white
+/// outline filled dark, which shows over a light photo too.
+fn star_mark(n: u8, stars: u8) -> Div {
+    let lit = n <= stars;
+    let fill = if lit { theme::star() } else { gpui::rgba(0x00000070) };
+    let line = if lit { theme::star() } else { gpui::rgba(0xffffffe0) };
+    let at = |shape: gpui::Svg| shape.absolute().top_0().left_0();
+    div().relative().size(px(STAR)).child(at(icon(Icon::StarFill, STAR, fill))).child(at(icon(Icon::Star, STAR, line)))
+}
+
+/// How large a star of a tile is.
+const STAR: f32 = 15.0;
+
+/// How much a star's shape sits above the middle of its box, by which it is put lower.
+const STAR_LOW: f32 = 1.0;
+
+/// Where the stars of a tile are: at its top right, left of the heart and the eye, in the order
+/// of the bar of chosen files.
+fn star_row() -> Div {
+    div().absolute().top(px(BUTTON_MIDDLE - STAR / 2.0 + STAR_LOW)).right(px(60.0)).flex().flex_row().gap(px(1.0))
+}
+
+/// How far down a tile the middle of its heart and eye is: 8 above the button, 4 inside it,
+/// and half of the 14 of its icon. The stars have theirs there too.
+const BUTTON_MIDDLE: f32 = 8.0 + 4.0 + 14.0 / 2.0;
+
+/// The five stars of tile `i`, rated `stars`, which show under the pointer. A click on one gives
+/// its file that many, and on the one it has, none.
 fn star_buttons(i: EntryIx, file: &std::rc::Rc<Path>, stars: u8, view: &gpui::WeakEntity<Rosier>) -> Div {
     let star = |n: u8| {
-        // As in the viewer's bar, those it does not have are white.
-        let (shape, color) =
-            if n <= stars { (Icon::StarFill, theme::star()) } else { (Icon::Star, gpui::rgba(0xffffffb0)) };
-        let mark = icon(shape, 13.0, color);
         div()
             .id(("tile-star", i.row() * 8 + usize::from(n)))
             .floats_as(move || format!("tile-star-{i}-{n}"))
-            .p(px(1.0))
             .cursor_pointer()
             .hover(|s| s.opacity(0.75))
-            .child(mark)
+            .child(star_mark(n, stars))
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(on_file(file, view, move |this, i, cx| {
                 // As the heart's, its tile becomes the selected one.
@@ -97,20 +118,10 @@ fn star_buttons(i: EntryIx, file: &std::rc::Rc<Path>, stars: u8, view: &gpui::We
                 marker.browser.set_rating(marker.base, i, to, cx);
             }))
     };
-    div()
-        .absolute()
-        .bottom(px(6.0))
-        .right(px(6.0))
-        .px_1()
-        .py_0p5()
-        .flex()
-        .flex_row()
-        .rounded(px(theme::R_BADGE))
-        .bg(theme::scrim())
-        .children((1..=5).map(star))
+    star_row().children((1..=5).map(star))
 }
 
-/// The eye left of the heart, crossed out on a hidden file. A click hides the
+/// The eye right of the heart, crossed out on a hidden file. A click hides the
 /// file from the library or shows it again. The tile stays until the grid
 /// changes list.
 fn hide_button(
@@ -120,9 +131,11 @@ fn hide_button(
     view: &gpui::WeakEntity<Rosier>,
 ) -> gpui::Stateful<Div> {
     let mark = icon(if hidden { Icon::EyeOff } else { Icon::Eye }, 14.0, gpui::rgba(0xffffffe0));
-    tile_button(("tile-hide", i.row()), px(36.0), hidden, mark)
-        .floats_as(|| format!("tile-hide-{i}"))
-        .on_click(on_file(file, view, |this, i, cx| this.marker().toggle_tile_hidden(i, cx)))
+    tile_button(("tile-hide", i.row()), px(8.0), hidden, mark).floats_as(|| format!("tile-hide-{i}")).on_click(on_file(
+        file,
+        view,
+        |this, i, cx| this.marker().toggle_tile_hidden(i, cx),
+    ))
 }
 
 /// Says that the picture is on the board already.
@@ -279,9 +292,13 @@ impl Base {
         })
     }
 
-    /// The stars of a rated file, at the bottom right of tile `i`.
-    fn tile_stars(&self, i: EntryIx) -> Option<gpui::Div> {
+    /// The stars of a rated file on tile `i`, `tile_w` wide. They are where the pointer has the
+    /// five to click, so that they stay put. A small tile has them at its bottom right, with no five to click.
+    fn tile_stars(&self, i: EntryIx, tile_w: f32) -> Option<gpui::Div> {
         let stars = self.lib.rating(i);
+        if stars > 0 && tile_w >= STARS_FROM {
+            return Some(star_row().children((1..=5).map(|n| star_mark(n, stars).when(n > stars, |d| d.opacity(0.0)))));
+        }
         (stars > 0).then(|| {
             div()
                 .absolute()
@@ -453,7 +470,7 @@ impl Rosier {
             .children(veil)
             .children(self.browser.tiles.tile_mark(&self.base, i, &file, tile_w, cx))
             .children(self.base.tile_progress(i, tile_w))
-            .children(self.base.tile_stars(i).filter(|_| self.base.settings.stars))
+            .children(self.base.tile_stars(i, tile_w).filter(|_| self.base.settings.stars))
             .children(always.into_iter().flatten())
             .children((board == Some(true)).then(|| board_mark(i)))
             .children(picked.then(|| {

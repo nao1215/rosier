@@ -421,7 +421,7 @@ impl Rosier {
                     Some((Some(at), _)) => self.board_place().restore(at, cx),
                     Some((None, side)) if side.open && !side.apart => self.board_place().open_after_lock(cx),
                     _ if boards && first && self.boards.stand.takes_place_now() => {
-                        self.board_place().open_after_lock(cx)
+                        self.board_place().open_after_lock(cx);
                     }
                     _ => {}
                 }
