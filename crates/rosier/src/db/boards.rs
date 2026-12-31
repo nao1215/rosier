@@ -126,8 +126,15 @@ fn renamed_since(conn: &Connection, id: i64, board: &Board) -> Result<HashMap<i6
     let there: HashMap<i64, Vec<u8>> =
         there.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
     let mut found = conn.prepare_cached("SELECT EXISTS (SELECT 1 FROM item WHERE path = ?1 AND missing = 0)")?;
+    // A board of the library takes no name given in private mode.
+    let mut stamp_of = conn.prepare_cached(
+        "SELECT item.size, item.mtime, item.mtime_ns FROM item JOIN source ON source.id = item.source_id
+         WHERE item.path = ?1 AND item.missing = 0 AND source.private = 0",
+    )?;
     let mut same = conn.prepare_cached(
-        "SELECT path FROM item WHERE size = ?1 AND mtime = ?2 AND mtime_ns = ?3 AND missing = 0 LIMIT 2",
+        "SELECT item.path FROM item JOIN source ON source.id = item.source_id
+         WHERE item.size = ?1 AND item.mtime = ?2 AND item.mtime_ns = ?3 AND item.missing = 0
+           AND source.private = 0 LIMIT 2",
     )?;
     let mut renamed = HashMap::new();
     for i in board.items() {
@@ -136,8 +143,13 @@ fn renamed_since(conn: &Connection, id: i64, board: &Board) -> Result<HashMap<i6
         if found.query_row([&before], |r| r.get(0))? {
             continue;
         }
+        let stamp = i.stamp.map(|(size, mtime, ns)| (size as i64, mtime as i64, i64::from(ns)));
         if let Some(now) = there.get(&(i.id as i64)) {
-            if *now != before && found.query_row([now], |r| r.get(0))? {
+            // The same file under the name the scan gave it, and no other one picked for the
+            // picture since, as Find file does. That gives the picture the stamp of its file.
+            let then =
+                stamp_of.query_row([now], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)));
+            if *now != before && then.optional()?.is_some_and(|then| stamp.is_none_or(|s| s == then)) {
                 renamed.insert(i.id as i64, now.clone());
             }
             continue;
@@ -337,6 +349,29 @@ mod tests {
         board.add(vec![put], None, None);
         save(&c, id, &board).unwrap();
         assert_eq!(read(&c, id).items()[0].source.as_ref().map(|s| &s.path), Some(&b));
+    }
+
+    /// A picture that only a folder seen in private mode has under a new name keeps the name the
+    /// board knows.
+    #[test]
+    fn a_picture_put_by_its_old_name_takes_no_private_one() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("hushed");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("a.jpg"), b"x").unwrap();
+        crate::db::add_source_in(&c, &folder, true).unwrap();
+        let src = crate::db::sources(&c).unwrap().remove(0);
+        crate::db::sync_source(&mut c, &src).unwrap();
+        let e = crate::db::present_items(&c).unwrap().remove(0);
+        let (a, b) = (src.path.join("a.jpg"), src.path.join("secret.jpg"));
+        let id = create(&c, "A", 1, &Board::default()).unwrap();
+        std::fs::rename(&a, &b).unwrap();
+        crate::db::sync_source(&mut c, &src).unwrap();
+        let mut board = Board::default();
+        let put = New { stamp: Some((e.size, e.mtime, e.mtime_ns)), ..new(a.to_str().unwrap(), None) };
+        board.add(vec![put], None, None);
+        save(&c, id, &board).unwrap();
+        assert_eq!(read(&c, id).items()[0].source.as_ref().map(|s| &s.path), Some(&a));
     }
 
     /// A save cut off halfway leaves the board as it was before, and the next one

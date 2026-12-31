@@ -186,18 +186,19 @@ impl Follower<'_> {
             cx,
             gate.hold(async move { rosier_media::media::tail(&path, tail.size) }),
             move |this, ix, same, _| {
-                // It grew more since, and a later look says how that is.
+                // It grew more since, and a later look says how that is. Renamed since, it is the
+                // same file by its new name.
                 let lib = &this.base.lib;
                 let now = this.viewer.panes[ix].current().and_then(|i| lib.entries().get(i));
-                if !now.is_some_and(|now| now.path == grew.path && now.same_version(&grew)) {
+                let Some(now) = now.filter(|now| now.id == grew.id && now.same_version(&grew)).cloned() else {
                     return;
-                }
+                };
                 let p = &mut this.viewer.panes[ix];
                 if same != Some(tail) {
                     p.play_mut().forget_ab_marks();
                     return;
                 }
-                p.video_grew(grew);
+                p.video_grew(now);
                 // The scan let go of the loop and the place noted before. In the
                 // library nothing notes them again.
                 this.viewer.film_of(&mut this.base, ix).keep_loop();

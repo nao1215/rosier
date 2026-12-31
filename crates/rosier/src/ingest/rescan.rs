@@ -61,6 +61,9 @@ struct Before {
     excluded: Vec<PathBuf>,
 }
 
+/// How long after a scan that was overtaken each time it is made again.
+const OVERTAKEN_AGAIN: std::time::Duration = std::time::Duration::from_secs(2);
+
 fn same_sources(a: &[db::Source], b: &[db::Source]) -> bool {
     a.iter().map(|s| (s.id, &s.path)).eq(b.iter().map(|s| (s.id, &s.path)))
 }
@@ -255,6 +258,14 @@ impl crate::app::Base {
             this.base.ingest.scanning = false;
             match read {
                 Ok(mut back) => {
+                    // A folder that kept changing while it was scanned is scanned again once
+                    // that may have stopped.
+                    if back.total.overtaken {
+                        jobs::repeat(cx, OVERTAKEN_AGAIN, |this: &mut Rosier, cx| {
+                            this.base.rescan(cx);
+                            None
+                        });
+                    }
                     if let Some(read) = only {
                         // The others are as they were found last.
                         let others = this.base.lib.source_issues().iter().filter(|(id, _)| !read.contains(id));
@@ -342,6 +353,8 @@ impl Rosier {
         let old = |p: &PathBuf| lib.find(p).is_none_or(|i| gone.contains(&lib.entries()[i].id));
         total.replaced.retain(old);
         total.moved_onto.retain(old);
+        // A board does not read the library again, so its pictures have the old names still.
+        let for_boards = past.then(|| total.renamed.clone());
         if past {
             // The library shows them by their new names already. What has an old name there is
             // another file.
@@ -350,7 +363,7 @@ impl Rosier {
         // Before anything has the new names, as the library lists by the old ones still.
         let following = (!total.renamed_folders.is_empty()).then(|| self.queues().following());
         self.base.lib.apply_sync(&total);
-        self.boards.board_follows(&mut self.base, &total.renamed);
+        self.boards.board_follows(&mut self.base, for_boards.as_ref().unwrap_or(&total.renamed));
         for (from, to) in &total.renamed_folders {
             self.base.ingest.private_files.renamed(from, to);
         }

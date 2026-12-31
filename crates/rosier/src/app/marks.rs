@@ -323,7 +323,7 @@ impl Marker<'_> {
     /// Takes entry `i` off Continue watching (its button on the tile). The list
     /// shows without it at once.
     pub(crate) fn drop_from_continue(&mut self, i: EntryIx, cx: &mut Context<Rosier>) {
-        let Some(place) = self.base.lib.forget_place(i) else { return };
+        let Some(place) = self.base.lib.forget_place(i, crate::app::now_secs()) else { return };
         let id = place.id();
         let place = place.after(self.base.saver.take_place(id).as_ref());
         if let Some(at) = self.viewer.panes.leaves_continue(&self.base.lib, i) {

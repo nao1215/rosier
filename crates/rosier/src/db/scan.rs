@@ -38,6 +38,9 @@ pub struct SyncStats {
     /// Files deleted, edited or renamed, as they were. Their thumbnails are
     /// of no more use. Not those of a drive taken out, which come back.
     pub gone: Vec<Entry>,
+    /// A folder whose scan was overtaken each time it was made, so that what it found is in the
+    /// index only as far as the others put it there. It is to be scanned again.
+    pub overtaken: bool,
 }
 
 impl SyncStats {
@@ -57,6 +60,7 @@ impl SyncStats {
             renamed_folders,
             backfilled,
             gone,
+            overtaken,
         } = other;
         self.changed_ids.extend(changed_ids);
         self.added += added;
@@ -70,6 +74,7 @@ impl SyncStats {
         self.renamed_folders.extend(renamed_folders);
         self.backfilled += backfilled;
         self.gone.extend(gone);
+        self.overtaken |= overtaken;
     }
 
     pub fn is_empty(&self) -> bool {
@@ -477,7 +482,7 @@ const TRIES: usize = 5;
 
 /// [`sync_source`] on a folder whose names ignore case (`ignore_case`) or not.
 pub(crate) fn sync_source_with(conn: &mut Connection, src: &Source, ignore_case: bool) -> Result<SyncStats> {
-    // Overtaken that often, it leaves the folder to the other rosier.
+    // Overtaken that often, it says so, and is made again a little later.
     for _ in 0..TRIES {
         let before = changes_of(conn, src)?;
         let scan = crate::dirs::scan(&src.path);
@@ -485,7 +490,7 @@ pub(crate) fn sync_source_with(conn: &mut Connection, src: &Source, ignore_case:
             return Ok(stats);
         }
     }
-    Ok(SyncStats::default())
+    Ok(SyncStats { overtaken: true, ..SyncStats::default() })
 }
 
 /// How often what the index has of `src` changed, or None when that left the library.
@@ -1494,6 +1499,38 @@ mod tests {
         assert!(sync_source(&mut c, &src).unwrap().changed_ids.is_empty());
         assert_eq!(present_items(&c).unwrap()[0].size, 9);
         assert_eq!(watch(&c).unwrap().len(), 1);
+    }
+
+    /// A scan that another rosier overtakes each time it is made says so, and the caller scans
+    /// again. Overtaken fewer times, it is done.
+    #[test]
+    fn a_scan_overtaken_each_time_says_so() {
+        fn overtake(db: PathBuf, src: Source, left: usize) {
+            if left == 0 {
+                return;
+            }
+            AFTER_SCAN.with(|h| {
+                h.set(Some(Box::new(move || {
+                    let path = src.path.join(format!("new_{left}.jpg"));
+                    std::fs::write(&path, b"x").unwrap();
+                    add_file(&open(&db).unwrap(), &path).unwrap();
+                    overtake(db, src, left - 1);
+                })));
+            });
+        }
+        for (times, overtaken) in [(TRIES - 1, false), (TRIES, true)] {
+            let (d, mut c) = tmpdb();
+            let folder = d.0.join("media");
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join("a.jpg"), b"a").unwrap();
+            add_source(&c, &folder).unwrap();
+            let src = sources(&c).unwrap().remove(0);
+            overtake(d.0.join("t.db"), src.clone(), times);
+            assert_eq!(sync_source(&mut c, &src).unwrap().overtaken, overtaken, "{times} times");
+            AFTER_SCAN.with(|h| h.set(None));
+            assert!(!sync_source(&mut c, &src).unwrap().overtaken);
+            assert_eq!(present_items(&c).unwrap().len(), times + 1);
+        }
     }
 
     /// This scan saw an older version of a video than another rosier, which was done first. What the

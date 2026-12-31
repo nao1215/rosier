@@ -657,9 +657,12 @@ impl Boards {
             .map(|(from, to)| (*from, *to))
             .collect();
         let shown = if self.private() { &all } else { &renamed };
+        // What is read for a board goes by the board it was put on, which need not be the one
+        // shown now. Only private mode's has no number.
         for coming in &self.work.coming {
+            let of = if coming.on.0.is_none() { &all } else { &renamed };
             let mut since = coming.renamed.lock().unwrap_or_else(PoisonError::into_inner);
-            since.push(shown.iter().map(|(from, to)| (from.to_path_buf(), to.to_path_buf())).collect());
+            since.push(of.iter().map(|(from, to)| (from.to_path_buf(), to.to_path_buf())).collect());
         }
         let b = &mut *self;
         let shows = b.desk.board.renamed(shown);

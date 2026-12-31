@@ -221,9 +221,9 @@ impl Library {
 
     /// Takes entry `i` off Continue watching (see `Watched::forget_place`). Returns what
     /// to save, or None when it had no place to forget.
-    pub fn forget_place(&mut self, i: EntryIx) -> Option<Place> {
+    pub fn forget_place(&mut self, i: EntryIx, now: i64) -> Option<Place> {
         let id = self.files.entries.id(i)?;
-        let w = self.watched.forget_place(id)?;
+        let w = self.watched.forget_place(id, now)?;
         Some(self.place(id, w))
     }
 

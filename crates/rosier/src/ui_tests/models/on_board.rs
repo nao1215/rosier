@@ -100,17 +100,12 @@ impl Replay {
             None => 2,
             Some(s) => self.names.iter().position(|n| *n == s.path).map_or(99, |k| 10 + k as u64),
         };
-        let mut kinds: Vec<u64> = items.iter().map(|i| kind(i)).collect();
-        kinds.sort_unstable();
-        kinds
+        items.iter().map(|i| kind(i)).collect()
     }
 
     fn compare(&mut self, state: &Value, at: &str) {
-        let list = |v: &Value| {
-            let mut l: Vec<u64> = v.as_array().unwrap().iter().map(|n| n.as_u64().unwrap()).collect();
-            l.sort_unstable();
-            l
-        };
+        // In order, which is how they lie on one another and are saved.
+        let list = |v: &Value| -> Vec<u64> { v.as_array().unwrap().iter().map(|n| n.as_u64().unwrap()).collect() };
         let busy = state["busy"].as_bool().unwrap();
         if !busy {
             assert!(self.b().h.wait_for(|r| (!r.boards.owes()).then_some(())).is_some(), "{at}: not saved");

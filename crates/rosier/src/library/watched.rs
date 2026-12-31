@@ -122,10 +122,12 @@ impl Watched {
     /// when it is watched or read to its end.
     ///
     /// Its length and its watched parts stay. Returns what to
-    /// save, or None when it had no place to forget.
-    pub(super) fn forget_place(&mut self, id: i64) -> Option<Watch> {
+    /// save, or None when it had no place to forget. `now` is when, so that the place forgotten
+    /// is not one reached earlier in another rosier.
+    pub(super) fn forget_place(&mut self, id: i64, now: i64) -> Option<Watch> {
         let w = self.places.get_mut(&id).filter(|w| w.position > 0.0)?;
         w.position = 0.0;
+        w.at = w.at.max(now);
         Some(Watch { finished: false, ..*w })
     }
 
