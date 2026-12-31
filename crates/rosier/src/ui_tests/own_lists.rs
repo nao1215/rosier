@@ -266,7 +266,7 @@ fn a_picture_made_with_a_word_searched_away_leaves_the_pane(cx: &mut TestAppCont
     ["a.png", "c.png"].iter().for_each(|n| prompted(&src.join(n), "saffron fields"));
     let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
     assert!(h.wait_for(|r| (r.base.lib.entries().len() == 2).then_some(())).is_some());
-    h.update(|r, cx| r.queues().toggle_search_prompts(cx));
+    h.update(|r, cx| r.set_settings(|s| s.search_prompts ^= true, cx));
     assert_eq!(found(&mut h, ".png -fox"), ["a.png", "c.png"]);
     h.update(|r, cx| r.open(r.browser.tiles.shown()[0], cx));
     prompted(&src.join("b.png"), "a fox");
@@ -292,7 +292,7 @@ fn a_prompt_read_later_joins_a_list_that_is_not_shown(cx: &mut TestAppContext) {
     let folder = h.read(|r| r.base.lib.sources()[0].path.join("in"));
     let fox = at(&mut h, &folder, "fox.png");
     h.update(|r, cx| {
-        r.queues().toggle_search_prompts(cx);
+        r.set_settings(|s| s.search_prompts ^= true, cx);
         r.set_scope(Scope::Folder(folder.clone()), cx);
         r.browser.look_for(Query::new("fox", true));
         r.browser.recompute_shown(&mut r.base);
@@ -452,7 +452,7 @@ fn a_new_prompt_joins_a_search_that_is_not_shown(cx: &mut TestAppContext) {
     ["a.png", "c.png"].iter().for_each(|n| prompted(&src.join(n), "a fox"));
     let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
     assert!(h.wait_for(|r| (r.base.lib.entries().len() == 2).then_some(())).is_some());
-    h.update(|r, cx| r.queues().toggle_search_prompts(cx));
+    h.update(|r, cx| r.set_settings(|s| s.search_prompts ^= true, cx));
     assert_eq!(found(&mut h, "fox"), ["a.png", "c.png"]);
     h.update(|r, cx| r.open(r.browser.tiles.shown()[0], cx));
     h.keys("escape");
@@ -614,7 +614,7 @@ fn a_prompt_known_before_other_files_came_still_leaves_the_pane(cx: &mut TestApp
     ["a.png", "b.png", "c.png"].iter().for_each(|n| prompted(&src.join(n), "saffron fields"));
     let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
     assert!(h.wait_for(|r| (r.base.lib.entries().len() == 3).then_some(())).is_some());
-    h.update(|r, cx| r.queues().toggle_search_prompts(cx));
+    h.update(|r, cx| r.set_settings(|s| s.search_prompts ^= true, cx));
     assert_eq!(found(&mut h, ".png -fox"), ["a.png", "b.png", "c.png"]);
     h.update(|r, cx| r.open(r.browser.tiles.shown()[0], cx));
     h.keys("escape");
@@ -665,7 +665,7 @@ fn made(cx: &mut TestAppContext, files: &[(&str, &str)]) -> (Harness, PathBuf) {
     files.iter().for_each(|(name, prompt)| prompted(&src.join(name), prompt));
     let mut h = Harness::open_in(cx, dir, vec![src]);
     assert!(h.wait_for(|r| (r.base.lib.entries().len() == files.len()).then_some(())).is_some());
-    h.update(|r, cx| r.queues().toggle_search_prompts(cx));
+    h.update(|r, cx| r.set_settings(|s| s.search_prompts ^= true, cx));
     let src = h.read(|r| r.base.lib.sources()[0].path.clone());
     (h, src)
 }
@@ -693,7 +693,7 @@ fn prompts_no_longer_searched_are_settled(cx: &mut TestAppContext) {
     let (mut h, dir) = made(cx, &[("a.png", "a fox"), ("b.png", "a whale")]);
     assert_eq!(found(&mut h, "fox"), ["a.png"]);
     assert_eq!(found(&mut h, "").len(), 2);
-    h.update(|r, cx| r.queues().toggle_search_prompts(cx));
+    h.update(|r, cx| r.set_settings(|s| s.search_prompts ^= true, cx));
     let a = at(&mut h, &dir, "a.png");
     assert!(!h.read(|r| r.base.lib.learned_of(a)));
 }

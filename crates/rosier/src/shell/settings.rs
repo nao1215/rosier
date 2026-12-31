@@ -8,6 +8,7 @@ use crate::prefs::Settings;
 use gpui::{AnyElement, Context, Div, ScrollHandle, SharedString, Stateful, Window, div, prelude::*, px};
 
 mod about;
+mod change;
 mod moving;
 mod pages;
 mod password;

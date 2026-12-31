@@ -202,8 +202,7 @@ impl crate::app::Base {
             .child(div().text_xs().text_color(dim).child(t("info.histogram")))
             .on_click(cx.listener(|this, _, _, cx| {
                 cx.stop_propagation();
-                this.base.settings.histogram ^= true;
-                cx.notify();
+                this.set_settings(|s| s.histogram ^= true, cx);
             }))
     }
 }

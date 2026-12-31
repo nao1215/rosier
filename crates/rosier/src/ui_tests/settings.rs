@@ -466,7 +466,7 @@ fn books_open_as_set_unless_something_else_decides(cx: &mut TestAppContext) {
     session_text(&mut h);
     let mut h = h.restart(cx);
     let first = FirstBook { rtl: false, view: FirstView::Spread };
-    assert_eq!(h.read(|r| r.base.settings), Settings { first_book: first, ..Settings::default() });
+    assert_eq!(h.read(|r| *r.base.settings), Settings { first_book: first, ..Settings::default() });
 }
 
 /// The switch is the private mode of Ctrl+Shift+N. A setting changed in it
@@ -753,7 +753,7 @@ fn a_page_is_put_back_to_how_rosier_comes(cx: &mut TestAppContext) {
         h.click("settings-reset");
     }
     assert_eq!(h.read(|r| (r.base.settings.search_prompts, r.base.window.scheme())), (true, None));
-    assert_eq!(h.read(|r| crate::prefs::Settings { search_prompts: false, ..r.base.settings }), usual);
+    assert_eq!(h.read(|r| crate::prefs::Settings { search_prompts: false, ..*r.base.settings }), usual);
     assert!(h.read(|r| r.shell.lock.has_password()));
 }
 

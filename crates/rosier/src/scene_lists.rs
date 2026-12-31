@@ -8,7 +8,7 @@ use gpui::Context;
 
 use crate::app::{Base, Rosier};
 use crate::entries::EntryIx;
-use crate::library::{KindFilter, Scope};
+use crate::library::KindFilter;
 use crate::reel::Playing;
 use crate::scenes::{Reel, Scene};
 use crate::viewer::Asked;
@@ -108,14 +108,6 @@ impl Base {
 }
 
 impl Rosier {
-    /// Has the sidebar go by the setting, which changed.
-    pub(crate) fn scenes_switched(&mut self, cx: &mut Context<Self>) {
-        if self.base.settings.scenes == crate::prefs::ScenesOf::None && self.browser.listing().scope == Scope::Scenes {
-            self.set_scope(Scope::All, cx);
-        }
-        self.browser.count_narrowed(&mut self.base);
-    }
-
     /// Plays the scenes of `folder`, or of the whole library with None.
     pub(crate) fn open_scenes_of(&mut self, folder: Option<&Path>, cx: &mut Context<Self>) {
         if let Some(k) = self.base.scenes.lists.iter().position(|l| l.folder.as_deref() == folder) {

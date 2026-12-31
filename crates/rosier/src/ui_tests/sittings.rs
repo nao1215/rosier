@@ -190,7 +190,7 @@ fn a_picture_made_meanwhile_joins_the_search(cx: &mut TestAppContext) {
     }
     let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
     assert!(h.wait_for(|r| (r.base.lib.entries().len() == 2).then_some(())).is_some());
-    h.update(|r, cx| r.queues().toggle_search_prompts(cx));
+    h.update(|r, cx| r.set_settings(|s| s.search_prompts ^= true, cx));
     assert_eq!(found(&mut h, "saffron"), ["01.png", "02.png"]);
     h.update(|r, cx| r.open(r.browser.tiles.shown()[1], cx));
     prompted(&src.join("03.png"), "saffron again");

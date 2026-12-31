@@ -134,15 +134,8 @@ impl Viewer {
         cx.notify();
     }
 
-    /// Sets how books open that were never set to another view. One on screen
-    /// goes over to it.
-    pub(crate) fn set_first_book(
-        &mut self,
-        base: &mut Base,
-        first: rosier_media::book::FirstBook,
-        cx: &mut Context<Rosier>,
-    ) {
-        base.settings.first_book = first;
+    /// How books open that were never set to another view changed. One on screen goes over to it.
+    pub(crate) fn first_book_changed(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
         for ix in 0..self.panes.len() {
             let p = &self.panes[ix];
             let Some(book) = p.reading.book.as_ref().filter(|b| p.current() == Some(b.entry)) else { continue };

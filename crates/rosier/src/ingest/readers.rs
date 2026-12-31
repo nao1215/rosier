@@ -991,10 +991,8 @@ impl Queues<'_> {
         cx.notify();
     }
 
-    /// Has the search look in prompts too, or no longer. The prompts kept go
-    /// then.
-    pub(crate) fn toggle_search_prompts(&mut self, cx: &mut Context<Rosier>) {
-        self.base.settings.search_prompts ^= true;
+    /// The search looks in prompts too now, or no longer. The prompts kept go then.
+    pub(crate) fn prompts_switched(&mut self, cx: &mut Context<Rosier>) {
         // `model:` and the like name a setting only now, or no longer.
         let query =
             crate::query::Query::new(&self.browser.search.input().read(cx).text(), self.base.settings.search_prompts);

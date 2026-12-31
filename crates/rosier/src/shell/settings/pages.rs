@@ -312,7 +312,7 @@ impl SettingsWindow {
             false,
             cx,
             |library, _| if library { self.samples.library_drawing(light) } else { self.samples.viewer_drawing() },
-            |this, library, _| this.base.settings.start_in_library = library,
+            |this, library, cx| this.set_settings(|s| s.start_in_library = library, cx),
         );
         let memory = cards(
             ("settings-memory", settings.save_memory),
@@ -320,10 +320,7 @@ impl SettingsWindow {
             false,
             cx,
             |small, _| self.samples.memory_drawing(!small),
-            |this, small, cx| {
-                this.base.settings.save_memory = small;
-                this.apply_memory(cx);
-            },
+            |this, small, cx| this.set_settings(|s| s.save_memory = small, cx),
         );
         div()
             .child(group(vec![row(
@@ -346,11 +343,11 @@ impl SettingsWindow {
         let what = [(false, t("settings.wheel-step")), (true, t("settings.wheel-zoom"))];
         let at = self.moving.as_ref().map_or(0.0, moving::Moving::there);
         let drawing = |zoom: bool, _: bool| self.samples.wheel_drawing(zoom, at);
-        let wheel = cards(("settings-wheel", zooms), &what, false, cx, drawing, |this, zooms, _| {
-            this.base.settings.wheel_zooms = zooms;
+        let wheel = cards(("settings-wheel", zooms), &what, false, cx, drawing, |this, zooms, cx| {
+            this.set_settings(|s| s.wheel_zooms = zooms, cx);
         });
-        let with_ctrl = cards(("settings-ctrl-wheel", !zooms), &what, false, cx, drawing, |this, zooms, _| {
-            this.base.settings.wheel_zooms = !zooms;
+        let with_ctrl = cards(("settings-ctrl-wheel", !zooms), &what, false, cx, drawing, |this, zooms, cx| {
+            this.set_settings(|s| s.wheel_zooms = !zooms, cx);
         });
         div()
             .child(heading(t("settings.wheel-alone")).pt_0())
@@ -380,10 +377,7 @@ impl SettingsWindow {
             stacked,
             cx,
             |motion, _| moving::drawing(Kind::Video, motion, frame),
-            |this, motion, cx| {
-                this.base.settings.video_tiles = motion;
-                this.browser.tile_player(&mut this.base).hover(None, (0, 0), cx);
-            },
+            |this, motion, cx| this.set_settings(|s| s.video_tiles = motion, cx),
         );
         let books = cards(
             ("settings-book-tiles", settings.book_tiles),
@@ -391,10 +385,7 @@ impl SettingsWindow {
             stacked,
             cx,
             |motion, _| moving::drawing(Kind::Book, motion, frame),
-            |this, motion, cx| {
-                this.base.settings.book_tiles = motion;
-                this.browser.tile_player(&mut this.base).hover(None, (0, 0), cx);
-            },
+            |this, motion, cx| this.set_settings(|s| s.book_tiles = motion, cx),
         );
         let scenes = cards(
             ("settings-scenes", settings.scenes),
@@ -407,18 +398,13 @@ impl SettingsWindow {
             stacked,
             cx,
             |of, _| moving::scenes_drawing(of, frame),
-            |this, of, cx| {
-                this.base.settings.scenes = of;
-                this.scenes_switched(cx);
-            },
+            |this, of, cx| this.set_settings(|s| s.scenes = of, cx),
         );
-        let pairs = switch("settings-raw-jpeg", settings.raw_with_jpeg, cx, |this, _| {
-            this.base.settings.raw_with_jpeg ^= true;
-            this.browser.reshow(&mut this.base);
+        let pairs = switch("settings-raw-jpeg", settings.raw_with_jpeg, cx, |this, cx| {
+            this.set_settings(|s| s.raw_with_jpeg ^= true, cx);
         });
-        let bursts = switch("settings-bursts", settings.stack_bursts, cx, |this, _| {
-            this.base.settings.stack_bursts ^= true;
-            this.browser.reshow(&mut this.base);
+        let bursts = switch("settings-bursts", settings.stack_bursts, cx, |this, cx| {
+            this.set_settings(|s| s.stack_bursts ^= true, cx);
         });
         div()
             .child(heading(t("settings.video-tiles")).pt_0())
@@ -438,8 +424,7 @@ impl SettingsWindow {
         let settings = &base.settings;
         let private = switch("settings-private", base.saver.private(), cx, Rosier::toggle_private);
         let switch = switch("settings-blur", settings.blur_thumbs, cx, |this, cx| {
-            this.base.settings.blur_thumbs ^= true;
-            this.browser.tile_player(&mut this.base).hover(None, (0, 0), cx);
+            this.set_settings(|s| s.blur_thumbs ^= true, cx);
         });
         // Beside its switch, so that the rows below stay where they are.
         let level = settings.blur_thumbs.then(|| blur_slider(settings, cx));
@@ -462,11 +447,7 @@ impl SettingsWindow {
             false,
             cx,
             |hidden, _| self.samples.file_name_drawing(hidden),
-            |this, hidden, _| {
-                this.base.settings.hide_file_names = hidden;
-                // The status bar may still say what was done to a file by name.
-                this.base.ingest.close_note();
-            },
+            |this, hidden, cx| this.set_settings(|s| s.hide_file_names = hidden, cx),
         );
         let folders = cards(
             ("settings-folder-names", settings.hide_folder_names),
@@ -474,7 +455,7 @@ impl SettingsWindow {
             false,
             cx,
             |hidden, _| folder_names_drawing(hidden),
-            |this, hidden, _| this.base.settings.hide_folder_names = hidden,
+            |this, hidden, cx| this.set_settings(|s| s.hide_folder_names = hidden, cx),
         );
         let about = tf("settings.private-about", &[("ctrl", shortcut_key())]);
         div()
@@ -505,11 +486,13 @@ impl Samples {
         });
         let sample = self.sample(div().absolute().size_full().children(strip));
         let at = f64::from(settings.filmstrip_size) / 100.0;
-        let set = |this: &mut Rosier, f: f64| this.base.settings.filmstrip_size = (f * 100.0).round() as u8;
+        let set = |this: &mut Rosier, f: f64| {
+            this.base.settings.change_alone(|s| s.filmstrip_size = (f * 100.0).round() as u8);
+        };
         let slider = slider(Slider::FilmstripSize, at, cx, set);
         // Its place stays while it is off.
         let slider = div().drawn_as(|| "settings-filmstrip-size".into()).w(px(SIZE_W)).children(on.then_some(slider));
-        let switch = switch("settings-filmstrip", on, cx, |this, _| this.base.settings.filmstrip ^= true);
+        let switch = switch("settings-filmstrip", on, cx, |this, cx| this.set_settings(|s| s.filmstrip ^= true, cx));
         let control = div().flex().flex_none().flex_row().items_center().gap(px(14.0));
         let control = control.child(sample).child(slider).child(switch);
         row("settings-row-filmstrip", t("settings.filmstrip"), None, control)
@@ -531,7 +514,8 @@ impl Samples {
             .child(div().absolute().top_0().left_0().size_full().border_1().border_color(gpui::white()));
         let sample = self.sample(glass);
         let at = f64::from(settings.magnifier) / 100.0;
-        let set = |this: &mut Rosier, f: f64| this.base.settings.magnifier = (f * 100.0).round() as u8;
+        let set =
+            |this: &mut Rosier, f: f64| this.base.settings.change_alone(|s| s.magnifier = (f * 100.0).round() as u8);
         let slider = slider(Slider::MagnifierSize, at, cx, set);
         let slider = div().drawn_as(|| "settings-magnifier".into()).w(px(SIZE_W)).child(slider);
         // Under those of the filmstrip, which has a switch after them.
@@ -566,7 +550,7 @@ pub(super) fn books_page(settings: &Settings, look: Look, cx: &mut Context<Rosie
         false,
         cx,
         |rtl, on| choice_drawing(if rtl { Icon::BookRtl } else { Icon::BookLtr }, on),
-        move |this, rtl, cx| this.viewer.set_first_book(&mut this.base, FirstBook { rtl, ..first }, cx),
+        move |this, rtl, cx| this.set_settings(|s| s.first_book = FirstBook { rtl, ..first }, cx),
     );
     let view = cards(
         ("settings-first-view", first.view),
@@ -585,7 +569,7 @@ pub(super) fn books_page(settings: &Settings, look: Look, cx: &mut Context<Rosie
             };
             choice_drawing(ic, on)
         },
-        move |this, view, cx| this.viewer.set_first_book(&mut this.base, FirstBook { view, ..first }, cx),
+        move |this, view, cx| this.set_settings(|s| s.first_book = FirstBook { view, ..first }, cx),
     );
     let crop = switch("settings-crop", look.crop_margins, cx, |this, cx| this.viewer.toggle_crop(&mut this.base, cx));
     let split =
@@ -607,7 +591,7 @@ pub(super) fn books_page(settings: &Settings, look: Look, cx: &mut Context<Rosie
 
 pub(super) fn search_page(settings: &Settings, cx: &mut Context<Rosier>) -> Div {
     let prompts = switch("settings-prompts", settings.search_prompts, cx, |this, cx| {
-        this.queues().toggle_search_prompts(cx);
+        this.set_settings(|s| s.search_prompts ^= true, cx);
     });
     let name = t("settings.search-prompts");
     div().child(group(vec![drawn_row("settings-row-prompts", Icon::PromptSearch, name, prompts)]))
@@ -616,7 +600,8 @@ pub(super) fn search_page(settings: &Settings, cx: &mut Context<Rosier>) -> Div 
 /// How much the thumbnails are blurred, from the lightest on the left.
 fn blur_slider(settings: &Settings, cx: &mut Context<Rosier>) -> Div {
     let at = f64::from(settings.blur_strength) / 100.0;
-    let set = |this: &mut Rosier, f: f64| this.base.settings.blur_strength = (f * 100.0).round() as u8;
+    let set =
+        |this: &mut Rosier, f: f64| this.base.settings.change_alone(|s| s.blur_strength = (f * 100.0).round() as u8);
     let slider = slider(Slider::Blur, at, cx, set);
     div().drawn_as(|| "settings-blur-strength".into()).w(px(SIZE_W)).child(slider)
 }

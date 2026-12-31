@@ -258,8 +258,7 @@ fn scenes(h: &mut Harness, rng: &mut Rng) -> String {
             r.base.keep(marked);
             return format!("the loop of {:?} is {ab:?}", r.base.lib.path(i));
         }
-        r.base.settings.scenes = crate::prefs::ScenesOf::Both;
-        r.scenes_switched(cx);
+        r.set_settings(|s| s.scenes = crate::prefs::ScenesOf::Both, cx);
         if r.base.screen == Screen::Browse {
             r.set_scope(crate::library::Scope::Scenes, cx);
         }
