@@ -392,6 +392,71 @@ fn a_video_that_ends_waits_for_the_tags(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.base.tagging.ended.is_none()));
 }
 
+/// One that was paused by the lock meanwhile stays, also once that is taken away. So does one whose
+/// end comes in just after.
+#[gpui::test]
+fn a_video_that_ended_stays_behind_the_lock(cx: &mut TestAppContext) {
+    for with_tags in [true, false] {
+        let mut h = Harness::open(cx, true);
+        open_named(&mut h, "img_1.jpg");
+        assert!(h.wait_frame(0));
+        let at = h.read(|r| r.viewer.panes[0].pos);
+        let end = |h: &mut Harness| {
+            h.update(|r, cx| {
+                let playing = r.viewer.panes[0].generation;
+                r.viewer.on_video(&mut r.base, playing, rosier_media::video::Msg::Ended, cx);
+            });
+        };
+        if with_tags {
+            h.keys("t");
+            end(&mut h);
+        }
+        h.update(|r, cx| r.lock(cx));
+        if !with_tags {
+            end(&mut h);
+        }
+        for _ in 0..2 {
+            h.update(|r, cx| r.tick(cx));
+            h.settle();
+            assert_eq!(h.read(|r| r.viewer.panes[0].pos), at, "with tags {with_tags}");
+            h.keys("q");
+        }
+    }
+}
+
+/// It opens again near its end, as the player lets go of a video that is over. A press of Space
+/// plays the rest and goes on.
+#[gpui::test]
+fn a_paused_video_stays_near_its_end(cx: &mut TestAppContext) {
+    if !rosier_media::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    let mut h = Harness::open(cx, true);
+    let clip = h.read(|r| r.base.lib.sources()[0].path.join("trip/a_clip.mkv"));
+    std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/tracks.mkv"), &clip).unwrap();
+    h.update(|r, cx| r.base.rescan(cx));
+    let video = h.wait_for(|r| r.base.lib.find(&clip).filter(|_| !r.base.ingest.is_reading())).unwrap();
+    h.update(|r, cx| r.open(video, cx));
+    let length = |r: &Rosier| r.viewer.panes[0].play.video.as_ref().map(|v| v.status().1).filter(|d| *d > 0.0);
+    let length = h.wait_for(length).unwrap();
+    h.keys("space");
+    h.update(|r, _| r.viewer.panes[0].play.video.as_ref().unwrap().seek(length - 0.5));
+    let sought = |r: &Rosier| r.viewer.panes[0].play.video.as_ref().filter(|v| v.status().0 > length - 2.0).map(|_| ());
+    assert!(h.wait_for(sought).is_some());
+    h.update(|r, cx| {
+        let playing = r.viewer.panes[0].generation;
+        r.viewer.on_video(&mut r.base, playing, rosier_media::video::Msg::Ended, cx);
+    });
+    let near = |r: &Rosier| {
+        let p = &r.viewer.panes[0];
+        let at = p.play.video.as_ref()?.status().0;
+        (p.current() == Some(video) && p.play.paused && at > 0.0).then_some(at)
+    };
+    let at = h.wait_for(near).unwrap();
+    assert!(at < length, "{at} of {length}");
+}
+
 /// The frame that goes to the next file by itself, once a list lost the one that had it, was
 /// not given by anyone.
 #[gpui::test]

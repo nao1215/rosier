@@ -530,7 +530,7 @@ fn background_work_comes_back_one_way() {
     assert_eq!(count("cx.spawn"), known);
     // Which pane a result is for is looked up there too. A frame of a video and the panes of a
     // split are looked up by those who know them.
-    let lookups = [("viewer/asked.rs", 1), ("viewer/frames.rs", 2), ("viewer/split.rs", 2), ("viewer/work.rs", 2)];
+    let lookups = [("viewer/asked.rs", 1), ("viewer/frames.rs", 3), ("viewer/split.rs", 2), ("viewer/work.rs", 2)];
     assert_eq!(count("pane_of("), lookups.map(|(name, n)| (name.to_string(), n)));
 }
 

@@ -8,9 +8,12 @@ use crate::session::{self, Session};
 
 mod given;
 mod places;
+mod session_file;
 mod writer;
 
 pub(crate) use given::{Moment, UpTo};
+pub(crate) use places::noted_for;
+use session_file::SessionFile;
 #[cfg(test)]
 pub(crate) use writer::BUSY;
 use writer::Part;
@@ -69,17 +72,38 @@ pub(crate) struct Saver {
     /// Private mode (Ctrl+Shift+N): nothing watched or read is remembered,
     /// and the session is not written. Off at every start.
     private: bool,
+    /// How often it came on.
+    spell: u64,
     /// The library list open when private mode came on.
     ///
     /// The session keeps it, not a folder looked at in private mode, until the
     /// list is changed with private mode off.
     public_scope: Option<Scope>,
-    /// The session as last written, so it is written only when it changes.
-    saved_session: String,
+    /// The session as last given to be written, so it is written only when it changes.
+    session: String,
+    session_file: Arc<SessionFile>,
+    session_calls: async_channel::Sender<()>,
+}
+
+/// Has `file` written in the background each time the sender says so.
+fn write_sessions(file: Arc<SessionFile>, cx: &gpui::App) -> async_channel::Sender<()> {
+    let (call, calls) = async_channel::bounded(1);
+    let write = async move {
+        while calls.recv().await.is_ok() {
+            file.write();
+        }
+    };
+    cx.background_executor().spawn(write).detach();
+    call
 }
 
 impl Saver {
-    pub(super) fn new(db_path: PathBuf, (orders, saved): (async_channel::Sender<Order>, Arc<UpTo>)) -> Self {
+    pub(super) fn new(
+        db_path: PathBuf,
+        (orders, saved): (async_channel::Sender<Order>, Arc<UpTo>),
+        cx: &gpui::App,
+    ) -> Self {
+        let session_file = Arc::new(SessionFile::new(session::file(&db_path)));
         Self {
             db_path,
             orders,
@@ -87,8 +111,11 @@ impl Saver {
             unsaved: Default::default(),
             given: given::Given::new(saved),
             private: false,
+            spell: 0,
             public_scope: None,
-            saved_session: String::new(),
+            session: String::new(),
+            session_calls: write_sessions(session_file.clone(), cx),
+            session_file,
         }
     }
 
@@ -100,9 +127,15 @@ impl Saver {
         self.private
     }
 
+    /// Which time in private mode this is. None is outside it.
+    pub(crate) fn private_spell(&self) -> Option<u64> {
+        self.private.then_some(self.spell)
+    }
+
     /// Turns private mode on, with the library on `list`.
     pub(crate) fn go_private(&mut self, list: &Scope) {
         self.private = true;
+        self.spell += 1;
         // Kept from an earlier private spell if the list has not been
         // changed in public since.
         self.public_scope.get_or_insert_with(|| list.clone());
@@ -135,43 +168,40 @@ impl Saver {
         &mut self.save_error
     }
 
-    /// The session as last written, with `now` for what it does not say.
+    /// The session as last given to be written, with `now` for what it does not say.
     pub(crate) fn last_session(&self, now: Session) -> Session {
-        Session::parse(&self.saved_session, now)
+        Session::parse(&self.session, now)
     }
 
     /// The session was read as `text`.
     pub(crate) fn session_was(&mut self, text: String) {
-        self.saved_session = text;
+        self.session_file.was(text.clone());
+        self.session = text;
     }
 
     pub(crate) fn has_session(&self) -> bool {
-        !self.saved_session.is_empty()
+        !self.session.is_empty()
     }
 
     /// Writes only what the settings window sets, from `now`.
     pub(crate) fn write_settings(&mut self, now: &Session) {
-        self.write_session(session::with_settings(&self.saved_session, now));
+        self.write_session(session::with_settings(&self.session, now));
     }
 
     pub(crate) fn write_session(&mut self, text: String) {
-        if text == self.saved_session {
+        // One that failed is tried again.
+        if text == self.session && !self.session_file.owes() {
             return;
         }
-        let file = session::file(&self.db_path);
-        let there = match std::fs::read_to_string(&file) {
-            Ok(there) => there,
-            // One that is not text is damaged. The start went on without it, and it is written anew.
-            Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::InvalidData) => {
-                String::new()
-            }
-            // Written now, what another rosier has in it would be lost. It is tried again.
-            Err(e) => return log::warn!("reading {}: {e}", file.display()),
-        };
-        let whole = session::with_changes_of_others(&text, &self.saved_session, &there);
-        if session::write(&file, &whole).is_ok() {
-            self.saved_session = text;
-        }
+        self.session.clone_from(&text);
+        self.session_file.give(text);
+        // It takes the last one given, so one call is enough for all that wait.
+        let _ = self.session_calls.try_send(());
+    }
+
+    /// Writes the session here and now if that is still to be done, as rosier quits.
+    pub(crate) fn finish_session(&self) {
+        self.session_file.write();
     }
 
     /// Saves a change of the library, unless it is of what is only looked at (opened from outside

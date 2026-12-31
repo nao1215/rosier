@@ -707,7 +707,10 @@ impl Browser {
         match ev {
             SearchEvent::Changed => {
                 self.search.choose_none();
-                let query = Query::new(&self.search.input.read(cx).text(), base.settings.search_prompts);
+                let text = self.search.input.read(cx).text();
+                // Also for another spelling of the same search, which is kept as it is typed.
+                self.search.private = base.saver.private() && !text.is_empty();
+                let query = Query::new(&text, base.settings.search_prompts);
                 if query == self.listing.query {
                     // It finds the same, but may no longer do so once prompts are searched.
                     return self.look_for(query);

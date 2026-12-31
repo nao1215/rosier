@@ -4,7 +4,7 @@ use gpui::Context;
 
 use crate::app::Rosier;
 use crate::i18n;
-use crate::pane::plays_listed;
+use crate::saver::noted_for;
 use crate::viewer::jobs_on_a_pane::Film;
 
 impl Film<'_> {
@@ -71,12 +71,7 @@ impl Film<'_> {
     /// mode.
     pub(crate) fn keep_loop(&mut self) {
         let Some(p) = self.viewer.panes.get(self.ix) else { return };
-        let Some(i) = p
-            .current()
-            .filter(|&i| !self.base.saver.private() && !p.opened_private && plays_listed(&self.base.lib, p, i))
-        else {
-            return;
-        };
+        let Some(i) = noted_for(&self.base.lib, p, self.base.saver.private()) else { return };
         // Nothing was dragged yet, and any loop looks like the whole of it.
         if p.play.video_length() <= 0.0 {
             return;

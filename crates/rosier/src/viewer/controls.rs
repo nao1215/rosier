@@ -525,9 +525,9 @@ impl Film<'_> {
             move |this, ix, grabbed, cx| {
                 let p = &mut this.viewer.panes[ix];
                 p.play_mut().seek_preview_mut().making.end();
-                if let Some(image) = grabbed.ok().and_then(to_render_image) {
-                    p.play_mut().seek_preview_mut().image = Some((key, image));
-                }
+                // When there is none, that of another moment goes too.
+                p.play_mut().seek_preview_mut().image =
+                    grabbed.ok().and_then(to_render_image).map(|image| (key, image));
                 // A paused video draws nothing new by itself.
                 cx.notify();
                 // The pointer moved on while this one was grabbed.

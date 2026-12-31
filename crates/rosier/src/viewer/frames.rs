@@ -7,10 +7,10 @@ use super::load::Failure;
 use super::work::wait_for_file;
 use crate::app::PaneMenu;
 use crate::app::marks::only_looked_into;
-use crate::app::{Base, Rosier, now_secs};
+use crate::app::{Base, Rosier, Screen, now_secs};
 use crate::pane::Step;
-use crate::pane::plays_listed;
 use crate::render_images::to_render_image;
+use crate::saver::noted_for;
 use crate::viewer::Viewer;
 use crate::viewer::jobs_on_a_pane::Film;
 use rosier_media::pixels::Bgra;
@@ -55,6 +55,16 @@ impl Viewer {
     /// listening.
     pub(crate) fn on_video(&mut self, base: &mut Base, generation: u64, msg: Msg, cx: &mut Context<Rosier>) -> bool {
         self.panes.pane_of(generation).is_some_and(|ix| self.film_of(base, ix).hear(msg, cx))
+    }
+
+    /// Has the video that ended under its tags go on, now that they are closed.
+    pub(crate) fn go_on_after_tags(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
+        let ended = base.tagging.take_ended().and_then(|generation| self.panes.pane_of(generation));
+        if let Some(ix) = ended {
+            // They may have been opened since.
+            self.film_of(base, ix).close_its_controls();
+            self.film_of(base, ix).go_on_after_end(cx);
+        }
     }
 }
 
@@ -117,31 +127,47 @@ impl Film<'_> {
         cx.notify();
     }
 
-    /// Goes on to the next item at the end of the video. Returns whether to keep listening.
+    /// Takes note that the video came to its end, and goes on. Returns whether to keep listening.
     fn ended(&mut self, cx: &mut Context<Rosier>) -> bool {
         self.close_its_controls();
-        let pane = &self.viewer.panes[self.ix];
+        self.note_end();
         // The next one would close the tags, with what is written in them.
         if self.base.tagging.open_for_pane(self.ix) {
-            self.base.tagging.ended_under(pane.generation);
+            self.base.tagging.ended_under(self.viewer.panes[self.ix].generation);
             // It may be sought back and play on.
             return true;
         }
-        // Played to the end: next time it starts over.
+        self.go_on_after_end(cx);
+        false
+    }
+
+    /// Has the video start over the next time, as it was played to the end. That is settled in the
+    /// mode it ends in, whenever the next one comes.
+    fn note_end(&mut self) {
+        let pane = &self.viewer.panes[self.ix];
         let lib = &mut self.base.lib;
-        if !self.base.saver.private()
-            && !pane.opened_private
-            && let Some(i) = pane.current()
-            && plays_listed(lib, pane, i)
+        if let Some(i) = noted_for(lib, pane, self.base.saver.private())
             && !only_looked_into(lib, pane, i)
-            && let Some(d) = lib.duration(i)
+            // Its length may not have been read yet.
+            && let Some(d) = lib.duration(i).or_else(|| Some(pane.play.video.as_ref()?.status().1).filter(|d| *d > 0.0))
             && let Some(place) = lib.record(i, d, d, !pane.reading.end_seen, now_secs())
         {
             self.base.saver.note(place);
         }
-        // Not a step by hand: in order, the last one stays at its end.
-        self.viewer.stepper_of(self.base, self.ix).advance(Step::AUTO, cx);
-        false
+    }
+
+    /// Goes on to the next item. A video that was paused, by the lock or as the library came up too,
+    /// stays at its end.
+    fn go_on_after_end(&mut self, cx: &mut Context<Rosier>) {
+        let away = self.base.screen != Screen::Split && !self.viewer.pip.is_open();
+        let paused = away || self.viewer.panes[self.ix].play.paused;
+        let mut stepper = self.viewer.stepper_of(self.base, self.ix);
+        if paused {
+            stepper.stay_at_end(cx);
+        } else {
+            // Not a step by hand: in order, the last one stays at its end.
+            stepper.advance(Step::AUTO, cx);
+        }
     }
 
     /// Leaves out what cannot play, or says why it does not.

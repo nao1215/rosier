@@ -48,6 +48,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When you take several favorites out at once, a pane that was on one of them goes on to the next. It could leave one out.
 - A pane that goes through a folder you rename has its new files also when you open a file from elsewhere at that moment.
 - After you skip a page of a comic in vertical scroll, the page that moves up is read. It could stay empty until you scrolled.
+- A video that ends as you lock the window, or while it is paused, stays at its end. It went on to the next file behind the lock.
+- A folder you drop in private mode from a drive that wakes slowly is no longer added once you have left private mode, also if you turned it on again by then.
+- What you searched for in private mode does not come back after a restart, also when you open the picture after you left the mode.
+- Shift + G right after a jump in a comic, or in a folder shown side by side, no longer puts pages on the board that you have not seen yet.
+- On X11, holding R, H or Ctrl + V on the board does it once. It repeated for as long as the key was down.
+- When there is no preview for a place on the seek bar, the one of another place no longer stays there.
+- On a slow or busy disk, turning pages no longer waits for the session to be written.
 - After a restart, a pane that goes through a search in prompts has the pictures found by their prompt alone again, also when the search box is empty.
 - A video finished in another Rosier window stays finished when you go on in it here.
 - A favorite you take out and add again while the library is read stays at the end of the list.

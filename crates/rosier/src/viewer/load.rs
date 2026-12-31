@@ -600,16 +600,8 @@ impl Marker<'_> {
     /// The turn is kept in the library database and the file is left as it is.
     /// Its thumbnail is made again turned.
     pub(crate) fn turn(&mut self, ix: usize, by: u8, cx: &mut Context<Rosier>) {
-        let Some(p) = self.viewer.panes.get(ix) else { return };
-        let Some(i) = p.current() else { return };
-        let Some(entry) = self.base.lib.entries().get(i).filter(|e| e.kind == Kind::Image).cloned() else { return };
-        // Only the picture on screen: right after a step, the one before
-        // still shows while the next loads. The picture being turned is on
-        // screen though it loads again: a quick second press turns it on.
-        let turning = p.turning.as_ref() == Some(&entry.path);
-        if p.reading.layout.is_some() || p.play.video.is_some() || !(p.on_screen() || turning) {
-            return;
-        }
+        let target = self.viewer.panes.pages(&self.base.lib, ix).and_then(|p| p.turn_target());
+        let Some((i, entry)) = target.and_then(|i| Some((i, self.base.lib.entries().get(i)?.clone()))) else { return };
         self.viewer.panes[ix].turned(entry.path.clone());
         let marked = self.base.lib.turn(i, by);
         // Read ahead as its tile was pressed, it has the turn before.

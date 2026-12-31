@@ -8,7 +8,7 @@ use gpui::Context;
 
 use crate::app::{Base, FULL_KEPT, Rosier, Screen};
 use crate::pane::Step;
-use crate::pane::plays_listed;
+use crate::saver::noted_for;
 use crate::viewer::Viewer;
 
 /// Whether a video's place, length or volume moved since the last tick,
@@ -93,9 +93,7 @@ impl crate::viewer::panes::Panes {
         // Not one whose last file went.
         let mut runs = self.list.iter().any(|p| p.play.slideshow && !p.play.paused && p.current().is_some());
         for p in &mut self.list {
-            // The file the video was opened from is still the one listed
-            // (not written over by a new export since).
-            let plays_listed = p.current().is_some_and(|i| plays_listed(&base.lib, p, i));
+            let noted = noted_for(&base.lib, p, base.saver.private());
             if let Some(v) = &p.play.video {
                 if !p.play.paused {
                     v.keep_playing();
@@ -106,14 +104,11 @@ impl crate::viewer::panes::Panes {
                 let last = p.play.time.0;
                 // Not one that waits for its file.
                 runs |= !p.play.paused && pos != last;
-                if !base.saver.private()
-                    && !p.opened_private
-                    && plays_listed
-                    // The scenes are what is watched most as it is.
-                    && p.play.reel.is_none()
+                // The scenes are what is watched most as it is.
+                if p.play.reel.is_none()
                     && (0.0..2.0).contains(&(pos - last))
                     && pos > last
-                    && let Some(i) = p.current()
+                    && let Some(i) = noted
                     && let Some(watched) = base.lib.add_watched(i, last, dur, pos - last)
                 {
                     base.saver.note_watched(watched);

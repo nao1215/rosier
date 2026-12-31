@@ -10,7 +10,8 @@ use super::decode::decode_ready;
 use super::view_long;
 use super::work::run_for;
 use crate::app::Rosier;
-use crate::pane::{Cursor, Round, Step};
+use crate::entries::EntryIx;
+use crate::pane::{BackAt, Cursor, Round, Step};
 use crate::prefs::PlayOrder;
 use rosier_media::media::Kind;
 
@@ -77,6 +78,39 @@ impl Stepper<'_> {
         });
     }
 
+    /// Has the video that came to its end stay there, paused, with its loop and its tracks. A scene
+    /// starts over.
+    pub(super) fn stay_at_end(&mut self, cx: &mut Context<Rosier>) {
+        let p = &self.viewer.panes[self.ix];
+        let path = p.current().filter(|_| p.play.reel.is_none()).and_then(|i| self.base.lib.path(i));
+        let back = path.and_then(|path| p.place_in(Some(path.to_path_buf())));
+        let (at, item, seen) = (p.cursor(), p.current(), (p.opened_private, p.screen.gray.clone()));
+        self.stop_at(at, item, back, seen, cx);
+    }
+
+    /// Stops `at` the end of `item`, which was `seen` in private mode or not and in its colors or
+    /// not. In a book or a video it goes `back`.
+    fn stop_at(
+        &mut self,
+        at: Cursor,
+        item: Option<EntryIx>,
+        back: Option<BackAt>,
+        (private, gray): (bool, Option<std::path::PathBuf>),
+        cx: &mut Context<Rosier>,
+    ) {
+        self.pane().stop_at_end(at, back);
+        self.viewer.opener_of(self.base, self.ix).load(cx);
+        let p = self.pane();
+        if p.current() == item {
+            p.look_as_before(private, gray);
+        }
+        // Loaded again at its end, paused, a video draws no new frame:
+        // its last one, still on screen, is this item's.
+        if p.screen.frame.is_some() && p.play.video.is_some() {
+            p.frame_arrived();
+        }
+    }
+
     /// Has the pane take `step` (items, pages, or a screen in vertical scroll). A
     /// step by hand that lands on another item says where it landed, and
     /// whether it went round from the last to the first (or back).
@@ -109,23 +143,10 @@ impl Stepper<'_> {
         // further down the same tall page did not.
         let wrapped = delta > 0 && volume_round.unwrap_or(now <= before);
         if auto && wrapped && p.order == PlayOrder::InOrder {
-            let p = self.pane();
             // By the item: a shuffled folder read as pages went back to its
             // own order as the next one loaded.
             let at = p.items.iter().position(|&k| Some(k) == item).unwrap_or(before.pos);
-            p.stop_at_end(Cursor { pos: at, ..before }, back);
-            self.viewer.opener_of(self.base, self.ix).load(cx);
-            // The same item, seen in the mode it was, and in its colors or not.
-            if self.viewer.panes[self.ix].current() == item {
-                self.pane().look_as_before(private, gray);
-            }
-            // Loaded again at its end, paused, a video draws no new frame:
-            // its last one, still on screen, is this item's.
-            let p = self.pane();
-            if p.screen.frame.is_some() && p.play.video.is_some() {
-                p.frame_arrived();
-            }
-            return;
+            return self.stop_at(Cursor { pos: at, ..before }, item, back, (private, gray), cx);
         }
         // Another item, or another page of a book.
         let ((from, from_page), (pos, page)) = ((before.pos, before.page), (now.pos, now.page));

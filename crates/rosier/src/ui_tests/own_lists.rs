@@ -382,6 +382,38 @@ fn a_search_of_private_mode_is_not_kept(cx: &mut TestAppContext) {
     assert_eq!(list(&mut h, 0), ["a.jpg", "b.jpg", "c.png"]);
 }
 
+/// The same when the picture is opened after that mode. What is typed then is kept again.
+#[gpui::test]
+fn a_search_typed_in_private_mode_is_not_kept_later(cx: &mut TestAppContext) {
+    let (mut h, dir) = library(cx, &["a.jpg", "b.jpg", "c.png"]);
+    let a = at(&mut h, &dir, "a.jpg");
+    let session = |h: &mut Harness, text: &str| {
+        h.update(|r, cx| r.browser.search.input().update(cx, |s, cx| s.set_text(text, cx)));
+        h.settle();
+        if h.read(|r| r.base.saver.private()) {
+            h.update(|r, cx| r.toggle_private(cx));
+        }
+        open(h, 0, Scope::All, a);
+        h.settle();
+        h.update(|r, _| r.save_session());
+        h.read(|r| std::fs::read_to_string(crate::session::file(r.base.saver.db_path())).unwrap())
+    };
+    h.update(|r, cx| r.toggle_private(cx));
+    let hushed = session(&mut h, ".jpg");
+    assert!(hushed.contains("a.jpg") && !hushed.contains("pane-search"), "{hushed}");
+    // The same search spelled in another way, over one that is not hushed.
+    h.keys("escape");
+    let told = session(&mut h, "a.j");
+    assert!(told.contains("pane-search a.j"), "{told}");
+    h.keys("escape");
+    h.update(|r, cx| r.toggle_private(cx));
+    let hushed = session(&mut h, "A-j");
+    assert!(!hushed.contains("A-j"), "{hushed}");
+    h.keys("escape");
+    let told = session(&mut h, "a.jp");
+    assert!(told.contains("pane-search"), "{told}");
+}
+
 /// A pane opened from the wide pictures takes in a new one, though the library shows all by then.
 #[gpui::test]
 fn a_new_wide_picture_joins_a_list_of_wide_ones_that_is_not_shown(cx: &mut TestAppContext) {

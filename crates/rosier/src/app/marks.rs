@@ -256,6 +256,7 @@ pub(crate) fn start_marks(
         // The session too: it is written every second, and a change
         // made just before quitting (the file shown, the split) was lost.
         this.save_session();
+        this.base.saver.finish_session();
         this.base.forget_private_sources();
         this.base.forget_prompts_at_quit();
         rosier_media::loose_page::forget_ours();

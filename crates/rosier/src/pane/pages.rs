@@ -272,6 +272,22 @@ impl<'a> Pages<'a> {
         page.is_some_and(|page| self.pane.reading.column.pages.iter().any(|s| s.path == page.path))
     }
 
+    /// Those of the pages `shown` that are on screen by now. The rest is read still, or cannot be.
+    pub(crate) fn drawn(self) -> Vec<usize> {
+        let (p, column) = (self.pane, self.column());
+        let mut shown: Vec<usize> = self.shown().into_iter().collect();
+        if column.at().is_some() {
+            let there = |page: &Entry| p.reading.column.pages.iter().any(|s| s.path == page.path);
+            shown.retain(|k| column.entry(*k).is_some_and(|page| there(&page)));
+        } else if !p.on_screen() || p.notes.error.is_some() {
+            shown.clear();
+        } else if p.screen.page_missing {
+            // One of two cannot be read.
+            shown = if p.screen.first_missing { shown.split_off(1) } else { shown.into_iter().take(1).collect() };
+        }
+        shown
+    }
+
     /// The file that stars and favorites given in the pane go to, which is the one on
     /// screen.
     ///
@@ -283,6 +299,19 @@ impl<'a> Pages<'a> {
         let beside = self.column().at().is_some() && p.reading.layout.is_some_and(|l| l.spread) && !self.top_drawn();
         let seen = p.reading.book.is_some() || !(p.screen.first_missing || beside);
         if self.mark_ready() && seen { p.current() } else { None }
+    }
+
+    /// The file that a tag given in the pane goes to. One only looked at takes none.
+    pub(crate) fn tag_target(self) -> Option<EntryIx> {
+        self.mark_target().filter(|&i| self.lib.entries().get(i).is_some_and(|e| crate::library::kept(e.id)))
+    }
+
+    /// The picture that a turn goes to. One being turned is on screen though it loads again, so a
+    /// quick second press turns it on.
+    pub(crate) fn turn_target(self) -> Option<EntryIx> {
+        let p = self.pane;
+        let i = p.current().filter(|_| self.turns_here())?;
+        (p.on_screen() || p.turning.as_deref() == self.lib.path(i)).then_some(i)
     }
 
     /// What the pane was opened with from the board, while it is on that file.

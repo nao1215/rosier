@@ -120,7 +120,7 @@ impl crate::viewer::Viewer {
         given: bool,
         cx: &mut Context<Rosier>,
     ) {
-        let (paths, private) = (paths.to_vec(), base.saver.private());
+        let (paths, private) = (paths.to_vec(), base.saver.private_spell());
         let id = base.input.next_drop();
         base.ingest.opening.push(Opening::looked_at(pane.unwrap_or(self.panes.focused()), id));
         jobs::run(cx, async move { Dropped::look(&paths) }, move |this, dropped, cx| {
@@ -132,7 +132,7 @@ impl crate::viewer::Viewer {
                 this.base.ingest.opening.retain(|o| waits != Some(o.pane) || o.looking.is_none_or(|other| other > id));
             }
             // Dropped in private mode, it is not for what comes after that.
-            if private && !this.base.saver.private() {
+            if private.is_some() && this.base.saver.private_spell() != private {
                 return;
             }
             // The first screen asks for folders. A file opens all the same, as one

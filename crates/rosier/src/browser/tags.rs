@@ -52,17 +52,8 @@ impl Rosier {
 
     /// Opens the tags for the file pane `ix` shows, if the library keeps it.
     pub(crate) fn open_pane_tags(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let kept = |i: &EntryIx| self.base.lib.entries().get(*i).is_some_and(|e| crate::library::kept(e.id));
-        let Some(path) = self
-            .viewer
-            .panes
-            .pages(&self.base.lib, ix)
-            .and_then(|p| p.mark_target())
-            .filter(kept)
-            .and_then(|i| self.base.lib.path(i))
-        else {
-            return;
-        };
+        let target = self.viewer.panes.pages(&self.base.lib, ix).and_then(|p| p.tag_target());
+        let Some(path) = target.and_then(|i| self.base.lib.path(i)) else { return };
         self.open_tag_list(TagsOf::Pane(ix, path.to_path_buf()), window, cx);
     }
 
