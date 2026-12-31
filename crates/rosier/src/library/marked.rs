@@ -166,15 +166,17 @@ impl Marked {
         Some((id, self.file.as_ref()?, content))
     }
 
-    /// Whether it is about the contents of a file.
-    pub fn of_content(&self) -> bool {
-        matches!(self.mark.about(), About::Content(_))
+    /// The number of the file it was given to, for one kept by the file's path.
+    pub fn named(&self) -> Option<i64> {
+        self.named
     }
 
-    /// The number of the file it was given to, for one kept by the file's path.
-    pub fn named(&self) -> Option<(i64, &Path)> {
-        let About::Path(path) = self.mark.about() else { return None };
-        self.named.map(|id| (id, path))
+    /// The path it is kept by, when that is a folder or a file with no number in the library.
+    pub fn unnumbered(&self) -> Option<&Path> {
+        match self.mark.about() {
+            About::Path(path) if self.named.is_none() => Some(path),
+            _ => None,
+        }
     }
 
     /// The mark, kept by the path `now`, as the file was renamed before it is saved.
@@ -182,6 +184,12 @@ impl Marked {
         let mut mark = self.mark.clone();
         mark.path_mut().into_iter().for_each(|path| path.clone_from(&now));
         mark
+    }
+
+    /// The same, given to the version `of` the file.
+    pub(super) fn of_version(mut self, of: Version) -> Self {
+        self.file.iter_mut().for_each(|(_, version)| *version = of);
+        self
     }
 
     /// The same, kept only while rosier runs.
@@ -212,6 +220,8 @@ impl Library {
         };
         let file = id.and_then(|id| self.files.find_id(id)).and_then(|i| self.files.entries.get(i));
         let file = file.map(|e| (e.path.clone(), e.version()));
+        // Nothing is kept of a file that left the library.
+        let lasts = lasts && (id.is_none() || file.is_some());
         Marked { mark, file, named, lasts }
     }
 

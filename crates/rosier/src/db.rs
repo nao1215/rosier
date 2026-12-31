@@ -475,7 +475,7 @@ pub fn source_of(sources: &[Source], path: &Path) -> Option<usize> {
     sources.iter().position(|s| path.starts_with(&s.path))
 }
 
-/// Whether file `id` of the library is not `file` but another. One that another rosier
+/// Whether file `id` of the library is not `file` but another, or none any more. One that another rosier
 /// found moved has the same size and time, and a name changed in case only is the same
 /// file's where the system ignores case. With `content` one written over since is another too.
 pub fn is_another(conn: &Connection, id: i64, file: &Path, was: Version, content: bool) -> Result<bool> {
@@ -489,18 +489,13 @@ pub fn is_another(conn: &Connection, id: i64, file: &Path, was: Version, content
         let ignore_case = cfg!(any(windows, target_os = "macos"));
         now == path_blob(file) || (ignore_case && scan::fold(now) == scan::fold(path_blob(file)))
     };
-    Ok(now.is_some_and(|(path, version)| !version.same_as(was) && (content || !same(&path))))
+    Ok(now.is_none_or(|(path, version)| !version.same_as(was) && (content || !same(&path))))
 }
 
 /// Where the file `id` is, as the library has it now.
 pub fn path_of(conn: &Connection, id: i64) -> Result<Option<PathBuf>> {
     let path = conn.query_row("SELECT path FROM item WHERE id = ?1", [id], |r| r.get(0)).optional()?;
     Ok(path.map(blob_path))
-}
-
-/// Whether the library has a file at `path`, or had one there last.
-pub fn has_file(conn: &Connection, path: &Path) -> Result<bool> {
-    Ok(conn.query_row("SELECT EXISTS (SELECT 1 FROM item WHERE path = ?1)", [path_blob(path)], |r| r.get(0))?)
 }
 
 /// Whether two paths differ at most in case.

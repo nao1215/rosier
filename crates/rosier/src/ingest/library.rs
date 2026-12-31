@@ -1,6 +1,7 @@
 //! Loading and replacing the library, including its early single-image result.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use gpui::Context;
 
@@ -9,6 +10,7 @@ use crate::both::Marker;
 use crate::browser::Browser;
 use crate::jobs;
 use crate::library::{Fresh, Index, Library, Looked, Scope, Snapshot, Subfolders};
+use crate::saver::{Moment, UpTo};
 use crate::viewer::Viewer;
 use crate::{db, i18n, watch};
 use rosier_media::media::Kind;
@@ -29,11 +31,16 @@ struct Reading {
     /// The files waiting to open, those of each pane together.
     files: Vec<Vec<PathBuf>>,
     looked: Looked,
+    /// Says which marks made here the database has.
+    saved: Arc<UpTo>,
 }
+
+/// The library as it was read, and when that was (see `Given`).
+type Read = (Snapshot, Moment, Looked, db::Stamp);
 
 impl Reading {
     /// Reads it, and sends the picture waiting to open ahead through `first`.
-    fn read(mut self, first: async_channel::Sender<Early>) -> anyhow::Result<(Snapshot, Looked, db::Stamp)> {
+    fn read(mut self, first: async_channel::Sender<Early>) -> anyhow::Result<Read> {
         let conn = db::open(&self.db_path)?;
         for p in &self.add {
             let private = self.own.contains(&rosier_media::media::canonical_or_original(p));
@@ -54,10 +61,11 @@ impl Reading {
             }
         }
         drop(first);
-        // Taken first: what another rosier adds in between is read
-        // again by the next rescan.
-        let stamp = db::stamp(&conn)?;
-        Ok((self.snapshot(&conn)?, self.looked, stamp))
+        // All from one moment. A folder another rosier adds in private mode in between would show.
+        let conn = conn.unchecked_transaction()?;
+        // The moment is that of the first look.
+        let (moment, stamp) = self.saved.while_at(|| db::stamp(&conn));
+        Ok((self.snapshot(&conn)?, moment, self.looked, stamp?))
     }
 
     /// The library folders and the hidden ones, but for those another rosier shows in private
@@ -131,8 +139,6 @@ impl Reading {
 
     /// All the library keeps.
     fn snapshot(&self, conn: &rusqlite::Connection) -> anyhow::Result<Snapshot> {
-        // All from one moment. A folder another rosier adds in private mode in between would show.
-        let conn = &conn.unchecked_transaction()?;
         let elsewhere = &db::private_elsewhere(conn, &self.own)?;
         let sources = shown_sources(conn, elsewhere)?;
         let mut items = db::visible_items(conn)?;
@@ -181,6 +187,10 @@ impl crate::ingest::Ingest {
     /// Watches the source folders, rescanning when files appear, change or
     /// go away (pictures from an image generator show up as they are saved).
     fn watch_sources(&mut self, lib: &Library, cx: &mut Context<Rosier>) {
+        #[cfg(test)]
+        if self.unwatched {
+            return;
+        }
         let dirs: Vec<PathBuf> = lib.sources().iter().map(|s| s.path.clone()).collect();
         if self.watch.as_ref().is_some_and(|w| w.dirs() == dirs.as_slice()) {
             return;
@@ -288,15 +298,10 @@ impl Rosier {
             self.base.ingest.opening.iter().filter(|o| o.looking.is_none()).map(|o| o.files.clone()).collect();
         self.viewer.let_go_of_looked(&mut self.base, &files.concat());
         self.base.ingest.index.added.extend(add.iter().map(|p| rosier_media::media::canonical_or_original(p)));
+        // The folders added are scanned next, even if the library cannot be read after that.
+        self.base.ingest.index.again |= !add.is_empty();
         self.base.ingest.begin_read();
-        self.base.ingest.index.begun += 1;
-        let load = self.base.ingest.index.begun;
-        let gate = self.base.gate("library");
-        // Places not saved yet are saved first. This read keeps the ones here, but the next one
-        // would take the older ones from the database.
-        self.browser.save_watch(&mut self.base);
-        let again = self.base.ingest.is_loaded();
-        let saved = (self.base.lib.read_started() || again).then(|| self.base.saver.saved());
+        let (looks, gate) = (self.base.gate("library looks"), self.base.gate("library"));
         let read = Reading {
             db_path: self.base.saver.db_path().clone(),
             add,
@@ -304,6 +309,7 @@ impl Rosier {
             own_tags: self.base.tagging.made_in_private().to_vec(),
             files: files.clone(),
             looked: self.base.ingest.looked.clone(),
+            saved: self.base.saver.given().saved(),
         };
         // A picture waiting to open shows before the rest of the library is
         // read: in a library of a few hundred thousand files that read takes
@@ -311,17 +317,15 @@ impl Rosier {
         let (first_tx, first_rx) = async_channel::bounded(1);
         jobs::steps(cx, async move |this, cx| {
             let read = cx.background_executor().spawn(async move {
-                if let Some(saved) = saved {
-                    let _ = saved.recv().await;
-                }
+                looks.pass().await;
                 read.read(first_tx)
             });
             // Closed without a message when there is no such picture.
             if let Ok(early) = first_rx.recv().await {
                 let _ = this.update(cx, |this, cx| this.show_early_read(early, cx));
             }
-            let read = gate.hold(read).await;
-            let _ = this.update(cx, |this, cx| this.show_library(read, &files, load, cx));
+            let read = gate.try_hold(read).await;
+            let _ = this.update(cx, |this, cx| this.show_library(read, &files, cx));
         });
     }
 
@@ -343,38 +347,32 @@ impl Rosier {
     }
 
     /// Shows the library that was read, and has its folders read again. `files` waited
-    /// to open as the read began, which was the `load`th.
-    fn show_library(
-        &mut self,
-        read: anyhow::Result<(Snapshot, Looked, db::Stamp)>,
-        files: &[Vec<PathBuf>],
-        load: u64,
-        cx: &mut Context<Self>,
-    ) {
-        self.base.ingest.end_read();
-        // A read that began later is over already, and saw the library as it is now. All
-        // of it is read once more, with what this one was to open.
-        if self.base.ingest.index.latest > load {
-            match read {
-                Ok((_, looked, _)) => self.base.ingest.looked = looked.union(&self.base.ingest.looked),
-                // A folder it was to add may not be in.
-                Err(e) => self.base.ingest.say(index_error(&e)),
+    /// to open as the read was asked for.
+    fn show_library(&mut self, mut read: anyhow::Result<Read>, files: &[Vec<PathBuf>], cx: &mut Context<Self>) {
+        if let Ok((snapshot, moment, looked, _)) = &mut read {
+            // What a later look at the database gave is on screen. All of it is read once more, with
+            // what this one was to open.
+            if self.base.ingest.index.latest > moment.nth {
+                self.base.ingest.looked = looked.union(&self.base.ingest.looked);
+                self.base.ingest.end_read();
+                return self.load_library(Vec::new(), cx);
             }
-            self.base.lib.since.read_ended();
-            return self.load_library(Vec::new(), cx);
+            self.base.ingest.index.latest = moment.nth;
+            // A tag made or renamed here during the read is not another rosier's.
+            let others = std::mem::take(&mut snapshot.private_tags);
+            let own = self.base.tagging.made_in_private();
+            snapshot.tags.retain(|name, _| !others.contains(name) || own.contains(name));
+            // While this read still counts as under way, as saved marks go once none is.
+            self.browser.save_watch(&mut self.base);
+            self.base.saver.given().complete(snapshot, *moment);
         }
-        self.base.ingest.index.latest = load;
+        self.base.ingest.end_read();
         for o in self.base.ingest.opening.iter_mut().filter(|o| files.contains(&o.files)) {
             o.read = true;
         }
         let first = !std::mem::replace(&mut self.base.ingest.loaded, true);
         match read {
-            Ok((mut snapshot, looked, stamp)) => {
-                // One made or renamed here while it was read is not another rosier's.
-                let others = std::mem::take(&mut snapshot.private_tags);
-                snapshot
-                    .tags
-                    .retain(|name, _| !others.contains(name) || self.base.tagging.made_in_private().contains(name));
+            Ok((mut snapshot, _, looked, stamp)) => {
                 self.base.ingest.index.stamp = Some(stamp);
                 // Another file was opened from outside while self
                 // read ran. Its folder's files go in too, or a pane
@@ -410,7 +408,6 @@ impl Rosier {
                 self.base.rescan(cx);
             }
             Err(e) => {
-                self.base.lib.since.read_ended();
                 self.base.ingest.say(index_error(&e));
                 self.base.rescan_if_asked(cx);
                 cx.notify();

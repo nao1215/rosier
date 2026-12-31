@@ -29,6 +29,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A video that is still being copied when you open it plays once the copy is done. It could go on saying that it cannot be shown.
 - A bookmark or turn given to a file just before it was deleted does not go to another file that gets its name.
 - On a slow disk the window no longer stands still while Rosier reads which boards there are.
+- While another program holds the database, stars, bookmarks and tags you just gave stay when the library is read again. They could go from the screen until the next read.
+- Where you were in a video and its A-B loop no longer go to another video that was written over it while the library was read.
+- A video finished in another Rosier window stays finished when you go on in it here.
+- A favorite you take out and add again while the library is read stays at the end of the list.
+- New files that come in while the library is read show even if that read fails.
+- A folder you took out no longer comes back for a moment when a scan of it ends late.
+- After you take out a folder, nothing more is saved about it while its files still show. A folder you added in private mode could leave its path in the database that way.
 - After you set the clock back, the wait after wrong passwords ends after 30 seconds, and the search you used last stays first.
 - The sidebar scrolls along at once when you go through its folders with the keys. It stayed behind until the next key or move of the pointer.
 - When you go on to the next password box with Tab, the one before no longer keeps its cursor.

@@ -136,7 +136,7 @@ impl Film<'_> {
             && let Some(d) = lib.duration(i)
             && let Some((id, w)) = lib.record(i, d, d, !pane.reading.end_seen, now_secs())
         {
-            self.base.saver.note((id, w));
+            self.base.saver.note(&self.base.lib, (id, w));
         }
         // Not a step by hand: in order, the last one stays at its end.
         self.viewer.stepper_of(self.base, self.ix).advance(Step::AUTO, cx);

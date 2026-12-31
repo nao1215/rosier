@@ -3,12 +3,11 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::index::kept;
-use super::since::Touched;
 use super::{HEAT_BINS, Library, Mark, Marked, RESUME_MARGIN, note_end};
 use crate::db::Watch;
 use crate::entries::EntryIx;
 use crate::tags::Tags;
-use rosier_media::media::Kind;
+use rosier_media::media::{Kind, Version};
 
 /// What the user marked files with and how far each was seen, by item id.
 #[derive(Default)]
@@ -67,7 +66,6 @@ impl Library {
     #[must_use]
     pub fn toggle_hidden(&mut self, i: EntryIx) -> Option<Marked> {
         let id = self.files.entries.get(i)?.id;
-        self.since.changed.marks.insert((Touched::Hidden, id));
         let on = self.marks.hidden.insert(id);
         if !on {
             self.marks.hidden.remove(&id);
@@ -95,7 +93,6 @@ impl Library {
             return None;
         }
         let id = self.files.entries.get(i)?.id;
-        self.since.changed.marks.insert((Touched::Favorite, id));
         if on {
             self.marks.favorite_set.insert(id);
             self.marks.favorites.push(id);
@@ -115,7 +112,6 @@ impl Library {
     #[must_use]
     pub fn set_rating(&mut self, i: EntryIx, stars: u8) -> Option<Marked> {
         let id = self.files.entries.get(i)?.id;
-        self.since.changed.marks.insert((Touched::Rating, id));
         let stars = stars.min(5);
         if stars == 0 {
             self.marks.ratings.remove(&id);
@@ -139,7 +135,7 @@ impl Library {
             Some(ab) => self.marks.loops.insert(id, ab),
             None => self.marks.loops.remove(&id),
         };
-        (before != ab).then(|| self.since.changed.marks.insert((Touched::Loop, id)))?;
+        (before != ab).then_some(())?;
         Some(self.marked(Mark::Loop(id, ab)))
     }
 
@@ -178,13 +174,12 @@ impl Library {
         let near_end = dur > 0.0 && pos >= dur - RESUME_MARGIN || at_video_end(pos, dur);
         let position = if pos < RESUME_MARGIN || near_end { 0.0 } else { pos };
         w.finished |= finished;
-        let ended = note_end(&mut self.since.ended, id, finished);
+        let ended = note_end(&mut self.ended, id, finished);
         if position == 0.0 && w.position == 0.0 && !ended {
             return None;
         }
         w.position = position;
         w.at = now;
-        self.since.changed.places.insert(id);
         Some((id, Watch { finished, ..*w }))
     }
 
@@ -197,7 +192,6 @@ impl Library {
         let id = self.files.entries.get(i)?.id;
         let w = self.marks.watch.get_mut(&id).filter(|w| w.position > 0.0)?;
         w.position = 0.0;
-        self.since.changed.places.insert(id);
         Some((id, Watch { finished: false, ..*w }))
     }
 
@@ -230,14 +224,13 @@ impl Library {
         let w = self.marks.watch.entry(id).or_default();
         let position = if last || at < 1.0 { 0.0 } else { at };
         w.finished |= finished;
-        let ended = note_end(&mut self.since.ended, id, finished);
+        let ended = note_end(&mut self.ended, id, finished);
         if w.position == position && !ended && (position == 0.0 || w.duration == Some(pages as f64)) {
             return None;
         }
         w.duration = Some(pages as f64);
         w.position = position;
         w.at = now;
-        self.since.changed.places.insert(id);
         Some((id, Watch { finished, ..*w }))
     }
 
@@ -254,8 +247,7 @@ impl Library {
         let w = self.marks.watch.get_mut(&id).filter(|w| w.finished)?;
         w.finished = false;
         let w = *w;
-        self.since.ended.remove(&id);
-        self.since.changed.places.insert(id);
+        self.ended.remove(&id);
         Some((self.marked(Mark::Unfinished(id)), w))
     }
 
@@ -269,7 +261,6 @@ impl Library {
         let bins = self.marks.heat.entry(id).or_insert_with(|| vec![0.0; HEAT_BINS]);
         let b = ((pos * HEAT_BINS as f64 / dur) as usize).min(HEAT_BINS - 1);
         bins[b] += secs as f32;
-        self.since.changed.watched.insert(id);
         Some(id)
     }
 
@@ -306,9 +297,10 @@ impl Library {
         out
     }
 
-    /// The place `w` in the video or book `id`, noted before, to be saved.
-    pub fn place_to_save(&self, id: i64, w: Watch) -> Marked {
-        self.marked(Mark::Watch(id, w))
+    /// The place `w` in the video or book `id` as it is to be saved. It was noted when the file was
+    /// `of` that version.
+    pub fn place_to_save(&self, id: i64, w: Watch, of: Version) -> Marked {
+        self.marked(Mark::Watch(id, w)).of_version(of)
     }
 
     /// The watched parts of the video `id`, noted before, to be saved.

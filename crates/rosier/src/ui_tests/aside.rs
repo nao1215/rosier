@@ -208,7 +208,7 @@ fn a_pane_put_away_from_the_library_saves_no_older_place(cx: &mut TestAppContext
     let id = h.read(|r| r.base.lib.entries()[r.base.lib.find(&film).unwrap()].id);
     h.update(|r, _| {
         r.browser.save_watch(&mut r.base);
-        r.base.saver.places_mut().clear();
+        r.base.saver.take_places();
     });
     h.update(|r, cx| r.set_split(1, cx));
     assert!(!h.read(|r| r.base.saver.places().contains_key(&id)));
@@ -765,7 +765,7 @@ fn a_mark_another_rosier_took_off_stays_off(cx: &mut TestAppContext) {
     let read_to = |h: &mut Harness, page, end| {
         h.update(|r, _| {
             let noted = r.base.lib.record_page(nr(0), page, 10, page >= 9, end, 1);
-            r.base.saver.note_any(noted);
+            r.base.saver.note_any(&r.base.lib, noted);
         });
     };
     let save = |h: &mut Harness| {

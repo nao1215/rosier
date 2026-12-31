@@ -6,16 +6,21 @@ use std::sync::Arc;
 use crate::library::{Marked, Scope};
 use crate::session::{self, Session};
 
+mod given;
 mod places;
 mod writer;
 
+pub(crate) use given::{Moment, UpTo};
+#[cfg(test)]
+pub(crate) use writer::BUSY;
 use writer::Part;
 pub(crate) use writer::{Saving, Writer};
 
 /// What the one writer saves, in the order given.
 #[derive(Clone, Debug)]
 pub(crate) enum Order {
-    Mark(Box<Marked>),
+    /// The number is the one it has among all marks given (see `Given`).
+    Mark(u64, Arc<Marked>),
     /// What lies on a board.
     Board(i64, Arc<crate::board::Board>, Arc<Saving>),
     /// How a board is looked at, alone.
@@ -60,6 +65,7 @@ pub(crate) struct Saver {
     /// The last save that failed, shown for a while over the viewer too.
     save_error: Option<String>,
     unsaved: places::Unsaved,
+    given: given::Given,
     /// Private mode (Ctrl+Shift+N): nothing watched or read is remembered,
     /// and the session is not written. Off at every start.
     private: bool,
@@ -73,12 +79,13 @@ pub(crate) struct Saver {
 }
 
 impl Saver {
-    pub(super) fn new(db_path: PathBuf, orders: async_channel::Sender<Order>) -> Self {
+    pub(super) fn new(db_path: PathBuf, (orders, saved): (async_channel::Sender<Order>, Arc<UpTo>)) -> Self {
         Self {
             db_path,
             orders,
             save_error: None,
             unsaved: Default::default(),
+            given: given::Given::new(saved),
             private: false,
             public_scope: None,
             saved_session: String::new(),
@@ -169,10 +176,15 @@ impl Saver {
 
     /// Saves a change of the library, unless it is of what is only looked at (opened from outside
     /// the library), which leaves nothing behind.
-    pub(super) fn save(&self, marked: Marked) {
+    pub(super) fn save(&mut self, marked: Marked) {
         if marked.lasts() {
-            self.order(Order::Mark(Box::new(marked)));
+            let (number, marked) = self.given.give(marked);
+            self.order(Order::Mark(number, marked));
         }
+    }
+
+    pub(crate) fn given(&mut self) -> &mut given::Given {
+        &mut self.given
     }
 
     pub(super) fn order(&self, order: Order) {

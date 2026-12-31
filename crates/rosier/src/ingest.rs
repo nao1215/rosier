@@ -24,6 +24,9 @@ pub(crate) struct Ingest {
     reads: usize,
     /// The folders are being read. It goes on when a read of the database ends.
     scanning: bool,
+    /// The folders are not watched, for a test that says when they are read.
+    #[cfg(test)]
+    unwatched: bool,
     /// Watches the sources for changes on disk.
     watch: Option<watch::Watch>,
     /// Folders picked during onboarding, not yet added.
@@ -67,6 +70,18 @@ impl Ingest {
         self.index.again
     }
 
+    /// Stops watching the folders.
+    #[cfg(test)]
+    pub(crate) fn unwatch(&mut self) {
+        self.unwatched = true;
+    }
+
+    /// How many reads of the database are under way, and whether the folders are read.
+    #[cfg(test)]
+    pub(crate) fn under_way(&self) -> (usize, bool) {
+        (self.reads, self.scanning)
+    }
+
     #[cfg(test)]
     pub(crate) fn last_session(&self) -> Option<&Session> {
         self.restore.as_ref()
@@ -74,7 +89,12 @@ impl Ingest {
 
     /// Whether the database or the folders are being read.
     pub(crate) fn is_reading(&self) -> bool {
-        self.reads > 0 || self.scanning
+        self.reads_library() || self.scanning
+    }
+
+    /// Whether the library is being read from the database.
+    pub(crate) fn reads_library(&self) -> bool {
+        self.reads > 0
     }
 
     /// A read of the database begins.
@@ -169,6 +189,8 @@ impl Ingest {
             loaded: false,
             reads: 0,
             scanning: false,
+            #[cfg(test)]
+            unwatched: false,
             watch: None,
             pending_sources: Vec::new(),
             sync_note: None,

@@ -163,7 +163,9 @@ fn quick_changes_are_saved_in_order(cx: &mut TestAppContext) {
     });
     assert!(saved.is_some(), "the last stars (5), favorite and hidden (each toggled three times: on) are saved");
     // A save that fails says so, in the library and over the viewer.
-    h.update(|r, _| r.base.save(crate::library::Mark::Rating(i64::MAX, 3)));
+    let conn = crate::db::open(&db).unwrap();
+    conn.execute_batch("CREATE TRIGGER no BEFORE UPDATE ON rating BEGIN SELECT RAISE(ABORT, 'no'); END;").unwrap();
+    h.update(|r, cx| r.browser.set_rating(&mut r.base, i, 3, cx));
     assert!(h.wait_for(|r| r.base.saver.save_error().cloned()).is_some());
     assert!(h.read(|r| r.base.ingest.note().is_some()));
 }

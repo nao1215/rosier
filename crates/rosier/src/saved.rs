@@ -34,10 +34,6 @@ pub enum Change {
 #[derive(Debug, Default)]
 pub struct Searches {
     all: Vec<Search>,
-    /// Changes a database read under way may not have.
-    since: Vec<Change>,
-    /// How many of those were made before it began.
-    told: usize,
 }
 
 impl Searches {
@@ -51,31 +47,19 @@ impl Searches {
         self.all.iter().map(|s| s.used + 1).max().map_or(now, |later| later.max(now))
     }
 
-    pub fn change(&mut self, change: Change) {
-        make(&mut self.all, &change);
-        self.since.push(change);
+    pub fn change(&mut self, change: &Change) {
+        make(&mut self.all, change);
     }
 
-    /// A database read begins, with no other under way. Returns whether it has to wait for
-    /// changes to be saved.
-    pub fn read_began(&mut self) -> bool {
-        self.told = self.since.len();
-        self.told > 0
-    }
-
-    /// Takes what the database had, with the changes made here since (see `Tags::take_read`).
-    pub fn take_read(&mut self, mut read: Vec<Search>, last: bool) {
-        // Those from before it are in it, with what another rosier made of them since.
-        self.since.iter().skip(self.told).for_each(|change| make(&mut read, change));
+    /// Takes what the database had.
+    pub fn take_read(&mut self, mut read: Vec<Search>) {
         read.sort_by_key(|s| std::cmp::Reverse(s.used));
         self.all = read;
-        if last {
-            self.since.drain(..std::mem::take(&mut self.told));
-        }
     }
 }
 
-fn make(all: &mut Vec<Search>, change: &Change) {
+/// Makes `change` in `all`.
+pub fn make(all: &mut Vec<Search>, change: &Change) {
     match change {
         Change::New(new) => {
             all.retain(|s| s.name != new.name);
@@ -111,25 +95,17 @@ mod tests {
         all.all().iter().map(|s| s.name.as_str()).collect()
     }
 
-    /// The one used last is first, and changes made while the database is read stay.
+    /// The one used last stays first after a read.
     #[test]
-    fn the_one_used_last_is_first_also_after_a_read() {
+    fn the_one_used_last_is_first() {
         let mut all = Searches::default();
-        assert!(!all.read_began());
-        all.take_read(vec![search("a", 1), search("b", 3), search("c", 2)], true);
+        all.take_read(vec![search("a", 1), search("b", 3), search("c", 2)]);
         assert_eq!(names(&all), ["b", "c", "a"]);
-        assert!(!all.read_began());
-        all.change(Change::Used(search("a", 0), 9));
-        all.change(Change::New(search("d", 8)));
-        all.change(Change::Rename { search: search("c", 0), to: "sea".into() });
-        all.change(Change::Delete(search("b", 0)));
+        all.change(&Change::Used(search("a", 0), 9));
+        all.change(&Change::New(search("d", 8)));
+        all.change(&Change::Rename { search: search("c", 0), to: "sea".into() });
+        all.change(&Change::Delete(search("b", 0)));
         assert_eq!(names(&all), ["d", "a", "sea"]);
-        all.take_read(vec![search("a", 1), search("b", 3), search("c", 2)], true);
-        assert_eq!(names(&all), ["a", "d", "sea"]);
-        assert!(all.read_began());
-        all.take_read(vec![search("a", 9)], true);
-        assert_eq!(names(&all), ["a"]);
-        assert!(!all.read_began());
     }
 
     /// With the clock set back, the one used now is still the last one.
@@ -137,19 +113,16 @@ mod tests {
     fn one_used_after_the_clock_went_back_is_later() {
         let mut all = Searches::default();
         assert_eq!(all.used_at(5), 5);
-        all.change(Change::New(search("a", 100)));
+        all.change(&Change::New(search("a", 100)));
         assert_eq!((all.used_at(50), all.used_at(200)), (101, 200));
     }
 
-    /// Another rosier made one of the new name meanwhile. The renamed one takes its place, as in
-    /// the database.
+    /// The renamed one takes the place of another with its new name, as in the database.
     #[test]
     fn two_never_have_one_name() {
         let mut all = Searches::default();
-        all.change(Change::New(search("a", 1)));
-        all.read_began();
-        all.change(Change::Rename { search: search("a", 0), to: "b".into() });
-        all.take_read(vec![search("a", 1), search("b", 2)], true);
+        all.take_read(vec![search("a", 1), search("b", 2)]);
+        all.change(&Change::Rename { search: search("a", 0), to: "b".into() });
         assert_eq!((names(&all), all.all()[0].used), (vec!["b"], 1));
     }
 

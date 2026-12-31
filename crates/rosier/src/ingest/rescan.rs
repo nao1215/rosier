@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use gpui::Context;
 
@@ -10,6 +11,7 @@ use crate::app::Rosier;
 use crate::entries::{Entries, EntryIx};
 use crate::jobs;
 use crate::library::{Fresh, Index, Library, Looked, Scope, SourceIssue};
+use crate::saver::{Moment, UpTo};
 use crate::{db, i18n, watch};
 
 /// What the folders are read again with.
@@ -30,11 +32,15 @@ struct ReadAgain {
     /// The folders added here in private mode.
     own: Vec<PathBuf>,
     away: Option<watch::Away>,
+    /// Says when it saw the database.
+    saved: Arc<UpTo>,
 }
 
 /// What a read of the folders found.
 struct ReadBack {
     total: db::SyncStats,
+    /// When it looked at the database, after it had written all it found.
+    moment: Moment,
     /// The new list, with what the database held then. None when it is the one
     /// on screen.
     index: Option<(Index, db::Stamp, Vec<std::path::PathBuf>)>,
@@ -63,7 +69,8 @@ fn rescan_error(e: &anyhow::Error) -> String {
 
 impl ReadAgain {
     fn read(self) -> anyhow::Result<ReadBack> {
-        let ReadAgain { db_path, sources, only, stale, shown, looked, entries, hidden: was_hidden, own, away } = self;
+        let ReadAgain { db_path, sources, only, stale, shown, looked, entries, hidden: was_hidden, own, away, saved } =
+            self;
         let mut conn = db::open(&db_path)?;
         let mut total = db::SyncStats::default();
         let mut issues = HashMap::new();
@@ -98,7 +105,8 @@ impl ReadAgain {
         // All that follows is from one moment. A folder it adds in private mode in between would
         // show.
         let conn = conn.unchecked_transaction()?;
-        let stamp = db::stamp(&conn)?;
+        let (moment, stamp) = saved.while_at(|| db::stamp(&conn));
+        let stamp = stamp?;
         let elsewhere = db::private_elsewhere(&conn, &own)?;
         let hidden = db::excluded_here(&conn, &elsewhere)?;
         let index = if total.is_empty() && !stale && shown == Some(stamp) && hidden == was_hidden {
@@ -125,15 +133,14 @@ impl ReadAgain {
         crate::thumb::forget_all(std::mem::take(&mut total.gone));
         let now = super::library::shown_sources(&conn, &elsewhere)?;
         let other_sources = (!same_sources(&now, &sources)).then_some(now);
-        Ok(ReadBack { total, index, issues, other_sources, failed })
+        Ok(ReadBack { total, moment, index, issues, other_sources, failed })
     }
 }
 
 /// Keeps the reads of the library and the scans of its folders in order.
 #[derive(Default)]
 pub(super) struct IndexReads {
-    /// How many reads of the library began, and which of them is the latest shown.
-    pub(super) begun: u64,
+    /// The number of the read or scan on screen, in the order in which they looked at the database.
     pub(super) latest: u64,
     /// Another rescan was asked for while one ran.
     pub(super) again: bool,
@@ -194,7 +201,7 @@ impl crate::app::Base {
         let added = std::mem::take(&mut self.ingest.index.added);
         let new: HashSet<i64> = sources.iter().filter(|s| added.contains(&s.path)).map(|s| s.id).collect();
         let only = (!new.is_empty() && new.len() < sources.len()).then_some(new);
-        self.ingest.index.again |= only.is_some();
+        self.ingest.index.again = only.is_some();
         let gate = self.gate(if only.is_some() { "new folders" } else { "folders" });
         let again = ReadAgain {
             db_path: self.saver.db_path().clone(),
@@ -207,6 +214,7 @@ impl crate::app::Base {
             hidden: self.lib.excluded().to_vec(),
             own: self.ingest.private_files.added().to_vec(),
             away: self.ingest.watch.as_ref().map(watch::Watch::away),
+            saved: self.saver.given().saved(),
         };
         // The read of all that follows finds what changes meanwhile.
         let watch_ready = self.ingest.watch.as_ref().filter(|_| only.is_none()).map(watch::Watch::ready);
@@ -245,12 +253,13 @@ impl crate::app::Base {
 
 impl Rosier {
     /// Shows the files a read of the folders listed, unless a later one has to.
-    /// `same_sources` says that the library has the folders it read.
+    /// `same_sources` says that the library has the folders it read, `wrote` that it changed the
+    /// database, and `moment` when it saw all of that there.
     fn take_index(
         &mut self,
         index: Option<(Index, db::Stamp, Vec<PathBuf>)>,
         before: &Before,
-        same_sources: bool,
+        (same_sources, wrote, moment): (bool, bool, Moment),
         cx: &mut Context<Self>,
     ) {
         let Before { sources, looked, excluded } = before;
@@ -265,7 +274,9 @@ impl Rosier {
                 self.base.ingest.index.stale = true;
             } else {
                 self.base.ingest.index.stale = false;
-                self.base.ingest.index.stamp = Some(stamp);
+                if self.base.ingest.index.stamp.replace(stamp) != Some(stamp) || wrote {
+                    self.base.ingest.index.latest = moment.nth;
+                }
                 // Files that the library has now are no longer among those only looked at.
                 self.base.ingest.looked = self.base.ingest.looked.without_held(sources, &hidden);
                 // One renamed in case only has another path now.
@@ -281,7 +292,19 @@ impl Rosier {
     /// Takes in what a read of the folders found.
     fn show_read_back(&mut self, back: ReadBack, before: &Before, cx: &mut Context<Self>) {
         let sources = &before.sources;
-        let ReadBack { mut total, index, issues, other_sources, failed } = back;
+        let ReadBack { mut total, moment, index, issues, other_sources, failed } = back;
+        let wrote = !total.is_empty();
+        // The list on screen is from a later look at the database, and has all this scan found.
+        let past = self.base.ingest.index.latest > moment.nth;
+        let index = index.filter(|_| !past);
+        // A read already showed the file as it is now, with what was marked in it since.
+        let known = |id: i64| {
+            let found = index.as_ref().and_then(|(index, ..)| index.by_id(id));
+            let now = self.base.lib.find_id(id).and_then(|i| self.base.lib.entries().get(i));
+            past || found.zip(now).is_some_and(|(found, now)| found.same_version(now))
+        };
+        total.changed_ids.retain(|&id| !known(id));
+        total.replaced_ids.retain(|&id| !known(id));
         if !total.changed_ids.is_empty() {
             log::info!("rescan: {} file(s) changed", total.changed_ids.len());
         }
@@ -340,7 +363,7 @@ impl Rosier {
         // another queued: in a library files keep coming
         // into, every scan has the next one queued.
         let same_sources = same_sources(self.base.lib.sources(), sources);
-        self.take_index(index, before, same_sources, cx);
+        self.take_index(index, before, (same_sources, wrote, moment), cx);
         // A read of only the new folders tells nothing about the others.
         if !self.base.ingest.index.stale && !self.base.ingest.index.again {
             self.viewer.came_back.forget_files();

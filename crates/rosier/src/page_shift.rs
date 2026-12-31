@@ -23,6 +23,36 @@ pub struct BookShift {
 }
 
 impl BookShift {
+    /// Whether no page is set apart.
+    pub fn is_empty(&self) -> bool {
+        [&self.pages, &self.paired, &self.skipped].iter().all(|pages| pages.is_empty())
+    }
+
+    /// One for the same file as `other`, with nothing set.
+    pub fn with_nothing_of(other: &Self) -> Self {
+        Self { size: other.size, mtime: other.mtime, mtime_ns: other.mtime_ns, ..Self::default() }
+    }
+
+    /// This one with what changed from `was` to `now`. The rest of what was set here stays, unless
+    /// it was for a file that has been written over.
+    pub fn changed(self, was: &Self, now: &Self) -> Self {
+        let of = |s: &Self| (s.size, s.mtime, s.mtime_ns);
+        if of(&self) != of(now) {
+            return now.clone();
+        }
+        let change = |mut kept: BTreeSet<usize>, was: &BTreeSet<usize>, now: &BTreeSet<usize>| {
+            kept.retain(|p| now.contains(p) || !was.contains(p));
+            kept.extend(now.difference(was));
+            kept
+        };
+        Self {
+            pages: change(self.pages, &was.pages, &now.pages),
+            paired: change(self.paired, &was.paired, &now.paired),
+            skipped: change(self.skipped, &was.skipped, &now.skipped),
+            ..self
+        }
+    }
+
     /// Starts one for the current file of the book `e`, with nothing set.
     pub fn of(e: &Entry) -> Self {
         Self { size: e.size, mtime: e.mtime, mtime_ns: e.mtime_ns, ..Self::default() }

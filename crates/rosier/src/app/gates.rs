@@ -20,20 +20,38 @@ pub(crate) struct Gate {
 impl Gate {
     pub(crate) async fn pass(self) {
         #[cfg(test)]
-        if let Some(until) = self.until {
-            self.log.lock().unwrap().entry(self.name).or_default().0 += 1;
-            let _ = until.recv().await;
+        self.told().await;
+    }
+
+    /// Waits until the test opens the gate. Returns whether it did so with a message.
+    #[cfg(test)]
+    async fn told(self) -> bool {
+        let count = |went: bool| {
+            let mut log = self.log.lock().unwrap();
+            let counts = log.entry(self.name).or_default();
+            *if went { &mut counts.1 } else { &mut counts.0 } += 1;
+        };
+        let mut told = false;
+        if let Some(until) = &self.until {
+            count(false);
+            told = until.recv().await.is_ok();
         }
-        #[cfg(test)]
-        {
-            self.log.lock().unwrap().entry(self.name).or_default().1 += 1;
-        }
+        count(true);
+        told
     }
 
     /// Does `work` and holds what it gives back at the gate.
     pub(crate) async fn hold<T>(self, work: impl Future<Output = T>) -> T {
         let done = work.await;
         self.pass().await;
+        done
+    }
+
+    /// The same for work that may fail. A message through the gate makes it fail.
+    pub(crate) async fn try_hold<T>(self, work: impl Future<Output = anyhow::Result<T>>) -> anyhow::Result<T> {
+        let done = work.await;
+        #[cfg(test)]
+        anyhow::ensure!(!self.told().await, "failed for the test");
         done
     }
 }

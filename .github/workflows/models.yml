@@ -1,0 +1,52 @@
+name: Models
+
+# tests/models says in Quint what rosier has to show and save, in whatever order reads, scans and
+# saves end. A pull request that changes a model looks for a trace that breaks it. Once a week many
+# more are looked through, others each time. `cargo test` has rosier take the steps of the traces
+# in library.json (crates/rosier/src/ui_tests/models.rs).
+on:
+  pull_request:
+    paths:
+      - "tests/models/**"
+      - "scripts/models.py"
+      - ".github/workflows/models.yml"
+  push:
+    branches: [main]
+    paths:
+      - "tests/models/**"
+      - "scripts/models.py"
+      - ".github/workflows/models.yml"
+  schedule:
+    - cron: "17 5 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # A fetch from GitHub that stands still for 30 s ends, and the checkout tries
+  # again. It hung until the job was cancelled.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "30"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Quint
+        run: npm ci --prefix tests/models --ignore-scripts
+      - name: Look for a trace that breaks a model
+        run: python3 scripts/models.py check
+      - name: Look through many more
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        env:
+          RUN: ${{ github.run_number }}
+        run: python3 scripts/models.py search "${RUN}"

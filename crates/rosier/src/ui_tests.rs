@@ -39,6 +39,7 @@ mod key_table;
 mod lock;
 mod meanwhile;
 mod menus;
+mod models;
 mod moving_tiles;
 mod opening;
 mod own_lists;

@@ -35,6 +35,22 @@ cargo clippy --workspace --locked --all-features --all-targets -- -D warnings
 
 A test that writes files takes a folder from `test_dir::TempDir`, which removes it when the test ends, also when it fails.
 
+## Models
+
+`tests/models/library.qnt` says in [Quint](https://quint-lang.org) what the library has to show and save, in whatever order reads of the database, scans of the folders and saves end. It describes what is right for the user. Where rosier does otherwise, one of the two has a bug.
+
+`tests/models/library.json` has 96 traces of the model, and each goes on until nothing is under way. `cargo test` has rosier take their steps with a real database and real files. After each step it compares the screen and the database with the model (`crates/rosier/src/ui_tests/models.rs`). That needs no Quint.
+
+After you change the model, write the traces anew and check it. You need Node.js.
+
+```sh
+npm ci --prefix tests/models --ignore-scripts
+python3 scripts/models.py traces
+python3 scripts/models.py check
+```
+
+`check` looks through about 20,000 random traces for one that breaks what has to hold. CI does so for a pull request that changes a model, and looks through 400,000 more once a week. Finding none is no proof that there is none.
+
 ## Screenshot tests
 
 The specs in `tests/screens` drive rosier with real keyboard and mouse input and compare each shot with the approved image in `tests/screens/__screens__`. They run with [kago](https://github.com/nao1215/kago). The **Screenshots** workflow runs them on every pull request in four places, each with its own images. X11 and Wayland run on a headless Linux compositor with software rendering (`linux-x11-*`, `linux-wayland-*`), and Windows and macOS on the desktop of a runner (`windows-*`, `macos-*`). `tests/screens/displays.kago-vars.yaml` holds the one coordinate that differs between them, where rosier's content starts below its title bar. `titlebar.kago.yaml` clicks the buttons rosier draws in its title bar, which only X11 has, and runs there only.

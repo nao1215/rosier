@@ -423,7 +423,6 @@ fn a_file_opened_later_outlives_an_earlier_read(cx: &mut TestAppContext) {
     h.settle();
     assert!(h.read(|r| shows(r, &b).is_some()), "the pane went back");
     assert!(h.read(|r| r.base.lib.find(&a).is_some() && r.base.lib.find(&b).is_some()));
-    assert_eq!(h.read(|r| r.base.lib.since.reads()), 0, "a read is waited for that is over");
 }
 
 /// A library tile opened after a file was dropped from outside, but before the

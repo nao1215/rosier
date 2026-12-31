@@ -284,6 +284,11 @@ impl std::ops::AddAssign for Counts {
 }
 
 impl Index {
+    /// The file with the number `id`.
+    pub fn by_id(&self, id: i64) -> Option<&Entry> {
+        self.entries.get(*self.id_index.get(&id)?)
+    }
+
     /// The files indexed, to build another index from.
     pub fn into_entries(self) -> Vec<Entry> {
         self.entries.into_vec()

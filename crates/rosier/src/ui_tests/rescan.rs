@@ -951,6 +951,77 @@ fn regression_a_page_not_saved_yet_outlasts_two_reads(cx: &mut TestAppContext) {
     }
 }
 
+/// Begins a read of the library that is held at `gate`.
+fn held_read(h: &mut Harness, gate: &'static str) -> async_channel::Sender<()> {
+    let (open, closed) = async_channel::bounded(1);
+    let before = h.read(|r| at_gate(r, gate).0);
+    h.update(|r, cx| {
+        r.base.test_gates.insert(gate, closed);
+        r.load_library(Vec::new(), cx);
+    });
+    assert!(h.wait_for(|r| (at_gate(r, gate).0 > before).then_some(())).is_some());
+    open
+}
+
+/// Gives the first file three stars, which are in the database after.
+fn star_the_first(h: &mut Harness) {
+    h.update(|r, cx| r.browser.set_rating(&mut r.base, nr(0), 3, cx));
+    let saved = h.read(|r| r.base.saver.saved());
+    assert!(h.wait_for(|_| saved.try_recv().ok()).unwrap());
+}
+
+/// Stars saved while the library is read stay, also when the end of the read has a place in another
+/// file saved.
+#[gpui::test]
+fn regression_stars_outlast_a_place_saved_after_them(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let open = held_read(&mut h, "library");
+    star_the_first(&mut h);
+    h.update(|r, _| {
+        let noted = r.base.lib.record(nr(1), 30.0, 99.0, false, 1).unwrap();
+        r.base.saver.note(&r.base.lib, noted);
+    });
+    drop(open);
+    assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
+    assert_eq!(h.read(|r| r.base.lib.rating(nr(0))), 3);
+}
+
+/// The same with two reads, where the one asked for first looks into the database last.
+#[gpui::test]
+fn regression_stars_outlast_reads_out_of_order(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let first = held_read(&mut h, "library looks");
+    let second = held_read(&mut h, "library");
+    star_the_first(&mut h);
+    let ended = h.read(|r| at_gate(r, "library").1);
+    drop(first);
+    assert!(h.wait_for(|r| (at_gate(r, "library").1 > ended).then_some(())).is_some());
+    drop(second);
+    assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
+    assert_eq!(h.read(|r| r.base.lib.rating(nr(0))), 3);
+}
+
+/// Once a folder is taken out, how it is shown is not saved, though its files show until the next
+/// read. Otherwise the database would name a folder that was only there in private mode.
+#[gpui::test]
+fn nothing_is_kept_of_a_folder_taken_out(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let folder = h.read(|r| r.base.lib.sources()[0].clone());
+    let (open, closed) = async_channel::bounded(1);
+    h.update(|r, cx| {
+        r.base.test_gates.insert("library", closed);
+        r.browser.remove_source(&mut r.base, folder.id, cx);
+    });
+    let db = h.read(|r| r.base.saver.db_path().clone());
+    let conn = crate::db::open(&db).unwrap();
+    assert!(h.wait_for(|_| crate::db::sources(&conn).unwrap().is_empty().then_some(())).is_some());
+    h.update(|r, _| r.base.save(crate::library::Mark::Layout(folder.path.clone(), Some(1))));
+    let saved = h.read(|r| r.base.saver.saved());
+    assert!(h.wait_for(|_| saved.try_recv().ok()).unwrap());
+    assert!(crate::db::layouts(&conn).unwrap().is_empty());
+    drop(open);
+}
+
 /// A folder renamed in the file manager keeps what the user set for it and for its files, on
 /// screen, in the library and after a restart.
 #[gpui::test]

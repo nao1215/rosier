@@ -162,7 +162,7 @@ fn a_hundred_kept_searches_stay_in_the_window(cx: &mut TestAppContext) {
         for k in 0..100 {
             let (kind, orientation) = (KindFilter::All, Orientation::All);
             let s = Search { name: format!("search {k}"), text: format!("w{k}"), kind, orientation, used: k };
-            r.base.lib.searches_mut().change(Change::New(s));
+            r.base.lib.searches_mut().change(&Change::New(s));
         }
     });
     h.keys("ctrl-f");
