@@ -498,7 +498,7 @@ impl Film<'_> {
         cx.notify();
         let (Some(f), Some(i)) = (f, p.current()) else { return };
         // The frame would be of the file written over the video that plays.
-        if !crate::app::marks::plays_listed(&self.base.lib, p, i) {
+        if !crate::pane::plays_listed(&self.base.lib, p, i) {
             return;
         }
         let dur = p.play.bar_time().1;

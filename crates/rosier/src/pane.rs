@@ -561,6 +561,18 @@ pub fn layout(split: usize, side_by_side: bool) -> (usize, usize) {
     }
 }
 
+/// Whether the video pane `p` plays is still the file entry `i` lists, so where
+/// it is in it can be kept for that file.
+///
+/// When the file was written over (a new export under its name), the old one
+/// plays on and its place is not the new file's.
+pub(crate) fn plays_listed(lib: &crate::library::Library, p: &Pane, i: EntryIx) -> bool {
+    match (&p.play.video_of, lib.entries().get(i)) {
+        (Some(was), Some(now)) => was.path == now.path && was.same_version(now),
+        _ => true,
+    }
+}
+
 /// Where `x` falls along a bar starting at `left` and `width` wide, from 0 at
 /// its left end to 1 at its right. Outside it, the nearer end.
 pub fn fraction_at(x: f32, left: f32, width: f32) -> f32 {

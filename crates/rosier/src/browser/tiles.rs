@@ -625,7 +625,7 @@ impl Rosier {
                 self.base.saver.forget_public_scope();
             }
             // Files hidden or shown again on the last list leave it now.
-            self.base.lib.marks.settle_hidden();
+            self.base.lib.settle_hidden();
             self.viewer.panes_leave_out_hidden(&mut self.base, cx);
             self.browser.recompute_shown(&mut self.base);
             // The month was the last list's.

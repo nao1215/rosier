@@ -101,8 +101,8 @@ impl crate::viewer::panes::Panes {
             {
                 continue;
             }
-            if let Some((id, w)) = base.lib.record_in_book(b, at, n, read, finished, now) {
-                base.saver.note(&base.lib, (id, w));
+            if let Some(place) = base.lib.record_in_book(b, at, n, read, finished, now) {
+                base.saver.note(place);
                 noted = true;
             }
         }

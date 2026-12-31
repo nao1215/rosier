@@ -106,7 +106,7 @@ impl Browser {
             && matches!(&self.listing().scope, Scope::Folder(p) if p.starts_with(&src.path))
         {
             self.list(Scope::All);
-            base.lib.marks.settle_hidden();
+            base.lib.settle_hidden();
         }
         let dir = base.lib.source(id).map(|s| s.path.clone());
         let dir_asked = dir.clone();
@@ -115,7 +115,7 @@ impl Browser {
             crate::thumb::forget_all(files);
             this.base.lib.source_removed(&ids);
             if let Some(dir) = &dir {
-                this.base.lib.kept.forget_opened_under(dir, crate::app::now_ms());
+                this.base.lib.forget_opened_under(dir, crate::app::now_ms());
                 if this.base.ingest.private_files.added().contains(dir) {
                     rosier_media::turn::forget_in(dir);
                 }

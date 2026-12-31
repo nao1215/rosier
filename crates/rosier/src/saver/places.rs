@@ -3,10 +3,9 @@
 use std::collections::{HashMap, HashSet};
 
 use super::Saver;
-use crate::app::marks::{only_looked_into, plays_listed};
-use crate::db;
-use crate::library::Library;
-use crate::pane::Pane;
+use crate::app::marks::only_looked_into;
+use crate::library::{Library, Place};
+use crate::pane::{Pane, plays_listed};
 use rosier_media::media::Version;
 
 /// Whether item `id`, taken off Continue watching at a place kept in `dropped`,
@@ -25,7 +24,7 @@ fn still_dropped(dropped: &mut HashMap<i64, f64>, id: Option<i64>, at: f64, apar
 }
 
 /// Notes in `lib` where the video in pane `p` is now, `pos` of `dur` seconds
-/// in, and gives the item and place to save.
+/// in, and gives the place to save.
 ///
 /// None when nothing is to be saved. That is so while it stands where it was
 /// noted last (paused, as another rosier may have saved a later place since) or where it was
@@ -38,7 +37,7 @@ fn note_place(
     p: &mut Pane,
     (pos, dur): (f64, f64),
     now: i64,
-) -> Option<(i64, db::Watch)> {
+) -> Option<Place> {
     let finished = p.reading_mut().video_finished(pos, dur);
     let i = p.current().filter(|&i| {
         (pos > crate::pane::START || p.reading.noted.sought_start) && !p.opened_private && plays_listed(lib, p, i)
@@ -57,10 +56,10 @@ fn note_place(
 /// Watching and reading not saved yet.
 #[derive(Default)]
 pub(super) struct Unsaved {
-    /// Places in videos and books, by item id, with the version of the file they are in.
-    watch: HashMap<i64, (db::Watch, Version)>,
-    /// Videos whose watch profile changed.
-    heat: HashSet<i64>,
+    /// Places in videos and books, by item id.
+    watch: HashMap<i64, Place>,
+    /// Videos whose watch profile changed, with the version of the file that was watched.
+    heat: HashMap<i64, Version>,
     /// Videos and books taken off Continue watching while a pane holds
     /// them, by item id, with where they stood (seconds, or the book's
     /// page). Their place is not noted again until they move on from there.
@@ -70,16 +69,15 @@ pub(super) struct Unsaved {
 impl Unsaved {
     /// Adds what was `noted`. A file seen to its end since the last save stays finished, wherever
     /// it is now.
-    fn note(&mut self, (id, w): (i64, db::Watch), of: Version) {
-        let before = self.watch.get(&id).filter(|(_, was)| was.same_as(of));
-        let finished = w.finished || before.is_some_and(|(w, _)| w.finished);
-        self.watch.insert(id, (db::Watch { finished, ..w }, of));
+    fn note(&mut self, place: Place) {
+        let id = place.id();
+        self.watch.insert(id, place.after(self.watch.get(&id)));
     }
 
     /// Forgets everything about the files `ids`.
     fn forget(&mut self, ids: &HashSet<i64>) {
         self.watch.retain(|id, _| !ids.contains(id));
-        self.heat.retain(|id| !ids.contains(id));
+        self.heat.retain(|id, _| !ids.contains(id));
         self.dropped.retain(|id, _| !ids.contains(id));
     }
 }
@@ -88,25 +86,23 @@ impl Saver {
     /// Takes note of where the video in pane `p` is, `at` of its length (see `note_place`).
     pub(crate) fn note_video(&mut self, lib: &mut Library, p: &mut Pane, at: (f64, f64), now: i64) {
         if let Some(noted) = note_place(lib, &mut self.unsaved.dropped, p, at, now) {
-            self.note(lib, noted);
+            self.note(noted);
         }
     }
 
     #[cfg(test)]
-    pub(crate) fn note_any(&mut self, lib: &Library, noted: Option<(i64, db::Watch)>) {
-        noted.into_iter().for_each(|noted| self.note(lib, noted));
+    pub(crate) fn note_any(&mut self, noted: Option<Place>) {
+        noted.into_iter().for_each(|noted| self.note(noted));
     }
 
-    /// Takes note of a place in a file as `lib` has it now, to be saved.
-    pub(crate) fn note(&mut self, lib: &Library, noted: (i64, db::Watch)) {
-        if let Some(e) = lib.find_id(noted.0).and_then(|i| lib.entries().get(i)) {
-            self.unsaved.note(noted, e.version());
-        }
+    /// Takes note of a place, to be saved.
+    pub(crate) fn note(&mut self, place: Place) {
+        self.unsaved.note(place);
     }
 
-    /// Takes note that more of the video `id` was watched.
-    pub(crate) fn note_watched(&mut self, id: i64) {
-        self.unsaved.heat.insert(id);
+    /// Takes note that more of the video `id` was watched, whose file is `of` that version.
+    pub(crate) fn note_watched(&mut self, (id, of): (i64, Version)) {
+        self.unsaved.heat.insert(id, of);
     }
 
     /// Whether item `id` still stands where it was taken off Continue watching (see
@@ -121,13 +117,13 @@ impl Saver {
     }
 
     /// The places and the videos watched since the last save.
-    pub(crate) fn take_places(&mut self) -> (HashMap<i64, (db::Watch, Version)>, HashSet<i64>) {
+    pub(crate) fn take_places(&mut self) -> (HashMap<i64, Place>, HashMap<i64, Version>) {
         (std::mem::take(&mut self.unsaved.watch), std::mem::take(&mut self.unsaved.heat))
     }
 
     /// Takes back the place of `id` that is not saved yet.
-    pub(crate) fn take_place(&mut self, id: i64) -> Option<db::Watch> {
-        self.unsaved.watch.remove(&id).map(|(w, _)| w)
+    pub(crate) fn take_place(&mut self, id: i64) -> Option<Place> {
+        self.unsaved.watch.remove(&id)
     }
 
     /// Forgets everything about the files `ids`.
@@ -143,12 +139,12 @@ impl Saver {
         self.db_path = path;
     }
 
-    pub(crate) fn places(&self) -> HashMap<i64, db::Watch> {
-        self.unsaved.watch.iter().map(|(id, (w, _))| (*id, *w)).collect()
+    pub(crate) fn places(&self) -> HashMap<i64, crate::db::Watch> {
+        self.unsaved.watch.iter().map(|(id, place)| (*id, place.watch())).collect()
     }
 
-    pub(crate) fn watched(&self) -> &HashSet<i64> {
-        &self.unsaved.heat
+    pub(crate) fn watched(&self) -> HashSet<i64> {
+        self.unsaved.heat.keys().copied().collect()
     }
 }
 
@@ -159,16 +155,17 @@ mod tests {
     /// A place taken off Continue watching goes with the file it was in.
     #[test]
     fn nothing_noted_of_a_file_outlives_it() {
+        let lib = crate::library::tests::photos(&[("/a.jpg", 0), ("/b.jpg", 0)]);
         let watch = crate::db::Watch { position: 7.0, ..Default::default() };
         let mut unsaved = Unsaved::default();
         for id in [1, 2] {
-            unsaved.note((id, watch), Version { size: 1, mtime: 1, mtime_ns: 0 });
-            unsaved.heat.insert(id);
+            unsaved.note(lib.a_place(id, watch));
+            unsaved.heat.insert(id, lib.entries()[crate::entries::nr(0)].version());
             unsaved.dropped.insert(id, 7.0);
         }
         unsaved.forget(&HashSet::from([1]));
-        assert!(!unsaved.watch.contains_key(&1) && !unsaved.heat.contains(&1));
+        assert!(!unsaved.watch.contains_key(&1) && !unsaved.heat.contains_key(&1));
         assert_eq!(unsaved.dropped.keys().collect::<Vec<_>>(), [&2]);
-        assert!(unsaved.watch.contains_key(&2) && unsaved.heat.contains(&2));
+        assert!(unsaved.watch.contains_key(&2) && unsaved.heat.contains_key(&2));
     }
 }

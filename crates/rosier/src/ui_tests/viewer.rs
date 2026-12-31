@@ -770,7 +770,7 @@ fn a_folder_that_stays_keeps_its_unsaved_places(cx: &mut TestAppContext) {
     conn.execute_batch("CREATE TRIGGER stay BEFORE DELETE ON source BEGIN SELECT RAISE(ABORT, 'locked'); END").unwrap();
     h.update(|r, cx| {
         let place = crate::db::Watch { position: 7.0, duration: Some(60.0), at: 1, finished: false };
-        r.base.saver.note(&r.base.lib, (item, place));
+        r.base.saver.note(r.base.lib.a_place(item, place));
         r.browser.remove_source(&mut r.base, source, cx);
     });
     assert!(h.wait_for(|r| r.base.ingest.note().map(|_| ())).is_some(), "the failure is said");

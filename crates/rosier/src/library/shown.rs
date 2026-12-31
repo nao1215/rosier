@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use super::index::kept;
-use super::{Library, ListOf, PaneSource, RATED_MIN, Scope, Subfolders, is_square};
+use super::{Library, ListOf, PaneSource, Scope, Subfolders};
 use crate::entries::EntryIx;
 use crate::filters::{KindFilter, Orientation};
 use rosier_media::media::{self, Kind};
@@ -112,19 +112,10 @@ impl Narrowed {
 }
 
 impl Library {
-    /// The shape of entry `i`. None while it is not known.
-    fn orientation(&self, i: EntryIx) -> Option<Orientation> {
-        let wh = *self.learned.shapes.get(&self.files.entries.get(i)?.id).filter(|wh| wh.0 > 0 && wh.1 > 0)?;
-        Some(match self.shape(i) {
-            _ if is_square(wh) => Orientation::Square,
-            shape if shape < 1.0 => Orientation::Tall,
-            _ => Orientation::Wide,
-        })
-    }
-
     /// Whether entry `i` is the library's and of `orientation`.
     fn listed_as(&self, i: EntryIx, orientation: Orientation) -> bool {
-        kept(self.files.entries[i].id) && self.orientation(i) == Some(orientation)
+        let e = &self.files.entries[i];
+        kept(e.id) && self.learned.orientation(e) == Some(orientation)
     }
 
     /// The counts of the sidebar for `kind` and `orientation` together. None for
@@ -150,14 +141,15 @@ impl Library {
         }
         out.all = out.sources.iter().sum();
         let e = &self.files.entries;
-        let unfinished =
-            |&i: &EntryIx| e[i].kind != Kind::Image && !self.is_finished(i) && kept(e[i].id) && !self.is_hidden(i);
+        let unfinished = |&i: &EntryIx| {
+            e[i].kind != Kind::Image && !self.watch_of(i).finished && kept(e[i].id) && !self.is_hidden(i)
+        };
         out.lists = ListCounts {
-            favorites: count(&mut self.favorite_iter().filter(|&i| !self.is_hidden(i))),
+            favorites: count(&mut self.left_of(self.marks.favorites.iter().copied())),
             unfinished: count(&mut e.numbers().filter(unfinished)),
-            rated: count(&mut self.rated_iter().filter(|&i| !self.is_hidden(i))),
-            continued: count(&mut self.continue_iter().map(|(_, i)| i).filter(|&i| !self.is_hidden(i))),
-            hidden: count(&mut self.hidden_iter()),
+            rated: count(&mut self.left_of(self.marks.rated())),
+            continued: count(&mut self.left_of(self.watched.stopped().map(|(id, _)| id))),
+            hidden: count(&mut self.files.with_ids(self.marks.hidden.iter().copied())),
         };
         Some(out)
     }
@@ -165,78 +157,34 @@ impl Library {
     /// How many files each list of the sidebar holds under the kind filter
     /// `kind`, without building the lists. The sidebar asks on every frame.
     pub fn list_counts(&self, kind: KindFilter) -> ListCounts {
-        ListCounts {
-            // One hidden just now is in the grid still, and in no list opened next.
-            favorites: self.files.count_kind(self.favorite_iter().filter(|&i| !self.is_hidden(i)), kind),
-            unfinished: self.count_unfinished(kind),
-            rated: self.files.count_kind(self.rated_iter().filter(|&i| !self.is_hidden(i)), kind),
-            continued: self
-                .files
-                .count_kind(self.continue_iter().map(|(_, i)| i).filter(|&i| !self.is_hidden(i)), kind),
-            hidden: self.files.count_kind(self.hidden_iter(), kind),
-        }
-    }
-
-    /// How many files `Scope::Unfinished` holds under `kind`.
-    ///
-    /// A library is mostly unfinished and the finished files are few, so those
-    /// are taken off the count of all, which leaves hidden ones out at once.
-    fn count_unfinished(&self, kind: KindFilter) -> usize {
-        let of = |k| {
+        // A library is mostly unfinished and the finished files are few, so those are taken off the
+        // count of all, which leaves hidden ones out at once.
+        let unfinished = |k| {
             let all: usize = self.files.source_counts.iter().map(|c| c.of(k)).sum();
-            all.saturating_sub(self.files.count_kind(self.finished_iter(), k))
+            all.saturating_sub(self.files.count_kind(self.left_of(self.watched.finished()), k))
         };
-        match kind {
-            KindFilter::All => of(KindFilter::Videos) + of(KindFilter::Books),
-            KindFilter::Photos => 0,
-            KindFilter::Videos | KindFilter::Books => of(kind),
+        ListCounts {
+            favorites: self.files.count_kind(self.left_of(self.marks.favorites.iter().copied()), kind),
+            unfinished: match kind {
+                KindFilter::All => unfinished(KindFilter::Videos) + unfinished(KindFilter::Books),
+                KindFilter::Photos => 0,
+                KindFilter::Videos | KindFilter::Books => unfinished(kind),
+            },
+            rated: self.files.count_kind(self.left_of(self.marks.rated()), kind),
+            continued: self.files.count_kind(self.left_of(self.watched.stopped().map(|(id, _)| id)), kind),
+            hidden: self.files.count_kind(self.files.with_ids(self.marks.hidden.iter().copied()), kind),
         }
     }
 
-    /// The files watched or read to their end, but for hidden ones.
-    fn finished_iter(&self) -> impl Iterator<Item = EntryIx> + '_ {
-        self.marks
-            .watch
-            .iter()
-            .filter(|&(&id, w)| w.finished && kept(id))
-            .filter_map(|(id, _)| self.files.id_index.get(id).copied())
-            .filter(|&i| !self.is_hidden(i))
+    /// Those of the files `ids` that are in the next list opened. One hidden just now is still in
+    /// the grid, but not among them.
+    fn left_of(&self, ids: impl Iterator<Item = i64>) -> impl Iterator<Item = EntryIx> {
+        self.files.with_ids(ids).filter(|&i| !self.is_hidden(i))
     }
 
     /// Favorites that are in the library now, in the order they were added.
     pub fn favorite_entries(&self) -> Vec<EntryIx> {
-        self.favorite_iter().collect()
-    }
-
-    fn favorite_iter(&self) -> impl Iterator<Item = EntryIx> + '_ {
-        self.marks
-            .favorites
-            .iter()
-            .filter(|&&id| kept(id))
-            .filter_map(|id| self.files.id_index.get(id).copied())
-            .filter(|&i| self.listed(i))
-    }
-
-    /// Files rated `RATED_MIN` or more that are in the library now.
-    pub(super) fn rated_entries(&self) -> Vec<EntryIx> {
-        let mut v: Vec<EntryIx> = self.rated_iter().collect();
-        v.sort_unstable();
-        v
-    }
-
-    fn rated_iter(&self) -> impl Iterator<Item = EntryIx> + '_ {
-        self.marks
-            .ratings
-            .iter()
-            .filter(|&(&id, &s)| s >= RATED_MIN && kept(id))
-            .filter_map(|(id, _)| self.files.id_index.get(id).copied())
-            .filter(|&i| self.listed(i))
-    }
-
-    /// The files with the tag `name`, or any with None, in no order.
-    fn tagged_iter(&self, name: Option<&str>) -> impl Iterator<Item = EntryIx> + '_ {
-        let files = self.marks.tags.files(name).into_iter().filter(|&id| kept(id));
-        files.filter_map(|id| self.files.id_index.get(&id).copied()).filter(|&i| self.listed(i))
+        self.listed_of(self.marks.favorites.iter().copied()).collect()
     }
 
     /// Every tag in the order the sidebar has them, with how many files the filters leave of
@@ -250,56 +198,16 @@ impl Library {
         };
         let names = self.marks.tags.names().into_iter().map(Some);
         let names = (!self.marks.tags.is_empty()).then_some(None).into_iter().chain(names);
-        names.map(|name| (name.clone(), self.tagged_iter(name.as_deref()).filter(left).count())).collect()
+        names
+            .map(|name| {
+                (name.clone(), self.listed_of(self.marks.tags.files(name.as_deref()).into_iter()).filter(left).count())
+            })
+            .collect()
     }
 
-    /// Videos and books stopped part way, the most recently watched or
-    /// read first.
-    pub fn continue_entries(&self) -> Vec<EntryIx> {
-        let mut v: Vec<(i64, EntryIx)> = self.continue_iter().collect();
-        v.sort_unstable_by(|a, b| b.cmp(a));
-        v.into_iter().map(|(_, i)| i).collect()
-    }
-
-    /// The entries of `continue_entries` in no order, each with when it was
-    /// last watched or read.
-    fn continue_iter(&self) -> impl Iterator<Item = (i64, EntryIx)> + '_ {
-        self.marks
-            .watch
-            .iter()
-            .filter(|&(&id, w)| w.position > 0.0 && kept(id))
-            .filter_map(|(id, w)| Some((w.at, *self.files.id_index.get(id)?)))
-            .filter(|&(_, i)| self.listed(i))
-    }
-
-    /// `shown_matching` with nothing typed in the search box.
-    #[cfg(test)]
-    pub(super) fn shown(
-        &self,
-        scope: &Scope,
-        subfolders: Subfolders,
-        kind: KindFilter,
-        sort: SortBy,
-        dir: Option<Dir>,
-    ) -> Vec<EntryIx> {
-        let filter = (kind, Orientation::All);
-        self.shown_matching(scope, subfolders, filter, sort, dir, &crate::query::Query::default())
-    }
-
-    /// Which files the grid shows for `scope`, the filters and `query`, in `sort`
-    /// order, run in `dir` (None: the way each sort runs by default).
-    ///
-    /// A folder shows its subfolders' files too unless `subfolders` excludes
-    /// them.
-    pub fn shown_matching(
-        &self,
-        scope: &Scope,
-        subfolders: Subfolders,
-        (kind, orientation): (KindFilter, Orientation),
-        sort: SortBy,
-        dir: Option<Dir>,
-        query: &crate::query::Query,
-    ) -> Vec<EntryIx> {
+    /// The files of `list` in its order, before one of them stands for others.
+    pub fn list(&self, list: &ListOf) -> Vec<EntryIx> {
+        let ListOf { scope, subfolders, kind, orientation, sort, dir, query } = list;
         let e = &self.files.entries;
         let mut shown: Vec<EntryIx> = match scope {
             Scope::All => e.numbers().filter(|&i| kept(e[i].id) && self.listed(i)).collect(),
@@ -307,80 +215,63 @@ impl Library {
             Scope::Boards | Scope::Scenes => Vec::new(),
             Scope::Unfinished => e
                 .numbers()
-                .filter(|&i| e[i].kind != Kind::Image && !self.is_finished(i) && kept(e[i].id) && self.listed(i))
+                .filter(|&i| e[i].kind != Kind::Image && !self.watch_of(i).finished && kept(e[i].id) && self.listed(i))
                 .collect(),
-            Scope::Rated => self.rated_entries(),
-            Scope::Continue => self.continue_entries(),
-            Scope::Tag(name) => {
-                let mut v: Vec<EntryIx> = self.tagged_iter(name.as_deref()).collect();
-                v.sort_unstable();
-                v
+            Scope::Rated => self.listed_of(self.marks.rated()).collect(),
+            // The most recently watched or read first.
+            Scope::Continue => {
+                let at = |(id, at)| self.listed_of(std::iter::once(id)).next().map(|i| (at, i));
+                let mut v: Vec<(i64, EntryIx)> = self.watched.stopped().filter_map(at).collect();
+                v.sort_unstable_by(|a, b| b.cmp(a));
+                v.into_iter().map(|(_, i)| i).collect()
             }
-            Scope::Folder(p) if subfolders == Subfolders::Included => {
-                let mut v: Vec<EntryIx> = self
-                    .files
-                    .dirs
-                    .iter()
-                    .filter(|(d, _)| d.starts_with(p))
-                    .flat_map(|(_, files)| files.iter().copied())
-                    // A folder looked at lists its files itself, and none above it does.
-                    .filter(|&i| self.listed(i) && (kept(e[i].id) || e[i].path.parent() == Some(p)))
-                    .collect();
-                // In the library's order: the map of folders gives another
-                // on each rescan, and the sorts below keep ties as they come.
-                v.sort_unstable();
-                v
-            }
+            Scope::Tag(name) => self.listed_of(self.marks.tags.files(name.as_deref()).into_iter()).collect(),
+            Scope::Folder(p) if *subfolders == Subfolders::Included => self
+                .files
+                .dirs
+                .iter()
+                .filter(|(d, _)| d.starts_with(p))
+                .flat_map(|(_, files)| files.iter().copied())
+                // A folder looked at lists its files itself, and none above it does.
+                .filter(|&i| self.listed(i) && (kept(e[i].id) || e[i].path.parent() == Some(p)))
+                .collect(),
             Scope::Folder(p) => self.own_files(p),
             // Shown again from here: it stays in the list until it changes.
-            Scope::Hidden => {
-                let mut v: Vec<EntryIx> = self
-                    .marks
-                    .hidden
-                    .iter()
-                    .chain(&self.marks.lingering)
-                    .filter(|&&id| kept(id))
-                    .filter_map(|id| self.files.id_index.get(id).copied())
-                    .collect();
-                v.sort_unstable();
-                v.dedup();
-                v
-            }
+            Scope::Hidden => self.files.with_ids(self.marks.hidden.union(&self.marks.lingering).copied()).collect(),
         };
-        shown.retain(|&i| self.files.is_kind(i, kind));
-        if orientation != Orientation::All {
-            shown.retain(|&i| self.listed_as(i, orientation));
+        shown.retain(|&i| self.files.is_kind(i, *kind));
+        if *orientation != Orientation::All {
+            shown.retain(|&i| self.listed_as(i, *orientation));
         }
         // Before the sort, which then has only what matches to put in order.
         self.search(&mut shown, query);
+        // Index order is natural path order. The maps have none, and the sorts below keep ties as they
+        // come. Favorites stay in the order they were added, and videos to continue most recent
+        // first.
+        let from_a_map = matches!(scope, Scope::Rated | Scope::Tag(_) | Scope::Hidden)
+            || matches!(scope, Scope::Folder(_)) && *subfolders == Subfolders::Included;
+        if from_a_map {
+            shown.sort_unstable();
+        }
         match sort {
-            // Index order is natural path order; favorites stay in the
-            // order they were added, and videos to continue most recent first.
             // Rated: the most stars first, in path order within each.
             SortBy::Name if *scope == Scope::Rated => match dir {
                 Some(Dir::Asc) => shown.sort_unstable_by_key(|&i| (self.rating(i), i)),
                 _ => shown.sort_unstable_by_key(|&i| (std::cmp::Reverse(self.rating(i)), i)),
             },
-            SortBy::Name if !matches!(scope, Scope::Favorites | Scope::Continue) => shown.sort_unstable(),
             SortBy::Name => {}
             SortBy::Date => sort_on(&mut shown, dir.unwrap_or(Dir::Desc), |i| e[i].mtime),
             SortBy::Size => sort_on(&mut shown, dir.unwrap_or(Dir::Desc), |i| e[i].size),
-            SortBy::Taken => sort_on(&mut shown, dir.unwrap_or(Dir::Desc), |i| self.taken_or_modified(i)),
+            SortBy::Taken => sort_on(&mut shown, dir.unwrap_or(Dir::Desc), |i| self.learned.taken_or_modified(&e[i])),
         }
         // A list's own order runs one way: paths and favorites from the
         // first, videos to continue from the most recent. Stars are sorted
         // above, so that equal stars stay in path order either way.
         let own = if *scope == Scope::Continue { Dir::Desc } else { Dir::Asc };
-        if sort == SortBy::Name && *scope != Scope::Rated && dir.is_some_and(|d| d != own) {
+        if *sort == SortBy::Name && *scope != Scope::Rated && dir.is_some_and(|d| d != own) {
             shown.reverse();
         }
         shown
-    }
-
-    /// The tiles of `list`, before one of them stands for others.
-    pub fn list(&self, list: &ListOf) -> Vec<EntryIx> {
-        let ListOf { scope, subfolders, kind, orientation, sort, dir, query } = list;
-        self.shown_matching(scope, *subfolders, (*kind, *orientation), *sort, *dir, query)
     }
 
     /// Whether the filters and the search of `list` let entry `i` through.
@@ -432,28 +323,6 @@ impl Library {
             .dirs
             .get(dir)
             .map_or_default(|v| v.iter().copied().filter(|&i| self.listed(i) && of_scans(i)).collect())
-    }
-
-    /// When entry `i` was taken, or else when it was last modified, both as
-    /// a clock where it happened showed it.
-    fn taken_or_modified(&self, i: EntryIx) -> i64 {
-        let e = &self.files.entries[i];
-        self.learned
-            .taken
-            .get(&e.id)
-            .copied()
-            .filter(|&t| t != 0)
-            .unwrap_or_else(|| rosier_media::camera::on_local_clock(e.mtime as i64))
-    }
-
-    /// The time entry `i` is sorted by, as a clock where it happened showed it.
-    /// None when `sort` is not by a date.
-    pub fn dated(&self, i: EntryIx, sort: SortBy) -> Option<i64> {
-        match sort {
-            SortBy::Taken => Some(self.taken_or_modified(i)),
-            SortBy::Date => Some(rosier_media::camera::on_local_clock(self.files.entries[i].mtime as i64)),
-            SortBy::Name | SortBy::Size => None,
-        }
     }
 }
 

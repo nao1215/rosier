@@ -201,3 +201,52 @@ fn undoing_a_hide_tells_the_lent_pane_from_the_one_in_its_place(cx: &mut TestApp
     b.h.update(|r, cx| r.back_from_board(cx));
     assert_eq!(b.h.read(|r| r.viewer.panes[0].items.clone()), was);
 }
+
+/// The same once the lent pane is back. It gets the files of both lists again, and stays on the
+/// pages it went to with the first of them.
+#[gpui::test]
+fn undoing_a_hide_after_the_lent_pane_is_back_goes_list_by_list(cx: &mut TestAppContext) {
+    let dir = TempDir::new("hide-lent");
+    let src = dir.0.join("Pictures");
+    for (k, name) in ["a.jpg", "b.jpg", "c.jpg", "d.jpg"].into_iter().enumerate() {
+        picture(&src.join(name), 32, 32, k as u8);
+    }
+    std::fs::copy(src.join("c.jpg"), src.join("c.cr2")).unwrap();
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    assert!(h.wait_for(|r| (r.base.lib.entries().len() == 5 && !r.base.ingest.is_reading()).then_some(())).is_some());
+    let root = h.read(|r| r.base.lib.sources()[0].path.clone());
+    let mut b = super::board::open_of(h, cx);
+    let names = |h: &mut Harness| -> (Vec<String>, String) {
+        h.read(|r| {
+            let name = |i: EntryIx| r.base.lib.entries()[i].path.file_name().unwrap().to_string_lossy().into_owned();
+            let p = &r.viewer.panes[0];
+            (p.items.iter().map(|&i| name(i)).collect(), p.current().map_or_default(name))
+        })
+    };
+    // Four files from a file manager, with the RAW file by itself.
+    let given = ["a.jpg", "c.cr2", "c.jpg", "d.jpg"].map(|name| root.join(name));
+    b.h.update(|r, cx| r.viewer.dropped(&mut r.base, &given, None, cx));
+    assert!(b.h.wait_for(|r| (r.viewer.panes[0].items.len() == 4).then_some(())).is_some());
+    let spread = rosier_media::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
+    b.h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).set_layout(Some(spread), cx));
+    assert!(b.h.wait_frame(0));
+    // Two others are compared, and one of the panes goes to another list.
+    b.put(&["a.jpg", "d.jpg"]);
+    b.keys("ctrl-a p");
+    assert!(b.h.wait_for(|r| (r.viewer.panes.len() == 2 && r.boards.lent_panes().is_some()).then_some(())).is_some());
+    let jpeg = b.h.read(|r| r.base.lib.entries().named("c.jpg").unwrap());
+    b.h.update(|r, cx| {
+        r.viewer.set_focus(&mut r.base, 0);
+        r.screens().browse(Some(0), cx);
+        r.open(jpeg, cx);
+    });
+    assert!(
+        b.h.wait_for(|r| r.viewer.panes.pages(&r.base.lib, 0).and_then(|p| p.mark_target()).filter(|&i| i == jpeg))
+            .is_some()
+    );
+    b.h.update(|r, cx| r.marker().hide_shown(0, cx));
+    b.h.update(|r, cx| r.back_from_board(cx));
+    b.h.update(|r, cx| r.marker().unhide_last(cx));
+    let files = ["a.jpg", "c.cr2", "c.jpg", "d.jpg"].map(String::from).to_vec();
+    assert_eq!(names(&mut b.h), (files, "a.jpg".to_string()));
+}

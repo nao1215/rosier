@@ -8,6 +8,12 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::time::Instant;
 
+impl Panes {
+    pub(crate) fn of(list: impl IntoIterator<Item = Pane>) -> Self {
+        Self { list: list.into_iter().collect(), ..Self::default() }
+    }
+}
+
 impl Viewer {
     pub(crate) fn early_page(&self) -> Option<&crate::viewer::EarlyPage> {
         self.early_page.as_ref()

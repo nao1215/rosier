@@ -449,7 +449,7 @@ impl crate::app::Base {
             }
             log::info!("lengths: {} is {d:?}", self.name_in_log(&e.path));
             match d {
-                Ok(d) => self.lib.marks.set_duration(e.id, d),
+                Ok(d) => self.lib.set_duration(e.id, d),
                 Err(away) => self.ingest.reading.failed.note(Part::Length, &e, away),
             }
         }
@@ -564,7 +564,7 @@ impl crate::app::Base {
         on_screen.sort_unstable();
         let todo: Vec<Entry> = on_screen
             .into_iter()
-            .filter(|&i| self.lib.duration(i).is_none())
+            .filter(|&i| self.lib.watch_of(i).duration.is_none())
             .filter_map(|i| self.lib.entries().get(i))
             .filter(|e| e.kind == Kind::Book && self.ingest.reading.failed.to_read(Part::Pages, e))
             .take(PAGES_BATCH)
@@ -597,7 +597,7 @@ impl crate::app::Base {
                         continue;
                     }
                     match n {
-                        Ok(n) => this.base.lib.marks.set_duration(e.id, n as f64),
+                        Ok(n) => this.base.lib.set_duration(e.id, n as f64),
                         Err(away) => this.base.ingest.reading.failed.note(Part::Pages, &e, away),
                     }
                 }
@@ -748,15 +748,15 @@ impl crate::app::Base {
                     .update(cx, |this, cx| {
                         let mut moved = false;
                         for (e, wh) in read {
-                            let Some(i) = this.base.lib.unchanged_with_id(&e) else { continue };
+                            if this.base.lib.unchanged_with_id(&e).is_none() {
+                                continue;
+                            }
                             let Some(wh) = wh else {
                                 this.base.ingest.reading.failed.away.insert(e.id);
                                 continue;
                             };
-                            let before = this.base.lib.shape(i);
                             // A thumbnail may have told it meanwhile.
-                            this.base.lib.learned.learn_size_too(e.id, wh);
-                            moved |= (this.base.lib.shape(i) - before).abs() > 0.01;
+                            moved |= this.base.lib.learned.learn_size(&e, wh);
                         }
                         this.queues().list_sizes(false, cx);
                         // Packed again only when a tile changes shape: a
@@ -807,7 +807,7 @@ impl crate::app::Base {
         if !listing.sifts_shapes() {
             return;
         }
-        let mut todo = self.lib.without_size(listing.kind);
+        let mut todo = self.lib.unread(crate::library::Unread::Size(listing.kind));
         todo.retain(|e| self.ingest.reading.failed.to_read(Part::Size, e));
         if todo.is_empty() {
             return;
@@ -854,17 +854,23 @@ impl crate::app::Base {
                     })
                     .await;
                 let go_on = this.update(cx, |this, cx| {
+                    let mut moved = false;
                     for (e, wh) in values {
                         // Written over since, it is read again as it is now.
                         if this.base.lib.unchanged_with_id(&e).is_none() {
                             continue;
                         }
                         match wh {
-                            Ok(wh) => this.base.lib.learned.learn_size(e.id, wh),
+                            Ok(wh) => moved |= this.base.lib.learned.learn_size(&e, wh),
                             Err(away) => this.base.ingest.reading.failed.note(Part::Size, &e, away),
                         }
                     }
                     if stop.load(Relaxed) {
+                        // The grid was laid out before these came.
+                        if moved && this.browser.grid.is_justified() {
+                            this.browser.grid.pack_for_shapes();
+                            cx.notify();
+                        }
                         return false;
                     }
                     this.base.ingest.reading.sizes = Some(left);

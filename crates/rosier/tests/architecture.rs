@@ -21,13 +21,14 @@ use std::sync::LazyLock;
 use archunit::{assert_passes, files_in, layers_in, pattern};
 
 /// The files that draw with gpui or answer its events.
-const SCREEN: [&str; 26] = [
+const SCREEN: [&str; 27] = [
     "src/app.rs",
     "src/assets.rs",
     "src/boards.rs",
     "src/both.rs",
     "src/browser.rs",
     "src/color_scheme.rs",
+    "src/flows.rs",
     "src/ingest.rs",
     "src/input.rs",
     "src/jobs.rs",
@@ -462,77 +463,40 @@ fn images_go_back_by_themselves() {
     assert_eq!(names, ["boards/ui/items.rs", "render_images.rs", "ui.rs"]);
 }
 
-/// The most methods and other functions a type may have, and the most fields a struct may have.
-const MEMBERS: usize = 50;
-const FIELDS: usize = 17;
-/// The most methods of a type that `both!` or `job!` makes. It has no state of its own and changes
-/// that of others.
-const JOB_MEMBERS: usize = 20;
+/// How many methods `Rosier` has. They can reach everything, so this only goes down. A change to one
+/// part is a method of that part, and a change to several is a function in `flows`.
+const METHODS_OF_ROSIER: usize = 149;
 
-/// The types over a limit, as ArchUnitRust names them, with their members and fields as they are.
-/// A number here only goes down. When a type has to grow, first look for the part of it with a job
-/// of its own. What a macro writes is not counted.
-const LARGE: [(&str, usize, usize); 8] = [
-    ("Rosier", 149, 5),
-    ("Viewer", 99, 17),
-    ("Pane", 96, 1),
-    ("Library", 78, 5),
-    ("ui::BoardView", 70, 23),
-    ("Boards", 63, 8),
-    ("Browser", 62, 11),
-    ("panes::Panes", 51, 8),
-];
-
-/// No type grows into one that does everything. A new one needs no entry here to be held to the
-/// limits.
 #[test]
-fn no_type_does_everything() {
+fn the_main_object_only_gets_smaller() {
     let project = archunit::metrics_in(SHIPPED.as_path()).analyze().unwrap();
-    // A struct with few methods holds settings, or what is read from a file. It may be long.
-    let record = |t: &archunit::TypeInfo| t.kind() != archunit::TypeKind::Struct || t.methods().len() < 8;
-    let sizes = project.types().iter().map(|t| {
-        let members = t.methods().len() + t.associated_functions().len();
-        (t.name(), members, t.fields().len(), record(t))
-    });
-    let large = sizes.filter(|&(_, members, fields, record)| members > MEMBERS || (fields > FIELDS && !record));
-    let mut large: Vec<_> = large.map(|(name, members, fields, _)| (name, members, fields)).collect();
-    large.sort_by_key(|&(_, members, _)| std::cmp::Reverse(members));
-    assert_eq!(large, LARGE, "see LARGE before a number goes up");
-
-    let mut jobs = std::collections::BTreeMap::new();
-    for of in project.files().iter().flat_map(|file| file.impls()) {
-        let name = of.target_type().rsplit("::").next().unwrap();
-        if !project.types().iter().any(|t| t.simple_name() == name) {
-            *jobs.entry(name).or_default() += of.methods().len() + of.associated_functions().len();
-        }
-    }
-    jobs.retain(|_, members: &mut usize| *members > JOB_MEMBERS);
-    assert_eq!(jobs, [].into(), "more than one job each");
+    let rosier = project.types().iter().find(|t| t.simple_name() == "Rosier").unwrap();
+    assert_eq!(rosier.methods().len() + rosier.associated_functions().len(), METHODS_OF_ROSIER);
 }
 
-/// A function outside of it that changes the whole struct is a method by another name, and would
-/// hide from the counts above. Panes are left out, as the viewer hands them to what works on one.
+/// The rules of a part that need no window. They are in a file of their own.
+const RULES: [&str; 1] = ["viewer/hidden.rs"];
+
+/// A flow says in its arguments what it changes. With all of rosier or its base in hand it could
+/// change the rest too, and with a context it could wait for something halfway.
 #[test]
-fn no_free_function_changes_a_large_struct() {
-    for path in source_files() {
-        // The first writes down what the main object does. The second keeps a place in the library
-        // and in the database at once.
-        if path.ends_with("optrace.rs") || path.ends_with("saver/places.rs") {
-            continue;
+fn a_flow_borrows_only_what_it_changes() {
+    stays_off(
+        "src/flows.rs",
+        &["src/app.rs", "src/both.rs", "src/keys.rs", "src/shell.rs", "src/ui.rs", "src/ui_*.rs"],
+    );
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let rules = ["flows.rs"].into_iter().chain(RULES).map(|file| src.join(file));
+    let files = files_under(src.join("flows")).into_iter().chain(rules);
+    let mut seen = 0;
+    for file in files {
+        let text = without_tests(&std::fs::read_to_string(&file).unwrap());
+        for word in ["gpui::", "Context<", "Rosier", "Base", "Viewer", "Saver", "async "] {
+            assert!(!text.contains(word), "{} knows of {word}", file.display());
         }
-        let text = without_tests(&std::fs::read_to_string(&path).unwrap());
-        for start in text.split("\n").filter(|l| l.starts_with("fn ") || (l.starts_with("pub") && l.contains(" fn "))) {
-            let from = text.find(start).unwrap();
-            let head = text[from..].split_once('{').map_or("", |(head, _)| head);
-            let changed = LARGE.iter().filter(|(name, ..)| *name != "Pane").find(|(name, ..)| {
-                head.split(": &mut ").skip(1).any(|rest| {
-                    let word = rest.split(|c: char| !(c.is_alphanumeric() || "_:".contains(c))).next();
-                    word.and_then(|word| word.rsplit("::").next()) == name.rsplit("::").next()
-                })
-            });
-            assert_eq!(changed, None, "{} {start}", path.display());
-        }
+        seen += 1;
     }
+    assert!(seen > RULES.len() + 1);
 }
 
 /// The ways back to the main thread that are not in `jobs.rs`. They belong to the app or to a

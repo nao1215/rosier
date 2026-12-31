@@ -747,7 +747,7 @@ fn a_hidden_favorite_opens_with_its_folder(cx: &mut TestAppContext) {
         r.base.lib.toggle_favorite(i);
         r.set_scope(Scope::Favorites, cx);
         let _ = r.base.lib.toggle_hidden(i);
-        r.base.lib.marks.settle_hidden();
+        r.base.lib.settle_hidden();
         r.play_in_pane(0, i, cx);
         assert!(matches!(r.viewer.panes[0].source, Some(PaneSource::Folder(_))));
         assert_eq!(r.viewer.panes[0].current(), Some(i));
@@ -765,7 +765,7 @@ fn a_mark_another_rosier_took_off_stays_off(cx: &mut TestAppContext) {
     let read_to = |h: &mut Harness, page, end| {
         h.update(|r, _| {
             let noted = r.base.lib.record_page(nr(0), page, 10, page >= 9, end, 1);
-            r.base.saver.note_any(&r.base.lib, noted);
+            r.base.saver.note_any(noted);
         });
     };
     let save = |h: &mut Harness| {

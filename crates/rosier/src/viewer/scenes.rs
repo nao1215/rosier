@@ -107,7 +107,7 @@ impl Rosier {
         let at = playing.from.unwrap_or(pane.play.time.0).max(playing.reel.scene().from);
         let tracks = pane.place_in(Some(path.clone())).and_then(|place| place.tracks);
         // Another video written over it since has a place of its own.
-        let of_it = crate::app::plays_listed(&self.base.lib, pane, i);
+        let of_it = crate::pane::plays_listed(&self.base.lib, pane, i);
         pane.play_mut().play_scenes(None);
         let (ab, ab_off) = (None, self.base.lib.loop_of(i));
         let place = BackAt { path, at, ab, ab_off, tracks, scroll: 0.0, end_seen: false, sent_back: false };

@@ -223,7 +223,7 @@ fn a_book_begun_is_counted_with_an_orientation_chosen(cx: &mut TestAppContext) {
         let id = r.base.lib.entries()[book].id;
         let place = crate::db::Watch { duration: Some(9.0), position: 3.0, at: 5, finished: false };
         r.base.lib.watch_mut().insert(id, place);
-        r.base.saver.note(&r.base.lib, (id, place));
+        r.base.saver.note(r.base.lib.a_place(id, place));
         r.browser.save_watch(&mut r.base);
         cx.notify();
     });
@@ -239,7 +239,7 @@ fn a_book_begun_is_counted_with_an_orientation_chosen(cx: &mut TestAppContext) {
         let id = r.base.lib.entries()[r.browser.tiles.shown()[2]].id;
         let read = crate::db::Watch { duration: Some(9.0), position: 0.0, at: 6, finished: true };
         r.base.lib.watch_mut().insert(id, read);
-        r.base.saver.note(&r.base.lib, (id, read));
+        r.base.saver.note(r.base.lib.a_place(id, read));
         r.browser.save_watch(&mut r.base);
         cx.notify();
     });

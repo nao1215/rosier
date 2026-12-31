@@ -33,7 +33,6 @@ pub(crate) use busy::report_busy;
 
 pub(crate) use crate::shell::Over;
 pub(crate) use crate::viewer::PaneMenu;
-pub(crate) use marks::plays_listed;
 pub(crate) use menus::keep_from_tiles;
 
 #[cfg(test)]

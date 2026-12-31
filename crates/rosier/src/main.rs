@@ -23,6 +23,7 @@ mod edit_text;
 mod entries;
 mod fan;
 mod filters;
+mod flows;
 mod folder_colors;
 mod frames;
 #[cfg(target_os = "linux")]
