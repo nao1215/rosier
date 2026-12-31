@@ -356,8 +356,13 @@ impl crate::boards::Boards {
         new.sort_by_key(|(k, _)| *k);
         let mut new: Vec<New> = new.into_iter().map(|(_, new)| new).collect();
         for renamed in renamed.lock().unwrap_or_else(|e| e.into_inner()).iter() {
-            let named = new.iter_mut().filter_map(|new| Some((renamed.get(&new.source.path)?, &mut new.source.path)));
-            named.for_each(|(to, path)| path.clone_from(to));
+            for new in &mut new {
+                let Some((to, kept)) = renamed.get(&new.source.path) else { continue };
+                // Not one made under the old name since, which was read here.
+                if new.stamp.zip(*kept).is_none_or(|(read, kept)| same_stamp(read, kept)) {
+                    new.source.path.clone_from(to);
+                }
+            }
         }
         let many = new.len();
         if many > 0 {
