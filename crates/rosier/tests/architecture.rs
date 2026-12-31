@@ -475,7 +475,7 @@ fn the_main_object_only_gets_smaller() {
 }
 
 /// The rules of a part that need no window. They are in a file of their own.
-const RULES: [&str; 1] = ["viewer/hidden.rs"];
+const RULES: [&str; 3] = ["lists.rs", "viewer/hidden.rs", "viewer/routes.rs"];
 
 /// A flow says in its arguments what it changes. With all of rosier or its base in hand it could
 /// change the rest too, and with a context it could wait for something halfway.

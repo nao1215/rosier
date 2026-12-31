@@ -6,7 +6,7 @@ use super::{Early, Pane, Viewer};
 use crate::entries::EntryIx;
 use crate::library::Library;
 use crate::pane::Pages;
-use crate::viewer::follow::Seat;
+use crate::viewer::routes::Seat;
 
 /// What is chosen for all the panes.
 #[derive(Clone, Copy, Debug)]

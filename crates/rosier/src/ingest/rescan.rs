@@ -7,12 +7,13 @@ use std::sync::Arc;
 
 use gpui::Context;
 
+use super::Ingest;
 use crate::app::Rosier;
 use crate::entries::{Entries, EntryIx};
 use crate::jobs;
-use crate::library::{Fresh, Index, Library, Looked, Scope, SourceIssue};
+use crate::library::{Fresh, Index, Library, ListOf, Looked, Scope, SourceIssue};
 use crate::saver::{Moment, UpTo};
-use crate::viewer::follow::Following;
+use crate::viewer::routes::{Following, scope_renamed};
 use crate::{db, i18n, watch};
 
 /// What the folders are read again with.
@@ -155,6 +156,29 @@ pub(super) struct IndexReads {
     /// The index as the library was last read from it. It differs from the
     /// database once another rosier has put in what it found.
     pub(super) stamp: Option<crate::db::Stamp>,
+    /// The folders that were renamed since the list on screen was read, as each scan found them. The
+    /// panes have the new names, and the list that has them was put off.
+    renamed: Vec<Vec<(PathBuf, PathBuf)>>,
+}
+
+impl Ingest {
+    /// `list` with its folder as the library on screen has it.
+    pub(crate) fn as_on_screen(&self, list: &ListOf) -> ListOf {
+        let mut list = list.clone();
+        for renamed in self.index.renamed.iter().rev() {
+            let back: Vec<_> = renamed.iter().map(|(from, to)| (to.clone(), from.clone())).collect();
+            scope_renamed(&mut list.scope, &back);
+        }
+        list
+    }
+
+    /// Lets go of the names that `lib`, just put on screen, has. One read before the folders were
+    /// renamed has the old ones still.
+    pub(crate) fn names_on_screen(&mut self, lib: &Library) {
+        self.index
+            .renamed
+            .retain(|renamed| renamed.iter().any(|(from, to)| lib.holds_folder(from) && !lib.holds_folder(to)));
+    }
 }
 
 impl crate::viewer::Viewer {
@@ -255,7 +279,7 @@ impl crate::app::Base {
 impl Rosier {
     /// Shows the files a read of the folders listed, unless a later one has to.
     /// `same_sources` says that the library has the folders it read, `wrote` that it changed the
-    /// database, and `moment` when it saw all of that there.
+    /// database, and `moment` when it saw all of that there. Returns whether it shows them.
     fn take_index(
         &mut self,
         index: Option<(Index, db::Stamp, Vec<PathBuf>)>,
@@ -263,7 +287,7 @@ impl Rosier {
         (same_sources, wrote, moment): (bool, bool, Moment),
         following: Option<Following>,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         let Before { sources, looked, excluded } = before;
         // A file was opened from outside while the read ran. This
         // list lacks its folder, and the next one has it. Or a folder was hidden or
@@ -287,8 +311,10 @@ impl Rosier {
                 let early = self.base.marks_on_looked_at();
                 self.replace_library(index, following, cx);
                 self.marker().mark_again(early, cx);
+                return true;
             }
         }
+        false
     }
 
     /// Takes in what a read of the folders found.
@@ -373,7 +399,12 @@ impl Rosier {
         // another queued: in a library files keep coming
         // into, every scan has the next one queued.
         let same_sources = same_sources(self.base.lib.sources(), sources);
-        self.take_index(index, before, (same_sources, wrote, moment), following, cx);
+        if !self.take_index(index, before, (same_sources, wrote, moment), following, cx)
+            && !past
+            && !total.renamed_folders.is_empty()
+        {
+            self.base.ingest.index.renamed.push(total.renamed_folders);
+        }
         // A read of only the new folders tells nothing about the others.
         if !self.base.ingest.index.stale && !self.base.ingest.index.again {
             self.viewer.came_back.forget_files();

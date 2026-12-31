@@ -6,49 +6,9 @@ use gpui::Context;
 
 use crate::app::{Base, Rosier, Screen};
 use crate::entries::EntryIx;
-use crate::library::{Library, Scope};
+use crate::library::Scope;
 use crate::pane::{Compared, Pane, PaneSource};
 use crate::reel::Playing;
-use crate::viewer::Viewer;
-
-impl Viewer {
-    /// Rebuilds pane `ix`'s list after the library changed. Returns whether the
-    /// pane now shows another file.
-    ///
-    /// The list comes from its source, or for a list opened from the library
-    /// from the files of `kept` still there. The pane stays on `current`. When
-    /// that is gone it goes to `next`, the first file after it that is still
-    /// there, or to what took its place.
-    pub(crate) fn refresh_pane_items(
-        &mut self,
-        lib: &Library,
-        ix: usize,
-        current: Option<PathBuf>,
-        next: Option<EntryIx>,
-        kept: Option<Vec<EntryIx>>,
-        moved: &std::collections::HashMap<EntryIx, EntryIx>,
-    ) -> bool {
-        let Some(source) = self.panes[ix].source.clone() else { return false };
-        let items = match kept {
-            Some(items) if self.panes[ix].listed => items,
-            _ => {
-                let mut items = lib.items_for(&source);
-                // A hidden file opened from outside, which the folder leaves out.
-                if let Some(i) = self.panes[ix].asked.as_ref().and_then(|f| lib.find(f))
-                    && let Err(at) = items.binary_search(&i)
-                {
-                    items.insert(at, i);
-                }
-                items
-            }
-        };
-        let found = current.as_ref().and_then(|p| items.iter().position(|&k| lib.entries()[k].path == *p));
-        if let Some(at) = next.filter(|_| found.is_none()).and_then(|n| items.iter().position(|&k| k == n)) {
-            self.panes[ix].list_mut().go_to(at);
-        }
-        self.panes[ix].replace_items(items, None, found, current.is_some(), |i| moved.get(&i).copied())
-    }
-}
 
 impl Base {
     pub(crate) fn current_path(&self, p: &Pane) -> Option<PathBuf> {

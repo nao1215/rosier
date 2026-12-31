@@ -8,6 +8,7 @@ use gpui::Context;
 use crate::app::{Base, Rosier, Screen};
 use crate::entries::EntryIx;
 use crate::library::{ListOf, Scope};
+use crate::lists::{JustListed, opened_from};
 use crate::pane::{Pane, PaneSource};
 use crate::queue::Queue;
 use crate::session::{KeptList, PaneState, Session};
@@ -130,13 +131,13 @@ impl Rosier {
 
     /// Puts the last session's panes back once the library is read, each on the
     /// file it showed if that file is still there.
-    pub(crate) fn restore_panes(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn restore_panes(&mut self, mut just: Option<JustListed>, cx: &mut Context<Self>) {
         let Some(s) = self.base.ingest.take_last_session() else { return };
         if let Scope::Folder(p) = &self.browser.listing().scope
             && !self.base.lib.sources().iter().any(|src| p.starts_with(&src.path))
         {
             self.browser.list(Scope::All);
-            self.browser.recompute_shown(&mut self.base);
+            just = Some(self.browser.recompute_shown(&mut self.base));
         }
         if let Scope::Folder(dir) = self.browser.listing().scope.clone() {
             self.browser.sidebar.reveal_folder(&self.base.lib, &dir);
@@ -146,6 +147,10 @@ impl Rosier {
         // manager) opens the library instead. The index can still list it
         // until the rescan, which left the viewer on "Loading" for good.
         let still_there = !self.base.ingest.session_files_gone();
+        // Two panes often have the same list. That of the grid was `just` made.
+        let grid = just.and_then(|just| self.browser.just_tiled(just));
+        let mut made: Vec<(ListOf, Vec<EntryIx>)> =
+            grid.map(|(grid, _)| (grid.list.clone(), grid.files())).into_iter().collect();
         for (ix, state) in s.panes.into_iter().enumerate() {
             let Some(state) = state else { continue };
             if ix >= self.viewer.panes.len() {
@@ -171,7 +176,12 @@ impl Rosier {
             let prompts = self.base.settings.search_prompts;
             let list = state.list.map(|list| list.into_list(prompts)).or_else(|| of_it.then_some(shown));
             let list = list.filter(|_| state.listed).map(|list| {
-                let mut files = self.browser.files_of_list(&self.base.lib, &self.base.settings, &list);
+                let known = made.iter().find(|(of, _)| *of == list).map(|(_, files)| files.clone());
+                let mut files = known.unwrap_or_else(|| {
+                    let files = opened_from(&self.base.lib, &self.base.settings, &list);
+                    made.push((list.clone(), files.clone()));
+                    files
+                });
                 // It may be found by its prompt, which is not read yet.
                 if prompts && !list.query.is_empty() && at(&files).is_none() {
                     let any = ListOf { query: Default::default(), ..list.clone() };

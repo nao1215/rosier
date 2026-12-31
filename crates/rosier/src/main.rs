@@ -36,6 +36,7 @@ mod jobs;
 mod keys;
 mod library;
 mod licenses;
+mod lists;
 mod lock;
 mod names;
 mod open_book;

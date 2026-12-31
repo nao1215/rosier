@@ -333,7 +333,7 @@ fn a_hide_undone_follows_the_new_order_of_the_dates(cx: &mut TestAppContext) {
         let late = r.base.lib.learned.taken(id).unwrap() + 9 * 86_400;
         r.base.lib.learned.learn_taken(id, late);
         r.browser.reshow(&mut r.base);
-        r.queues().order(|_| true, cx);
+        r.queues().order(|_| true, None, cx);
         r.marker().unhide_last(cx);
     });
     assert_eq!(list(&mut h, 0), ["a.jpg", "c.jpg", "b.jpg"]);
@@ -790,4 +790,137 @@ fn a_pane_of_favorites_comes_back_as_it_was_put_away(cx: &mut TestAppContext) {
     assert_eq!(list(&mut h, 1), ["x.jpg", "b.jpg", "c.jpg", "e.jpg"]);
     let on = names(&mut h, |r| r.viewer.panes[1].current().into_iter().collect());
     assert_eq!(on, ["e.jpg"]);
+}
+
+/// The JPEG takes the place of the RAW file that stood alone, and gives it back. The pane is on the
+/// photo all along.
+#[gpui::test]
+fn a_favorite_jpeg_takes_the_place_of_its_raw_file(cx: &mut TestAppContext) {
+    for away in [true, false] {
+        let (mut h, dir) = library(cx, &["a.jpg", "b.CR2", "b.jpg", "c.jpg"]);
+        let [a, raw, jpeg, c] = ["a.jpg", "b.CR2", "b.jpg", "c.jpg"].map(|n| at(&mut h, &dir, n));
+        look_for(&mut h, ".cr2");
+        favor(&mut h, &[raw]);
+        look_for(&mut h, "");
+        favor(&mut h, &[a, c]);
+        h.update(|r, cx| r.set_split(2, cx));
+        open(&mut h, 0, Scope::All, a);
+        open(&mut h, 1, Scope::Favorites, raw);
+        assert_eq!(list(&mut h, 1), ["b.CR2", "a.jpg", "c.jpg"]);
+        for (search, list_now, on) in
+            [("", ["a.jpg", "c.jpg", "b.jpg"], "b.jpg"), (".jpg", ["b.CR2", "a.jpg", "c.jpg"], "b.CR2")]
+        {
+            h.update(|r, cx| {
+                r.screens().browse(None, cx);
+                r.set_scope(Scope::All, cx);
+                r.viewer.set_focus(&mut r.base, 0);
+                r.set_split(if away { 1 } else { 2 }, cx);
+            });
+            look_for(&mut h, search);
+            favor(&mut h, &[jpeg]);
+            look_for(&mut h, "");
+            h.update(|r, cx| r.set_split(2, cx));
+            assert_eq!(list(&mut h, 1), list_now, "away {away}");
+            let shown = names(&mut h, |r| r.viewer.panes[1].current().into_iter().collect());
+            assert_eq!(shown, [on], "away {away}");
+        }
+    }
+}
+
+/// With each on a tile of its own, and with the JPEG hidden, the one does not stand for the other.
+#[gpui::test]
+fn a_jpeg_stands_for_no_raw_file_of_a_tile_of_its_own(cx: &mut TestAppContext) {
+    for hidden in [false, true] {
+        let (mut h, dir) = library(cx, &["a.jpg", "b.CR2", "b.jpg"]);
+        let [a, raw, jpeg] = ["a.jpg", "b.CR2", "b.jpg"].map(|n| at(&mut h, &dir, n));
+        let on = |h: &mut Harness| names(h, |r| r.viewer.panes[0].current().into_iter().collect());
+        if hidden {
+            look_for(&mut h, ".cr2");
+            favor(&mut h, &[raw]);
+            look_for(&mut h, "");
+            open(&mut h, 0, Scope::Favorites, raw);
+            h.keys("escape");
+            h.update(|r, cx| r.set_scope(Scope::All, cx));
+            look_for(&mut h, ".jpg");
+            h.update(|r, cx| r.marker().toggle_hidden(jpeg, cx));
+            favor(&mut h, &[jpeg]);
+            assert_eq!((list(&mut h, 0), on(&mut h)), (vec!["b.CR2".into()], vec!["b.CR2".into()]));
+        } else {
+            h.update(|r, _| r.base.settings.raw_with_jpeg = false);
+            favor(&mut h, &[raw, a, jpeg]);
+            open(&mut h, 0, Scope::Favorites, raw);
+            favor(&mut h, &[raw]);
+            assert_eq!((list(&mut h, 0), on(&mut h)), (vec!["a.jpg".into(), "b.jpg".into()], vec!["a.jpg".into()]));
+        }
+    }
+}
+
+/// The list the user opened a tile of is known by the name the tag has now.
+#[gpui::test]
+fn a_renamed_tag_brings_its_order_to_the_other_panes(cx: &mut TestAppContext) {
+    let (mut h, dir) = library(cx, &["a.jpg", "b.jpg", "c.jpg"]);
+    let all = ["a.jpg", "b.jpg", "c.jpg"].map(|n| at(&mut h, &dir, n));
+    for i in all {
+        let id = h.read(|r| r.base.lib.entries()[i].id);
+        h.update(|r, _| {
+            let marked = r.base.lib.change_tags(crate::tags::Change::Put { id, name: "owl".into(), on: true });
+            r.base.keep(marked);
+        });
+    }
+    h.update(|r, cx| r.set_split(2, cx));
+    open(&mut h, 0, Scope::Tag(Some("owl".into())), all[0]);
+    h.keys("escape");
+    h.update(|r, cx| {
+        let own = [all[0], all[2], all[1]];
+        r.viewer.panes[0].list_mut().queue_mut().order_as(&own);
+        r.marker().rename_tag("owl".into(), "bear".into());
+        r.screens().browse(Some(1), cx);
+        r.open(all[1], cx);
+    });
+    assert_eq!([list(&mut h, 0), list(&mut h, 1)], [["a.jpg", "b.jpg", "c.jpg"]; 2]);
+}
+
+/// What a scan found of a renamed folder is put off, as a file from outside was opened meanwhile.
+#[gpui::test]
+fn a_new_picture_joins_a_renamed_folder_that_shows_later(cx: &mut TestAppContext) {
+    let dir = TempDir::new("renamed-later");
+    let (src, other) = (dir.0.join("Pictures"), dir.0.join("Other/z.jpg"));
+    for (k, file) in [src.join("in/a.jpg"), src.join("in/c.jpg"), src.join("d.jpg"), other.clone()].iter().enumerate() {
+        picture(file, 30 + k as u32, 30, 1);
+    }
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    assert!(h.wait_for(|r| (r.base.lib.entries().len() == 3).then_some(())).is_some());
+    let root = h.read(|r| r.base.lib.sources()[0].path.clone());
+    let a = at(&mut h, &root.join("in"), "a.jpg");
+    h.update(|r, cx| r.set_split(2, cx));
+    open(&mut h, 0, Scope::Folder(root.join("in")), a);
+    h.keys("escape");
+    h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
+    std::fs::rename(root.join("in"), root.join("out")).unwrap();
+    picture(&root.join("out/b.jpg"), 50, 30, 1);
+    let (scan, scanned) = async_channel::bounded(1);
+    let (library, read) = async_channel::bounded(1);
+    h.update(|r, cx| {
+        r.base.test_gates.insert("folders", scanned);
+        r.base.rescan(cx);
+    });
+    assert!(h.wait_for(|r| (at_gate(r, "folders").0 > 0).then_some(())).is_some());
+    // The folder is looked at from now on, which the scan that waits does not know.
+    h.update(|r, cx| {
+        r.base.test_gates.insert("library", read);
+        r.viewer.dropped(&mut r.base, &[other], Some(1), cx);
+    });
+    assert!(h.wait_for(|r| (at_gate(r, "library").0 > 0).then_some(())).is_some());
+    drop(scan);
+    let renamed = |r: &Rosier| {
+        let list = &r.viewer.panes[0].list()?.scope;
+        (*list == Scope::Folder(root.join("out"))).then_some(())
+    };
+    assert!(h.wait_for(renamed).is_some());
+    assert!(h.read(|r| r.base.lib.entries().named("b.jpg").is_none()), "the case this is about");
+    drop(library);
+    let there = |r: &Rosier| r.base.lib.entries().named("b.jpg").filter(|_| !r.base.ingest.is_reading());
+    assert!(h.wait_for(there).is_some());
+    h.settle();
+    assert_eq!(list(&mut h, 0), ["a.jpg", "b.jpg", "c.jpg"]);
 }

@@ -1,7 +1,7 @@
 //! Tiles picked with Ctrl or Shift, and what is done to all of them.
 
 use crate::both::Marker;
-use crate::library::{Library, Replaced};
+use crate::library::{Library, ListOf, Replaced};
 use crate::pane::Pane;
 use crate::stacks::Stacks;
 use std::collections::HashSet;
@@ -22,6 +22,8 @@ pub(crate) struct Picks {
 
 /// The tiles of the list, in their order, and which of them are chosen.
 pub(crate) struct Tiles {
+    /// The list they were made for.
+    pub(super) of: Option<ListOf>,
     /// The file each shows.
     pub(super) shown: Vec<EntryIx>,
     /// The tiles that stand for several files.
@@ -36,6 +38,7 @@ pub(crate) struct Tiles {
 impl Default for Tiles {
     fn default() -> Self {
         Self {
+            of: None,
             shown: Vec::new(),
             stacks: Stacks::default(),
             selected: None,
@@ -49,6 +52,7 @@ impl Tiles {
     /// Points at the same files after the library was replaced. The caller lists them anew.
     pub(super) fn follow(&mut self, to: &Replaced) {
         let Self {
+            of: _,
             shown: _,
             stacks: _,
             selected,

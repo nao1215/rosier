@@ -415,6 +415,8 @@ impl Reader<'_> {
         let same = p.reading.orig_page(p.reading.page) == before;
         if same {
             p.reading_mut().column_mut().scroll = scroll;
+            // From further down it shows more than from the top of the page.
+            self.viewer.strip_of(self.base, self.ix).fill(cx);
         }
         same
     }

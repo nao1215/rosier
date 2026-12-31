@@ -12,7 +12,8 @@ use crate::app::{Base, Rosier};
 use crate::entries::EntryIx;
 use crate::jobs;
 use crate::library::{Library, Replaced, Scope, Subfolders};
-use crate::{grid, theme, thumbpool};
+use crate::lists::{JustListed, Tiling};
+use crate::{grid, lists, theme, thumbpool};
 
 /// When the rows of the grid are packed again, and which tile stays in place.
 pub(crate) struct Packing {
@@ -559,18 +560,19 @@ impl Browser {
 impl super::Browser {
     /// Recomputes which files the grid shows from scope, kind and sort. The counts, the tiles
     /// that stand for several files and what is chosen follow.
-    pub(crate) fn recompute_shown(&mut self, base: &mut Base) {
+    pub(crate) fn recompute_shown(&mut self, base: &mut Base) -> JustListed {
         base.revisions.listed_anew();
         #[cfg(test)]
         {
             base.test_recomputed += 1;
         }
-        self.tiles.shown = base.lib.list(&self.listing);
+        let Tiling { shown, stacks, just } = lists::tiling(&base.lib, &base.settings, &self.listing);
+        (self.tiles.of, self.tiles.shown, self.tiles.stacks) = (Some(self.listing.clone()), shown, stacks);
         self.count_narrowed(base);
-        self.tiles.stacks = crate::stacks::fold(&base.lib, &mut self.tiles.shown, &base.settings);
         self.tiles.picks_follow(&base.lib);
         // One that went under another's tile, as dates taken came in.
         self.follow_stacks();
+        just
     }
 
     /// Lists the grid's files again where only their order or a few of them
@@ -578,9 +580,9 @@ impl super::Browser {
     ///
     /// For dates taken that were read, a video's place saved, or one dropped
     /// from Continue.
-    pub(crate) fn reshow(&mut self, base: &mut Base) {
+    pub(crate) fn reshow(&mut self, base: &mut Base) -> JustListed {
         self.grid.anchor_top_left();
-        self.recompute_shown(base);
+        self.recompute_shown(base)
     }
 
     /// Rebuilds the list shown after a file left it by a change made to it
@@ -588,10 +590,10 @@ impl super::Browser {
     ///
     /// The selection goes to the file that took its place, or the one before at
     /// the end, instead of back to the first.
-    pub(crate) fn recompute_keeping_place(&mut self, base: &mut Base) {
+    pub(crate) fn recompute_keeping_place(&mut self, base: &mut Base) -> JustListed {
         let tiles = &self.tiles;
         let at = tiles.selected.and_then(|i| tiles.shown.iter().position(|&k| k == i));
-        self.recompute_shown(base);
+        let just = self.recompute_shown(base);
         let tiles = &mut self.tiles;
         if let Some(k) = at
             && tiles.selected.is_some_and(|i| !tiles.shown.contains(&i))
@@ -599,6 +601,7 @@ impl super::Browser {
             let next = tiles.shown.get(k.min(tiles.shown.len().saturating_sub(1))).copied();
             tiles.start_on(next);
         }
+        just
     }
 }
 
@@ -624,8 +627,7 @@ impl Rosier {
                 self.base.saver.forget_public_scope();
             }
             // Files hidden or shown again on the last list leave it now.
-            self.base.lib.settle_hidden();
-            self.viewer.panes_leave_out_hidden(&mut self.base, cx);
+            self.viewer.settle_hidden(&mut self.base, cx);
             self.browser.recompute_shown(&mut self.base);
             // The month was the last list's.
             self.browser.grid.month_shown = (None, None);
