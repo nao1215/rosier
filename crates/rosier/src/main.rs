@@ -277,10 +277,11 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
         pointer::init(platform, cx);
         ui_app_menu::init(cx);
         cx.set_cursor_hide_mode(CursorHideMode::Never);
-        let screens: Vec<_> = cx.displays().iter().map(|d| (d.bounds(), d.id())).collect();
+        let screens: Vec<_> =
+            cx.displays().iter().map(|d| (d.bounds(), d.id(), d.uuid().ok().map(|id| id.to_string()))).collect();
         let main = cx.primary_display().map(|d| d.bounds().size);
         let (window_bounds, display_id) =
-            window::opening(last_window, &screens, main, |s| Bounds::centered(None, s, cx));
+            window::opening(last_window.as_ref(), &screens, main, |s| Bounds::centered(None, s, cx));
         #[cfg(target_os = "linux")]
         let hidden_gl = vulkan.hide_gl();
         let opening = cx.open_window(

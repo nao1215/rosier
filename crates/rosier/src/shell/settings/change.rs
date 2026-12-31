@@ -53,8 +53,10 @@ impl Rosier {
                 self.back_from_board(cx);
                 self.boards.put_away(&mut self.base, cx);
             }
-            // Those of the folders listed now are read, once they are on.
-            self.browser.colors.read_new(&mut self.base, cx);
+            // On again, they are read anew: a folder's may have changed meanwhile.
+            if settings.folder_colors {
+                self.browser.colors.attributes_changed(&mut self.base, crate::watch::Changed::Unknown, cx);
+            }
         }
         if changes.prompts {
             self.queues().prompts_switched(cx);

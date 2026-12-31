@@ -363,7 +363,7 @@ impl Rosier {
         self.blur_thumbs(cx);
         self.take_thumbs(None, cx);
         self.boards.rest_board_plays(&mut self.base);
-        self.base.window.measure(window);
+        self.base.window.measure(window, cx);
         self.viewer.panes.foresee(&mut self.base, window);
         self.base.settle_viewer_thumbs(self.base.window.scale());
         if self.base.screen != Screen::Split {
