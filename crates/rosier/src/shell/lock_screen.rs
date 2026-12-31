@@ -334,9 +334,10 @@ impl Lock {
     pub(crate) fn check_picture(&self, db_path: &Path, cx: &mut Context<Rosier>) {
         let (pick, db_path) = (self.picks, db_path.to_path_buf());
         jobs::run(cx, async move { lock::origin_gone(&db_path) }, move |this: &mut Rosier, gone, cx| {
-            // Unless another was picked meanwhile.
-            if gone && this.shell.lock.picks == pick {
-                this.shell.remove_lock_picture(&mut this.base, cx);
+            // Unless another was picked meanwhile, here or by another rosier.
+            let Some(origin) = gone.filter(|_| this.shell.lock.picks == pick) else { return };
+            if lock::forget_picture_from(this.base.saver.db_path(), &origin) {
+                this.shell.lock_picture_gone(&mut this.base, cx);
             }
         });
     }
@@ -353,6 +354,11 @@ impl super::Shell {
     /// Takes the user's picture away. One of rosier's is there again.
     pub(super) fn remove_lock_picture(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
         lock::forget_picture(base.saver.db_path());
+        self.lock_picture_gone(base, cx);
+    }
+
+    /// The user's picture is no longer kept. One of rosier's is there again.
+    fn lock_picture_gone(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
         let shown = base.settings.own_background;
         base.settings.change_alone(|s| s.own_background = false);
         if let Some(page) = self.lock_page_mut() {

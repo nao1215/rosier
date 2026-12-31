@@ -231,20 +231,29 @@ fn origin_file(db_path: &Path) -> PathBuf {
     db_path.with_file_name("lockscreen.from")
 }
 
-/// Whether the picture picked was deleted since, so that its copy goes too.
+/// Where the picture picked was, if it was deleted since, so that its copy goes too
+/// (see `forget_picture_from`).
 ///
 /// A drive that is not there now takes its folders along, or leaves the empty
 /// folder it was mounted on. That says nothing about the picture.
-pub fn origin_gone(db_path: &Path) -> bool {
-    let Ok(kept) = std::fs::read(origin_file(db_path)) else { return false };
-    let Some((device, from)) = kept.iter().position(|&b| b == b'\n').map(|n| (&kept[..n], &kept[n + 1..])) else {
-        return false;
-    };
-    let Some(from) = path_of(from) else { return false };
-    let Some(folder) = from.parent().filter(|f| f.is_dir()) else { return false };
+pub fn origin_gone(db_path: &Path) -> Option<Vec<u8>> {
+    let kept = std::fs::read(origin_file(db_path)).ok()?;
+    let (device, from) = kept.iter().position(|&b| b == b'\n').map(|n| (&kept[..n], &kept[n + 1..]))?;
+    let from = path_of(from)?;
+    let folder = from.parent().filter(|f| f.is_dir())?;
     let empty = std::fs::read_dir(folder).is_ok_and(|mut files| files.next().is_none());
     let same_drive = device == device_of(&from).as_bytes();
-    matches!(from.try_exists(), Ok(false)) && (same_drive || !empty)
+    (matches!(from.try_exists(), Ok(false)) && (same_drive || !empty)).then_some(kept)
+}
+
+/// Forgets the picture kept if it is still the one made from `origin`, as `origin_gone` said.
+/// Another rosier may have picked another since. Returns whether it was.
+pub fn forget_picture_from(db_path: &Path, origin: &[u8]) -> bool {
+    let same = std::fs::read(origin_file(db_path)).is_ok_and(|now| now == origin);
+    if same {
+        forget_picture(db_path);
+    }
+    same
 }
 
 /// The drive the folder of `from` is on, as it is kept.
