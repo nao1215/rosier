@@ -137,8 +137,8 @@ impl Revisions {
 #[must_use = "it has to be saved (see `Base::keep`)"]
 pub struct Marked {
     mark: Mark,
-    /// The file it was given to as that was then, for one kept by the file's number.
-    file: Option<(PathBuf, Version)>,
+    /// The version of the file it was given to, for one kept by the file's number.
+    file: Option<Version>,
     /// The number of the file it was given to, for one kept by the file's path.
     named: Option<i64>,
     /// It is about something in the library, and is saved. What is only looked at leaves
@@ -155,15 +155,20 @@ impl Marked {
         self.lasts
     }
 
-    /// The number of the file it is about and that file as it was, and whether the mark is of its
-    /// contents.
-    pub fn file(&self) -> Option<(i64, &(PathBuf, Version), bool)> {
-        let (id, content) = match self.mark.about() {
-            About::File(id) => (id, false),
-            About::Content(id) => (id, true),
-            About::Path(_) | About::Nothing => return None,
-        };
-        Some((id, self.file.as_ref()?, content))
+    /// The number of the file it is about.
+    pub fn file(&self) -> Option<i64> {
+        self.file?;
+        match self.mark.about() {
+            About::File(id) | About::Content(id) => Some(id),
+            About::Path(_) | About::Nothing => None,
+        }
+    }
+
+    /// Whether it still goes to its file, which has the version `now`. One that left the library
+    /// takes nothing. One written over takes nothing that was about the contents it had before.
+    pub fn fits(&self, now: Option<Version>) -> bool {
+        let content = matches!(self.mark.about(), About::Content(_));
+        now.is_some_and(|now| !content || self.file.is_none_or(|was| now.same_as(was)))
     }
 
     /// The number of the file it was given to, for one kept by the file's path.
@@ -188,7 +193,7 @@ impl Marked {
 
     /// The same, given to the version `of` the file.
     pub(super) fn of_version(mut self, of: Version) -> Self {
-        self.file.iter_mut().for_each(|(_, version)| *version = of);
+        self.file = self.file.map(|_| of);
         self
     }
 
@@ -198,7 +203,7 @@ impl Marked {
     }
 
     #[cfg(test)]
-    pub fn of_no_library(mark: Mark, file: Option<(PathBuf, Version)>) -> Self {
+    pub fn of_no_library(mark: Mark, file: Option<Version>) -> Self {
         Self { mark, file, named: None, lasts: true }
     }
 }
@@ -210,7 +215,7 @@ impl Marked {
 pub struct Place {
     id: i64,
     watch: Watch,
-    file: Option<(PathBuf, Version)>,
+    file: Option<Version>,
     lasts: bool,
 }
 
@@ -227,8 +232,7 @@ impl Place {
     /// The same, but seen to its end if `earlier` was. That is a place noted before and not saved,
     /// which only counts for the same version.
     pub fn after(mut self, earlier: Option<&Self>) -> Self {
-        let version = |place: &Self| place.file.as_ref().map(|(_, version)| *version);
-        let same = |was: &&Self| version(was).zip(version(&self)).is_some_and(|(was, now)| was.same_as(now));
+        let same = |was: &&Self| was.file.zip(self.file).is_some_and(|(was, now)| was.same_as(now));
         self.watch.finished |= earlier.filter(same).is_some_and(|was| was.watch.finished);
         self
     }
@@ -262,7 +266,7 @@ impl Library {
             About::Nothing => (true, None, None),
         };
         let file = id.and_then(|id| self.files.find_id(id)).and_then(|i| self.files.entries.get(i));
-        let file = file.map(|e| (e.path.clone(), e.version()));
+        let file = file.map(|e| e.version());
         // Nothing is kept of a file that left the library.
         let lasts = lasts && (id.is_none() || file.is_some());
         Marked { mark, file, named, lasts }

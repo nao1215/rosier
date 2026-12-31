@@ -355,6 +355,10 @@ impl Rosier {
             o.read = true;
         }
         let first = !std::mem::replace(&mut self.base.ingest.loaded, true);
+        if first {
+            // Once the start is over, as it takes a while for a large library.
+            jobs::later(cx, CLEAN_AFTER, |this, _| this.base.saver.order(Order::Clean));
+        }
         match read {
             Ok((mut snapshot, _, looked, stamp)) => {
                 self.base.ingest.index.stamp = Some(stamp);
@@ -390,10 +394,6 @@ impl Rosier {
                     _ => {}
                 }
                 self.restore_panes(just, cx);
-                if first {
-                    // Once the start is over, as it takes a while for a large library.
-                    jobs::later(cx, CLEAN_AFTER, |this, _| this.base.saver.order(Order::Clean));
-                }
                 // The lists of the panes may need more of the files than that of the grid.
                 self.queues().read_prompts(cx);
                 self.queues().read_shapes(cx);

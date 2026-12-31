@@ -1,6 +1,6 @@
 use super::learned::{set_duration, set_taken};
 use super::places::set_shift;
-use super::removal::{give_numbers_again, set_private};
+use super::removal::set_private;
 use super::scan::sync_source_with;
 use super::*;
 use crate::page_shift::BookShift;
@@ -863,10 +863,10 @@ fn the_folders_opened_last_are_kept() {
     assert_eq!(kept.last().unwrap().0, Path::new("/3"));
 }
 
-/// A number SQLite gave to another file after the first one was taken out is told
-/// from the file it was.
+/// The number of a file that left the library goes to no other. A mark that waits to be saved to it
+/// would go there.
 #[test]
-fn a_number_that_went_to_another_file_is_told() {
+fn a_number_goes_to_no_other_file() {
     let dir = TempDir::new("numbers");
     for sub in ["a", "b"] {
         std::fs::create_dir_all(dir.join(sub)).unwrap();
@@ -880,21 +880,27 @@ fn a_number_that_went_to_another_file_is_told() {
         present_items(conn).unwrap().remove(0)
     };
     let a = add(&mut conn, "a");
-    let v = a.version();
-    assert!(!is_another(&conn, a.id, &a.path, v, false).unwrap());
-    // Found moved by another rosier it is the same file, and written over since what is in
-    // it is another.
-    assert!(!is_another(&conn, a.id, &dir.join("moved/1.jpg"), v, true).unwrap());
-    let edited = Version { size: v.size + 1, ..v };
-    assert!(!is_another(&conn, a.id, &a.path, edited, false).unwrap());
-    assert!(is_another(&conn, a.id, &a.path, edited, true).unwrap());
+    assert!(version_of(&conn, a.id).unwrap().is_some_and(|v| v.same_as(a.version())));
     let source = sources(&conn).unwrap()[0].id;
     remove_source(&conn, source).unwrap();
-    // As a rosier up to 0.23 does.
-    give_numbers_again(&conn);
     let b = add(&mut conn, "b");
-    assert_eq!(a.id, b.id);
-    assert!(is_another(&conn, a.id, &a.path, Version { mtime: v.mtime + 1, ..v }, false).unwrap());
+    assert!(b.id > a.id);
+    assert!(version_of(&conn, a.id).unwrap().is_none());
+}
+
+/// While another program reads the database, an old one is not taken for clean.
+#[test]
+fn a_database_that_is_read_is_cleaned_later() {
+    let (_dir, c) = tmpdb();
+    c.execute_batch("PRAGMA user_version = 4; PRAGMA busy_timeout = 0").unwrap();
+    let version = || c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap();
+    let other = open(Path::new(c.path().unwrap())).unwrap();
+    other.execute_batch("BEGIN; SELECT * FROM source").unwrap();
+    clean(&c).unwrap();
+    assert_eq!(version(), 4);
+    other.execute_batch("COMMIT").unwrap();
+    clean(&c).unwrap();
+    assert_eq!(version(), CLEAN);
 }
 
 /// Two rosiers on one library do not take each other's tags and searches.
