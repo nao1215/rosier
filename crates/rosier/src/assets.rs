@@ -96,7 +96,6 @@ icons! {
     SetDotBlue => "set-dot-blue",
     SetDotGreen => "set-dot-green",
     SetBoards => "set-boards",
-    SetSeekFrames => "set-seek-frames",
     BookLtr => "book-ltr",
     BookOne => "book-one",
     BookPair => "book-pair",

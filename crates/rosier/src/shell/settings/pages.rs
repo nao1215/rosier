@@ -369,7 +369,7 @@ impl SettingsWindow {
                 self.samples.filmstrip_row(settings, cx),
                 self.samples.magnifier_row(settings, cx),
                 self.samples.sharp_row(settings, cx),
-                seek_frames_row(settings, cx),
+                self.samples.seek_frames_row(settings, cx),
             ]))
     }
 
@@ -553,6 +553,27 @@ impl Samples {
         let control = control.child(sample).child(div().w(px(SIZE_W))).child(switch);
         row("settings-row-sharp-photos", t("fit.sharp"), None, control)
     }
+
+    /// Whether the seek bar of a video shows the frame under the pointer. The sample has the bar,
+    /// and the frame over the place the pointer is at.
+    fn seek_frames_row(&self, settings: &Settings, cx: &mut Context<Rosier>) -> Stateful<Div> {
+        let on = settings.seek_frames;
+        let (w, h) = SAMPLE;
+        let at = w * 0.6;
+        let bar = div().absolute().left(px(6.0)).bottom(px(6.0)).w(px(w - 12.0)).h(px(3.0)).rounded(px(1.5));
+        let bar =
+            bar.bg(gpui::rgba(0xffffff70)).child(div().h_full().w(px(at - 6.0)).rounded(px(1.5)).bg(theme::accent()));
+        let (fw, fh) = (w * 0.34, h * 0.34);
+        let frame = div().absolute().left(px(at - fw / 2.0)).bottom(px(14.0)).w(px(fw)).h(px(fh)).rounded(px(2.0));
+        let frame = frame.border_1().border_color(gpui::white()).bg(gpui::rgba(0x00000040));
+        let sample = self.sample(div().absolute().size_full().child(bar).children(on.then_some(frame)));
+        let switch =
+            switch("settings-seek-frames", on, cx, |this, cx| this.set_settings(|s| s.seek_frames ^= true, cx));
+        // In line with those above.
+        let control = div().flex().flex_none().flex_row().items_center().gap(px(14.0));
+        let control = control.child(sample).child(div().w(px(SIZE_W))).child(switch);
+        row("settings-row-seek-frames", t("settings.seek-frames"), None, control)
+    }
 }
 
 pub(super) fn books_page(settings: &Settings, look: Look, cx: &mut Context<Rosier>) -> Div {
@@ -683,14 +704,6 @@ fn organize_rows(settings: &Settings, cx: &mut Context<Rosier>) -> Vec<Stateful<
             layered_row(row_id, (ic, &colored), t(name), on, control)
         })
         .collect()
-}
-
-/// Whether the seek bar of a video shows the frame under the pointer, over the bar.
-fn seek_frames_row(settings: &Settings, cx: &mut Context<Rosier>) -> Stateful<Div> {
-    let control = switch("settings-seek-frames", settings.seek_frames, cx, |this, cx| {
-        this.set_settings(|s| s.seek_frames ^= true, cx);
-    });
-    drawn_row("settings-row-seek-frames", Icon::SetSeekFrames, t("settings.seek-frames"), control)
 }
 
 /// A screen with the window on it, where it was closed (to the upper right) or in the middle.
