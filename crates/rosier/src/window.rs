@@ -33,6 +33,8 @@ pub(crate) struct MainWindow {
     /// Where the window is, and whether it is maximized, as it was drawn last. One in full
     /// screen comes back maximized.
     place: Option<crate::session::WindowPlace>,
+    /// Where the window was drawn last, and whether maximized, to look its screen up as it moves.
+    seen: Option<([i32; 4], bool)>,
 }
 
 /// How large the window first opens.
@@ -58,8 +60,12 @@ pub(crate) fn opening<D: Copy>(
     let was = Bounds { origin: point(px(x as f32), px(y as f32)), size: size(px(w as f32), px(h as f32)) };
     // The middle of its title bar, by which it is moved.
     let bar = point(was.center().x, was.top() + px(TITLE_BAR / 2.0));
-    let same = |s: &&Screen<D>| last.screen.is_some() && s.2 == last.screen;
-    let (bounds, on) = match screens.iter().find(same).or_else(|| screens.iter().find(|s| s.0.contains(&bar))) {
+    // Its own screen first, if its title bar is still on it.
+    let on_it = |s: &&Screen<D>| s.0.contains(&bar);
+    let same = |s: &&Screen<D>| last.screen.is_some() && s.2 == last.screen && on_it(s);
+    // A screen it names that is gone, or that it is off now, is not another's place.
+    let by_place = || if last.screen.is_none() { screens.iter().find(on_it) } else { None };
+    let (bounds, on) = match screens.iter().find(same).or_else(by_place) {
         Some(&(_, display, _)) => (was, Some(display)),
         None => {
             let fits = main.map_or(was.size, |m| size(was.size.width.min(m.width), was.size.height.min(m.height)));
@@ -94,6 +100,7 @@ impl MainWindow {
             focus,
             keys_back: false,
             place: None,
+            seen: None,
         }
     }
 
@@ -121,21 +128,30 @@ impl MainWindow {
         // Maximized or in full screen it keeps the place it had, and comes back maximized. Not every
         // system says where a maximized window goes back to.
         let maximized = window.is_fullscreen() || window.is_maximized();
-        if let (true, Some(place)) = (maximized, &mut self.place) {
-            place.maximized = true;
-            return;
-        }
         let bounds = match window.window_bounds() {
             gpui::WindowBounds::Windowed(b) | gpui::WindowBounds::Maximized(b) | gpui::WindowBounds::Fullscreen(b) => b,
         };
         let px = |p: gpui::Pixels| f32::from(p).round() as i32;
         let at = [px(bounds.origin.x), px(bounds.origin.y), px(bounds.size.width), px(bounds.size.height)];
-        if self.place.as_ref().is_some_and(|p| p.at == at && p.maximized == maximized) {
+        if self.seen.replace((at, maximized)) == Some((at, maximized)) {
             return;
         }
         // Looked up as it moves only.
         let screen = window.display(cx).and_then(|d| d.uuid().ok()).map(|id| id.to_string());
-        self.place = Some(crate::session::WindowPlace { at, maximized, screen });
+        match &mut self.place {
+            Some(place) if maximized => (place.maximized, place.screen) = (true, screen),
+            _ => self.place = Some(crate::session::WindowPlace { at, maximized, screen }),
+        }
+    }
+
+    /// Takes where the window was in the last session, for the size a window that starts
+    /// maximized goes back to.
+    pub(crate) fn was_placed(&mut self, last: Option<crate::session::WindowPlace>) {
+        if let Some(last) = last.filter(|_| self.place.as_ref().is_none_or(|p| p.maximized)) {
+            let maximized = self.place.as_ref().is_some_and(|p| p.maximized) || last.maximized;
+            let screen = self.place.as_ref().and_then(|p| p.screen.clone()).or(last.screen);
+            self.place = Some(crate::session::WindowPlace { maximized, screen, ..last });
+        }
     }
 
     /// Where the window is, for the session.
@@ -279,9 +295,17 @@ mod tests {
         let second = place([2200, 40, 1200, 800], false, None);
         let then = (WindowBounds::Windowed(at(2200.0, 1200.0, 800.0)), Some(2));
         assert_eq!(opening(Some(&second), &screens, main, centered), then);
-        // A screen it names goes first, as macOS gives places from each screen's own corner.
+        // A screen it names goes first, as macOS gives places from each screen's own corner, where
+        // both have theirs at (0, 0).
+        let both = [(screen, 1, Some("a".to_string())), (screen, 2, Some("b".to_string()))];
         let named = place([300, 40, 1200, 800], false, Some("b"));
-        assert_eq!(opening(Some(&named), &screens, main, centered).1, Some(2));
+        assert_eq!(opening(Some(&named), &both, main, centered).1, Some(2));
+        // Its screen there, but the title bar off it now (a smaller screen), it opens in the middle.
+        let off = place([300, 2000, 1200, 800], false, Some("b"));
+        assert_eq!(opening(Some(&off), &both, main, centered).1, None);
+        // Its screen gone, it does not take the place on another one.
+        let away = place([300, 40, 1200, 800], false, Some("c"));
+        assert_eq!(opening(Some(&away), &both, main, centered).1, None);
         // Its screen gone, or only a corner of it on one, it opens in the middle.
         let fits = centered(size(px(1920.0), px(1080.0)));
         let gone = place([5000, 40, 2560, 1400], false, Some("c"));
