@@ -606,11 +606,17 @@ impl Marker<'_> {
     pub(crate) fn turn(&mut self, ix: usize, by: u8, cx: &mut Context<Rosier>) {
         let target = self.viewer.panes.pages(&self.base.lib, ix).and_then(|p| p.turn_target());
         let Some((i, entry)) = target.and_then(|i| Some((i, self.base.lib.entries().get(i)?.clone()))) else { return };
-        self.viewer.panes[ix].turned(entry.path.clone());
+        self.viewer.panes[ix].turned(entry.path);
         let marked = self.base.lib.turn(i, by);
+        self.base.keep(marked);
+        self.show_turned(i, cx);
+    }
+
+    /// Shows the picture at `i` with the turn it has now, in the grid and in the panes.
+    pub(crate) fn show_turned(&mut self, i: EntryIx, cx: &mut Context<Rosier>) {
+        let Some(entry) = self.base.lib.entries().get(i).cloned() else { return };
         // Read ahead as its tile was pressed, it has the turn before.
         self.viewer.early.take_if(|e| e.is_of(&entry));
-        self.base.keep(marked);
         // Each turn has thumbnails of its own in the cache, so none is deleted.
         // A quarter turn swaps its sides in the justified grid, and what the
         // orientation filter makes of it.

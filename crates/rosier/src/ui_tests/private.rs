@@ -959,3 +959,128 @@ fn a_private_drop_dropped_again_in_public_stays(cx: &mut TestAppContext) {
     let i = h.wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.base.ingest.is_reading())).expect("the folder stays");
     assert_eq!(h.read(|r| r.base.lib.rating(i)), 4);
 }
+
+/// What the library's database has, once all given to be saved is in it.
+fn saved<T>(h: &mut Harness, read: impl Fn(&rusqlite::Connection) -> T) -> T {
+    h.settle();
+    let done = h.update(|r, _| r.base.saver.saved());
+    h.settle();
+    assert!(done.try_recv().is_ok());
+    read(&crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap())
+}
+
+/// Opens `file` in private mode, in the focused pane, and waits for it.
+fn look_at_in_private(h: &mut Harness, file: &Path) {
+    h.update(|r, cx| r.toggle_private(cx));
+    h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&file.to_path_buf()), None, cx));
+    let shown = h.wait_for(|r| {
+        let cur = r.viewer.panes[r.viewer.panes.focused()].current();
+        cur.and_then(|i| r.base.lib.path(i)).filter(|p| *p == file).map(|_| ())
+    });
+    assert!(shown.is_some(), "{} opens", file.display());
+}
+
+/// Adds `folder` to the library, in private mode or not, and waits for its `file`.
+fn add_folder_of(h: &mut Harness, folder: &Path, file: &Path, private: bool) -> EntryIx {
+    if h.read(|r| r.base.saver.private()) != private {
+        h.update(|r, cx| r.toggle_private(cx));
+    }
+    h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&folder.to_path_buf()), None, cx));
+    let kept = |r: &Rosier| {
+        let i = r.base.lib.find(file)?;
+        (crate::library::kept(r.base.lib.entries()[i].id) && !r.base.ingest.is_reading()).then_some(i)
+    };
+    h.wait_for(kept).expect("the folder is in the library")
+}
+
+/// A picture opened in private mode from outside the library and turned there,
+/// whose folder is added after that, in private mode or not. It shows as the
+/// library has it, upright: the turn of a picture only looked at in private
+/// mode is not for the library, nor are its stars and heart. Turned again, it
+/// is saved with that turn alone.
+fn a_picture_turned_in_private_is_upright_in_the_library(cx: &mut TestAppContext, added_in_private: bool) {
+    let mut h = Harness::open(cx, true);
+    let folder = h._dir.0.join("Elsewhere");
+    picture(&folder.join("a.png"), 30, 20, 1);
+    let folder = folder.canonicalize().unwrap();
+    let photo = folder.join("a.png");
+    look_at_in_private(&mut h, &photo);
+    h.update(|r, cx| {
+        let ix = r.viewer.panes.focused();
+        r.marker().turn(ix, 1, cx);
+        let i = r.base.lib.find(&photo).unwrap();
+        r.browser.set_rating(&mut r.base, i, 3, cx);
+        r.marker().toggle_favorite(i, cx);
+    });
+    assert_eq!(rosier_media::turn::of(&photo), 1, "it shows turned while it is looked at");
+    let i = add_folder_of(&mut h, &folder, &photo, added_in_private);
+    assert_eq!(h.read(|r| (r.base.lib.rating(i), r.base.lib.is_favorite(i))), (0, false), "nor its stars and heart");
+    let (turns, stars, hearts) = saved(&mut h, |c| {
+        (crate::db::turns(c).unwrap(), crate::db::ratings(c).unwrap(), crate::db::favorites(c).unwrap())
+    });
+    assert_eq!(turns.get(&photo), None, "the turn made in private is not saved");
+    let id = h.read(|r| r.base.lib.entries()[i].id);
+    assert_eq!((stars.get(&id), hearts.contains(&id)), (None, false), "nor are the stars and the heart");
+    assert_eq!(rosier_media::turn::of(&photo), 0, "the library shows it as it has it");
+    h.update(|r, _| {
+        let marked = r.base.lib.turn(i, 1);
+        r.base.keep(marked);
+    });
+    let turns = saved(&mut h, |c| crate::db::turns(c).unwrap());
+    assert_eq!(turns.get(&photo), Some(&1), "a quarter, not two");
+    assert_eq!(rosier_media::turn::of(&photo), 1);
+}
+
+#[gpui::test]
+fn a_picture_turned_in_private_is_upright_once_its_folder_is_added(cx: &mut TestAppContext) {
+    a_picture_turned_in_private_is_upright_in_the_library(cx, false);
+}
+
+#[gpui::test]
+fn a_picture_turned_in_private_is_upright_once_its_folder_is_added_in_private(cx: &mut TestAppContext) {
+    a_picture_turned_in_private_is_upright_in_the_library(cx, true);
+}
+
+/// A book opened in private mode from outside the library, bookmarked, cropped,
+/// laid out and with a page skipped there, whose folder is added after that.
+/// The library has none of it, and shows the book as the database has it.
+#[gpui::test]
+fn a_book_marked_in_private_is_as_the_library_has_it_once_its_folder_is_added(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let folder = h._dir.0.join("Elsewhere");
+    std::fs::create_dir_all(&folder).unwrap();
+    let page = png(60, 90, 80);
+    rosier_media::book::tests::zip_of(&folder.join("c.cbz"), &[("1.png", &page), ("2.png", &page), ("3.png", &page)]);
+    let folder = folder.canonicalize().unwrap();
+    let book = folder.join("c.cbz");
+    look_at_in_private(&mut h, &book);
+    assert!(h.wait_for(|r| r.viewer.panes[0].reading.book.is_some().then_some(())).is_some(), "the book opens");
+    let layout = rosier_media::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
+    h.update(|r, cx| {
+        let mut reader = r.viewer.reader_of(&mut r.base, 0);
+        reader.toggle_bookmark(cx);
+        reader.crop(cx);
+        reader.toggle_skip(1, cx);
+        reader.set_layout(Some(layout), cx);
+    });
+    let marks = |r: &Rosier| {
+        let i = r.base.lib.find(&book).unwrap();
+        let lib = &r.base.lib;
+        (lib.bookmarks_of(i).cloned(), lib.crop_of(i), lib.shifts().get(&book).cloned(), lib.kept.layout_of(&book))
+    };
+    let (bookmarks, crop, shift, layout_was) = h.read(marks);
+    assert!(bookmarks.is_some() && crop.is_some() && shift.is_some() && layout_was.is_some(), "marked while looked at");
+    add_folder_of(&mut h, &folder, &book, false);
+    let kept = saved(&mut h, |c| {
+        let (bookmarks, crops) = (crate::db::bookmarks(c).unwrap(), crate::db::crops(c).unwrap());
+        let (shifts, layouts) = (crate::db::shifts(c).unwrap(), crate::db::layouts(c).unwrap());
+        (
+            bookmarks.get(&book).cloned(),
+            crops.get(&book).copied(),
+            shifts.get(&book).cloned(),
+            layouts.get(&book).copied(),
+        )
+    });
+    assert_eq!(kept, (None, None, None, None), "nothing marked in private is saved");
+    assert_eq!(h.read(marks), (None, None, None, None), "the library shows it as it has it");
+}

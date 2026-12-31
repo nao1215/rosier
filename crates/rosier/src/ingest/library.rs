@@ -164,8 +164,17 @@ pub(crate) fn shown_sources(conn: &rusqlite::Connection, elsewhere: &[PathBuf]) 
     Ok(sources)
 }
 
-/// What was marked of a file with no number yet, as its stars, whether it is a favorite and its tags.
-type MarksOf = (Entry, u8, bool, Vec<String>);
+/// What was marked of a file with no number yet.
+pub(crate) struct MarksOf {
+    file: Entry,
+    stars: u8,
+    favorite: bool,
+    tags: Vec<String>,
+    /// Its turn, as it is shown.
+    turn: u8,
+    /// It came in through private mode. None of it goes into the library.
+    private: bool,
+}
 
 impl crate::ingest::Ingest {
     /// Watches the source folders, rescanning when files appear, change or
@@ -209,7 +218,15 @@ impl Base {
     pub(crate) fn marks_on_looked_at(&self) -> Vec<MarksOf> {
         let looked_at = self.lib.entries().numbered().filter(|(_, e)| !crate::library::kept(e.id));
         looked_at
-            .map(|(i, e)| (e.clone(), self.lib.rating(i), self.lib.is_favorite(i), self.lib.marks.tags().of(e.id)))
+            .map(|(i, e)| MarksOf {
+                file: e.clone(),
+                stars: self.lib.rating(i),
+                favorite: self.lib.is_favorite(i),
+                tags: self.lib.marks.tags().of(e.id),
+                turn: rosier_media::turn::of(&e.path),
+                // Whether the library holds it by now does not count.
+                private: self.ingest.private_files().has(&e.path, || false),
+            })
             .collect()
     }
 }
@@ -411,13 +428,32 @@ impl Rosier {
 
 impl Marker<'_> {
     /// Gives the library's own files the `marks` made before they were in it.
+    ///
+    /// Those that came in through private mode take nothing along. What was set for them by path
+    /// is forgotten, and they show as the library has them.
     pub(crate) fn mark_again(&mut self, marks: Vec<MarksOf>, cx: &mut Context<Rosier>) {
-        for (file, stars, favorite, tags) in marks {
+        for MarksOf { file, stars, favorite, tags, turn, private } in marks {
             // Another file may have its name by now.
             let same = |now: &Entry| crate::library::kept(now.id) && now.same_version(&file);
             let Some(i) = self.base.lib.find(&file.path).filter(|&i| same(&self.base.lib.entries()[i])) else {
                 continue;
             };
+            if private {
+                self.base.lib.forget_set_for(&file.path);
+                if turn != rosier_media::turn::of(&file.path) {
+                    self.show_turned(i, cx);
+                }
+                continue;
+            }
+            // The turn it shows with, saved.
+            if turn != 0 {
+                let by = rosier_media::turn::between(rosier_media::turn::of(&file.path), turn);
+                let marked = self.base.lib.turn(i, by);
+                self.base.keep(marked);
+                if by != 0 {
+                    self.show_turned(i, cx);
+                }
+            }
             if stars > 0 {
                 self.browser.set_rating(self.base, i, stars, cx);
             }

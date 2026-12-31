@@ -377,11 +377,7 @@ impl Library {
     pub fn apply_sync(&mut self, stats: &crate::db::SyncStats) {
         // A file moved to where a deleted one was has only its own.
         for p in &stats.moved_onto {
-            rosier_media::turn::forget(p);
-            self.kept.bookmarks.set(p, None);
-            self.kept.crops.set(p, None);
-            self.kept.layouts.set(p, None);
-            self.kept.shifts.set(p, None);
+            self.forget_set_for(p);
         }
         // Renamed next, as in the database: a file renamed in case and made
         // anew is new.
@@ -417,6 +413,16 @@ impl Library {
         // An edited file keeps its stars. A new file under a deleted one's name may have its id, and
         // starts without its marks.
         self.marks.forget(&stats.replaced_ids.iter().copied().collect());
+    }
+
+    /// Forgets what is kept in memory for the file at `path` by its path: its turn, and a book's
+    /// bookmarks, margins, view and pages set alone.
+    pub fn forget_set_for(&mut self, path: &Path) {
+        rosier_media::turn::forget(path);
+        self.kept.bookmarks.set(path, None);
+        self.kept.crops.set(path, None);
+        self.kept.layouts.set(path, None);
+        self.kept.shifts.set(path, None);
     }
 
     /// Takes a new list of files, and gives the one before. There is no other way to change which
