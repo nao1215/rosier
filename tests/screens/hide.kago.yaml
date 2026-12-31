@@ -46,7 +46,7 @@ scenarios:
       - move: [640, "${top} + 114"]
       - wait: {delay: 300ms}
       - shot: eye-on-hover
-      - click: [715, "${eye_y}"]
+      - click: [743, "${eye_y}"]
       - move: [640, 400]
       - wait: {delay: 300ms}
       - shot: dimmed
