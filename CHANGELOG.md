@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- When two Rosier windows save their settings at the same moment, both changes stay. One of them could be lost.
+- Quitting while another program holds the database no longer drops the stars, tags, bookmarks and board changes that wait to be saved. Rosier tries again until just before it closes; it tried once, and what failed was lost with everything after it.
+- A check of the lock screen picture at the start no longer deletes a new one that another Rosier window picked meanwhile.
+- The place of the board window and whether it stands beside the library are taken together from another Rosier window, not one from each.
 - With two Rosier windows on one library, a scan that began before a video was written over no longer takes away where you were in the new one. Nor does the older window save an older place over one you reached later in the other.
 - The question whether to remove a folder no longer removes it when another window removed it and added it again meanwhile.
 - Stars and tags given to a file you opened from outside the library do not go to another file that has its name when you add the folder.
