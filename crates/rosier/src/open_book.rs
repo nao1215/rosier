@@ -225,9 +225,10 @@ impl OpenBook {
     ///
     /// The first page of that view is set alone. If it is already alone (the cover, a wide page),
     /// the first page of the next pair is. A second call pairs it again. Returns the page to show,
-    /// or None when no pair is left to move.
+    /// or None, with `shift` as it was, when no pair is left to move.
     pub fn move_pairs(&self, layout: Layout, start: usize, shift: &mut BookShift) -> Option<usize> {
         let n = self.len();
+        let before = shift.clone();
         let shown = layout.shown_pages(start, n, &|k| self.stands_alone(k, Some(shift)));
         // On a page alone (the cover, a wide page) the first pair after it
         // is the one that moves.
@@ -266,13 +267,19 @@ impl OpenBook {
             // The next may stand alone too, with none before it to pair with.
             let next = at + 1;
             if next < n && !half(next) && says.contains(&own(next)) && !shift.pages.contains(&own(next)) {
-                let alone = |k: usize| self.is_wide(k) || self.is_alone(k, Some(shift));
-                if layout.view_start_in(at, &alone) == at && layout.view_in(at, n, &alone).len() == 1 {
+                let rows = layout.rows_in(n, &|k| self.stands_alone(k, Some(shift)));
+                if rows.start(rows.holding(at)) == at {
                     shift.paired.insert(own(next));
                 }
             }
         } else if !shift.pages.remove(&page) {
             shift.pages.insert(page);
+        }
+        let rows = |shift: &BookShift| layout.rows_in(n, &|k| self.stands_alone(k, Some(shift)));
+        // Nothing moved, as with a page that stands alone between two wide ones.
+        if rows(shift) == rows(&before) {
+            *shift = before;
+            return None;
         }
         Some(on)
     }
@@ -336,32 +343,50 @@ mod tests {
         assert_eq!((b.len(), b.place_of(2)), (4, 2));
     }
 
-    /// Moving the pairs twice puts them back, and every page is shown once.
+    /// Moving the pairs twice puts them back, and every page is shown once. Gone through for every
+    /// short book, whichever pages are wide or stand alone by what the book says.
     #[test]
     fn pairs_move_by_a_page_and_back() {
-        let spread = Layout { spread: true, cover: true, ..Default::default() };
-        for wide in [[false; 8], [false, false, true, false, false, false, true, false]] {
-            let book = book(&wide);
-            let views = |shift: &BookShift| {
-                let alone = |k: usize| book.stands_alone(k, Some(shift));
-                let mut at = 0;
-                std::iter::from_fn(|| {
-                    let view = (at < 8).then(|| spread.shown_pages(at, 8, &alone))?;
-                    at += view.len();
-                    Some(view)
-                })
-                .collect::<Vec<_>>()
-            };
-            let before = views(&BookShift::default());
-            for start in before.iter().map(|view| view[0]) {
-                let mut shift = BookShift::default();
-                let Some(on) = book.move_pairs(spread, start, &mut shift) else { continue };
-                let moved = views(&shift);
-                assert_ne!(moved, before, "from {start}");
-                assert_eq!(moved.into_iter().flatten().collect::<Vec<_>>(), (0..8).collect::<Vec<_>>());
-                book.move_pairs(spread, on, &mut shift).expect("a page set alone");
-                assert_eq!(views(&shift), before, "from {start}");
+        for n in 1..=6 {
+            for bits in 0..1u32 << (2 * n + 2) {
+                let bit = |k: usize| bits >> k & 1 == 1;
+                let spread = Layout { spread: true, cover: bit(2 * n), vertical: bit(2 * n + 1), rtl: false };
+                let wide: Vec<bool> = (0..n).map(bit).collect();
+                let mut says = Says::default();
+                says.alone = Arc::new((1..n).filter(|k| bit(n + k)).collect());
+                let pages = (0..n).map(|k| format!("{k}.png")).collect();
+                moves_and_comes_back(&OpenBook::new(nr(0), pages, wide, says), spread);
             }
+        }
+    }
+
+    fn moves_and_comes_back(book: &OpenBook, spread: Layout) {
+        let n = book.len();
+        let views = |shift: &BookShift| -> Vec<Vec<usize>> {
+            let alone = |k: usize| book.stands_alone(k, Some(shift));
+            let mut at = 0;
+            std::iter::from_fn(|| {
+                let view = (at < n).then(|| spread.shown_pages(at, n, &alone))?;
+                at += view.len();
+                Some(view.to_vec())
+            })
+            .collect()
+        };
+        let before = views(&BookShift::default());
+        for start in before.iter().map(|view| view[0]) {
+            let mut shift = BookShift::default();
+            let Some(on) = book.move_pairs(spread, start, &mut shift) else {
+                assert_eq!(shift, BookShift::default());
+                continue;
+            };
+            let what = || format!("{spread:?} wide {:?} alone {:?} from {start}", book.wide, book.says().alone);
+            let moved = views(&shift);
+            assert_ne!(moved, before, "{}", what());
+            assert_eq!(moved.iter().flatten().copied().collect::<Vec<_>>(), (0..n).collect::<Vec<_>>(), "{}", what());
+            // The screen goes to the view that holds that page.
+            let on = moved.iter().find(|view| view.contains(&on)).unwrap()[0];
+            book.move_pairs(spread, on, &mut shift).unwrap_or_else(|| panic!("a page set alone: {}", what()));
+            assert_eq!(views(&shift), before, "{}, by way of {moved:?}", what());
         }
     }
 

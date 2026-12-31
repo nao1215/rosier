@@ -44,7 +44,7 @@ impl FirstView {
 }
 
 /// The rows of a vertical column.
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum Rows {
     /// This many, a page in each. A folder's column has as many as it has files, and every
     /// step of a scroll asks for them.
