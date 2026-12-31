@@ -28,6 +28,11 @@ updates:
     directory: "/.clusterfuzzlite"
     schedule:
       interval: monthly
+  # The image that Quint runs in.
+  - package-ecosystem: docker
+    directory: "/tests/models"
+    schedule:
+      interval: monthly
   # Quint, which checks the models.
   - package-ecosystem: npm
     directory: "/tests/models"

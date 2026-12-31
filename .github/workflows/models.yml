@@ -41,8 +41,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install Quint
-        run: npm ci --prefix tests/models --ignore-scripts
+      # Quint and its packages run in a container without a network (tests/models/Dockerfile).
       - name: Look for a trace that breaks a model
         run: python3 scripts/models.py check
       - name: Look through many more

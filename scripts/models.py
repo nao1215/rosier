@@ -6,33 +6,52 @@
                                       whether library.json is of the model as it is now
     scripts/models.py search SEED     look through many more traces, others with each SEED
 
-`npm ci --prefix tests/models` installs Quint, or QUINT names another.
+Quint runs in a container (tests/models/Dockerfile), so this needs Docker. Nothing of npm is installed outside it.
 """
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
+from functools import cache
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 
 MODELS = Path(__file__).resolve().parent.parent / "tests/models"
-QUINT = os.environ.get("QUINT", str(MODELS / "node_modules/.bin" / ("quint.cmd" if os.name == "nt" else "quint")))
-SPEC, TRACES = MODELS / "library.qnt", MODELS / "library.json"
+INSIDE, TRACES = "/models/library.qnt", MODELS / "library.json"
 # The traces to pick from, and how many of them are kept.
 SEED, STEPS, SAMPLES, KEPT = 14, 40, 1500, 96
 
 
-def quint(*args):
-    done = subprocess.run([QUINT, *map(str, args)], capture_output=True, text=True)
+# What the container may do. It has no network, changes nothing but /out and its own /tmp, and gets
+# no more rights than the user has.
+CONFINED = ["--network=none", "--read-only", "--tmpfs=/tmp", "--cap-drop=ALL", "--security-opt=no-new-privileges",
+            "--pids-limit=256", "--memory=4g", "--memory-swap=4g", "--env=HOME=/tmp"]
+
+
+@cache
+def image():
+    """The image with Quint, built from the packages that package-lock.json names."""
+    done = subprocess.run(["docker", "build", "--quiet", str(MODELS)], capture_output=True, text=True)
+    if done.returncode != 0:
+        sys.exit(done.stderr[-4000:])
+    return done.stdout.strip()
+
+
+def quint(*args, out=None):
+    """Runs Quint on the models, which are in /models. What it writes to /out comes to `out`."""
+    run = ["docker", "run", "--rm", *CONFINED, f"--volume={MODELS}:/models:ro"]
+    if out:
+        run += [f"--volume={out}:/out", f"--user={os.getuid()}:{os.getgid()}"]
+    done = subprocess.run([*run, image(), *map(str, args)], capture_output=True, text=True)
     if done.returncode != 0:
         sys.exit(done.stdout[-6000:] + done.stderr[-2000:])
 
 
-def run(seed, samples, *more):
+def run(seed, samples, *more, out=None):
     # The simulator written in TypeScript comes with Quint. The other one is a download.
-    quint("run", SPEC, "--backend=typescript", "--invariant=invariant", f"--max-steps={STEPS}",
-          f"--max-samples={samples}", f"--seed={seed}", *more)
+    quint("run", INSIDE, "--backend=typescript", "--invariant=invariant", f"--max-steps={STEPS}",
+          f"--max-samples={samples}", f"--seed={seed}", *more, out=out)
 
 
 def plain(value):
@@ -79,7 +98,7 @@ def situations(trace):
 
 def traces():
     with tempfile.TemporaryDirectory() as out:
-        run(SEED, SAMPLES, f"--n-traces={SAMPLES}", f"--out-itf={out}/{{seq}}.json")
+        run(SEED, SAMPLES, f"--n-traces={SAMPLES}", "--out-itf=/out/{seq}.json", out=out)
         read = []
         for path in sorted(Path(out).glob("*.json"), key=lambda p: int(p.stem)):
             states = json.loads(path.read_text())["states"]
@@ -105,7 +124,7 @@ def main():
         case ["traces"]:
             TRACES.write_text(traces())
         case ["check"]:
-            quint("typecheck", SPEC)
+            quint("typecheck", INSIDE)
             with ThreadPoolExecutor(4) as pool:
                 stale = pool.submit(traces)
                 list(pool.map(lambda seed: run(seed, 6000), range(1, 4)))

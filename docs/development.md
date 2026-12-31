@@ -45,10 +45,9 @@ A test that writes files takes a folder from `test_dir::TempDir`, which removes 
 
 `tests/models/library.json` has 96 traces of the model, and each goes on until nothing is under way. `cargo test` has rosier take their steps with a real database and real files. After each step it compares the screen and the database with the model (`crates/rosier/src/ui_tests/models.rs`). That needs no Quint.
 
-After you change the model, write the traces anew and check it. You need Node.js.
+After you change the model, write the traces anew and check it. You need Docker. Quint is a program of many npm packages, so it runs in a container that has no network and can write to nothing but the folder for the traces.
 
 ```sh
-npm ci --prefix tests/models --ignore-scripts
 python3 scripts/models.py traces
 python3 scripts/models.py check
 ```
