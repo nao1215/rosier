@@ -530,7 +530,9 @@ impl Film<'_> {
                 let p = &mut this.viewer.panes[ix];
                 p.play_mut().seek_preview_mut().making.end();
                 // When there is none, that of another moment goes too.
-                let wanted = this.base.settings.seek_frames;
+                // Only the frame of where the pointer is now, with the frames on.
+                let now = p.play.seek_preview.at.map(|f| p.play.preview_at(f).0);
+                let wanted = this.base.settings.seek_frames && now == Some(key);
                 p.play_mut().seek_preview_mut().image =
                     grabbed.ok().filter(|_| wanted).and_then(to_render_image).map(|image| (key, image));
                 // A paused video draws nothing new by itself.
