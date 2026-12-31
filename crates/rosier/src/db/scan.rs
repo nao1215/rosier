@@ -97,15 +97,16 @@ fn kind_code(kind: Kind) -> i64 {
 pub fn add_file(conn: &Connection, path: &Path) -> Result<bool> {
     // Another rosier may put the file in meanwhile and give it stars.
     let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
-    let replaced = add_file_with(&tx, path, cfg!(any(windows, target_os = "macos")))?;
+    let all = sources(&tx)?;
+    let Some(src) = super::source_of(&all, path).map(|si| &all[si]) else { return Ok(false) };
+    let ignore_case = cfg!(any(windows, target_os = "macos"));
+    let replaced = noting_change(&tx, src.id, || add_file_with(&tx, src, path, ignore_case))?;
     tx.commit()?;
     Ok(replaced)
 }
 
 /// [`add_file`] on a folder whose names ignore case (`ignore_case`) or not.
-fn add_file_with(conn: &Connection, path: &Path, ignore_case: bool) -> Result<bool> {
-    let all = sources(conn)?;
-    let Some(src) = super::source_of(&all, path).map(|si| &all[si]) else { return Ok(false) };
+fn add_file_with(conn: &Connection, src: &Source, path: &Path, ignore_case: bool) -> Result<bool> {
     let Some(e) = media::entry_in_folder(path) else { return Ok(false) };
     if ignore_case && let Some((id, old)) = known_in_another_case(conn, src.id, &e.path)? {
         // Its marks follow it, as in a scan.
@@ -471,10 +472,37 @@ fn own_device(dir: &Path) -> Option<bool> {
     }
 }
 
+/// How often a scan that another rosier overtook is made again.
+const TRIES: usize = 5;
+
 /// [`sync_source`] on a folder whose names ignore case (`ignore_case`) or not.
 pub(crate) fn sync_source_with(conn: &mut Connection, src: &Source, ignore_case: bool) -> Result<SyncStats> {
-    let newest = newest_item(conn)?;
-    sync_scan_since(conn, src, ignore_case, newest, crate::dirs::scan(&src.path), &own_device)
+    // Overtaken that often, it leaves the folder to the other rosier.
+    for _ in 0..TRIES {
+        let before = changes_of(conn, src)?;
+        let scan = crate::dirs::scan(&src.path);
+        if let Some(stats) = sync_scan_since(conn, src, ignore_case, before, scan, &own_device)? {
+            return Ok(stats);
+        }
+    }
+    Ok(SyncStats::default())
+}
+
+/// How often what the index has of `src` changed, or None when that left the library.
+fn changes_of(conn: &Connection, src: &Source) -> Result<Option<i64>> {
+    let changes = "SELECT changes FROM source WHERE id = ?1 AND path = ?2";
+    Ok(conn.query_row(changes, params![src.id, path_blob(&src.path)], |r| r.get(0)).optional()?)
+}
+
+/// Does `f`, and notes when it changes what the index has of source `id`. A scan of the disk begun
+/// before that may be older than the change.
+fn noting_change<T>(conn: &Connection, id: i64, f: impl FnOnce() -> Result<T>) -> Result<T> {
+    let before = conn.total_changes();
+    let done = f()?;
+    if conn.total_changes() != before {
+        conn.prepare_cached("UPDATE source SET changes = changes + 1 WHERE id = ?1")?.execute([id])?;
+    }
+    Ok(done)
 }
 
 /// The drives seen below `src` by now.
@@ -515,11 +543,6 @@ fn drives_out(
     Ok(out)
 }
 
-/// The highest id a file has by now.
-fn newest_item(conn: &Connection) -> Result<i64> {
-    Ok(conn.query_row("SELECT coalesce(max(id), 0) FROM item", [], |r| r.get(0))?)
-}
-
 #[cfg(test)]
 fn sync_scan(
     conn: &mut Connection,
@@ -528,8 +551,8 @@ fn sync_scan(
     scan: media::Scan,
     own_device: &dyn Fn(&Path) -> Option<bool>,
 ) -> Result<SyncStats> {
-    let newest = newest_item(conn)?;
-    sync_scan_since(conn, src, ignore_case, newest, scan, own_device)
+    let before = changes_of(conn, src)?;
+    Ok(sync_scan_since(conn, src, ignore_case, before, scan, own_device)?.expect("nothing overtook it"))
 }
 
 /// Puts a file in (`verb`) with a number no file had before it, not one that went
@@ -552,7 +575,7 @@ fn note_found(
     tx: &Connection,
     src: &Source,
     ignore_case: bool,
-    (scan, newest): (&media::Scan, i64),
+    scan: &media::Scan,
     known: &mut Known,
     moved: &Moves,
     stats: &mut SyncStats,
@@ -628,10 +651,6 @@ fn note_found(
                 stats.added += 1;
             }
             Some((id, was, missing)) => {
-                // Put in since this scan began, it may be newer than what the scan saw.
-                if id > newest {
-                    continue;
-                }
                 let missing = missing != 0;
                 let edited = !(was.same_as(e.version()) || renamed && same_set(was, e));
                 if edited || missing {
@@ -666,7 +685,6 @@ fn note_found(
 fn note_away(
     tx: &Connection,
     scan: &media::Scan,
-    newest: i64,
     known: Known,
     is_out: impl Fn(&Path) -> bool,
     stats: &mut SyncStats,
@@ -676,11 +694,6 @@ fn note_away(
         let path = blob_path(path);
         // Not read this time (no permission, an I/O error) is not gone.
         if scan.unseen(&path) {
-            continue;
-        }
-        // Added by another rosier since this scan began. It may be newer
-        // than the scan of its folder.
-        if id > newest {
             continue;
         }
         let how = if is_out(&path) { OUT } else { GONE };
@@ -699,16 +712,17 @@ fn note_away(
 }
 
 /// Reconciles the index with what `scan` found in `src`. `own_device` tells
-/// whether a folder is a mount point with its drive in, and `newest` is the
-/// highest id a file had before the scan.
+/// whether a folder is a mount point with its drive in, and `before` is what
+/// `changes_of` gave before the scan. Returns None, with nothing written, when
+/// the index changed since. The scan may be older than that.
 fn sync_scan_since(
     conn: &mut Connection,
     src: &Source,
     ignore_case: bool,
-    newest: i64,
+    before: Option<i64>,
     scan: media::Scan,
     own_device: &dyn Fn(&Path) -> Option<bool>,
-) -> Result<SyncStats> {
+) -> Result<Option<SyncStats>> {
     let scanned = &scan.entries;
     #[cfg(test)]
     if let Some(hook) = AFTER_SCAN.with(|h| h.take()) {
@@ -733,12 +747,10 @@ fn sync_scan_since(
     // rosier on the same library (opened twice) can add the same new file
     // between a read and the writes, which then failed on the duplicate.
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    // Taken out of the library meanwhile, by another rosier. Its id may be
-    // another folder's by now, whose files are not these.
-    let still: Option<Vec<u8>> =
-        tx.query_row("SELECT path FROM source WHERE id = ?1", [src.id], |r| r.get(0)).optional()?;
-    if still.is_none_or(|p| p != path_blob(&src.path)) {
-        return Ok(SyncStats::default());
+    // Taken out of the library meanwhile, by another rosier.
+    let Some(now) = changes_of(&tx, src)? else { return Ok(Some(SyncStats::default())) };
+    if before != Some(now) {
+        return Ok(None);
     }
     let mut known = known_files(&tx, src)?;
     // The files known that this scan did not find, but for those deleted.
@@ -758,27 +770,29 @@ fn sync_scan_since(
         tx.query_row("SELECT mounted FROM source WHERE id = ?1", [src.id], |r| r.get::<_, i64>(0)).unwrap_or(0) != 0;
     let unmounted = mounted_before && mount_now == Some(false) && (scanned.is_empty() || !away.is_empty());
     let source_there = is_dir && !unmounted;
-    if !scanned.is_empty()
-        && !unmounted
-        && let Some(m) = mount_now
-        && m != mounted_before
-    {
-        tx.execute("UPDATE source SET mounted = ?2 WHERE id = ?1", params![src.id, i64::from(m)])?;
-    }
-    let drives_out = drives_out(&tx, src, &scan, &own_device, &away)?;
     let mut stats = SyncStats::default();
-    let is_out = |path: &Path| !source_there || drives_out.iter().any(|d| path.starts_with(d));
-    // Not one that another rosier added since this scan began, nor one on a drive that is out.
-    let gone = {
-        let on_disk: HashSet<&Path> = scanned.iter().map(|e| e.path.as_path()).collect();
-        let gone = |old: &Path, id, _| id <= newest && !on_disk.contains(old) && !scan.unseen(old) && !is_out(old);
-        moves(scanned, &known, &on_disk, gone)
-    };
-    note_found(&tx, src, ignore_case, (&scan, newest), &mut known, &gone, &mut stats)?;
-    note_away(&tx, &scan, newest, known, is_out, &mut stats)?;
+    noting_change(&tx, src.id, || {
+        if !scanned.is_empty()
+            && !unmounted
+            && let Some(m) = mount_now
+            && m != mounted_before
+        {
+            tx.execute("UPDATE source SET mounted = ?2 WHERE id = ?1", params![src.id, i64::from(m)])?;
+        }
+        let drives_out = drives_out(&tx, src, &scan, &own_device, &away)?;
+        let is_out = |path: &Path| !source_there || drives_out.iter().any(|d| path.starts_with(d));
+        // Not one on a drive that is out.
+        let gone = {
+            let on_disk: HashSet<&Path> = scanned.iter().map(|e| e.path.as_path()).collect();
+            let gone = |old: &Path, _, _| !on_disk.contains(old) && !scan.unseen(old) && !is_out(old);
+            moves(scanned, &known, &on_disk, gone)
+        };
+        note_found(&tx, src, ignore_case, &scan, &mut known, &gone, &mut stats)?;
+        note_away(&tx, &scan, known, is_out, &mut stats)
+    })?;
     tx.commit()?;
     stats.unreadable = scan.unreadable.len();
-    Ok(stats)
+    Ok(Some(stats))
 }
 
 #[cfg(test)]
@@ -844,7 +858,7 @@ mod tests {
             }
             std::fs::rename(root.join("Volumes"), root.join(to)).unwrap();
             if opened_first {
-                add_file_with(&c, &root.join(to).join("a.cbz"), true).unwrap();
+                add_file_with(&c, &src, &root.join(to).join("a.cbz"), true).unwrap();
             }
             let stats = sync_source_with(&mut c, &src, true).unwrap();
             assert_eq!((stats.added, stats.missing), (0, 0), "{to} {opened_first}");
@@ -950,7 +964,7 @@ mod tests {
         std::fs::rename(root.join("A/photo.jpg"), root.join("B/photo.jpg")).unwrap();
         // Opened from outside before a scan finds it, or found by one.
         let tx = c.transaction().unwrap();
-        add_file_with(&tx, &root.join("B/photo.jpg"), false).unwrap();
+        add_file_with(&tx, &src, &root.join("B/photo.jpg"), false).unwrap();
         assert_eq!(id(&tx, "B/photo.jpg"), Some(moves));
         assert_eq!(crate::db::ratings(&tx).unwrap(), HashMap::from([(moves, 5)]));
         drop(tx);
@@ -1464,6 +1478,50 @@ mod tests {
         assert_eq!(watch(&c).unwrap().len(), 1);
     }
 
+    /// This scan saw an older version of a video than another rosier, which was done first. What the
+    /// user did with the newer one stays. When another picture took the name of a deleted one since,
+    /// it does not get the stars of that.
+    #[test]
+    fn a_scan_overtaken_by_another_is_made_again() {
+        for deleted in [false, true] {
+            let (d, mut c) = tmpdb();
+            let folder = d.0.join("media");
+            std::fs::create_dir_all(&folder).unwrap();
+            let film = folder.canonicalize().unwrap().join("a.mp4");
+            std::fs::write(&film, b"old").unwrap();
+            add_source(&c, &folder).unwrap();
+            let src = sources(&c).unwrap().remove(0);
+            sync_source(&mut c, &src).unwrap();
+            set_rating(&c, present_items(&c).unwrap()[0].id, 5).unwrap();
+            let (db, other_src, path) = (d.0.join("t.db"), src.clone(), film.clone());
+            AFTER_SCAN.with(|h| {
+                h.set(Some(Box::new(move || {
+                    let mut other = open(&db).unwrap();
+                    if deleted {
+                        std::fs::remove_file(&path).unwrap();
+                        sync_source(&mut other, &other_src).unwrap();
+                        return;
+                    }
+                    std::fs::write(&path, b"the newer one").unwrap();
+                    sync_source(&mut other, &other_src).unwrap();
+                    let id = present_items(&other).unwrap()[0].id;
+                    set_position(&other, id, &Watch { position: 30.0, at: 1, ..Default::default() }).unwrap();
+                })));
+            });
+            sync_source(&mut c, &src).unwrap();
+            if deleted {
+                assert!(present_items(&c).unwrap().is_empty());
+                std::fs::write(&film, b"another one").unwrap();
+                sync_source(&mut c, &src).unwrap();
+                assert!(ratings(&c).unwrap().is_empty());
+            } else {
+                assert_eq!(present_items(&c).unwrap()[0].size, 13);
+                assert_eq!(watch(&c).unwrap().len(), 1);
+            }
+            assert_eq!(present_items(&c).unwrap().len(), 1);
+        }
+    }
+
     /// The marks are read without a write. A read transaction could not make one after another
     /// rosier has written.
     #[test]
@@ -1613,10 +1671,10 @@ mod tests {
         assert_eq!(present_items(&c).unwrap()[0].mtime_ns, ns);
     }
 
-    /// What a scan found is not written to another folder added under the
-    /// scanned folder's id, when that was taken out meanwhile.
+    /// What a scan found is not written to another folder added after the scanned one was taken out
+    /// meanwhile, whose number is a new one.
     #[test]
-    fn a_scan_is_not_written_to_the_folder_that_took_the_id() {
+    fn a_scan_is_not_written_to_the_next_folder() {
         let (d, mut c) = tmpdb();
         let (a, b) = (d.0.join("a"), d.0.join("b"));
         for f in [&a, &b] {
@@ -1634,7 +1692,7 @@ mod tests {
             })));
         });
         assert!(sync_source(&mut c, &src).unwrap().is_empty());
-        assert_eq!(sources(&c).unwrap()[0].id, src.id, "the id is used again");
+        assert_eq!(sources(&c).unwrap()[0].id, src.id + 1);
         assert!(present_items(&c).unwrap().is_empty());
     }
 
@@ -1811,7 +1869,7 @@ mod tests {
         let id = present_items(&c).unwrap()[0].id;
         set_rating(&c, id, 4).unwrap();
         std::fs::rename(folder.join("Photo.jpg"), folder.join("PHOTO.jpg")).unwrap();
-        add_file_with(&c, &src.path.join("PHOTO.jpg"), true).unwrap();
+        add_file_with(&c, &src, &src.path.join("PHOTO.jpg"), true).unwrap();
         assert!(crate::db::visible_item(&c, &src.path.join("PHOTO.jpg")).unwrap().is_some(), "it can show at once");
         sync_source_with(&mut c, &src, true).unwrap();
         let items = present_items(&c).unwrap();

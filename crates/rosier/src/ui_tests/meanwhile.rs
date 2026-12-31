@@ -42,43 +42,36 @@ fn open_file(h: &mut Harness, ix: usize, path: &Path) {
 }
 
 /// While the question whether to take out a folder is up, another rosier takes it out and adds
-/// one that gets its number. Enter leaves that one alone.
+/// it again. Enter leaves that alone, as its files may have new stars.
 #[gpui::test]
-fn the_question_about_a_folder_is_not_about_the_next_with_its_number(cx: &mut TestAppContext) {
-    for another in [true, false] {
+fn the_question_about_a_folder_is_not_about_it_when_added_again(cx: &mut TestAppContext) {
+    for again in [true, false] {
         let mut h = Harness::open(cx, true);
         assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
         let id = h.read(|r| r.base.lib.sources()[0].id);
         let asked = h.read(|r| r.base.lib.sources()[0].clone());
         h.update(|r, _| r.shell.ask_to_remove(asked.clone()));
-        let other = h._dir.0.join("other");
-        picture(&other.join("a.png"), 20, 20, 1);
-        let other = other.canonicalize().unwrap();
         let conn = crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap();
         crate::db::remove_source(&conn, id).unwrap();
-        if another {
-            crate::db::add_source(&conn, &other).unwrap();
-            assert_eq!(crate::db::sources(&conn).unwrap()[0].id, id, "the case this is about");
+        if again {
+            crate::db::add_source(&conn, &asked.path).unwrap();
         }
         h.update(|r, cx| r.load_library(Vec::new(), cx));
         assert!(
-            h.wait_for(|r| {
-                let changed = r.base.lib.source(id).is_none_or(|s| s.path == other);
-                (changed && !r.base.ingest.is_reading()).then_some(())
-            })
-            .is_some()
+            h.wait_for(|r| { (r.base.lib.source(id).is_none() && !r.base.ingest.is_reading()).then_some(()) })
+                .is_some()
         );
         assert!(!h.read(|r| r.shell.asks_to_remove()), "still asks, though that folder is gone");
         h.keys("enter");
         h.settle();
         assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
-        assert_eq!(crate::db::sources(&conn).unwrap().len(), usize::from(another));
+        assert_eq!(crate::db::sources(&conn).unwrap().len(), usize::from(again));
         // Nor when a row drawn before that asks about it again.
         h.update(|r, _| r.shell.ask_to_remove(asked));
         h.update(|r, cx| r.confirm_remove_source(cx));
         h.settle();
         assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
-        assert_eq!(crate::db::sources(&conn).unwrap().len(), usize::from(another));
+        assert_eq!(crate::db::sources(&conn).unwrap().len(), usize::from(again));
     }
 }
 
@@ -462,4 +455,48 @@ fn a_video_copied_to_its_end_plays_though_it_failed_before(cx: &mut TestAppConte
     drop(open);
     assert!(h.wait_frame(0));
     assert!(h.read(|r| r.viewer.panes[0].notes.error.is_none()));
+}
+
+/// A scan found a book renamed. Before that is shown, another book came under the old name, with a
+/// bookmark of its own, and all was read anew. Each keeps its bookmark.
+#[gpui::test]
+fn a_rename_shown_late_takes_no_bookmark_of_the_next_book(cx: &mut TestAppContext) {
+    let dir = TempDir::new("late-rename");
+    let src = dir.0.join("Books");
+    let book = |path: &Path, n: u8| comic(path, (0..n).map(|k| png(20, 30, k * 9)));
+    std::fs::create_dir_all(&src).unwrap();
+    book(&src.join("a.cbz"), 4);
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    let source = h.read(|r| r.base.lib.sources()[0].clone());
+    let (a, b) = (source.path.join("a.cbz"), source.path.join("b.cbz"));
+    let conn = &mut crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap();
+    crate::db::set_bookmark(conn, &a, 1, true).unwrap();
+    h.update(|r, cx| r.load_library(Vec::new(), cx));
+    h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(()));
+    let shown = hold(&mut h, "folders");
+    std::fs::rename(&a, &b).unwrap();
+    // Nothing waits for it, as it is held.
+    let act = |h: &mut Harness, f: &dyn Fn(&mut Rosier, &mut gpui::Context<Rosier>)| {
+        h.cx.update(|_, cx| h.view.update(cx, |r, cx| f(r, cx)));
+        h.cx.run_until_parked();
+    };
+    act(&mut h, &|r, cx| r.base.rescan(cx));
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while crate::db::bookmarks(conn).unwrap().contains_key(&a) {
+        assert!(Instant::now() < deadline, "not scanned");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    book(&a, 6);
+    crate::db::sync_source(conn, &source).unwrap();
+    crate::db::set_bookmark(conn, &a, 3, true).unwrap();
+    act(&mut h, &|r, cx| r.load_library(Vec::new(), cx));
+    while h.read(|r| r.base.lib.find(&a).is_none() || r.base.lib.find(&b).is_none()) {
+        assert!(Instant::now() < deadline, "not read");
+        h.cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    drop(shown);
+    h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(()));
+    let pages = |r: &Rosier, path: &Path| r.base.lib.bookmarks_of(r.base.lib.find(path).unwrap()).cloned();
+    assert_eq!(h.read(|r| (pages(r, &a), pages(r, &b))), (Some([3].into()), Some([1].into())));
 }

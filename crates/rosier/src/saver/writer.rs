@@ -499,6 +499,7 @@ mod tests {
             Mark::Layout(path.clone(), Some(1)),
             Mark::Layout(path.clone(), None),
             Mark::Crop(path, true),
+            Mark::Watch(id, db::Watch { at: 1, position: 1.0, ..watch(true) }),
         ]
     }
 

@@ -622,6 +622,27 @@ fn a_setting_changed_in_another_rosier_stays(cx: &mut TestAppContext) {
     assert!(std::fs::read_to_string(&file).unwrap().lines().any(|l| l == "scheme dark"));
 }
 
+/// What is set while the library is still read stays when rosier quits before it is there.
+#[gpui::test]
+fn a_setting_changed_before_the_library_is_there_stays(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.update(|r, _| r.save_session());
+    let dir = h.close();
+    let h = Harness::begin_in(cx, dir, Vec::new());
+    let mut cx = h.cx;
+    let file = cx.update(|_, cx| {
+        h.view.update(cx, |r, _| {
+            assert!(!r.base.ingest.is_loaded());
+            r.base.settings.wheel_zooms = true;
+            r.save_session();
+            r.base.saver.finish_session();
+            crate::session::file(r.base.saver.db_path())
+        })
+    });
+    let text = std::fs::read_to_string(file).unwrap();
+    assert!(text.lines().any(|l| l == "wheel zoom") && text.contains("scope "), "{text}");
+}
+
 /// Stars given to a picture another rosier took out go to no other picture.
 #[gpui::test]
 fn stars_of_a_file_that_is_out_go_to_no_other(cx: &mut TestAppContext) {

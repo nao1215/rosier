@@ -50,6 +50,8 @@ mod pointer;
 mod prefs;
 mod privacy;
 mod prompts;
+#[cfg(test)]
+mod proofs;
 mod query;
 mod queue;
 mod recent;

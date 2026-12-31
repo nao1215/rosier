@@ -888,6 +888,20 @@ fn a_number_goes_to_no_other_file() {
     assert!(version_of(&conn, a.id).unwrap().is_none());
 }
 
+/// A place saved late does not take that of one reached later in another rosier. Seen to its end
+/// here, the file is finished all the same.
+#[test]
+fn a_place_reached_later_stays() {
+    let (_dir, c) = tmpdb();
+    c.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
+    let place = |position, at, finished| Watch { duration: None, position, at, finished };
+    set_position(&c, 1, &place(20.0, 9, false)).unwrap();
+    set_position(&c, 1, &place(10.0, 8, true)).unwrap();
+    assert_eq!(watch(&c).unwrap()[&1], place(20.0, 9, true));
+    set_position(&c, 1, &place(21.0, 9, false)).unwrap();
+    assert_eq!(watch(&c).unwrap()[&1], place(21.0, 9, true));
+}
+
 /// While another program reads the database, an old one is not taken for clean.
 #[test]
 fn a_database_that_is_read_is_cleaned_later() {

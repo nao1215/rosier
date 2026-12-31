@@ -1326,6 +1326,28 @@ fn a_dot_file_opened_with_another_stays_after_a_rescan(cx: &mut TestAppContext) 
     assert!(!h.read(|r| r.base.ingest.looking_at(&r.base.lib, &r.viewer.panes[0])));
 }
 
+/// The stars given to a photo that is only looked at do not go to another one that has its name as
+/// the folder is added.
+#[gpui::test]
+fn marks_on_a_file_looked_at_do_not_go_to_the_next_of_its_name(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let folder = h._dir.0.join("Downloads");
+    picture(&folder.join("one.png"), 20, 20, 1);
+    let photo = folder.canonicalize().unwrap().join("one.png");
+    h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&photo), None, cx));
+    assert!(h.wait_frame(0));
+    let i = h.wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.base.ingest.is_reading())).unwrap();
+    h.update(|r, cx| r.browser.set_rating(&mut r.base, i, 5, cx));
+    h.keys("escape");
+    picture(&photo, 90, 70, 9);
+    h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&folder), None, cx));
+    let stars = |r: &Rosier| {
+        let i = r.base.lib.find(&photo).filter(|&i| !r.base.ingest.is_reading() && r.base.lib.entries()[i].id > 0)?;
+        Some(r.base.lib.rating(i))
+    };
+    assert_eq!(h.wait_for(stars), Some(0));
+}
+
 /// The stars and the heart given to a photo that is only looked at go with it as its folder
 /// is added to the library, and are saved.
 #[gpui::test]

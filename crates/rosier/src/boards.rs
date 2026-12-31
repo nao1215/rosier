@@ -169,7 +169,7 @@ pub(crate) use put::Carried;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use gpui::{AppContext as _, Bounds, Context, Entity, Pixels, WindowHandle};
@@ -288,6 +288,8 @@ struct Coming {
     there: (HashSet<u64>, HashSet<u64>),
     /// Those that were read, each with its place among all.
     read: Mutex<Vec<(usize, New)>>,
+    /// The files renamed since, by the names they had, for each time some were.
+    renamed: Mutex<Vec<HashMap<PathBuf, PathBuf>>>,
     /// Something could not be kept, as on a full disk.
     lost: std::sync::atomic::AtomicBool,
 }
@@ -655,6 +657,10 @@ impl Boards {
             .map(|(from, to)| (*from, *to))
             .collect();
         let shown = if self.private() { &all } else { &renamed };
+        for coming in &self.work.coming {
+            let mut since = coming.renamed.lock().unwrap_or_else(PoisonError::into_inner);
+            since.push(shown.iter().map(|(from, to)| (from.to_path_buf(), to.to_path_buf())).collect());
+        }
         let b = &mut *self;
         let shows = b.desk.board.renamed(shown);
         // A board saved after the scan changed the names in the database has put the old ones back

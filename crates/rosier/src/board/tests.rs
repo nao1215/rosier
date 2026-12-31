@@ -411,6 +411,27 @@ fn a_note_goes_with_its_picture() {
     assert_eq!(b.item(a).unwrap().note, "longer");
 }
 
+/// Gives picture `id` as it is now that shape.
+fn shape(b: &mut Board, id: u64, pixels: (u32, u32)) -> bool {
+    let of = b.item(id).map(|i| (i.source.clone().unwrap(), i.stamp)).unwrap();
+    b.shape_as(id, &of, pixels)
+}
+
+/// A page that is read only after the user went back to the one before does not give that its shape.
+#[test]
+fn a_page_read_late_shapes_no_other() {
+    let page = |page| Source { path: "/b.cbz".into(), page: Some(page) };
+    let mut b = Board::default();
+    b.add(vec![new(page(0), (10, 20))], None, None);
+    let was = b.items().to_vec();
+    assert!(b.turn_to(1, 1));
+    let wide = (page(1), b.item(1).unwrap().stamp);
+    assert!(b.undo() && !b.shape_as(1, &wide, (200, 100)));
+    assert_eq!(b.items(), was);
+    // There again, it has its own.
+    assert!(b.redo() && b.item(1).unwrap().w > b.item(1).unwrap().h);
+}
+
 /// Pages of a book are turned where it lies, as one step. None is there twice.
 #[test]
 fn a_book_is_turned_where_it_lies() {
@@ -420,7 +441,7 @@ fn a_book_is_turned_where_it_lies() {
     let was = b.items().to_vec();
     assert!(b.turn_to(1, 1) && b.turn_to(1, 2) && !b.turn_to(1, 3) && b.turn_to(1, 4));
     assert_eq!(b.item(1).unwrap().source, Some(page(4)));
-    assert!(b.shape_as(1, (200, 100)) && b.item(1).unwrap().w > b.item(1).unwrap().h);
+    assert!(shape(&mut b, 1, (200, 100)) && b.item(1).unwrap().w > b.item(1).unwrap().h);
     assert!(b.undo());
     assert_eq!(b.items(), was);
     assert!(!b.turn_to(3, 1), "no book");
@@ -436,12 +457,12 @@ fn undo_brings_no_page_in_the_shape_of_another() {
     assert!(b.turn_to(1, 1));
     b.drag_began();
     b.drag_to(&one(2), (30.0, 0.0));
-    assert!(b.drag_ended() && b.shape_as(1, (20, 10)));
+    assert!(b.drag_ended() && shape(&mut b, 1, (20, 10)));
     assert!(b.undo());
-    let shape = |b: &Board| b.item(1).unwrap().w / b.item(1).unwrap().h;
-    assert!((shape(&b) - 2.0).abs() < 0.01);
+    let of = |b: &Board| b.item(1).unwrap().w / b.item(1).unwrap().h;
+    assert!((of(&b) - 2.0).abs() < 0.01);
     assert!(b.undo());
-    assert!((shape(&b) - 0.5).abs() < 0.01, "the page before is as it was");
+    assert!((of(&b) - 0.5).abs() < 0.01, "the page before is as it was");
 }
 
 /// Pictures with notes on them stay once they are tidied up.
@@ -515,10 +536,10 @@ fn each_step_has_the_shape_of_its_turn() {
     b.add(vec![new(Source { path: "/p/a.cbz".into(), page: Some(0) }, (600, 900))], None, None);
     let was = b.items().to_vec();
     assert!(b.turn(&one(1), 1));
-    assert!(!b.shape_as(1, (600, 900)), "it has it");
+    assert!(!shape(&mut b, 1, (600, 900)), "it has it");
     assert!(b.undo());
     assert_eq!(b.items(), was);
-    assert!(b.redo() && b.shape_as(1, (600, 600)) && b.undo());
+    assert!(b.redo() && shape(&mut b, 1, (600, 600)) && b.undo());
     let i = b.item(1).unwrap();
     assert!((i.w - i.h).abs() < 0.01);
 }
@@ -739,7 +760,7 @@ fn the_laws_of_a_board_hold() {
                 10 => {
                     if b.turn_to(one, next(4)) {
                         let pixels = pixels_of(b.item(one).unwrap().source.as_ref().unwrap());
-                        b.shape_as(one, pixels);
+                        shape(&mut b, one, pixels);
                     }
                 }
                 11 | 12 => {

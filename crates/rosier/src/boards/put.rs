@@ -292,6 +292,7 @@ impl crate::boards::Boards {
             at,
             there: (there, self.desk.picked.clone()),
             read: Mutex::default(),
+            renamed: Mutex::default(),
             lost: Default::default(),
         });
         self.work.coming.push(coming.clone());
@@ -349,11 +350,15 @@ impl crate::boards::Boards {
     /// Puts what was read on the board it was for, also when another shows now. Returns how
     /// many there were.
     fn came(&mut self, base: &mut crate::app::Base, coming: &Coming, cx: &mut Context<Rosier>) -> usize {
-        let Coming { on: (id, turn), at, there: (there, picked), read, .. } = coming;
+        let Coming { on: (id, turn), at, there: (there, picked), read, renamed, .. } = coming;
         let (id, turn, at) = (*id, *turn, *at);
         let mut new = std::mem::take(&mut *read.lock().unwrap_or_else(|e| e.into_inner()));
         new.sort_by_key(|(k, _)| *k);
-        let new: Vec<New> = new.into_iter().map(|(_, new)| new).collect();
+        let mut new: Vec<New> = new.into_iter().map(|(_, new)| new).collect();
+        for renamed in renamed.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+            let named = new.iter_mut().filter_map(|new| Some((renamed.get(&new.source.path)?, &mut new.source.path)));
+            named.for_each(|(to, path)| path.clone_from(to));
+        }
         let many = new.len();
         if many > 0 {
             self.put_what_came(base, (id, turn), new, at, (there.clone(), picked), cx);

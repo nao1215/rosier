@@ -572,13 +572,13 @@ impl Board {
         changed
     }
 
-    /// Gives picture `id` the shape of `(w, h)` pixels in the file, around its middle. It is no step of
+    /// Gives picture `id`, where it is the page `(source, stamp)`, the shape of `(w, h)` pixels in the file,
+    /// around its middle. It is no step of
     /// its own, as it is known only once the page was read. The steps made before that
     /// have the page in its old shape, and get the right one too. The notes stuck on it stay on
     /// the same part of it.
-    pub fn shape_as(&mut self, id: u64, pixels: (u32, u32)) -> bool {
-        let Some((source, stamp)) = self.item(id).map(|i| (i.source.clone(), i.stamp)) else { return false };
-        let of = |i: &Item| i.id == id && i.source == source && i.stamp == stamp;
+    pub fn shape_as(&mut self, id: u64, (source, stamp): &(Source, Option<Stamp>), pixels: (u32, u32)) -> bool {
+        let of = |i: &Item| i.id == id && i.source.as_ref() == Some(source) && i.stamp == *stamp;
         let shape_in = |items: &mut Vec<Arc<Item>>| {
             items.iter().position(|i| of(i)).is_some_and(|at| take_shape_in(items, at, pixels))
         };

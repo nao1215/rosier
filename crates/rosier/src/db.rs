@@ -81,6 +81,16 @@ CREATE TRIGGER IF NOT EXISTS item_gone AFTER DELETE ON item BEGIN
     INSERT INTO last_gone (one, id) VALUES (1, OLD.id)
         ON CONFLICT(one) DO UPDATE SET id = MAX(id, excluded.id);
 END;
+-- The same for the folders of the library. A question about one that was taken out is not
+-- answered for another.
+CREATE TABLE IF NOT EXISTS last_source_gone (
+    one INTEGER PRIMARY KEY CHECK (one = 1),
+    id  INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS source_gone AFTER DELETE ON source BEGIN
+    INSERT INTO last_source_gone (one, id) VALUES (1, OLD.id)
+        ON CONFLICT(one) DO UPDATE SET id = MAX(id, excluded.id);
+END;
 -- How many files were renamed, which no sum over the files tells.
 CREATE TABLE IF NOT EXISTS case_renames (
     one INTEGER PRIMARY KEY CHECK (one = 1),
@@ -326,6 +336,8 @@ fn migrate(conn: &Connection) -> Result<()> {
     // Whether the source's files were last seen on a device of its own (a
     // mount point), so an empty folder left there reads as a drive out.
     add_column(conn, "source", "mounted")?;
+    // How often what the index has of the source changed (see `scan::noting_change`).
+    add_column(conn, "source", "changes")?;
     // Folders added in private mode, forgotten when rosier quits or, after
     // a crash, at the next start.
     add_column(conn, "source", "private")?;
@@ -563,6 +575,18 @@ pub fn add_source(conn: &Connection, path: &Path) -> Result<()> {
     add_source_in(conn, path, false)
 }
 
+/// Puts the folder `path` in with a number no folder had before it (see `last_source_gone`), and
+/// returns that.
+fn insert_source(conn: &Connection, path: &Path, private: bool) -> Result<i64> {
+    conn.execute(
+        "INSERT INTO source (id, path, added, private)
+         VALUES (1 + MAX(IFNULL((SELECT MAX(id) FROM source), 0), IFNULL((SELECT id FROM last_source_gone), 0)),
+                 ?1, ?2, ?3)",
+        params![path_blob(path), now(), i64::from(private)],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
 /// Adds `path` as a source, in private mode or not (see `add_source`).
 ///
 /// A folder new to the library in private mode is marked, so a crash does not
@@ -600,11 +624,7 @@ pub fn add_source_in(conn: &Connection, path: &Path, private: bool) -> Result<()
     if private && existing.iter().any(|s| s.path.starts_with(&path) && !is_private(&tx, s.id)) {
         return Ok(());
     }
-    tx.execute(
-        "INSERT INTO source (path, added, private) VALUES (?1, ?2, ?3)",
-        params![path_blob(&path), now(), i64::from(private)],
-    )?;
-    let parent = tx.last_insert_rowid();
+    let parent = insert_source(&tx, &path, private)?;
     if private {
         put_public_marks_by(&tx, &path)?;
     }
@@ -722,6 +742,12 @@ pub fn set_excluded(conn: &Connection, path: &Path, hidden: bool) -> Result<()> 
         conn.execute("DELETE FROM excluded WHERE path = ?1", [path_blob(path)])?;
     }
     Ok(())
+}
+
+/// Holds the database for a look and the write that follows from it, unless the caller does already.
+fn alone(conn: &Connection) -> Result<Option<rusqlite::Transaction<'_>>> {
+    let held = || rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate);
+    Ok(conn.is_autocommit().then(held).transpose()?)
 }
 
 /// Runs `f` so that its changes are all saved, or none when it fails. This is a

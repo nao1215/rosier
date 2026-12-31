@@ -54,6 +54,19 @@ python3 scripts/models.py check
 
 `check` looks through about 20,000 random traces for one that breaks what has to hold. CI does so for a pull request that changes a model, and looks through 400,000 more once a week. Finding none is no proof that there is none.
 
+## Proofs
+
+`tests/proofs` has rules of rosier written in [Lean](https://lean-lang.org), with proofs that they do what they should for any input. `Pages.lean` is about pages two by two, `Merge.lean` about changes that two rosiers save, and `Files.lean` about marks for a file that was written over since.
+
+A proof is about what is written in Lean, not about the Rust code. So Lean also writes out every small case to a `.txt` file beside the proof, and `cargo test` compares rosier with those (`crates/rosier/src/proofs.rs`). That needs no Lean.
+
+After you change a rule, change it in both places, write the cases anew and run the tests. You need Docker. Lean runs in a container without a network and writes nothing to your disk.
+
+```sh
+python3 scripts/proofs.py cases
+python3 scripts/proofs.py check
+```
+
 ## Screenshot tests
 
 The specs in `tests/screens` drive rosier with real keyboard and mouse input and compare each shot with the approved image in `tests/screens/__screens__`. They run with [kago](https://github.com/nao1215/kago). The **Screenshots** workflow runs them on every pull request in four places, each with its own images. X11 and Wayland run on a headless Linux compositor with software rendering (`linux-x11-*`, `linux-wayland-*`), and Windows and macOS on the desktop of a runner (`windows-*`, `macos-*`). `tests/screens/displays.kago-vars.yaml` holds the one coordinate that differs between them, where rosier's content starts below its title bar. `titlebar.kago.yaml` clicks the buttons rosier draws in its title bar, which only X11 has, and runs there only.

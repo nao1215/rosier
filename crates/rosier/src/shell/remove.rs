@@ -54,9 +54,9 @@ impl crate::shell::Shell {
 impl Rosier {
     /// Removes the folder the dialog asked about.
     pub(crate) fn confirm_remove_source(&mut self, cx: &mut Context<Self>) {
-        // Its number may be another folder's by now.
-        let there = |of: &crate::library::Source| self.base.lib.source(of.id).is_some_and(|s| s.path == of.path);
-        if let Some(of) = self.shell.confirm_remove.take().filter(there) {
+        if let Some(of) = self.shell.confirm_remove.take()
+            && self.base.lib.source(of.id).is_some()
+        {
             self.browser.remove_source(&mut self.base, of.id, cx);
         }
         cx.notify();

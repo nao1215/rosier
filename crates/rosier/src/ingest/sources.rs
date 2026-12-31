@@ -109,7 +109,6 @@ impl Browser {
             base.lib.settle_hidden();
         }
         let dir = base.lib.source(id).map(|s| s.path.clone());
-        let dir_asked = dir.clone();
         let gone = move |this: &mut Rosier, files: Vec<rosier_media::media::Entry>| {
             let ids: HashSet<i64> = files.iter().map(|e| e.id).collect();
             crate::thumb::forget_all(files);
@@ -123,16 +122,6 @@ impl Browser {
             }
             this.base.saver.forget_files(&ids);
         };
-        // Another rosier may have taken it out, and added one that has its number. It must not do
-        // so between the look and the removal either.
-        let same = move |s: &db::Source| s.id == id && dir_asked.as_ref() == Some(&s.path);
-        let remove = move |conn: &rusqlite::Connection| {
-            let alone = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
-            let there = db::sources(&alone)?.iter().any(same);
-            let files = if there { db::remove_source(&alone, id)? } else { Vec::new() };
-            alone.commit()?;
-            Ok(files)
-        };
-        base.change_db(remove, gone, cx);
+        base.change_db(move |conn| db::remove_source(conn, id), gone, cx);
     }
 }

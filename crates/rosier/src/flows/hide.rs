@@ -56,14 +56,14 @@ pub(crate) fn hide(lib: &mut Library, panes: &mut Panes, target: Target, with: &
         lib.leaves_now(k);
     }
     let (queues, regroup) = panes.leave_out(lib, ix, &files);
-    let paths = files.into_iter().map(|k| lib.entries()[k].path.clone()).collect();
-    Hidden { marked, regroup, undo: JustHidden::of(paths, queues, place, private) }
+    let hidden = files.into_iter().map(|k| &lib.entries()[k]).collect();
+    Hidden { marked, regroup, undo: JustHidden::of(hidden, queues, place, private) }
 }
 
 /// Has the library show what was hidden `last` again. `Panes::put_back` brings it into the lists.
 pub(crate) fn undo(lib: &mut Library, last: &JustHidden) -> Back {
     // One shown again by other means meanwhile is left as it is.
-    let files: Vec<Option<EntryIx>> = last.files().iter().map(|f| lib.find(f).filter(|&i| lib.is_hidden(i))).collect();
+    let files: Vec<Option<EntryIx>> = last.found(lib).into_iter().map(|i| i.filter(|&i| lib.is_hidden(i))).collect();
     let mut marked = Vec::new();
     for &i in files.iter().flatten() {
         // Two of them may be the same file by now, which would be hidden again.
