@@ -39,6 +39,13 @@ impl<V> ByPath<V> {
         };
     }
 
+    /// Lets go of what was set for `path`, also of that it was set. A read gives it what the
+    /// database has then.
+    pub fn let_go(&mut self, path: &Path) {
+        self.kept.remove(path);
+        self.changed.remove(path);
+    }
+
     /// The file `from` has the name `to` now. What it had goes over what an
     /// earlier file of that name had, as in the database. With nothing kept for
     /// `from`, a read may have brought the new name's already.

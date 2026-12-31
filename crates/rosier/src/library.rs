@@ -417,6 +417,32 @@ impl Library {
 
     /// Forgets what is kept in memory for the file at `path` by its path: its turn, and a book's
     /// bookmarks, margins, view and pages set alone.
+    /// The turn the picture at `path`, only looked at, was given here, which is let go of once
+    /// it is told. It goes into the library with the picture.
+    pub fn take_turned(&mut self, path: &Path) -> Option<u8> {
+        self.kept.turned.remove(path)
+    }
+
+    /// Forgets all that was given to `paths`, files only looked at, as private mode gave it.
+    /// What a read brings for them is what the database has.
+    pub fn forget_looked_at(&mut self, paths: &[PathBuf]) {
+        let ids: HashSet<i64> = paths
+            .iter()
+            .filter_map(|p| self.find(p))
+            .map(|i| self.files.entries[i].id)
+            .filter(|&id| !kept(id))
+            .collect();
+        self.marks.forget(&ids);
+        for p in paths {
+            self.kept.turned.remove(p);
+            rosier_media::turn::let_go(p);
+            self.kept.bookmarks.let_go(p);
+            self.kept.crops.let_go(p);
+            self.kept.layouts.let_go(p);
+            self.kept.shifts.let_go(p);
+        }
+    }
+
     pub fn forget_set_for(&mut self, path: &Path) {
         rosier_media::turn::forget(path);
         self.kept.bookmarks.set(path, None);

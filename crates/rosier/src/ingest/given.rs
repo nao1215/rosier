@@ -290,6 +290,10 @@ impl Rosier {
         if self.base.saver.private() {
             self.base.ingest.private_files.give(folders, &files);
         } else {
+            // What private mode gave one opened then is not for it now.
+            let private = &self.base.ingest.private_files;
+            let was: Vec<PathBuf> = files.iter().filter(|f| private.has(f, || false)).cloned().collect();
+            self.base.lib.forget_looked_at(&was);
             self.base.ingest.private_files.give_in_public(&folders, &files);
         }
         if !files.is_empty() {

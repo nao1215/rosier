@@ -172,6 +172,7 @@ pub(crate) struct MarksOf {
     tags: Vec<String>,
     /// Its turn, as it is shown.
     turn: u8,
+
     /// It came in through private mode. None of it goes into the library.
     private: bool,
 }
@@ -398,6 +399,10 @@ impl Rosier {
                     self.base.ingest.restore = None;
                 }
                 let early = self.base.marks_on_looked_at();
+                // What private mode set for them goes before the read, which gives them what the
+                // database has: another rosier may have saved some of it meanwhile.
+                let private: Vec<PathBuf> = early.iter().filter(|m| m.private).map(|m| m.file.path.clone()).collect();
+                self.base.lib.forget_looked_at(&private);
                 let just = self.replace_library(Fresh::Read(Box::new(snapshot)), None, cx);
                 // They may bring a file into the list or move it.
                 let just = early.is_empty().then_some(just);
@@ -439,15 +444,14 @@ impl Marker<'_> {
                 continue;
             };
             if private {
-                self.base.lib.forget_set_for(&file.path);
                 if turn != rosier_media::turn::of(&file.path) {
                     self.show_turned(i, cx);
                 }
                 continue;
             }
-            // The turn it shows with, saved.
-            if turn != 0 {
-                let by = rosier_media::turn::between(rosier_media::turn::of(&file.path), turn);
+            // The turn it was given here, saved, upright too. One only opened has the library's.
+            if let Some(given) = self.base.lib.take_turned(&file.path) {
+                let by = rosier_media::turn::between(rosier_media::turn::of(&file.path), given);
                 let marked = self.base.lib.turn(i, by);
                 self.base.keep(marked);
                 if by != 0 {

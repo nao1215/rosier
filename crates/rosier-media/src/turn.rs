@@ -61,6 +61,12 @@ pub fn forget(path: &Path) {
     change(|t| t.set(path, None));
 }
 
+/// Lets go of the turn of the picture at `path`, so that the next read gives it the one the
+/// database has (see `ByPath::let_go`).
+pub fn let_go(path: &Path) {
+    change(|t| t.let_go(path));
+}
+
 /// Moves the turn of the picture at `from` to `to` (renamed).
 pub fn rename(from: &Path, to: &Path) {
     change(|t| t.rename(from, to));
