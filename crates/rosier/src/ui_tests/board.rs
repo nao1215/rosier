@@ -884,10 +884,25 @@ fn a_file_is_chosen_while_the_board_moves(cx: &mut TestAppContext) {
 /// back to the file of the library.
 #[gpui::test]
 fn a_file_chosen_for_a_picture_of_the_library_stays(cx: &mut TestAppContext) {
+    for same_stamp in [false, true] {
+        chosen_for_a_picture_of_the_library(cx, same_stamp);
+    }
+}
+
+/// The file chosen is another picture, or a copy of the same size and time as the one in the
+/// library (`same_stamp`).
+fn chosen_for_a_picture_of_the_library(cx: &mut TestAppContext, same_stamp: bool) {
     let mut b = open(cx);
     let file = b.h.read(|r| r.base.lib.sources()[0].path.join("trip/img_0.jpg"));
-    let other = b.root().canonicalize().unwrap().join("Outside/other.png");
-    picture(&other, 40, 30, 7);
+    let other = b.root().canonicalize().unwrap().join("Outside/other.jpg");
+    if same_stamp {
+        std::fs::create_dir_all(other.parent().unwrap()).unwrap();
+        std::fs::copy(&file, &other).unwrap();
+        let at = std::fs::metadata(&file).unwrap().modified().unwrap();
+        std::fs::File::options().write(true).open(&other).unwrap().set_modified(at).unwrap();
+    } else {
+        picture(&other, 40, 30, 7);
+    }
     b.h.update(|r, cx| r.boards.put(&mut r.base, vec![Source { path: file.clone(), page: None }], cx));
     let of = |r: &Rosier| r.boards.board().item(1).and_then(|i| i.source.as_ref()).map(|s| s.path.clone());
     assert_eq!(b.h.wait_for(of), Some(file.clone()));
