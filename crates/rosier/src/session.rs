@@ -44,6 +44,8 @@ pub struct Session {
     pub split_side: bool,
     /// The player was on screen (not the library).
     pub in_player: bool,
+    /// Where the main window was, x, y, width and height, and whether it was maximized.
+    pub window: Option<([i32; 4], bool)>,
     /// Where the board's window is, when it is open.
     pub board: Option<[i32; 4]>,
     pub board_side: BoardSide,
@@ -255,7 +257,7 @@ macro_rules! named {
 }
 
 /// Every setting of `Settings`, in the order they are written.
-pub(crate) const SETTINGS: [Line; 30] = {
+pub(crate) const SETTINGS: [Line; 31] = {
     use Group::*;
     [
         flag!("start", Some(General), start_in_library, "library", "last"),
@@ -288,6 +290,7 @@ pub(crate) const SETTINGS: [Line; 30] = {
         flag!("folder-colors", Some(Library), folder_colors, "1", "0"),
         flag!("boards", Some(Library), boards, "1", "0"),
         flag!("seek-frames", Some(Viewer), seek_frames, "1", "0"),
+        flag!("center-window", Some(General), center_window, "1", "0"),
     ]
 };
 
@@ -363,6 +366,25 @@ pub fn write(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     rosier_media::files::write_whole(path, text.as_bytes(), true)
 }
 
+/// The main window of a `window` line, and with None for one it cannot read.
+fn window_of(v: &str) -> Option<([i32; 4], bool)> {
+    let n: Vec<i32> = v.split(' ').filter_map(|n| n.parse().ok()).collect();
+    match n[..] {
+        [x, y, w, h, maximized] if w > 0 && h > 0 => Some(([x, y, w, h], maximized == 1)),
+        _ => None,
+    }
+}
+
+/// Where the main window was, as rosier starts, from the session's text, unless the settings
+/// center it. It is read before all else of the session.
+pub fn last_window(text: &str) -> Option<([i32; 4], bool)> {
+    let line = |key: &str| text.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix(' '));
+    if line("center-window") == Some("1") {
+        return None;
+    }
+    window_of(line("window")?)
+}
+
 /// Where the session is kept: beside the library database.
 pub fn file(db_path: &Path) -> PathBuf {
     db_path.with_file_name("session")
@@ -429,6 +451,9 @@ impl Session {
         put("split", &self.split.to_string());
         put("side", if self.split_side { "1" } else { "0" });
         put("player", if self.in_player { "1" } else { "0" });
+        if let Some(([x, y, w, h], maximized)) = self.window {
+            put("window", &format!("{x} {y} {w} {h} {}", u8::from(maximized)));
+        }
         if let Some([x, y, w, h]) = self.board {
             put("board", &format!("{x} {y} {w} {h}"));
         }
@@ -476,6 +501,7 @@ impl Session {
                 ("split", v) => s.split = v.parse().ok().filter(|n| [1, 2, 4].contains(n)).unwrap_or(s.split),
                 ("side", v) => s.split_side = v == "1",
                 ("player", v) => s.in_player = v == "1",
+                ("window", v) => s.window = window_of(v),
                 ("board", v) => {
                     let at: Vec<i32> = v.split(' ').filter_map(|n| n.parse().ok()).collect();
                     s.board = at.try_into().ok();
@@ -618,6 +644,7 @@ mod tests {
             in_player: false,
             board: None,
             board_side: BoardSide::default(),
+            window: None,
             focused: 0,
             panes: Vec::new(),
         }
@@ -685,6 +712,7 @@ mod tests {
             folder_colors: false,
             boards: false,
             seek_frames: false,
+            center_window: true,
         }
     }
 
@@ -710,6 +738,15 @@ mod tests {
         assert!(SETTINGS.iter().all(|l| (l.put)(&all_changed()).is_some()), "each is written");
     }
 
+    /// The window comes back where it was, unless the settings center it or the line is not one.
+    #[test]
+    fn the_window_is_read_first() {
+        assert_eq!(last_window("scope all\nwindow 10 -20 1500 900 1\n"), Some(([10, -20, 1500, 900], true)));
+        assert_eq!(last_window("window 10 20 1500 900 0\ncenter-window 1\n"), None);
+        assert_eq!(last_window("window 10 20 0 900 0\n"), None);
+        assert_eq!(last_window("window-x 1\n"), None);
+    }
+
     #[test]
     fn round_trips_through_text() {
         let s = Session {
@@ -732,6 +769,7 @@ mod tests {
             split: 2,
             split_side: true,
             in_player: true,
+            window: Some(([-20, 30, 1500, 900], true)),
             board: Some([-40, 60, 900, 680]),
             board_side: BoardSide { apart: true, open: false, width: 512 },
             focused: 1,

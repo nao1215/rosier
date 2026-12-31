@@ -132,6 +132,8 @@ pub struct Settings {
     pub boards: bool,
     /// The seek bar of a video shows the frame under the pointer.
     pub seek_frames: bool,
+    /// The window opens in the middle of the screen, not where it was closed.
+    pub center_window: bool,
 }
 
 /// What can be turned off as a whole, and is gone from the screen and the keys then. What it
@@ -176,6 +178,7 @@ impl Default for Settings {
             folder_colors: true,
             boards: true,
             seek_frames: true,
+            center_window: false,
         }
     }
 }

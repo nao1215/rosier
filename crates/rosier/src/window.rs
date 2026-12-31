@@ -30,6 +30,33 @@ pub(crate) struct MainWindow {
     focus: FocusHandle,
     /// A box that had the keys is gone, so they go back to the window.
     keys_back: bool,
+    /// Where the window is, and whether it is maximized, as it was drawn last. One in full
+    /// screen comes back maximized.
+    place: Option<([i32; 4], bool)>,
+}
+
+/// How large the window first opens.
+const FIRST: gpui::Size<gpui::Pixels> = gpui::size(gpui::px(1440.0), gpui::px(920.0));
+
+/// Where the main window opens: where it was `last`, maximized if it was, or in the middle of the
+/// main screen (`centered`). One no longer on any of the `screens` (one taken away) opens in the
+/// middle at its size, no larger than the main screen (`main`).
+pub(crate) fn opening(
+    last: Option<([i32; 4], bool)>,
+    screens: &[gpui::Bounds<gpui::Pixels>],
+    main: Option<gpui::Size<gpui::Pixels>>,
+    centered: impl Fn(gpui::Size<gpui::Pixels>) -> gpui::Bounds<gpui::Pixels>,
+) -> gpui::WindowBounds {
+    use gpui::{Bounds, WindowBounds, point, px, size};
+    let Some(([x, y, w, h], maximized)) = last else { return WindowBounds::Windowed(centered(FIRST)) };
+    let was = Bounds { origin: point(px(x as f32), px(y as f32)), size: size(px(w as f32), px(h as f32)) };
+    let bounds = if screens.iter().any(|s| s.intersects(&was)) {
+        was
+    } else {
+        let fits = main.map_or(was.size, |m| size(was.size.width.min(m.width), was.size.height.min(m.height)));
+        centered(fits)
+    };
+    if maximized { WindowBounds::Maximized(bounds) } else { WindowBounds::Windowed(bounds) }
 }
 
 impl MainWindow {
@@ -53,6 +80,7 @@ impl MainWindow {
             ticks: 0,
             focus,
             keys_back: false,
+            place: None,
         }
     }
 
@@ -77,6 +105,18 @@ impl MainWindow {
         // rosier draws its own title bar (see ui::decorations).
         self.titlebar_h = if ui::own_titlebar(window) { ui::TITLEBAR_H } else { 0.0 };
         self.scale = window.scale_factor();
+        let (bounds, maximized) = match window.window_bounds() {
+            gpui::WindowBounds::Windowed(b) => (b, false),
+            gpui::WindowBounds::Maximized(b) | gpui::WindowBounds::Fullscreen(b) => (b, true),
+        };
+        let at = |p: gpui::Pixels| f32::from(p).round() as i32;
+        let [x, y] = [at(bounds.origin.x), at(bounds.origin.y)];
+        self.place = Some(([x, y, at(bounds.size.width), at(bounds.size.height)], maximized));
+    }
+
+    /// Where the window is, for the session.
+    pub(crate) fn place(&self) -> Option<([i32; 4], bool)> {
+        self.place
     }
 
     /// Takes over whether `window` has the keys. Returns whether it just lost them.
@@ -177,5 +217,32 @@ impl MainWindow {
 
     pub(crate) fn name(&self) -> &String {
         &self.name
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{Bounds, WindowBounds, point, px, size};
+
+    fn centered(s: gpui::Size<gpui::Pixels>) -> Bounds<gpui::Pixels> {
+        Bounds { origin: point(px(0.0), px(0.0)), size: s }
+    }
+
+    /// Where it was, maximized if it was; in the middle without a place, and in the middle at a
+    /// size the main screen holds when its screen is gone.
+    #[test]
+    fn the_window_opens_where_it_was_while_that_is_on_a_screen() {
+        let screen = Bounds { origin: point(px(0.0), px(0.0)), size: size(px(1920.0), px(1080.0)) };
+        let main = Some(screen.size);
+        let at = |x: f32, w: f32, h: f32| Bounds { origin: point(px(x), px(40.0)), size: size(px(w), px(h)) };
+        assert_eq!(opening(None, &[screen], main, centered), WindowBounds::Windowed(centered(FIRST)));
+        let there = Some(([300, 40, 1200, 800], false));
+        assert_eq!(opening(there, &[screen], main, centered), WindowBounds::Windowed(at(300.0, 1200.0, 800.0)));
+        let maximized = Some(([300, 40, 1200, 800], true));
+        assert_eq!(opening(maximized, &[screen], main, centered), WindowBounds::Maximized(at(300.0, 1200.0, 800.0)));
+        let gone = Some(([3000, 40, 2560, 1400], false));
+        let fits = centered(size(px(1920.0), px(1080.0)));
+        assert_eq!(opening(gone, &[screen], main, centered), WindowBounds::Windowed(fits));
     }
 }
