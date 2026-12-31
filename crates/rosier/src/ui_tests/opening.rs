@@ -1348,8 +1348,8 @@ fn marks_on_a_file_looked_at_do_not_go_to_the_next_of_its_name(cx: &mut TestAppC
     assert_eq!(h.wait_for(stars), Some(0));
 }
 
-/// The stars and the heart given to a photo that is only looked at go with it as its folder
-/// is added to the library, and are saved.
+/// The stars, the heart and the turn given to a photo that is only looked at go with it as
+/// its folder is added to the library, and are saved.
 #[gpui::test]
 fn marks_on_a_file_looked_at_go_with_it_into_the_library(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -1362,6 +1362,7 @@ fn marks_on_a_file_looked_at_go_with_it_into_the_library(cx: &mut TestAppContext
     h.update(|r, cx| {
         r.browser.set_rating(&mut r.base, i, 5, cx);
         r.marker().toggle_favorite(i, cx);
+        r.marker().turn(0, 1, cx);
     });
     h.keys("escape");
     h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&folder), None, cx));
@@ -1370,6 +1371,12 @@ fn marks_on_a_file_looked_at_go_with_it_into_the_library(cx: &mut TestAppContext
         Some((r.base.lib.rating(i), r.base.lib.is_favorite(i)))
     };
     assert_eq!(h.wait_for(marked), Some((5, true)));
+    h.settle();
+    let saved = h.update(|r, _| r.base.saver.saved());
+    h.settle();
+    assert!(saved.try_recv().is_ok());
+    let turns = crate::db::turns(&crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap()).unwrap();
+    assert_eq!((turns.get(&photo), rosier_media::turn::of(&photo)), (Some(&1), 1), "the turn");
     let mut h = h.restart(cx);
     assert_eq!(h.wait_for(marked), Some((5, true)));
 }
