@@ -450,6 +450,36 @@ fn a_book_taken_off_continue_watching_stays_off_until_a_page_turns(cx: &mut Test
     assert_eq!(h.read(|r| r.base.lib.continue_entries()), vec![a], "a turned page brings it back");
 }
 
+/// A book taken off Continue watching is off it in the database, though another rosier saved a
+/// page of it after this one last did.
+#[gpui::test]
+fn a_book_taken_off_continue_watching_is_off_for_another_rosier_too(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    comic(&dir.join("a.cbz"), (1..=6).map(|k| png(60, 90, k * 30)));
+    h.update(|r, cx| r.base.rescan(cx));
+    let a = h.wait_for(|r| r.base.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, a, cx));
+    assert!(
+        h.wait_for(|r| r.viewer.panes[0].reading.book.as_ref().is_some_and(|b| b.entry == a).then_some(())).is_some()
+    );
+    h.keys("left");
+    h.update(|r, cx| r.tick(cx));
+    let conn = crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap();
+    let id = h.read(|r| r.base.lib.entries()[a].id);
+    let saved = |conn: &rusqlite::Connection| crate::db::watch(conn).unwrap().get(&id).map(|w| w.position);
+    h.cx.executor().advance_clock(Duration::from_secs(6));
+    assert!(h.wait_for(|_| saved(&conn).filter(|p| *p > 0.0)).is_some());
+    // Another rosier is on page 3 a second later, and the book is taken off after that.
+    conn.execute("UPDATE watch SET position = 3, at = at + 1 WHERE item_id = ?1", [id]).unwrap();
+    std::thread::sleep(Duration::from_millis(1100));
+    h.update(|r, cx| r.marker().drop_from_continue(a, cx));
+    h.update(|r, cx| r.tick(cx));
+    h.cx.executor().advance_clock(Duration::from_secs(6));
+    assert!(h.wait_for(|_| saved(&conn).filter(|p| *p == 0.0)).is_some(), "{:?}", saved(&conn));
+}
+
 /// A book opens where reading stopped, saved for the next start. From the cover
 /// or read to its end, it opens at the cover.
 ///

@@ -472,7 +472,7 @@ fn a_rename_shown_late_takes_no_bookmark_of_the_next_book(cx: &mut TestAppContex
     let conn = &mut crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap();
     crate::db::set_bookmark(conn, &a, 1, true).unwrap();
     h.update(|r, cx| r.load_library(Vec::new(), cx));
-    h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(()));
+    assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some(), "the library is read");
     let shown = hold(&mut h, "folders");
     std::fs::rename(&a, &b).unwrap();
     // Nothing waits for it, as it is held.
@@ -496,7 +496,43 @@ fn a_rename_shown_late_takes_no_bookmark_of_the_next_book(cx: &mut TestAppContex
         std::thread::sleep(Duration::from_millis(5));
     }
     drop(shown);
-    h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(()));
+    assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some(), "the held scan is shown");
     let pages = |r: &Rosier, path: &Path| r.base.lib.bookmarks_of(r.base.lib.find(path).unwrap()).cloned();
     assert_eq!(h.read(|r| (pages(r, &a), pages(r, &b))), (Some([3].into()), Some([1].into())));
+}
+
+/// A scan found a picture of the board renamed. Before that is shown, another picture came under
+/// the old name, and all was read anew. The board follows its picture to the new name.
+#[gpui::test]
+fn a_rename_shown_late_still_moves_the_picture_on_the_board(cx: &mut TestAppContext) {
+    let mut b = super::board::open(cx);
+    b.put(&["trip/img_0.jpg"]);
+    let old = b.items()[0].source.as_ref().unwrap().path.clone();
+    let new = old.with_file_name("renamed.jpg");
+    assert!(b.h.wait_for(|r| (!r.boards.owes()).then_some(())).is_some());
+    let source = b.h.read(|r| r.base.lib.sources()[0].clone());
+    let conn = &mut crate::db::open(&b.h.read(|r| r.base.saver.db_path().clone())).unwrap();
+    let shown = hold(&mut b.h, "folders");
+    std::fs::rename(&old, &new).unwrap();
+    let act = |h: &mut Harness, f: &dyn Fn(&mut Rosier, &mut gpui::Context<Rosier>)| {
+        h.cx.update(|_, cx| h.view.update(cx, |r, cx| f(r, cx)));
+        h.cx.run_until_parked();
+    };
+    act(&mut b.h, &|r, cx| r.base.rescan(cx));
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !crate::db::present_items(conn).unwrap().iter().any(|e| e.path == new) {
+        assert!(Instant::now() < deadline, "not scanned");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    picture(&old, 30, 20, 9);
+    crate::db::sync_source(conn, &source).unwrap();
+    act(&mut b.h, &|r, cx| r.load_library(Vec::new(), cx));
+    while b.h.read(|r| r.base.lib.find(&old).is_none() || r.base.lib.find(&new).is_none()) {
+        assert!(Instant::now() < deadline, "not read");
+        b.h.cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    drop(shown);
+    assert!(b.h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some(), "the held scan is shown");
+    assert_eq!(b.items()[0].source.as_ref().map(|s| s.path.clone()), Some(new));
 }

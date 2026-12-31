@@ -682,6 +682,44 @@ fn a_look_at_a_growing_film_that_ends_late_changes_nothing(cx: &mut TestAppConte
     assert_eq!(h.read(plays), Some(size));
 }
 
+/// A film that grew and was renamed while that was looked at plays on as the file of its new
+/// name, so that where it is still counts.
+#[gpui::test]
+fn a_growing_film_renamed_meanwhile_plays_on_by_its_new_name(cx: &mut TestAppContext) {
+    if !rosier_media::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    let whole = std::fs::read(fixture("fixtures/tracks.mkv")).unwrap();
+    let dir = TempDir::new("renamed-film");
+    let src = library(&dir.0);
+    let film = src.join("films/film.mkv");
+    std::fs::create_dir_all(film.parent().unwrap()).unwrap();
+    std::fs::write(&film, &whole[..whole.len() - 9000]).unwrap();
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    let path = film.canonicalize().unwrap();
+    let new = path.with_file_name("renamed.mkv");
+    let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
+    h.update(|r, cx| {
+        r.play_in_pane(0, i, cx);
+        r.viewer.panes[0].play_pause();
+    });
+    assert!(h.wait_frame(0));
+    assert!(h.wait_for(|r| r.viewer.panes[0].play.video_tail.map(|_| ())).is_some());
+    let (late, gate) = async_channel::bounded::<()>(1);
+    h.update(|r, _| drop(r.base.test_gates.insert("growing", gate)));
+    std::fs::write(&path, &whole).unwrap();
+    h.update(|r, cx| r.base.rescan(cx));
+    let size = whole.len() as u64;
+    assert!(h.wait_for(|r| r.base.lib.find(&path).filter(|&i| r.base.lib.entries()[i].size == size)).is_some());
+    std::fs::rename(&path, &new).unwrap();
+    h.update(|r, cx| r.base.rescan(cx));
+    assert!(h.wait_for(|r| r.base.lib.find(&new)).is_some());
+    drop(late);
+    let plays = |r: &Rosier| r.viewer.panes[0].play.video_of.as_ref().map(|e| (e.path.clone(), e.size));
+    assert!(h.wait_for(|r| (plays(r) == Some((new.clone(), size))).then_some(())).is_some(), "{:?}", h.read(plays));
+}
+
 /// A film opened while it is still copied in keeps its place and its loop once
 /// all of it is there. One written over with another keeps neither.
 #[gpui::test]

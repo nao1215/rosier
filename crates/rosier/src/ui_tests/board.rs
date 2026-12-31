@@ -880,6 +880,27 @@ fn a_file_is_chosen_while_the_board_moves(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| (shows(r) == Some(Shows::Picture)).then_some(())).is_some());
 }
 
+/// A file chosen for a picture of the library stays after a restart, and the picture does not go
+/// back to the file of the library.
+#[gpui::test]
+fn a_file_chosen_for_a_picture_of_the_library_stays(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    let file = b.h.read(|r| r.base.lib.sources()[0].path.join("trip/img_0.jpg"));
+    let other = b.root().canonicalize().unwrap().join("Outside/other.png");
+    picture(&other, 40, 30, 7);
+    b.h.update(|r, cx| r.boards.put(&mut r.base, vec![Source { path: file.clone(), page: None }], cx));
+    let of = |r: &Rosier| r.boards.board().item(1).and_then(|i| i.source.as_ref()).map(|s| s.path.clone());
+    assert_eq!(b.h.wait_for(of), Some(file.clone()));
+    b.h.update(|r, cx| {
+        let turn = r.boards.turn();
+        r.boards.file_found(&mut r.base, (1, turn), &other, cx);
+    });
+    let chosen = b.h.wait_for(|r| of(r).filter(|p| *p != file)).unwrap();
+    assert!(b.h.wait_for(|r| (!r.boards.busy()).then_some(())).is_some());
+    let mut b = b.restart(cx);
+    assert_eq!(b.h.wait_for(of), Some(chosen));
+}
+
 /// Of two files chosen one after the other in place of a missing one the last shows, though the
 /// first is read later.
 #[gpui::test]
@@ -944,6 +965,42 @@ fn a_name_given_in_private_mode_is_on_no_board(cx: &mut TestAppContext) {
     b.h.update(|r, cx| r.base.rescan(cx));
     assert!(b.h.wait_for(|r| r.base.lib.find(&new).filter(|_| !r.base.ingest.is_reading())).is_some());
     b.h.update(|r, cx| r.toggle_private(cx));
+    assert_eq!(b.h.wait_for(of), Some(old));
+}
+
+/// A picture still read for a board of the library when private mode begins does not come
+/// there by a name given in that mode.
+#[gpui::test]
+fn what_comes_to_a_kept_board_takes_no_private_name(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    let out = b.root().canonicalize().unwrap().join("Elsewhere");
+    let (old, new) = (out.join("a.png"), out.join("secret.png"));
+    picture(&old, 40, 30, 1);
+    b.h.update(|r, cx| r.folders_picked(vec![out.clone()], cx));
+    assert!(b.h.wait_for(|r| r.base.lib.find(&old).filter(|_| !r.base.ingest.is_reading())).is_some());
+    let (shut, gate) = async_channel::bounded::<()>(1);
+    b.h.update(|r, cx| {
+        r.base.test_gates.insert("board", gate);
+        r.boards.put(&mut r.base, vec![Source { path: old.clone(), page: None }], cx);
+    });
+    assert!(b.h.wait_for(|r| (r.boards.work.came_so_far() == 1).then_some(())).is_some());
+    b.h.update(|r, cx| {
+        let id = r.base.lib.sources().iter().find(|s| s.path == out).unwrap().id;
+        r.browser.remove_source(&mut r.base, id, cx);
+    });
+    assert!(b.h.wait_for(|r| (!r.base.ingest.is_reading() && r.base.lib.find(&old).is_none()).then_some(())).is_some());
+    b.h.update(|r, cx| {
+        r.toggle_private(cx);
+        r.viewer.dropped(&mut r.base, std::slice::from_ref(&out), None, cx);
+    });
+    assert!(b.h.wait_for(|r| r.base.lib.find(&old).filter(|_| !r.base.ingest.is_reading())).is_some());
+    std::fs::rename(&old, &new).unwrap();
+    b.h.update(|r, cx| r.base.rescan(cx));
+    assert!(b.h.wait_for(|r| r.base.lib.find(&new).filter(|_| !r.base.ingest.is_reading())).is_some());
+    drop(shut);
+    assert!(b.h.wait_for(|r| (!r.boards.busy()).then_some(())).is_some());
+    b.h.update(|r, cx| r.toggle_private(cx));
+    let of = |r: &Rosier| r.boards.board().item(1).and_then(|i| i.source.as_ref()).map(|s| s.path.clone());
     assert_eq!(b.h.wait_for(of), Some(old));
 }
 

@@ -779,12 +779,12 @@ fn a_file_taken_off_continue_keeps_its_length() {
     let clip = lib.find(Path::new("/v/clip.mkv")).unwrap();
     let (id, _) = lib.record(clip, 120.0, 600.0, false, 5).unwrap().parts();
     assert_eq!(lib.continue_entries(), vec![clip]);
-    let (got, w) = lib.forget_place(clip).unwrap().parts();
+    let (got, w) = lib.forget_place(clip, 0).unwrap().parts();
     assert_eq!((got, w.position, w.duration, w.at), (id, 0.0, Some(600.0), 5), "only the place goes");
     assert!(lib.continue_entries().is_empty());
-    assert!(lib.forget_place(clip).is_none(), "nothing more to forget");
+    assert!(lib.forget_place(clip, 0).is_none(), "nothing more to forget");
     let other = lib.find(Path::new("/p/a.jpg")).unwrap();
-    assert!(lib.forget_place(other).is_none(), "a file never played");
+    assert!(lib.forget_place(other, 0).is_none(), "a file never played");
 }
 
 #[test]
