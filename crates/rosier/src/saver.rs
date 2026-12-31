@@ -185,18 +185,22 @@ impl Saver {
         !self.session.is_empty()
     }
 
-    /// Writes only what the settings window sets, from `now`.
+    /// Writes only what the settings window sets, from `now`, over what the file has then.
     pub(crate) fn write_settings(&mut self, now: &Session) {
-        self.write_session(session::with_settings(&self.session, now));
+        self.give_session(session::with_settings(&self.session, now), true);
     }
 
     pub(crate) fn write_session(&mut self, text: String) {
+        self.give_session(text, false);
+    }
+
+    fn give_session(&mut self, text: String, only_settings: bool) {
         // One that failed is tried again.
         if text == self.session && !self.session_file.owes() {
             return;
         }
         self.session.clone_from(&text);
-        self.session_file.give(text);
+        self.session_file.give(text, only_settings);
         // It takes the last one given, so one call is enough for all that wait.
         let _ = self.session_calls.try_send(());
     }

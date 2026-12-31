@@ -303,8 +303,12 @@ const BOARD_KEYS: [&str; 2] = ["board", "board-side"];
 /// It is for private mode, which keeps what was looked at out of the file but
 /// not a setting changed meanwhile.
 pub fn with_settings(text: &str, now: &Session) -> String {
+    with_settings_of(text, &now.to_text())
+}
+
+/// The session `text` with the settings of the session `now` in the place of its own.
+pub fn with_settings_of(text: &str, now: &str) -> String {
     let set = |line: &&str| line.split_once(' ').is_some_and(|(k, _)| is_setting(k));
-    let now = now.to_text();
     if now.lines().filter(set).eq(text.lines().filter(set)) {
         return text.to_string();
     }
