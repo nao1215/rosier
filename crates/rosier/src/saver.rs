@@ -151,7 +151,7 @@ impl Saver {
         let file = session::file(&self.db_path);
         let there = match std::fs::read_to_string(&file) {
             Ok(there) => there,
-            // One that is not text is damaged. Rosier started without it, and writes it anew.
+            // One that is not text is damaged. The start went on without it, and it is written anew.
             Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::InvalidData) => {
                 String::new()
             }
