@@ -44,14 +44,23 @@ pub struct Session {
     pub split_side: bool,
     /// The player was on screen (not the library).
     pub in_player: bool,
-    /// Where the main window was, x, y, width and height, and whether it was maximized.
-    pub window: Option<([i32; 4], bool)>,
+    /// Where the main window was.
+    pub window: Option<WindowPlace>,
     /// Where the board's window is, when it is open.
     pub board: Option<[i32; 4]>,
     pub board_side: BoardSide,
     pub focused: usize,
     /// One per pane; None for a pane showing nothing.
     pub panes: Vec<Option<PaneState>>,
+}
+
+/// Where the main window was: x, y, width and height, whether it was maximized, and the screen
+/// it was on, as macOS gives each screen's places from its own corner.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WindowPlace {
+    pub at: [i32; 4],
+    pub maximized: bool,
+    pub screen: Option<String>,
 }
 
 /// The board beside the library.
@@ -367,17 +376,22 @@ pub fn write(path: &std::path::Path, text: &str) -> std::io::Result<()> {
 }
 
 /// The main window of a `window` line, and with None for one it cannot read.
-fn window_of(v: &str) -> Option<([i32; 4], bool)> {
-    let n: Vec<i32> = v.split(' ').filter_map(|n| n.parse().ok()).collect();
+fn window_of(v: &str) -> Option<WindowPlace> {
+    let words: Vec<&str> = v.split(' ').collect();
+    let n: Vec<i32> = words.iter().take(5).filter_map(|n| n.parse().ok()).collect();
     match n[..] {
-        [x, y, w, h, maximized] if w > 0 && h > 0 => Some(([x, y, w, h], maximized == 1)),
+        [x, y, w, h, maximized] if w > 0 && h > 0 => Some(WindowPlace {
+            at: [x, y, w, h],
+            maximized: maximized == 1,
+            screen: words.get(5).map(|s| s.to_string()),
+        }),
         _ => None,
     }
 }
 
 /// Where the main window was, as rosier starts, from the session's text, unless the settings
 /// center it. It is read before all else of the session.
-pub fn last_window(text: &str) -> Option<([i32; 4], bool)> {
+pub fn last_window(text: &str) -> Option<WindowPlace> {
     let line = |key: &str| text.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix(' '));
     if line("center-window") == Some("1") {
         return None;
@@ -451,8 +465,9 @@ impl Session {
         put("split", &self.split.to_string());
         put("side", if self.split_side { "1" } else { "0" });
         put("player", if self.in_player { "1" } else { "0" });
-        if let Some(([x, y, w, h], maximized)) = self.window {
-            put("window", &format!("{x} {y} {w} {h} {}", u8::from(maximized)));
+        if let Some(WindowPlace { at: [x, y, w, h], maximized, screen }) = &self.window {
+            let screen = screen.as_deref().filter(|s| !s.contains(char::is_whitespace)).map(|s| format!(" {s}"));
+            put("window", &format!("{x} {y} {w} {h} {}{}", u8::from(*maximized), screen.unwrap_or_default()));
         }
         if let Some([x, y, w, h]) = self.board {
             put("board", &format!("{x} {y} {w} {h}"));
@@ -741,7 +756,13 @@ mod tests {
     /// The window comes back where it was, unless the settings center it or the line is not one.
     #[test]
     fn the_window_is_read_first() {
-        assert_eq!(last_window("scope all\nwindow 10 -20 1500 900 1\n"), Some(([10, -20, 1500, 900], true)));
+        let place = |screen: Option<&str>| WindowPlace {
+            at: [10, -20, 1500, 900],
+            maximized: true,
+            screen: screen.map(str::to_string),
+        };
+        assert_eq!(last_window("scope all\nwindow 10 -20 1500 900 1\n"), Some(place(None)));
+        assert_eq!(last_window("window 10 -20 1500 900 1 3f2a\n"), Some(place(Some("3f2a"))));
         assert_eq!(last_window("window 10 20 1500 900 0\ncenter-window 1\n"), None);
         assert_eq!(last_window("window 10 20 0 900 0\n"), None);
         assert_eq!(last_window("window-x 1\n"), None);
@@ -769,7 +790,7 @@ mod tests {
             split: 2,
             split_side: true,
             in_player: true,
-            window: Some(([-20, 30, 1500, 900], true)),
+            window: Some(WindowPlace { at: [-20, 30, 1500, 900], maximized: true, screen: Some("9b1e-44".into()) }),
             board: Some([-40, 60, 900, 680]),
             board_side: BoardSide { apart: true, open: false, width: 512 },
             focused: 1,

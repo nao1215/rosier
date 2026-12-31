@@ -32,35 +32,41 @@ pub(crate) struct MainWindow {
     keys_back: bool,
     /// Where the window is, and whether it is maximized, as it was drawn last. One in full
     /// screen comes back maximized.
-    place: Option<([i32; 4], bool)>,
+    place: Option<crate::session::WindowPlace>,
 }
 
 /// How large the window first opens.
 const FIRST: gpui::Size<gpui::Pixels> = gpui::size(gpui::px(1440.0), gpui::px(920.0));
 
+/// One screen as the window may open on it: where it is, the id to open it with, and the id that
+/// lasts from one start to the next.
+pub(crate) type Screen<D> = (gpui::Bounds<gpui::Pixels>, D, Option<String>);
+
 /// Where the main window opens: where it was `last`, maximized if it was, or in the middle of the
-/// main screen (`centered`). It goes on the one of the `screens` its title bar was on. One whose
-/// title bar is on none of them now (a screen taken away) opens in the middle at its size, no
-/// larger than the main screen (`main`).
+/// main screen (`centered`). It goes on the one of the `screens` it was on, by that one's lasting
+/// id, or else on the one its title bar is on. One on none of them now (a screen taken away) opens
+/// in the middle at its size, no larger than the main screen (`main`).
 pub(crate) fn opening<D: Copy>(
-    last: Option<([i32; 4], bool)>,
-    screens: &[(gpui::Bounds<gpui::Pixels>, D)],
+    last: Option<&crate::session::WindowPlace>,
+    screens: &[Screen<D>],
     main: Option<gpui::Size<gpui::Pixels>>,
     centered: impl Fn(gpui::Size<gpui::Pixels>) -> gpui::Bounds<gpui::Pixels>,
 ) -> (gpui::WindowBounds, Option<D>) {
     use gpui::{Bounds, WindowBounds, point, px, size};
-    let Some(([x, y, w, h], maximized)) = last else { return (WindowBounds::Windowed(centered(FIRST)), None) };
+    let Some(last) = last else { return (WindowBounds::Windowed(centered(FIRST)), None) };
+    let [x, y, w, h] = last.at;
     let was = Bounds { origin: point(px(x as f32), px(y as f32)), size: size(px(w as f32), px(h as f32)) };
     // The middle of its title bar, by which it is moved.
     let bar = point(was.center().x, was.top() + px(TITLE_BAR / 2.0));
-    let (bounds, on) = match screens.iter().find(|(s, _)| s.contains(&bar)) {
-        Some(&(_, display)) => (was, Some(display)),
+    let same = |s: &&Screen<D>| last.screen.is_some() && s.2 == last.screen;
+    let (bounds, on) = match screens.iter().find(same).or_else(|| screens.iter().find(|s| s.0.contains(&bar))) {
+        Some(&(_, display, _)) => (was, Some(display)),
         None => {
             let fits = main.map_or(was.size, |m| size(was.size.width.min(m.width), was.size.height.min(m.height)));
             (centered(fits), None)
         }
     };
-    (if maximized { WindowBounds::Maximized(bounds) } else { WindowBounds::Windowed(bounds) }, on)
+    (if last.maximized { WindowBounds::Maximized(bounds) } else { WindowBounds::Windowed(bounds) }, on)
 }
 
 /// How tall the title bar is, for where the window can be held.
@@ -108,28 +114,33 @@ impl MainWindow {
     }
 
     /// Takes over how `window` is drawn now.
-    pub(crate) fn measure(&mut self, window: &Window) {
+    pub(crate) fn measure(&mut self, window: &Window, cx: &gpui::App) {
         // rosier draws its own title bar (see ui::decorations).
         self.titlebar_h = if ui::own_titlebar(window) { ui::TITLEBAR_H } else { 0.0 };
         self.scale = window.scale_factor();
-        // In full screen it keeps the place it had, and comes back maximized. Some systems say
-        // nothing of full screen in its bounds.
-        if window.is_fullscreen() {
-            self.place = self.place.map(|(at, _)| (at, true));
+        // Maximized or in full screen it keeps the place it had, and comes back maximized. Not every
+        // system says where a maximized window goes back to.
+        let maximized = window.is_fullscreen() || window.is_maximized();
+        if let (true, Some(place)) = (maximized, &mut self.place) {
+            place.maximized = true;
             return;
         }
-        let (bounds, maximized) = match window.window_bounds() {
-            gpui::WindowBounds::Windowed(b) => (b, window.is_maximized()),
-            gpui::WindowBounds::Maximized(b) | gpui::WindowBounds::Fullscreen(b) => (b, true),
+        let bounds = match window.window_bounds() {
+            gpui::WindowBounds::Windowed(b) | gpui::WindowBounds::Maximized(b) | gpui::WindowBounds::Fullscreen(b) => b,
         };
-        let at = |p: gpui::Pixels| f32::from(p).round() as i32;
-        let [x, y] = [at(bounds.origin.x), at(bounds.origin.y)];
-        self.place = Some(([x, y, at(bounds.size.width), at(bounds.size.height)], maximized));
+        let px = |p: gpui::Pixels| f32::from(p).round() as i32;
+        let at = [px(bounds.origin.x), px(bounds.origin.y), px(bounds.size.width), px(bounds.size.height)];
+        if self.place.as_ref().is_some_and(|p| p.at == at && p.maximized == maximized) {
+            return;
+        }
+        // Looked up as it moves only.
+        let screen = window.display(cx).and_then(|d| d.uuid().ok()).map(|id| id.to_string());
+        self.place = Some(crate::session::WindowPlace { at, maximized, screen });
     }
 
     /// Where the window is, for the session.
-    pub(crate) fn place(&self) -> Option<([i32; 4], bool)> {
-        self.place
+    pub(crate) fn place(&self) -> Option<crate::session::WindowPlace> {
+        self.place.clone()
     }
 
     /// Takes over whether `window` has the keys. Returns whether it just lost them.
@@ -244,33 +255,42 @@ mod tests {
 
     /// Where it was, maximized if it was; in the middle without a place, and in the middle at a
     /// size the main screen holds when its screen is gone.
+    fn place(at: [i32; 4], maximized: bool, screen: Option<&str>) -> crate::session::WindowPlace {
+        crate::session::WindowPlace { at, maximized, screen: screen.map(str::to_string) }
+    }
+
     #[test]
     fn the_window_opens_where_it_was_while_that_is_on_a_screen() {
         let screen = Bounds { origin: point(px(0.0), px(0.0)), size: size(px(1920.0), px(1080.0)) };
         let other = Bounds { origin: point(px(1920.0), px(0.0)), size: size(px(2560.0), px(1440.0)) };
-        let screens = [(screen, 1), (other, 2)];
+        let screens = [(screen, 1, Some("a".to_string())), (other, 2, Some("b".to_string()))];
         let main = Some(screen.size);
         let at = |x: f32, w: f32, h: f32| Bounds { origin: point(px(x), px(40.0)), size: size(px(w), px(h)) };
         assert_eq!(opening(None, &screens, main, centered), (WindowBounds::Windowed(centered(FIRST)), None));
-        let there = Some(([300, 40, 1200, 800], false));
+        let there = place([300, 40, 1200, 800], false, None);
         assert_eq!(
-            opening(there, &screens, main, centered),
+            opening(Some(&there), &screens, main, centered),
             (WindowBounds::Windowed(at(300.0, 1200.0, 800.0)), Some(1))
         );
-        let maximized = Some(([300, 40, 1200, 800], true));
+        let maximized = place([300, 40, 1200, 800], true, None);
         let then = (WindowBounds::Maximized(at(300.0, 1200.0, 800.0)), Some(1));
-        assert_eq!(opening(maximized, &screens, main, centered), then);
+        assert_eq!(opening(Some(&maximized), &screens, main, centered), then);
         // On the second screen, it goes there.
-        let second = Some(([2200, 40, 1200, 800], false));
-        assert_eq!(
-            opening(second, &screens, main, centered),
-            (WindowBounds::Windowed(at(2200.0, 1200.0, 800.0)), Some(2))
-        );
+        let second = place([2200, 40, 1200, 800], false, None);
+        let then = (WindowBounds::Windowed(at(2200.0, 1200.0, 800.0)), Some(2));
+        assert_eq!(opening(Some(&second), &screens, main, centered), then);
+        // A screen it names goes first, as macOS gives places from each screen's own corner.
+        let named = place([300, 40, 1200, 800], false, Some("b"));
+        assert_eq!(opening(Some(&named), &screens, main, centered).1, Some(2));
         // Its screen gone, or only a corner of it on one, it opens in the middle.
         let fits = centered(size(px(1920.0), px(1080.0)));
-        let gone = Some(([5000, 40, 2560, 1400], false));
-        assert_eq!(opening(gone, &[(screen, 1)], main, centered), (WindowBounds::Windowed(fits), None));
-        let corner = Some(([-1150, 40, 1200, 800], false));
-        assert_eq!(opening(corner, &[(screen, 1)], main, centered).1, None, "its title bar is off the screen");
+        let gone = place([5000, 40, 2560, 1400], false, Some("c"));
+        assert_eq!(opening(Some(&gone), &[(screen, 1, None)], main, centered), (WindowBounds::Windowed(fits), None));
+        let corner = place([-1150, 40, 1200, 800], false, None);
+        assert_eq!(
+            opening(Some(&corner), &[(screen, 1, None)], main, centered).1,
+            None,
+            "its title bar is off the screen"
+        );
     }
 }

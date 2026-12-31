@@ -121,9 +121,9 @@ impl Rosier {
             let now = self.session();
             let was = self.base.saver.last_session(self.session());
             if !self.base.saver.private() && self.base.saver.has_session() {
-                self.base
-                    .saver
-                    .write_session(Session { board: now.board, board_side: now.board_side, ..was }.to_text());
+                self.base.saver.write_session(
+                    Session { board: now.board, board_side: now.board_side, window: now.window, ..was }.to_text(),
+                );
             }
             return;
         }

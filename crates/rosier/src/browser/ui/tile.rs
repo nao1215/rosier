@@ -437,7 +437,9 @@ impl Rosier {
         let (favorites, stars) = (settings.favorites, settings.stars.then(|| self.base.lib.rating(i)));
         let (is_fav, is_hidden) = (favorites && self.base.lib.is_favorite(i), self.base.lib.is_hidden(i));
         // Too small a tile has no room for them.
-        let stars = stars.filter(|_| tile_w >= STARS_FROM);
+        // Continue watching has the × left of them too.
+        let room = if self.browser.listing().scope == Scope::Continue { STARS_FROM + 40.0 } else { STARS_FROM };
+        let stars = stars.filter(|_| tile_w >= room);
         let view = cx.entity().downgrade();
         let board = self.boards.stand.is_open().then(|| self.tile_on_board(i));
         let always =
