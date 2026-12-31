@@ -2791,3 +2791,17 @@ fn a_comic_renamed_while_compared_is_not_read(cx: &mut TestAppContext) {
     b.h.update(|r, _| r.viewer.panes.note_book_pages(&mut r.base, super::super::app::now_secs()));
     assert_eq!(b.h.read(|r| r.base.lib.resume_page(r.base.lib.find(&now).unwrap())), None);
 }
+
+/// Pictures of the board compared in the panes go back to what the panes showed when the
+/// boards are turned off.
+#[gpui::test]
+fn the_boards_turned_off_end_a_comparison(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    b.put(&["trip/img_4.jpg", "trip/img_5.jpg"]);
+    b.keys("ctrl-a p");
+    wait_panes(&mut b, &[&["img_4.jpg"], &["img_5.jpg"]]);
+    assert!(b.h.read(|r| r.boards.lent_panes().is_some()));
+    b.h.update(|r, cx| r.set_settings(|s| s.boards = false, cx));
+    b.settle();
+    assert!(b.h.read(|r| r.boards.lent_panes().is_none() && !r.boards.stand.is_open()));
+}
