@@ -66,6 +66,16 @@ fn bins_of(blob: &[u8]) -> Vec<f32> {
     blob.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect()
 }
 
+/// The watch profile `now`, with the value of `kept` in each part where that is larger. A `kept` of
+/// another length, or with a value that is negative or not a number, is ignored.
+pub fn most_watched(kept: Option<&[f32]>, now: &[f32]) -> Vec<f32> {
+    let sound = |k: &&[f32]| k.len() == now.len() && k.iter().all(|b| b.is_finite() && *b >= 0.0);
+    match kept.filter(sound) {
+        Some(kept) => now.iter().zip(kept).map(|(now, kept)| now.max(*kept)).collect(),
+        None => now.to_vec(),
+    }
+}
+
 /// Saves the watch profile of a video. What was watched of it in another rosier
 /// since stays.
 pub fn set_heat(conn: &Connection, item_id: i64, bins: &[f32]) -> Result<()> {
@@ -76,10 +86,8 @@ pub fn set_heat(conn: &Connection, item_id: i64, bins: &[f32]) -> Result<()> {
         .transpose()?;
     let kept =
         conn.query_row("SELECT bins FROM heat WHERE item_id = ?1", [item_id], |r| r.get::<_, Vec<u8>>(0)).optional()?;
-    let sound = |k: &Vec<f32>| k.len() == bins.len() && k.iter().all(|b| b.is_finite() && *b >= 0.0);
-    let kept = kept.map(|b| bins_of(&b)).filter(sound);
-    let most = |(i, v): (usize, &f32)| kept.as_ref().map_or(*v, |k| v.max(k[i]));
-    let b: Vec<u8> = bins.iter().enumerate().map(most).flat_map(f32::to_le_bytes).collect();
+    let most = most_watched(kept.map(|b| bins_of(&b)).as_deref(), bins);
+    let b: Vec<u8> = most.into_iter().flat_map(f32::to_le_bytes).collect();
     conn.execute("INSERT OR REPLACE INTO heat (item_id, bins) VALUES (?1, ?2)", params![item_id, b])?;
     if let Some(tx) = tx {
         tx.commit()?;

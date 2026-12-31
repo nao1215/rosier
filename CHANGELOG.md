@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The names of files in a folder you added in private mode no longer stay in the database file after Rosier forgets the folder. What an earlier version left there is removed about a minute after the start.
+- In vertical scroll with two pages side by side, Shift + B pressed twice puts the pages back also when the book says that two pages in a row stand alone.
 - Shift + G while the next picture loads puts the one on screen on the board. It put nothing there. In the library it no longer takes a tile you scrolled away from.
 - D in vertical scroll no longer bookmarks or unbookmarks a page before you can see it.
 - Stars, favorites and Delete no longer go to a picture that cannot be read when only the one beside it shows in vertical scroll.

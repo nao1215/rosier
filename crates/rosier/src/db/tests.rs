@@ -999,3 +999,39 @@ fn a_late_change_of_pages_is_not_for_another_book() {
     change_shift(&c, book, &none(&late), &late).unwrap();
     assert_eq!(shifts(&c).unwrap()[book], now);
 }
+
+/// How often the files of the database at `path` have `word` in them.
+fn times_in_files(path: &Path, word: &[u8]) -> usize {
+    let files = std::fs::read_dir(path.parent().unwrap()).unwrap().flatten().map(|f| f.path()).filter(|f| f.is_file());
+    let times = |file: PathBuf| {
+        let bytes = std::fs::read(file).unwrap();
+        bytes.windows(word.len()).filter(|w| *w == word).count()
+    };
+    files.map(times).sum()
+}
+
+/// What private mode forgets is not left in the files of the database either. An older version left
+/// it there, and that is cleaned once.
+#[test]
+fn a_forgotten_private_folder_leaves_nothing_in_the_file() {
+    for old in [false, true] {
+        let (d, mut c) = tmpdb();
+        if old {
+            c.execute_batch("PRAGMA secure_delete = OFF; PRAGMA user_version = 4;").unwrap();
+        }
+        let dir = d.0.join("zebra");
+        std::fs::create_dir_all(&dir).unwrap();
+        (0..40).for_each(|k| std::fs::write(dir.join(format!("zebra-{k}.png")), b"x").unwrap());
+        add_source_in(&c, &dir, true).unwrap();
+        let source = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &source).unwrap();
+        assert_eq!(visible_items(&c).unwrap().len(), 40);
+        set_bookmark(&c, &source.path.join("zebra-1.cbz"), 1, true).unwrap();
+        forget_private_source(&c, &source.path).unwrap();
+        let path = PathBuf::from(c.path().unwrap());
+        empty_log(&c).unwrap();
+        assert_eq!(times_in_files(&path, b"zebra") > 0, old);
+        clean(&c).unwrap();
+        assert_eq!(times_in_files(&path, b"zebra"), 0);
+    }
+}
