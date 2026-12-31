@@ -542,7 +542,8 @@ mod tests {
         };
         let path = |name: &str| media.join(name).into_os_string().into_encoded_bytes();
         // What another rosier or a scan made of the file since.
-        let since: [(&str, &dyn Fn(&rusqlite::Connection)); 6] = [
+        type Change<'a> = &'a dyn Fn(&rusqlite::Connection);
+        let since: [(&str, Change); 6] = [
             ("as it was", &|_| {}),
             ("renamed", &|c| _ = c.execute("UPDATE item SET path = ?1", [path("b.cbz")]).unwrap()),
             ("written over", &|c| _ = c.execute("UPDATE item SET size = 99", []).unwrap()),
