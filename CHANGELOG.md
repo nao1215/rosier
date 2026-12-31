@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The question whether to remove a folder no longer removes it when another window removed it and added it again meanwhile.
 - Stars and tags given to a file you opened from outside the library do not go to another file that has its name when you add the folder.
 - A picture renamed while the board still reads it, or by a scan of another window, keeps its new name on the board.
+- A picture you put on the board while another Rosier window finds it renamed is saved by its new name. It kept the old name, which no file has by then.
 - Ctrl + Z after Delete no longer shows another hidden file that got the name of the deleted one.
 - When another book gets the name of one you renamed, each keeps its own bookmarks.
 - Settings you change while the library is still loading stay when you quit before it is there.

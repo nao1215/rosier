@@ -120,17 +120,34 @@ pub fn save_view(conn: &Connection, id: i64, View { x, y, zoom }: View) -> Resul
 }
 
 /// The names that a scan of another rosier gave pictures of board `id`, where `board` has the ones
-/// before. This rosier learns of them later.
+/// before. This rosier learns of them later, and may put a picture there by its old name meanwhile.
 fn renamed_since(conn: &Connection, id: i64, board: &Board) -> Result<HashMap<i64, Vec<u8>>> {
     let mut there = conn.prepare_cached("SELECT id, path FROM board_item WHERE board_id = ?1 AND path IS NOT NULL")?;
     let there: HashMap<i64, Vec<u8>> =
         there.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
     let mut found = conn.prepare_cached("SELECT EXISTS (SELECT 1 FROM item WHERE path = ?1 AND missing = 0)")?;
+    let mut same = conn.prepare_cached(
+        "SELECT path FROM item WHERE size = ?1 AND mtime = ?2 AND mtime_ns = ?3 AND missing = 0 LIMIT 2",
+    )?;
     let mut renamed = HashMap::new();
     for i in board.items() {
-        let Some((source, now)) = i.source.as_ref().zip(there.get(&(i.id as i64))) else { continue };
+        let Some(source) = i.source.as_ref() else { continue };
         let before = path_blob(&source.path);
-        if now != before && found.query_row([now], |r| r.get(0))? && !found.query_row([before], |r| r.get(0))? {
+        if found.query_row([&before], |r| r.get(0))? {
+            continue;
+        }
+        if let Some(now) = there.get(&(i.id as i64)) {
+            if *now != before && found.query_row([now], |r| r.get(0))? {
+                renamed.insert(i.id as i64, now.clone());
+            }
+            continue;
+        }
+        // Put on the board after the scan, by the name this rosier knew. It is the one file of its
+        // size and time.
+        let Some((size, mtime, ns)) = i.stamp else { continue };
+        let paths: Vec<Vec<u8>> =
+            same.query_map(params![size as i64, mtime as i64, ns], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        if let [now] = &paths[..] {
             renamed.insert(i.id as i64, now.clone());
         }
     }
@@ -297,6 +314,29 @@ mod tests {
         save(&c, id, &board).unwrap();
         let now = read(&c, id);
         assert_eq!((now.items().len(), now.items()[0].source.as_ref().map(|s| &s.path)), (2, Some(&b)));
+    }
+
+    /// A picture comes to the board after the scan of another rosier found it renamed. This rosier
+    /// puts it there by the name it knows, and the board keeps the new one.
+    #[test]
+    fn a_picture_put_by_its_old_name_gets_the_new_one() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("a.jpg"), b"x").unwrap();
+        crate::db::add_source(&c, &folder).unwrap();
+        let src = crate::db::sources(&c).unwrap().remove(0);
+        crate::db::sync_source(&mut c, &src).unwrap();
+        let e = crate::db::present_items(&c).unwrap().remove(0);
+        let (a, b) = (src.path.join("a.jpg"), src.path.join("b.jpg"));
+        let id = create(&c, "A", 1, &Board::default()).unwrap();
+        std::fs::rename(&a, &b).unwrap();
+        crate::db::sync_source(&mut c, &src).unwrap();
+        let mut board = Board::default();
+        let put = New { stamp: Some((e.size, e.mtime, e.mtime_ns)), ..new(a.to_str().unwrap(), None) };
+        board.add(vec![put], None, None);
+        save(&c, id, &board).unwrap();
+        assert_eq!(read(&c, id).items()[0].source.as_ref().map(|s| &s.path), Some(&b));
     }
 
     /// A save cut off halfway leaves the board as it was before, and the next one
