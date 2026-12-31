@@ -87,7 +87,7 @@ mod window;
 
 use std::path::PathBuf;
 
-use gpui::{App, Bounds, CursorHideMode, WindowBounds, WindowOptions, prelude::*, px, size};
+use gpui::{App, Bounds, CursorHideMode, WindowOptions, prelude::*};
 
 use app::Rosier;
 
@@ -246,6 +246,8 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
 
     // Before gpui starts: its window takes about as long as the decode.
     let mut early = viewer::Early::start(&initial, &db_path);
+    // Where the window was is needed before it opens, long before the rest of the session.
+    let last_window = std::fs::read_to_string(session::file(&db_path)).ok().and_then(|t| session::last_window(&t));
     i18n::init(std::fs::read_to_string(dirs::lang_file(&db_path)).ok().as_deref());
     // The menu entry's program is gone (moved or deleted): point it here.
     std::thread::spawn(desktop::refresh);
@@ -275,12 +277,14 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
         pointer::init(platform, cx);
         ui_app_menu::init(cx);
         cx.set_cursor_hide_mode(CursorHideMode::Never);
-        let bounds = Bounds::centered(None, size(px(1440.0), px(920.0)), cx);
+        let screens: Vec<_> = cx.displays().iter().map(|d| d.bounds()).collect();
+        let main = cx.primary_display().map(|d| d.bounds().size);
+        let window_bounds = window::opening(last_window, &screens, main, |s| Bounds::centered(None, s, cx));
         #[cfg(target_os = "linux")]
         let hidden_gl = vulkan.hide_gl();
         let opening = cx.open_window(
             WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_bounds: Some(window_bounds),
                 titlebar: Some(ui::titlebar_options()),
                 window_decorations: Some(ui::decorations()),
                 app_id: Some("rosier".into()),

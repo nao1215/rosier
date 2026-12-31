@@ -54,6 +54,7 @@ impl Rosier {
             split: self.viewer.panes.len(),
             split_side: look.side_by_side,
             in_player: self.base.screen == Screen::Split,
+            window: self.base.window.place(),
             board,
             board_side,
             focused: self.viewer.panes.focused(),

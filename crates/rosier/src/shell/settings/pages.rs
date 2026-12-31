@@ -322,6 +322,14 @@ impl SettingsWindow {
             |small, _| self.samples.memory_drawing(!small),
             |this, small, cx| this.set_settings(|s| s.save_memory = small, cx),
         );
+        let place = cards(
+            ("settings-window-place", settings.center_window),
+            &[(false, t("settings.window-last")), (true, t("settings.window-center"))],
+            false,
+            cx,
+            |center, _| window_place_drawing(center),
+            |this, center, cx| this.set_settings(|s| s.center_window = center, cx),
+        );
         div()
             .child(group(vec![row(
                 "settings-row-language",
@@ -335,6 +343,8 @@ impl SettingsWindow {
             .child(start)
             .child(heading(t("settings.memory")))
             .child(memory)
+            .child(heading(t("settings.window")))
+            .child(place)
     }
 
     pub(super) fn viewer_page(&self, settings: &Settings, cx: &mut Context<Rosier>) -> Div {
@@ -669,4 +679,22 @@ fn seek_frames_row(settings: &Settings, cx: &mut Context<Rosier>) -> Stateful<Di
         this.set_settings(|s| s.seek_frames ^= true, cx);
     });
     drawn_row("settings-row-seek-frames", Icon::SetSeekFrames, t("settings.seek-frames"), control)
+}
+
+/// A screen with the window on it, where it was closed (to the upper right) or in the middle.
+fn window_place_drawing(center: bool) -> Div {
+    let (w, h) = moving::DRAWING;
+    let (ww, wh) = (w * 0.42, h * 0.46);
+    let (x, y) = if center { ((w - ww) / 2.0, (h - wh) / 2.0) } else { (w - ww - 5.0, 5.0) };
+    let window = div()
+        .absolute()
+        .left(px(x))
+        .top(px(y))
+        .w(px(ww))
+        .h(px(wh))
+        .rounded(px(2.0))
+        .bg(theme::text_faint())
+        .child(div().w_full().h(px(4.0)).rounded_t(px(2.0)).bg(theme::text_dim()));
+    let screen = div().relative().w(px(w)).h(px(h)).rounded(px(3.0)).border_1().border_color(theme::line());
+    div().flex_none().child(screen.bg(theme::raised()).child(window))
 }

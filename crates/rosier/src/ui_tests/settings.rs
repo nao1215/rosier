@@ -661,12 +661,30 @@ fn the_settings_fit_a_small_window_in_every_language(cx: &mut TestAppContext) {
     for (lang, (code, ..)) in crate::i18n::LANGS.iter().enumerate() {
         crate::i18n::set(lang);
         for (at, names) in [
-            (Page::General, &["settings-language", "settings-scheme-2", "settings-start-1", "settings-memory-1"][..]),
-            (Page::Viewer, &["settings-ctrl-wheel-1", "settings-filmstrip", "settings-magnifier"]),
+            (
+                Page::General,
+                &[
+                    "settings-language",
+                    "settings-scheme-2",
+                    "settings-start-1",
+                    "settings-memory-1",
+                    "settings-window-place-1",
+                ][..],
+            ),
+            (
+                Page::Viewer,
+                &["settings-ctrl-wheel-1", "settings-filmstrip", "settings-magnifier", "settings-seek-frames"],
+            ),
             (Page::Books, &["settings-direction-1", "settings-first-view-2", "settings-crop", "settings-split"]),
             (
                 Page::Library,
-                &["settings-video-tiles-0", "settings-video-tiles-2", "settings-book-tiles-0", "settings-book-tiles-2"],
+                &[
+                    "settings-video-tiles-0",
+                    "settings-book-tiles-2",
+                    "settings-favorites",
+                    "settings-folder-colors",
+                    "settings-boards",
+                ],
             ),
             (Page::Search, &["settings-prompts"]),
             (Page::Privacy, &["settings-private"]),
@@ -674,7 +692,7 @@ fn the_settings_fit_a_small_window_in_every_language(cx: &mut TestAppContext) {
             (Page::About, &["about-source", "about-licenses"]),
         ] {
             h.click(&format!("settings-{at:?}"));
-            if matches!(at, Page::Privacy | Page::Viewer) {
+            if matches!(at, Page::Privacy | Page::Viewer | Page::Library | Page::General) {
                 // The last row can be under what fits, so the page scrolls.
                 h.keys("end");
             }
@@ -834,4 +852,23 @@ fn the_way_to_a_numbered_folder_has_each_number_once(cx: &mut TestAppContext) {
     assert!(c.ends_with("c"));
     assert_eq!(h.read(|r| (r.base.names().numbered(&c), r.base.names().numbered(c.parent().unwrap()))), (true, false));
     assert!(drawn_bounds("crumb-1").is_some() && drawn_bounds("crumb-2").is_none());
+}
+
+/// The window opens where it was closed, or in the middle once the General page says so. Both are
+/// in the session for the next start.
+#[gpui::test]
+fn the_window_opens_where_the_settings_say(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let text = session_text(&mut h);
+    let line = text.lines().find(|l| l.starts_with("window ")).map(str::to_string);
+    assert!(line.is_some(), "where it is: {text}");
+    assert!(crate::session::last_window(&text).is_some());
+    h.keys("ctrl-,");
+    // The last of the page, which may be under what fits.
+    h.keys("end");
+    h.click("settings-window-place-1");
+    assert!(h.read(|r| r.base.settings.center_window), "set");
+    h.keys("escape");
+    let text = session_text(&mut h);
+    assert!(text.contains("center-window 1\n") && crate::session::last_window(&text).is_none(), "{text}");
 }
