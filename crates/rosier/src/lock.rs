@@ -303,7 +303,8 @@ pub fn small(from: &Path, long: u32) -> Result<Bgra> {
 
 /// Keeps what `picture_of` made of `from` for the lock screen.
 pub fn keep_picture(db_path: &Path, jpeg: &[u8], from: &Path) -> Result<()> {
-    let _held = hold(db_path).ok().flatten();
+    // Not while another rosier checks the one before, which could delete this one.
+    let _held = hold(db_path).context("another Rosier window is changing the lock screen picture")?;
     rosier_media::files::write_whole(&picture_file(db_path), jpeg, true)?;
     // UTF-8 on Windows, and the bytes the system has elsewhere.
     let kept = [device_of(from).as_bytes(), b"\n", from.as_os_str().as_encoded_bytes()].concat();

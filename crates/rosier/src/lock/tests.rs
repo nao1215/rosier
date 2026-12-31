@@ -221,3 +221,23 @@ fn a_picture_found_gone_takes_no_newer_one_along() {
     assert!(forget_picture_from(&db, &gone) && own_picture(&db).is_none());
     assert!(forget_picture_from(&db, &gone), "the other rosier's check");
 }
+
+/// While another rosier holds the lock of the picture, one is neither kept nor forgotten here.
+#[test]
+fn a_picture_waits_for_the_lock_another_rosier_holds() {
+    let dir = TempDir::new("lock-held");
+    let db = dir.join("rosier.db");
+    let from = dir.join("mine.png");
+    image::RgbImage::from_pixel(8, 4, image::Rgb([255, 0, 0])).save(&from).unwrap();
+    keep_picture(&db, &picture_of(&from).unwrap(), &from).unwrap();
+    std::fs::remove_file(&from).unwrap();
+    let gone = origin_gone(&db).unwrap();
+    let held = rosier_media::files::hold(&db.with_file_name("lockscreen.lock"), std::time::Duration::ZERO).unwrap();
+    assert!(held.is_some());
+    assert!(!forget_picture_from(&db, &gone) && own_picture(&db).is_some(), "not forgotten");
+    let other = dir.join("other.png");
+    image::RgbImage::from_pixel(8, 4, image::Rgb([0, 0, 255])).save(&other).unwrap();
+    assert!(keep_picture(&db, &picture_of(&other).unwrap(), &other).is_err(), "not kept");
+    drop(held);
+    assert!(keep_picture(&db, &picture_of(&other).unwrap(), &other).is_ok());
+}
