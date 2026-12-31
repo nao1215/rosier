@@ -68,11 +68,19 @@ pub fn forget_left() {
     forget_in(&folder(), |_, age| age > LEFT_AFTER);
 }
 
+/// Whether `name` is one that `LoosePage::new` gives. Another program may have files of its own
+/// there with a name that starts alike.
+fn is_page(name: &str) -> bool {
+    let number = |n: &str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
+    let numbers = name.strip_prefix(PREFIX).and_then(|rest| rest.split_once('.')?.0.split_once('-'));
+    numbers.is_some_and(|(process, n)| number(process) && number(n))
+}
+
 /// Deletes the pages in `folder` that `gone` picks by name and age.
 fn forget_in(folder: &Path, gone: impl Fn(&str, Duration) -> bool) {
     for file in std::fs::read_dir(folder).into_iter().flatten().flatten() {
         let name = file.file_name();
-        let Some(name) = name.to_str().filter(|n| n.starts_with(PREFIX)) else { continue };
+        let Some(name) = name.to_str().filter(|n| is_page(n)) else { continue };
         let age = file.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).unwrap_or_default();
         if gone(name, age) {
             let _ = std::fs::remove_file(file.path());
@@ -114,7 +122,7 @@ mod tests {
     fn pages_left_behind_are_deleted_and_no_other_file() {
         let dir = crate::test_dir::TempDir::new("loose-left");
         let old = std::time::SystemTime::now() - 2 * LEFT_AFTER;
-        for (name, age) in [("rosier-page-1-0.avif", old), ("rosier-other.avif", old)] {
+        for (name, age) in [("rosier-page-1-0.avif", old), ("rosier-other.avif", old), ("rosier-page-notes.txt", old)] {
             let file = std::fs::File::create(dir.join(name)).unwrap();
             file.set_modified(age).unwrap();
         }
@@ -124,8 +132,8 @@ mod tests {
             names.collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>()
         };
         forget_in(&dir, |_, age| age > LEFT_AFTER);
-        assert_eq!(left(), ["rosier-other.avif", "rosier-page-1-1.avif"]);
+        assert_eq!(left(), ["rosier-other.avif", "rosier-page-1-1.avif", "rosier-page-notes.txt"]);
         forget_in(&dir, |name, _| name.starts_with("rosier-page-1-"));
-        assert_eq!(left(), ["rosier-other.avif"]);
+        assert_eq!(left(), ["rosier-other.avif", "rosier-page-notes.txt"]);
     }
 }

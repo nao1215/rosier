@@ -164,11 +164,14 @@ fn open_as(key: Key, path: &Path, inner: Option<&str>) -> Result<Shared> {
     };
     let a = std::sync::Arc::new(std::sync::Mutex::new(archive));
     let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
-    open.retain(|o| (&o.key.0, &o.key.3) != (&key.0, &key.3));
-    open.push(Opened { key, archive: a.clone(), read: Instant::now(), others });
-    if open.len() > OPEN_MAX {
-        open.remove(0);
-    }
+    let (before, mut kept): (Vec<_>, Vec<_>) =
+        std::mem::take(&mut *open).into_iter().partition(|o| (&o.key.0, &o.key.3) == (&key.0, &key.3));
+    kept.push(Opened { key, archive: a.clone(), read: Instant::now(), others });
+    let oldest = (kept.len() > OPEN_MAX).then(|| kept.remove(0));
+    *open = kept;
+    drop(open);
+    // Closed with the others let go, as a slow drive takes its time (see `close_unused`).
+    drop((before, oldest));
     Ok(a)
 }
 

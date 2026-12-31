@@ -16,7 +16,8 @@ pub fn tags<'a>(xml: &'a str, name: &str) -> impl Iterator<Item = &'a str> + 'a 
         // "</item>" has no name here, and "<item" is not "<itemref".
         let full = &rest[..end];
         if full.split_once(':').map_or(full, |(_, local)| local) == name
-            && let Some(close) = rest.find('>')
+            // A quote that never ends is no reason to lose the tag.
+            && let Some(close) = tag_end(rest).or_else(|| rest.find('>'))
         {
             found.push(&rest[end..close]);
         }
@@ -34,7 +35,8 @@ pub fn attr(tag: &str, name: &str) -> Option<String> {
         if at > 0 && !tag[..at].ends_with(char::is_whitespace) {
             continue;
         }
-        let rest = tag[from..].trim_start().strip_prefix('=')?.trim_start();
+        let Some(rest) = tag[from..].trim_start().strip_prefix('=') else { continue };
+        let rest = rest.trim_start();
         let q = rest.chars().next().filter(|c| *c == '"' || *c == '\'')?;
         let value = &rest[1..];
         return value.find(q).map(|end| unescape(&value[..end]));
@@ -205,5 +207,9 @@ mod tests {
         assert_eq!(x, [Some("1".into()), Some("3".into()), None]);
         assert_eq!(tags("<a x='1'/><!-- <a", "a").count(), 1);
         assert_eq!(tags("<", "a").count() + tags("<a", "a").count(), 0);
+        // A ">" in a value does not end the tag, and a quote left open takes no tag away.
+        let x: Vec<_> = tags("<a alt=\"1 > 0\" x='5'/><a x=6' y='7'>", "a").map(|t| attr(t, "x")).collect();
+        assert_eq!(x, [Some("5".into()), None]);
+        assert_eq!(attr(" xx x x='8'", "x"), Some("8".into()));
     }
 }
