@@ -35,6 +35,8 @@ pub(crate) struct MainWindow {
     place: Option<crate::session::WindowPlace>,
     /// Where the window was drawn last, and whether maximized, to look its screen up as it moves.
     seen: Option<([i32; 4], bool)>,
+    /// Frames drawn, to look the screen up again every `SCREEN_AGAIN` of them.
+    frames: u32,
 }
 
 /// How large the window first opens.
@@ -75,6 +77,9 @@ pub(crate) fn opening<D: Copy>(
     (if last.maximized { WindowBounds::Maximized(bounds) } else { WindowBounds::Windowed(bounds) }, on)
 }
 
+/// Every how many frames the screen of a window that did not move is looked up again.
+const SCREEN_AGAIN: u32 = 60;
+
 /// How tall the title bar is, for where the window can be held.
 const TITLE_BAR: f32 = 32.0;
 
@@ -101,6 +106,7 @@ impl MainWindow {
             keys_back: false,
             place: None,
             seen: None,
+            frames: 0,
         }
     }
 
@@ -133,16 +139,23 @@ impl MainWindow {
         };
         let px = |p: gpui::Pixels| f32::from(p).round() as i32;
         let at = [px(bounds.origin.x), px(bounds.origin.y), px(bounds.size.width), px(bounds.size.height)];
-        if self.seen.replace((at, maximized)) == Some((at, maximized)) {
+        let moved = self.seen.replace((at, maximized)) != Some((at, maximized));
+        // Looked up as it moves, and now and then besides: macOS gives the same place on each
+        // screen.
+        self.frames = self.frames.wrapping_add(1);
+        if !moved && !self.frames.is_multiple_of(SCREEN_AGAIN) {
             return;
         }
-        // Looked up as it moves only.
         let screen = window.display(cx).and_then(|d| d.uuid().ok()).map(|id| id.to_string());
+        if !moved && self.place.as_ref().is_some_and(|p| p.screen == screen) {
+            return;
+        }
         match &mut self.place {
             Some(place) if maximized => {
-                // Moved to another screen maximized, it goes back there, at the size it had.
+                // Moved to another screen maximized, it goes back there, at the size it had but
+                // no larger than that screen.
                 if place.screen != screen {
-                    (place.at[0], place.at[1]) = (at[0], at[1]);
+                    place.at = [at[0], at[1], place.at[2].min(at[2]), place.at[3].min(at[3])];
                 }
                 (place.maximized, place.screen) = (true, screen);
             }

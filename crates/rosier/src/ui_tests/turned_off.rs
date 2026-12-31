@@ -162,3 +162,23 @@ fn a_key_turned_off_leaves_the_selection(cx: &mut TestAppContext) {
         assert_eq!(h.read(|r| r.browser.tiles.selected()), Some(i), "{key}");
     }
 }
+
+/// A book's tile has its pages and check at the top left. Where they leave the stars no room
+/// beside the heart and the eye, the stars go below those, so the check is still to click.
+#[gpui::test]
+fn the_stars_of_a_book_tile_leave_its_badge_alone(cx: &mut TestAppContext) {
+    let dir = TempDir::new("stars-badge");
+    let src = dir.0.join("Pictures");
+    comic(&src.join("vol.cbz"), (0..4).map(|k| png(20, 30, k * 60)));
+    picture(&src.join("a.png"), 32, 32, 3);
+    let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
+    let book = src.canonicalize().unwrap().join("vol.cbz");
+    let i = h.wait_for(|r| r.base.lib.find(&book).filter(|_| !r.base.ingest.is_reading())).unwrap();
+    h.update(|r, _| r.browser.set_tile_size(200.0));
+    h.settle();
+    over(&mut h, i);
+    let bounds = |name: String| floating().into_iter().find(|(n, _)| *n == name).map(|(_, b)| b);
+    let star = bounds(format!("tile-star-{i}-1")).expect("its stars");
+    let heart = bounds(format!("tile-fav-{i}")).expect("its heart");
+    assert!(star.top() >= heart.bottom(), "below the heart: {star:?} {heart:?}");
+}
