@@ -77,7 +77,10 @@ const STARS_FROM: f32 = 140.0;
 /// one gives its file that many, and on the one it has, none.
 fn star_buttons(i: EntryIx, file: &std::rc::Rc<Path>, stars: u8, view: &gpui::WeakEntity<Rosier>) -> Div {
     let star = |n: u8| {
-        let mark = icon(if n <= stars { Icon::StarFill } else { Icon::Star }, 12.0, theme::star());
+        // As in the viewer's bar, those it does not have are white.
+        let (shape, color) =
+            if n <= stars { (Icon::StarFill, theme::star()) } else { (Icon::Star, gpui::rgba(0xffffffb0)) };
+        let mark = icon(shape, 13.0, color);
         div()
             .id(("tile-star", i.row() * 8 + usize::from(n)))
             .floats_as(move || format!("tile-star-{i}-{n}"))

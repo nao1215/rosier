@@ -1,0 +1,18 @@
+# stars.webp: the pointer goes onto a tile, whose five stars show at its bottom right. A click
+# on the fourth gives the owl four, which stay on the tile as the pointer goes on.
+session sort date
+idle
+move 900 12
+wait 300
+record stars
+wait 700
+move 890 175
+wait 1000
+move 985 283
+wait 700
+click 985 283
+wait 1300
+move 640 425
+wait 1600
+stop
+shot rated

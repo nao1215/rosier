@@ -1,0 +1,16 @@
+# organize.jpg: the switches under Organize on the Library page of the settings.
+session sort date
+idle
+move 900 12
+wait 300
+key ctrl+comma
+wait 400
+key Down
+key Down
+key Down
+idle
+wheel 720 500 10
+wait 600
+move 960 860
+wait 300
+shot settings

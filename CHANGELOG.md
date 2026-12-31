@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - The Library page of the settings can turn off favorites, stars, tags, the color tags of folders and boards, one by one. One that is off leaves the tiles, the bars, the sidebar, the menus, the keys and the list of shortcuts. What your files have stays, and comes back when you turn it on again (#519).
-- Point at a tile to see five stars at its bottom right. A click gives the file that many, and a click on as many as it has takes them away. Small tiles have no room for them (#548).
+- Point at a tile to see five stars at its bottom right. Click the fourth to give the file four stars, and click the fourth again to take them away. Small tiles have no room for them (#548).
 - The window opens where you closed it, at the same size, and maximized if it was. One closed in full screen comes back maximized, and one that is no longer on a screen opens in the middle. On Wayland, where an app cannot place its window, only the size comes back. The General page can have it open in the middle every time (#518).
 - The Viewer page can turn off the frames over the seek bar of a video. The bar then shows the time alone (#520).
 
