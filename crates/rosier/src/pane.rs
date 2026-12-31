@@ -374,8 +374,8 @@ impl Pane {
         let at = match (&self.reading.book, &self.play.video) {
             (Some(_), _) if self.reading.resumed => Some(self.reading.book_at()),
             (Some(_), _) => None,
-            (_, Some(v)) => {
-                let (at, length, _) = v.status();
+            (_, Some(_)) => {
+                let (at, length, _) = self.video_status()?;
                 let there = length > 0.0 && self.reading.back_at.as_ref().is_none_or(|b| b.reached(at, length));
                 // At its very end it would be over as it opens.
                 there.then(|| at.min(length - 1.0).max(0.0))

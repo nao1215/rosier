@@ -424,10 +424,11 @@ fn a_video_that_ended_stays_behind_the_lock(cx: &mut TestAppContext) {
     }
 }
 
-/// It opens again near its end, as the player lets go of a video that is over. A press of Space
-/// plays the rest and goes on.
+/// A video that is over opens again near its end, with the tracks that were picked. The player has
+/// let go of the file by then and says nothing of it.
 #[gpui::test]
-fn a_paused_video_stays_near_its_end(cx: &mut TestAppContext) {
+fn a_video_that_ended_stays_near_its_end(cx: &mut TestAppContext) {
+    use rosier_media::mpv::TrackKind;
     if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
@@ -438,23 +439,41 @@ fn a_paused_video_stays_near_its_end(cx: &mut TestAppContext) {
     h.update(|r, cx| r.base.rescan(cx));
     let video = h.wait_for(|r| r.base.lib.find(&clip).filter(|_| !r.base.ingest.is_reading())).unwrap();
     h.update(|r, cx| r.open(video, cx));
-    let length = |r: &Rosier| r.viewer.panes[0].play.video.as_ref().map(|v| v.status().1).filter(|d| *d > 0.0);
-    let length = h.wait_for(length).unwrap();
-    h.keys("space");
-    h.update(|r, _| r.viewer.panes[0].play.video.as_ref().unwrap().seek(length - 0.5));
-    let sought = |r: &Rosier| r.viewer.panes[0].play.video.as_ref().filter(|v| v.status().0 > length - 2.0).map(|_| ());
-    assert!(h.wait_for(sought).is_some());
-    h.update(|r, cx| {
-        let playing = r.viewer.panes[0].generation;
-        r.viewer.on_video(&mut r.base, playing, rosier_media::video::Msg::Ended, cx);
-    });
-    let near = |r: &Rosier| {
-        let p = &r.viewer.panes[0];
-        let at = p.play.video.as_ref()?.status().0;
-        (p.current() == Some(video) && p.play.paused && at > 0.0).then_some(at)
+    let status = |r: &Rosier| r.viewer.panes[0].play.video.as_ref().map(|v| v.status()).filter(|s| s.1 > 0.0);
+    let length = h.wait_for(status).unwrap().1;
+    let audio = |r: &Rosier| -> Vec<(i64, bool)> {
+        let of_audio = r.viewer.panes[0].play.tracks.iter().filter(|t| t.kind == TrackKind::Audio);
+        of_audio.map(|t| (t.id, t.selected)).collect()
     };
-    let at = h.wait_for(near).unwrap();
-    assert!(at < length, "{at} of {length}");
+    h.update(|r, cx| r.tick(cx));
+    let other = h.wait_for(|r| audio(r).into_iter().find(|t| !t.1)).unwrap().0;
+    h.update(|r, cx| r.viewer.film_of(&mut r.base, 0).set_track(TrackKind::Audio, Some(other), cx));
+    assert!(h.wait_frame(0));
+    h.keys("t");
+    assert!(h.read(|r| r.base.tagging.open_for_pane(0)));
+    h.update(|r, _| r.viewer.panes[0].play.video.as_ref().unwrap().seek_to(length - 0.6));
+    let over = |r: &Rosier| r.base.tagging.ended.is_some().then_some(());
+    let mut ended = None;
+    for _ in 0..200 {
+        h.update(|r, cx| r.tick(cx));
+        ended = h.read(over);
+        if ended.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(ended.is_some(), "it plays to its end");
+    for _ in 0..3 {
+        h.update(|r, cx| r.tick(cx));
+    }
+    h.update(|r, cx| r.lock(cx));
+    h.update(|r, cx| r.tick(cx));
+    let at = h.wait_for(|r| status(r).filter(|s| s.0 > 0.0)).unwrap().0;
+    assert!((length - 2.0..length).contains(&at), "{at} of {length}");
+    h.update(|r, cx| r.tick(cx));
+    let picked = |r: &Rosier| audio(r).into_iter().find(|t| t.1).filter(|t| t.0 == other);
+    assert!(h.wait_for(picked).is_some(), "{:?}", h.read(audio));
+    assert_eq!(h.read(|r| (r.viewer.panes[0].current(), r.viewer.panes[0].play.paused)), (Some(video), true));
 }
 
 /// The frame that goes to the next file by itself, once a list lost the one that had it, was

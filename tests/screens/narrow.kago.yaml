@@ -75,7 +75,8 @@ scenarios:
       - wait: {delay: 500ms}
       - shot: end
       - move: [240, 350]
-      - wheel: [240, 350, -5]
+      # Further than to the top, as Windows may leave a notch out.
+      - wheel: [240, 350, -9]
       - wait: {delay: 500ms}
       - shot: wheel
       - key: end

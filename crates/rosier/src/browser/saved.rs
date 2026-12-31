@@ -192,6 +192,7 @@ impl Rosier {
         self.set_scope(Scope::All, cx);
         // It has the list made anew as it hears of the text, unless that is the same.
         self.browser.search.input.update(cx, |input, cx| input.search_for(&s.text, window, cx));
+        self.browser.search.private = self.base.saver.private() && !s.text.is_empty();
         self.filters_changed(cx);
         self.base.window.give_keys_back();
         if !self.base.saver.private() {
