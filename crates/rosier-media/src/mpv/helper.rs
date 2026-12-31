@@ -481,17 +481,21 @@ mod tests {
                 scope.spawn(|| pool.call(Request::Sleep(200), START).unwrap());
             }
         });
-        let pids: Vec<u32> = pool.state.lock().unwrap().idle.iter().map(|(h, _)| h.child.id()).collect();
+        let idle: Vec<(u32, Instant)> =
+            pool.state.lock().unwrap().idle.iter().map(|(h, since)| (h.child.id(), *since)).collect();
+        let pids: Vec<u32> = idle.iter().map(|(pid, _)| *pid).collect();
         assert_eq!(pids.len(), 3);
-        pool.reap(Instant::now(), LAST_IDLE);
+        // One may start more than a second after the others on a busy machine.
+        let (first, last) = (idle[0].1, idle[2].1);
+        pool.reap(first, LAST_IDLE);
         assert_eq!(pool.state.lock().unwrap().idle.len(), 3, "nothing has sat long enough yet");
-        pool.reap(Instant::now() + IDLE, LAST_IDLE);
+        pool.reap(last + IDLE, LAST_IDLE);
         {
             let state = pool.state.lock().unwrap();
             assert_eq!((state.idle.len(), state.count), (1, 1));
             assert_eq!(state.idle[0].0.child.id(), pids[2], "the last one used stays longer");
         }
-        pool.reap(Instant::now() + LAST_IDLE, LAST_IDLE);
+        pool.reap(last + LAST_IDLE, LAST_IDLE);
         {
             let state = pool.state.lock().unwrap();
             assert_eq!((state.idle.len(), state.count), (0, 0));
