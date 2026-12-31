@@ -3,7 +3,7 @@
 use gpui::{Context, Div, Stateful, div, img, prelude::*, px};
 
 use super::super::Lock;
-use super::{SettingsWindow, cards, drawing, drawn_row, group, heading, moving, row, switch};
+use super::{SettingsWindow, cards, drawing, drawn_row, group, heading, layered_row, moving, row, switch};
 use crate::app::{Base, Rosier};
 use crate::assets::Icon;
 use crate::i18n::{self, t, tf};
@@ -418,6 +418,8 @@ impl SettingsWindow {
                 drawn_row("settings-row-raw", Icon::RawJpeg, t("settings.raw-jpeg"), pairs),
                 drawn_row("settings-row-bursts", Icon::Burst, t("settings.bursts"), bursts),
             ]))
+            .child(heading(t("settings.organize")))
+            .child(group(organize_rows(settings, cx)))
     }
 
     pub(super) fn privacy_page(&self, base: &Base, lock: &Lock, cx: &mut Context<Rosier>) -> Div {
@@ -604,4 +606,58 @@ fn blur_slider(settings: &Settings, cx: &mut Context<Rosier>) -> Div {
         |this: &mut Rosier, f: f64| this.base.settings.change_alone(|s| s.blur_strength = (f * 100.0).round() as u8);
     let slider = slider(Slider::Blur, at, cx, set);
     div().drawn_as(|| "settings-blur-strength".into()).w(px(SIZE_W)).child(slider)
+}
+
+/// The switches of what files and folders can be given: the heart, stars, tags, the color tags of
+/// folders, and the boards. Off, the drawing has no colors, as the files then show none.
+fn organize_rows(settings: &Settings, cx: &mut Context<Rosier>) -> Vec<Stateful<Div>> {
+    use crate::folder_colors::Color;
+    type Flip = fn(&mut Settings);
+    let rows: [([&'static str; 2], &'static str, Icon, Vec<(Icon, gpui::Rgba)>, bool, Flip); 5] = [
+        (
+            ["settings-favorites", "settings-row-favorites"],
+            "side.favorites",
+            Icon::SetFavorites,
+            vec![(Icon::SetFavoritesOn, theme::heart())],
+            settings.favorites,
+            |s| s.favorites ^= true,
+        ),
+        (
+            ["settings-stars", "settings-row-stars"],
+            "settings.stars",
+            Icon::SetStars,
+            vec![(Icon::SetStarsOn, theme::star())],
+            settings.stars,
+            |s| s.stars ^= true,
+        ),
+        (["settings-tags", "settings-row-tags"], "side.tags", Icon::SetTags, Vec::new(), settings.tags, |s| {
+            s.tags ^= true
+        }),
+        (
+            ["settings-folder-colors", "settings-row-folder-colors"],
+            "settings.folder-colors",
+            Icon::SetFolderColors,
+            vec![
+                (Icon::SetDotRed, theme::folder_color(Color::Red)),
+                (Icon::SetDotBlue, theme::folder_color(Color::Blue)),
+                (Icon::SetDotGreen, theme::folder_color(Color::Green)),
+            ],
+            settings.folder_colors,
+            |s| s.folder_colors ^= true,
+        ),
+        (
+            ["settings-boards", "settings-row-boards"],
+            "side.boards",
+            Icon::SetBoards,
+            Vec::new(),
+            settings.boards,
+            |s| s.boards ^= true,
+        ),
+    ];
+    rows.into_iter()
+        .map(|([id, row_id], name, ic, colored, on, flip)| {
+            let control = switch(id, on, cx, move |this, cx| this.set_settings(flip, cx));
+            layered_row(row_id, (ic, &colored), t(name), on, control)
+        })
+        .collect()
 }

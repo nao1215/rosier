@@ -38,7 +38,7 @@ fn tile_button(id: (&'static str, usize), right: gpui::Pixels, stays: bool, mark
 fn on_file(
     file: &std::rc::Rc<Path>,
     view: &gpui::WeakEntity<Rosier>,
-    what: fn(&mut Rosier, EntryIx, &mut Context<Rosier>),
+    what: impl Fn(&mut Rosier, EntryIx, &mut Context<Rosier>) + 'static,
 ) -> impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static {
     let (file, view) = (file.clone(), view.clone());
     move |_, _, cx| {
@@ -68,6 +68,43 @@ fn heart(i: EntryIx, file: &std::rc::Rc<Path>, is_fav: bool, view: &gpui::WeakEn
             this.marker().toggle_favorite(i, cx);
         },
     ))
+}
+
+/// How wide a tile is at least that has stars to click.
+const STARS_FROM: f32 = 140.0;
+
+/// The five stars at the bottom right of tile `i`, rated `stars`, which show over it. A click on
+/// one gives its file that many, and on the one it has, none.
+fn star_buttons(i: EntryIx, file: &std::rc::Rc<Path>, stars: u8, view: &gpui::WeakEntity<Rosier>) -> Div {
+    let star = |n: u8| {
+        let mark = icon(if n <= stars { Icon::StarFill } else { Icon::Star }, 12.0, theme::star());
+        div()
+            .id(("tile-star", i.row() * 8 + usize::from(n)))
+            .floats_as(move || format!("tile-star-{i}-{n}"))
+            .p(px(1.0))
+            .cursor_pointer()
+            .hover(|s| s.opacity(0.75))
+            .child(mark)
+            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(on_file(file, view, move |this, i, cx| {
+                // As the heart's, its tile becomes the selected one.
+                this.browser.select(i);
+                let to = if this.base.lib.rating(i) == n { 0 } else { n };
+                let marker = this.marker();
+                marker.browser.set_rating(marker.base, i, to, cx);
+            }))
+    };
+    div()
+        .absolute()
+        .bottom(px(6.0))
+        .right(px(6.0))
+        .px_1()
+        .py_0p5()
+        .flex()
+        .flex_row()
+        .rounded(px(theme::R_BADGE))
+        .bg(theme::scrim())
+        .children((1..=5).map(star))
 }
 
 /// The eye left of the heart, crossed out on a hidden file. A click hides the
@@ -176,7 +213,10 @@ impl crate::pictures::Pictures {
             let dragged = view.update(app, |this, cx| {
                 let all = this.browser.tiles.dragged_with(&this.base.lib, &tile.own);
                 let many = all.len();
-                this.boards.carried.drag(all, image.clone());
+                // With the boards turned off, there is nothing to take it to.
+                if this.base.settings.boards {
+                    this.boards.carried.drag(all, image.clone());
+                }
                 cx.notify();
                 many
             });
@@ -361,7 +401,11 @@ impl Rosier {
         let (tile_w, px_size) = self.browser.grid.tile_size_of(i);
         // Heart and eye: always shown on a favorite and on a hidden file, else on
         // hover, with the name and size.
-        let (is_fav, is_hidden) = (self.base.lib.is_favorite(i), self.base.lib.is_hidden(i));
+        let settings = &self.base.settings;
+        let (favorites, stars) = (settings.favorites, settings.stars.then(|| self.base.lib.rating(i)));
+        let (is_fav, is_hidden) = (favorites && self.base.lib.is_favorite(i), self.base.lib.is_hidden(i));
+        // Too small a tile has no room for them.
+        let stars = stars.filter(|_| tile_w >= STARS_FROM);
         let view = cx.entity().downgrade();
         let board = self.boards.stand.is_open().then(|| self.tile_on_board(i));
         let always =
@@ -373,7 +417,8 @@ impl Rosier {
             move || {
                 let all = div().size_full().relative();
                 all.children((!is_hidden).then(|| hide_button(i, &file, false, &view)))
-                    .children((!is_fav).then(|| heart(i, &file, false, &view)))
+                    .children((favorites && !is_fav).then(|| heart(i, &file, false, &view)))
+                    .children(stars.map(|stars| star_buttons(i, &file, stars, &view)))
                     .children(of_continue.then(|| drop_button(i, &file, &view)))
                     .child(name_and_size(&file, named, size))
                     .into_any_element()
@@ -405,7 +450,7 @@ impl Rosier {
             .children(veil)
             .children(self.browser.tiles.tile_mark(&self.base, i, &file, tile_w, cx))
             .children(self.base.tile_progress(i, tile_w))
-            .children(self.base.tile_stars(i))
+            .children(self.base.tile_stars(i).filter(|_| self.base.settings.stars))
             .children(always.into_iter().flatten())
             .children((board == Some(true)).then(|| board_mark(i)))
             .children(picked.then(|| {

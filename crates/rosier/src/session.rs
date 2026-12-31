@@ -255,7 +255,7 @@ macro_rules! named {
 }
 
 /// Every setting of `Settings`, in the order they are written.
-pub(crate) const SETTINGS: [Line; 24] = {
+pub(crate) const SETTINGS: [Line; 29] = {
     use Group::*;
     [
         flag!("start", Some(General), start_in_library, "library", "last"),
@@ -282,6 +282,11 @@ pub(crate) const SETTINGS: [Line; 24] = {
         named!("background", Some(Privacy), background, Background),
         flag!("book-direction", Some(Books), first_book.rtl, "rtl", "ltr"),
         named!("book-view", Some(Books), first_book.view, FirstView),
+        flag!("favorites", Some(Library), favorites, "1", "0"),
+        flag!("stars", Some(Library), stars, "1", "0"),
+        flag!("tags", Some(Library), tags, "1", "0"),
+        flag!("folder-colors", Some(Library), folder_colors, "1", "0"),
+        flag!("boards", Some(Library), boards, "1", "0"),
     ]
 };
 
@@ -673,6 +678,11 @@ mod tests {
             filmstrip_size: 20,
             background: Background::Mist,
             first_book: FirstBook { rtl: false, view: FirstView::Vertical },
+            favorites: false,
+            stars: false,
+            tags: false,
+            folder_colors: false,
+            boards: false,
         }
     }
 
@@ -768,31 +778,7 @@ mod tests {
     #[test]
     fn a_session_takes_the_settings_of_another() {
         let before = "scope all\nscheme dark\nfade 1\nplayer 0\npane-folder /seen\ninterval 7\n";
-        let settings = Settings {
-            start_in_library: true,
-            save_memory: true,
-            wheel_zooms: true,
-            video_tiles: TileMotion::Never,
-            book_tiles: TileMotion::All,
-            scenes: ScenesOf::Watched,
-            sharp_photos: true,
-            sharp_books: true,
-            raw_with_jpeg: false,
-            stack_bursts: false,
-            search_prompts: true,
-            blur_thumbs: true,
-            blur_strength: 80,
-            hide_file_names: true,
-            hide_folder_names: true,
-            own_background: true,
-            lock_after: 10,
-            magnifier: 90,
-            histogram: false,
-            filmstrip: false,
-            filmstrip_size: 20,
-            background: Background::Mist,
-            first_book: FirstBook { rtl: false, view: FirstView::Single },
-        };
+        let settings = Settings { first_book: FirstBook { rtl: false, view: FirstView::Single }, ..all_changed() };
         let now = Session {
             scope: Scope::Folder("/secret".into()),
             light: Some(true),

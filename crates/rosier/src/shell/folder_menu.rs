@@ -25,6 +25,8 @@ pub(crate) struct FolderMenu {
     /// The row the keys are on, among the colors while they show and among
     /// the two rows otherwise.
     pub cursor: Option<usize>,
+    /// Whether it has "Color ▸", which the settings may have turned off.
+    pub with_colors: bool,
 }
 
 impl FolderMenu {
@@ -53,7 +55,7 @@ impl super::Menus {
     /// and closes them when it went onto "Open in".
     pub(crate) fn hover_folder_menu_color(&mut self, on: bool, cx: &mut Context<Rosier>) {
         let Some(menu) = &mut self.folder_menu else { return };
-        if menu.top && menu.colors != on {
+        if menu.top && menu.with_colors && menu.colors != on {
             menu.colors = on;
             menu.cursor = None;
             cx.notify();
@@ -73,15 +75,21 @@ impl Rosier {
     /// Opens the menu of the folder `dir` where a right-click asked for it.
     pub(crate) fn open_folder_menu(&mut self, dir: PathBuf, at: Point<Pixels>, cx: &mut Context<Self>) {
         self.close_menus();
-        self.shell.menus.folder_menu = Some(FolderMenu { dir, at: Some(at), top: true, colors: false, cursor: None });
+        let with_colors = self.base.settings.folder_colors;
+        let menu = FolderMenu { dir, at: Some(at), top: true, colors: false, cursor: None, with_colors };
+        self.shell.menus.folder_menu = Some(menu);
         cx.notify();
     }
 
     /// Opens the colors of the folder `dir` alone, for the keys, which
     /// start on the first color.
     pub(crate) fn open_color_menu(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
+        if !self.base.settings.folder_colors {
+            return;
+        }
         self.close_menus();
-        self.shell.menus.folder_menu = Some(FolderMenu { dir, at: None, top: false, colors: true, cursor: Some(0) });
+        let menu = FolderMenu { dir, at: None, top: false, colors: true, cursor: Some(0), with_colors: true };
+        self.shell.menus.folder_menu = Some(menu);
         cx.notify();
     }
 
@@ -91,11 +99,15 @@ impl Rosier {
     /// they are on. Right goes into the colors and Left back out of them.
     pub(crate) fn folder_menu_key(&mut self, key: &str, cx: &mut Context<Self>) {
         let Some(menu) = &mut self.shell.menus.folder_menu else { return };
-        let last = if menu.colors { FolderMenu::REMOVE_ALL } else { FolderMenu::COLOR };
+        let last = match (menu.colors, menu.with_colors) {
+            (true, _) => FolderMenu::REMOVE_ALL,
+            (false, true) => FolderMenu::COLOR,
+            (false, false) => FolderMenu::OPEN,
+        };
         match (key, menu.cursor) {
             ("down", at) => menu.cursor = Some(at.map_or(0, |row| (row + 1).min(last))),
             ("up", at) => menu.cursor = Some(at.map_or(last, |row| row.saturating_sub(1))),
-            ("right" | "enter", Some(FolderMenu::COLOR)) if !menu.colors => {
+            ("right" | "enter", Some(FolderMenu::COLOR)) if !menu.colors && menu.with_colors => {
                 menu.colors = true;
                 menu.cursor = Some(0);
             }

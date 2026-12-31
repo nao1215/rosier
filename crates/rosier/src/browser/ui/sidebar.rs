@@ -351,7 +351,8 @@ impl crate::shell::Menus {
                     }))
                     .on_click(cx.listener(|this, _, _, cx| this.shell.menus.hover_folder_menu_color(true, cx)))
                     .child(icon(Icon::Chevron, 12.0, theme::text_faint()));
-            let top = column(crate::ui::menu_surface().id("folder-menu").w(px(208.0))).child(open).child(color);
+            let color = menu.with_colors.then_some(color);
+            let top = column(crate::ui::menu_surface().id("folder-menu").w(px(208.0))).child(open).children(color);
             // The colors hang from the "Color ▸" row, one row and the
             // panel's padding down.
             let beside = colors_panel.map(|colors| div().ml_1().mt(px(theme::ROW_H)).child(colors));
@@ -539,7 +540,7 @@ impl Rosier {
             icon: Icon::Folder,
             name: crate::library::source_name(src),
             alias: self.base.names().row_alias(si, None),
-            colors: self.base.lib.learned.colors_of(&src.path),
+            colors: if self.base.settings.folder_colors { self.base.lib.learned.colors_of(&src.path) } else { &[] },
             count: Some(count),
             active: self.browser.listing.scope == Scope::Folder(path.clone()),
             indent: 0.0,
@@ -587,7 +588,7 @@ impl Rosier {
             icon: Icon::Folder,
             name: f.name.clone(),
             alias: self.base.names().row_alias(si, Some(fi)),
-            colors: self.base.lib.learned.colors_of(&f.path),
+            colors: if self.base.settings.folder_colors { self.base.lib.learned.colors_of(&f.path) } else { &[] },
             count: Some(
                 self.browser
                     .narrowed
@@ -663,9 +664,11 @@ impl Rosier {
             rows.extend(self.base.source_issue(si, src.id).map(IntoElement::into_any_element));
             rows.extend(self.browser.sidebar.folder_rows(&self.base.lib, si, cx));
         }
-        rows.push(section(t("side.tags")).into_any_element());
-        for (row, cursor) in side_tags(&self.browser, &self.base, cx) {
-            push(&mut rows, row, cursor);
+        if self.base.settings.tags {
+            rows.push(section(t("side.tags")).into_any_element());
+            for (row, cursor) in side_tags(&self.browser, &self.base, cx) {
+                push(&mut rows, row, cursor);
+            }
         }
         let files = self.browser.side_hidden_files(&self.base.lib);
         if !self.base.lib.excluded().is_empty() || files.is_some() {

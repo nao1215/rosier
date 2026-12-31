@@ -39,6 +39,18 @@ impl Rosier {
             // The status bar may still say what was done to a file by name.
             self.base.ingest.close_note();
         }
+        if changes.features {
+            // The list of one turned off is gone, and the boards are put away.
+            let settings = *self.base.settings;
+            if self.browser.listing().scope.feature().is_some_and(|f| !settings.has(f)) {
+                self.set_scope(crate::library::Scope::All, cx);
+            }
+            if !settings.boards {
+                self.boards.put_away(&mut self.base, cx);
+            }
+            // Those of the folders listed now are read, once they are on.
+            self.browser.colors.read_new(&mut self.base, cx);
+        }
         if changes.prompts {
             self.queues().prompts_switched(cx);
         }

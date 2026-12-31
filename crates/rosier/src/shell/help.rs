@@ -13,6 +13,26 @@ use crate::ui::{glass, glass_sheen, keycap, modal_backdrop};
 /// Keys, and the text for what they do.
 type Row = (&'static [&'static str], &'static str);
 type Rows = Vec<Row>;
+
+/// `groups` without the keys of a feature the settings turned off.
+fn without_features_off(
+    mut groups: Vec<(Option<&'static str>, Rows)>,
+    settings: &crate::prefs::Settings,
+) -> Vec<(Option<&'static str>, Rows)> {
+    use crate::prefs::Feature;
+    let of = |label: &str| match label {
+        "help.fav" => Some(Feature::Favorites),
+        "help.rate" => Some(Feature::Stars),
+        "side.tags" => Some(Feature::Tags),
+        "board.open" | "board.add" => Some(Feature::Boards),
+        _ => None,
+    };
+    for (_, rows) in &mut groups {
+        rows.retain(|row| of(row.1).is_none_or(|feature| settings.has(feature)));
+    }
+    groups.retain(|(_, rows)| !rows.is_empty());
+    groups
+}
 /// The name of a group of keys that belong together, and the keys.
 pub(crate) type Group = (&'static str, &'static [Row]);
 
@@ -334,7 +354,7 @@ impl Rosier {
     /// In the library they are the library's. In the viewer they are those of what the
     /// focused pane shows, a picture, an animation or a video. The first screen has two keys.
     pub(crate) fn help_groups(&self) -> Vec<(Option<&'static str>, Rows)> {
-        match self.base.screen {
+        let groups = match self.base.screen {
             Screen::Onboarding => vec![(None, ONBOARDING.to_vec())],
             Screen::Browse => {
                 let mut groups = named(BROWSE);
@@ -371,7 +391,8 @@ impl Rosier {
                 groups.retain(|(_, rows)| !rows.is_empty());
                 groups
             }
-        }
+        };
+        without_features_off(groups, &self.base.settings)
     }
 
     /// Opens the shortcut sheet at its top, or closes it.

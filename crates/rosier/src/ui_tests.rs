@@ -60,6 +60,7 @@ mod sidebar;
 mod sittings;
 mod stacks;
 mod to_and_fro;
+mod turned_off;
 mod video;
 mod viewer;
 

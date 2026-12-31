@@ -409,7 +409,7 @@ fn the_keys_open_and_move_through_the_colors_menu(cx: &mut TestAppContext) {
     h.keys("c");
     assert_eq!(
         h.read(|r| r.shell.menus.folder_menu().cloned()),
-        Some(FolderMenu { dir: src.clone(), at: None, top: false, colors: true, cursor: Some(0) })
+        Some(FolderMenu { dir: src.clone(), at: None, top: false, colors: true, cursor: Some(0), with_colors: true })
     );
     let row = crate::ui::drawn_bounds("side-src-0").expect("the folder's row");
     let first = crate::ui::drawn_bounds("color-menu-0").expect("the menu's first row");
