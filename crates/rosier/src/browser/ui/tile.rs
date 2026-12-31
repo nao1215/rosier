@@ -470,7 +470,7 @@ impl Rosier {
             .children(veil)
             .children(self.browser.tiles.tile_mark(&self.base, i, &file, tile_w, cx))
             .children(self.base.tile_progress(i, tile_w))
-            .children(self.base.tile_stars(i, tile_w).filter(|_| self.base.settings.stars))
+            .children(self.base.settings.stars.then(|| self.base.tile_stars(i, tile_w)).flatten())
             .children(always.into_iter().flatten())
             .children((board == Some(true)).then(|| board_mark(i)))
             .children(picked.then(|| {
