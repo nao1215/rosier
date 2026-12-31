@@ -318,8 +318,14 @@ pub fn with_changes_of_others(now: &str, before: &str, there: &str) -> String {
     fn line<'a>(text: &'a str, key: &str) -> Option<&'a str> {
         text.lines().find(|l| l.split_once(' ').is_some_and(|(k, _)| k == key))
     }
-    let theirs = |key: &&str| line(now, key) == line(before, key) && line(there, key) != line(before, key);
-    let taken: Vec<&str> = setting_keys().chain(BOARD_KEYS).filter(theirs).collect();
+    fn of<'a>(text: &'a str, keys: &[&str]) -> Vec<Option<&'a str>> {
+        keys.iter().map(|key| line(text, key)).collect()
+    }
+    // Where the boards' window is and how it stands go together: one rosier's of each would
+    // be a window neither had.
+    let groups = setting_keys().map(|key| vec![key]).chain([BOARD_KEYS.to_vec()]);
+    let theirs = |keys: &Vec<&str>| of(now, keys) == of(before, keys) && of(there, keys) != of(before, keys);
+    let taken: Vec<&str> = groups.filter(theirs).flatten().collect();
     if there.is_empty() || taken.is_empty() {
         return now.to_string();
     }
@@ -664,6 +670,17 @@ mod tests {
             background: Background::Mist,
             first_book: FirstBook { rtl: false, view: FirstView::Vertical },
         }
+    }
+
+    /// Where the boards' window is and how it stands are one rosier's or the other's, never one
+    /// of each.
+    #[test]
+    fn the_window_of_the_boards_is_merged_whole() {
+        let before = "board 0 0 300 200\nboard-side 1 1 300\n";
+        let now = "board 10 10 300 200\nboard-side 1 1 300\n";
+        let there = "board 0 0 300 200\nboard-side 0 1 300\n";
+        assert_eq!(with_changes_of_others(now, before, there), now);
+        assert_eq!(with_changes_of_others(before, before, there), there);
     }
 
     /// Every setting has a line of its own, which puts it back as rosier comes.
