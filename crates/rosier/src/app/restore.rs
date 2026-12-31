@@ -164,6 +164,10 @@ impl Rosier {
         if self.browser.listing().scope == Scope::Scenes && self.base.settings.scenes == ScenesOf::None {
             self.browser.list(Scope::All);
         }
+        // Nor is the list of a feature the settings turned off.
+        if self.browser.listing().scope.feature().is_some_and(|f| !self.base.settings.has(f)) {
+            self.browser.list(Scope::All);
+        }
         self.base.pictures.tell_memory(&self.base.settings);
         self.boards.stand.restore(&s.board_side);
     }
