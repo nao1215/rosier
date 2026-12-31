@@ -38,7 +38,7 @@ impl Boards {
             return self.say(base, why, cx);
         }
         self.flush(base, cx);
-        match db::open(base.saver.db_path()).and_then(|conn| self.shelf.find(&conn, id)) {
+        match self.shelf.find(base, id) {
             Ok(put) => {
                 self.put_by();
                 self.show(id, put);
@@ -72,15 +72,13 @@ impl Boards {
         self.shelf.keep_deleted((id, name, board), cx);
         // The next one that can be read. A new one when there is none.
         let next: Vec<i64> = self.shelf.list.iter().map(|b| b.id).collect();
-        let shown = db::open(base.saver.db_path()).and_then(|conn| {
-            match next.into_iter().find_map(|id| Some((id, self.shelf.find(&conn, id).ok()?))) {
-                Some((id, put)) => {
-                    self.show(id, put);
-                    Ok(())
-                }
-                None => self.start_board(&conn),
+        let shown = match next.into_iter().find_map(|id| Some((id, self.shelf.find(base, id).ok()?))) {
+            Some((id, put)) => {
+                self.show(id, put);
+                Ok(())
             }
-        });
+            None => db::open(base.saver.db_path()).and_then(|conn| self.start_board(&conn)),
+        };
         if let Err(e) = shown {
             (self.shelf.loaded, self.shelf.unread) = (false, Some("board.unread"));
             self.say_error(base, &e, cx);
@@ -129,12 +127,12 @@ impl Boards {
     /// Puts the note that is being written on the board. All that takes the board or its
     /// window away does it first, so that no text is lost.
     pub(crate) fn keep_draft(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
-        let Some(Draft { id, on, at: (x, y, w, h), color, text, tall }) = self.desk.draft.take() else { return };
+        let Some(Draft { of, text, tall }) = self.desk.draft.take() else { return };
         self.change(
             base,
-            |b| match id {
-                Some(id) => b.desk.board.set_note(id, &text, tall),
-                None => {
+            |b| match of {
+                Note::There(id) => b.desk.board.set_note(id, &text, tall),
+                Note::New { at: (x, y, w, h), color, on } => {
                     let tall = if color == crate::board::CLEAR { tall } else { h.max(tall) };
                     let new = b.desk.board.add_grown_note(&text, (x, y, w, h), tall, color, on);
                     b.desk.picked = new.into_iter().collect();
@@ -261,14 +259,21 @@ pub(crate) struct Tiny {
 /// How many pictures the small one of a board has at most.
 const TINY: usize = 12;
 
+/// Which note is written.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Note {
+    There(u64),
+    /// One that is not there yet, at this place of the board, and on this picture if one was picked.
+    New {
+        at: crate::board::Rect,
+        color: u8,
+        on: Option<u64>,
+    },
+}
+
 /// A note as it is written.
 pub(crate) struct Draft {
-    /// None is a new one.
-    pub id: Option<u64>,
-    /// The picture a new one was begun on, if one was picked.
-    pub on: Option<u64>,
-    pub at: crate::board::Rect,
-    pub color: u8,
+    pub of: Note,
     pub text: String,
     /// How tall the text is, with the room around it.
     pub tall: f32,
@@ -499,15 +504,15 @@ impl Boards {
 }
 
 impl crate::boards::list::Shelf {
-    /// Board `id`, as it was left here or from the database.
-    fn find(&mut self, conn: &rusqlite::Connection, id: i64) -> anyhow::Result<Put> {
-        if let Err(e) = boards::used(conn, id, now_ms()) {
-            log::warn!("noting the board shown: {e:#}");
-        }
+    /// Board `id` to be shown, as it was left here or from the database.
+    fn find(&mut self, base: &Base, id: i64) -> anyhow::Result<Put> {
         if let Some(put) = self.kept.remove(&id) {
+            self.order(base, |saving| Order::BoardShown(id, now_ms(), saving));
             return Ok(put);
         }
-        let board = boards::load(conn, id)?.ok_or_else(|| anyhow::anyhow!("board {id} is gone"))?;
+        let board =
+            boards::load(&db::open(base.saver.db_path())?, id)?.ok_or_else(|| anyhow::anyhow!("board {id} is gone"))?;
+        self.order(base, |saving| Order::BoardShown(id, now_ms(), saving));
         let name = self.list.iter().find(|b| b.id == id).map_or_default(|b| b.name.clone());
         Ok(Put { name, board })
     }
@@ -618,7 +623,7 @@ impl Boards {
         let Some(first) = self.shelf.list.first().map(|b| b.id) else {
             return self.start_board(&conn);
         };
-        let put = self.shelf.find(&conn, first)?;
+        let put = self.shelf.find(base, first)?;
         self.show(first, put);
         Ok(())
     }

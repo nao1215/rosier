@@ -22,6 +22,8 @@ pub(crate) enum Order {
     BoardView(i64, crate::board::View, Arc<Saving>),
     BoardName(i64, String, Arc<Saving>),
     BoardGone(i64, Arc<Saving>),
+    /// A board was shown, at that time in ms. The one shown last opens first.
+    BoardShown(i64, i64, Arc<Saving>),
     /// One that was deleted is there again.
     BoardBack(i64, String, Arc<crate::board::Board>, Arc<Saving>),
     /// The folders added and the tags made in private mode, forgotten as rosier quits.
@@ -42,6 +44,7 @@ impl Order {
             Self::Board(id, _, saving) => (saving, id, Part::Items),
             Self::BoardView(id, _, saving) => (saving, id, Part::View),
             Self::BoardName(id, _, saving) => (saving, id, Part::Name),
+            Self::BoardShown(id, _, saving) => (saving, id, Part::Shown),
             Self::BoardGone(id, saving) | Self::BoardBack(id, _, _, saving) => (saving, id, Part::Whole),
             _ => return None,
         };

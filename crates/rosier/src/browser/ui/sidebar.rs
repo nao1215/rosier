@@ -229,7 +229,7 @@ impl crate::browser::sidebar::Sidebar {
         let follow = gpui::canvas(
             |_, _, _| {},
             move |_, _, window, _| {
-                crate::viewer::ui::controls::follow_drag(
+                crate::pointer::follow_drag(
                     window,
                     view,
                     |this| this.browser.sidebar.drag.is_some(),
@@ -262,7 +262,7 @@ impl crate::browser::sidebar::Sidebar {
                 MouseButton::Left,
                 cx.listener(|this, ev: &gpui::MouseDownEvent, _, cx| {
                     this.browser.sidebar.hold_edge(f32::from(ev.position.x));
-                    this.viewer.controls.drag_from(ev.position);
+                    crate::pointer::pressed(ev.position, cx);
                     cx.stop_propagation();
                     cx.notify();
                 }),

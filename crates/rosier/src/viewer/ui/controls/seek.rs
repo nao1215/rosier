@@ -9,8 +9,8 @@ use gpui::{
     canvas, div, img, px,
 };
 
+use super::SliderStyle;
 use super::slider::slider_along;
-use super::{SliderStyle, follow_drag};
 use crate::app::{Base, Rosier, WheelOver};
 use crate::assets::Icon;
 use crate::i18n::{clock, t};
@@ -162,7 +162,8 @@ fn ab_marks(ix: usize, a: f32, b: f32, cx: &mut Context<Rosier>) -> AnyElement {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
-                    this.viewer.controls.hold(held, ev.position);
+                    this.viewer.controls.hold(held);
+                    crate::pointer::pressed(ev.position, cx);
                     cx.stop_propagation();
                     cx.notify();
                 }),
@@ -181,7 +182,7 @@ fn ab_marks(ix: usize, a: f32, b: f32, cx: &mut Context<Rosier>) -> AnyElement {
                     let held =
                         move |this: &Rosier| matches!(this.viewer.controls.slider, Some(Slider::Mark(of, _)) if of == ix);
                     let b2 = bounds.clone();
-                    follow_drag(
+                    crate::pointer::follow_drag(
                         window,
                         view.clone(),
                         held,
@@ -195,7 +196,11 @@ fn ab_marks(ix: usize, a: f32, b: f32, cx: &mut Context<Rosier>) -> AnyElement {
                             let end = this.viewer.controls.slider == Some(Slider::Mark(ix, true));
                             this.viewer.film_of(&mut this.base, ix).drag_ab(end, f, cx);
                         },
-                        move |this, cx| this.viewer.film_of(&mut this.base, ix).ab_dropped(cx),
+                        move |this, cx| {
+                            this.viewer.controls.let_go_of_slider();
+                            this.viewer.settle_scenes(&mut this.base, cx);
+                            this.viewer.film_of(&mut this.base, ix).ab_dropped(cx);
+                        },
                     );
                 },
             )

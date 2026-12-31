@@ -26,7 +26,7 @@ mod slider;
 mod sound;
 
 use slider::pill_geometry;
-pub(crate) use slider::{SliderStyle, follow_drag, slider};
+pub(crate) use slider::{SliderStyle, slider};
 
 /// How far from the right edge of a pane `w` wide LIVE sits, which is left of
 /// the info panel when that shows. None when that leaves no room for it.
@@ -202,14 +202,16 @@ fn has_tracks(pane: &crate::pane::Pane) -> bool {
 
 /// Whether the player bar of `pane` leaves something for its "…" menu.
 pub(crate) fn bar_has_more(pane: &crate::pane::Pane) -> bool {
-    let moves = pane.play.video.is_some() || pane.is_animation();
-    let contents = pane.reading.book.as_ref().is_some_and(|b| !b.contents().is_empty());
-    bar_fits(moves, has_tracks(pane), pane.view.rect.2 - contents_w(contents)) != (true, true)
+    bar_parts(pane, pane.view.rect.2) != (true, true)
 }
 
-/// What the mark of a table of contents adds to the page number, if there is one.
-fn contents_w(has: bool) -> f32 {
-    if has { 20.0 } else { 0.0 }
+/// Which parts of the player bar of `pane` fit it, `w` wide (see `bar_fits`).
+fn bar_parts(pane: &crate::pane::Pane, w: f32) -> (bool, bool) {
+    // An animated picture has a video's bar, with its frames for the time.
+    let moves = pane.play.video.is_some() || pane.is_animation();
+    // The mark of a table of contents beside the page number.
+    let contents = if pane.reading.has_contents() { 20.0 } else { 0.0 };
+    bar_fits(moves, has_tracks(pane), w - contents)
 }
 
 /// Which parts of the player bar fit a pane `w` wide, as the slideshow's (and a
@@ -251,8 +253,7 @@ pub(crate) fn glass_controls(
     let has_tracks = has_tracks(pane);
     // What a narrow bar has no room for goes into the "…" menu at its
     // end, so every control can still be reached.
-    let (keep_slides, keep_marks) =
-        bar_fits(moves, has_tracks, w - contents_w(viewer.panes.get(ix).is_some_and(|p| p.reading.has_contents())));
+    let (keep_slides, keep_marks) = bar_parts(pane, w);
     // The bar's parts, in groups: what always stays, and what a pane too
     // narrow for all of it leaves out (first the slideshow's, then
     // favourite and stars).
@@ -426,7 +427,7 @@ fn video_time(viewer: &Viewer, base: &Base, ix: usize, w: f32, cx: &mut Context<
     }));
     // The speed: a button opening the speeds where there is room
     // (with the sound's controls), else only when it is not normal.
-    if pane.play.speed != 1.0 && !bar_fits(true, has_tracks(pane), w).0 {
+    if pane.play.speed != 1.0 && !bar_parts(pane, w).0 {
         out.push(div().flex_none().text_sm().child(i18n::times(pane.play.speed)).into_any_element());
     }
     out

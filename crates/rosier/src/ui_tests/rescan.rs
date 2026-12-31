@@ -861,14 +861,12 @@ fn a_folder_hidden_during_a_rescan_stays_hidden(cx: &mut TestAppContext) {
     let trip = h.read(|r| r.base.lib.sources()[0].path.join("trip"));
     let file = trip.join("img_2.jpg");
     let (open, gate) = async_channel::bounded(1);
+    let before = h.read(|r| at_gate(r, "folders").0);
     h.update(|r, _| r.base.test_gates.insert("folders", gate));
     picture(&trip.join("late.jpg"), 20, 20, 1);
     h.update(|r, cx| r.base.rescan(cx));
     // The read is over, and what it found waits.
-    let db = h.read(|r| r.base.saver.db_path().clone());
-    let read = || crate::db::present_items(&crate::db::open(&db).unwrap()).unwrap();
-    assert!(h.wait_for(|_| read().iter().any(|e| e.path.ends_with("late.jpg")).then_some(())).is_some());
-    std::thread::sleep(Duration::from_millis(100));
+    assert!(h.wait_for(|r| (at_gate(r, "folders").0 > before).then_some(())).is_some());
     h.update(|r, cx| r.browser.set_hidden(&mut r.base, trip.clone(), true, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&file).is_none().then_some(())).is_some());
     drop(open);

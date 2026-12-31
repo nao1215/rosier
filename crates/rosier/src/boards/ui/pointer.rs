@@ -8,8 +8,9 @@ use gpui::{
     Window,
 };
 
-use super::{BAR, BoardView, CORNERS, Drag, HOLD, SLACK, Writes, apart, awake_for, between, point_of};
+use super::{BAR, BoardView, CORNERS, Drag, HOLD, SLACK, apart, awake_for, between, point_of};
 use crate::board::Corner;
+use crate::boards::Note;
 
 /// Hears the pointer everywhere in the window, over the bars too. A drag goes on
 /// across them, and the buttons stay while it is on one.
@@ -106,7 +107,7 @@ impl BoardView {
         if ev.click_count == 2 && !locked {
             if let Some(id) = hit {
                 if self.rosier.read(cx).boards.desk.board.item(id).is_some_and(|i| i.source.is_none()) {
-                    self.write(Writes::Note(id), window, cx);
+                    self.write_note(Note::There(id), window, cx);
                     // Or the press would give the keys to the board after all.
                     window.prevent_default();
                 } else {
