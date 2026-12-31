@@ -41,18 +41,24 @@ A test that writes files takes a folder from `test_dir::TempDir`, which removes 
 
 ## Models
 
-`tests/models/library.qnt` says in [Quint](https://quint-lang.org) what the library has to show and save, in whatever order reads of the database, scans of the folders and saves end. It describes what is right for the user. Where rosier does otherwise, one of the two has a bug.
+The files in `tests/models` say in [Quint](https://quint-lang.org) what rosier has to show and save, in whatever order the work under way ends. They describe what is right for the user. Where rosier does otherwise, one of the two has a bug. There are three models.
 
-`tests/models/library.json` has 96 traces of the model, and each goes on until nothing is under way. `cargo test` has rosier take their steps with a real database and real files. After each step it compares the screen and the database with the model (`crates/rosier/src/ui_tests/models.rs`). That needs no Quint.
+| Model | What it is about | Replayed in |
+|---|---|---|
+| `library` in `library.qnt` | Reads of the database, scans of the folders and saves of one rosier | `ui_tests/models.rs` |
+| `scans` in `library.qnt` | Two rosiers on one library. A scan looks at the disk and writes to the database later, and the other one may write in between. Places in a video wait to be saved. | `ui_tests/models/scans.rs` |
+| `board` in `board.qnt` | A picture read for the board, renamed meanwhile by this rosier or another, Undo, Redo, saves and restarts | `ui_tests/models/on_board.rs` |
 
-After you change the model, write the traces anew and check it. You need Docker. Quint is a program of many npm packages, so it runs in a container that has no network and can write to nothing but the folder for the traces.
+Each model has its traces in `tests/models/<model>.json`, and each trace goes on until nothing is under way. `cargo test` has rosier take their steps with a real database and real files. After each step it compares rosier with the model. That needs no Quint.
+
+After you change a model, write the traces anew and check it. You need Docker. Quint is a program of many npm packages, so it runs in a container that has no network and can write to nothing but the folder for the traces.
 
 ```sh
 python3 scripts/models.py traces
 python3 scripts/models.py check
 ```
 
-`check` looks through about 20,000 random traces for one that breaks what has to hold. CI does so for a pull request that changes a model, and looks through 400,000 more once a week. Finding none is no proof that there is none.
+Name a model to do one only, as in `python3 scripts/models.py traces board`. `check` looks through about 20,000 random traces of each model for one that breaks what has to hold, which takes about a minute. CI does so for a pull request that changes a model, and looks through 400,000 more of each once a week. Finding none is no proof that there is none.
 
 ## Proofs
 

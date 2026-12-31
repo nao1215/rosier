@@ -47,6 +47,8 @@ pub use marks::{
 };
 #[cfg(test)]
 pub(crate) use scan::sync_source_with;
+#[cfg(test)]
+pub(crate) use scan::{Look, look, write_look};
 pub use scan::{SyncStats, add_file, folders_in_case, folders_moved, same_set, sync_source};
 
 const SCHEMA: &str = "

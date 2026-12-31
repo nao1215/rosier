@@ -3,7 +3,7 @@ name: Models
 # tests/models says in Quint what rosier has to show and save, in whatever order reads, scans and
 # saves end. A pull request that changes a model looks for a trace that breaks it. Once a week many
 # more are looked through, others each time. `cargo test` has rosier take the steps of the traces
-# in library.json (crates/rosier/src/ui_tests/models.rs).
+# in tests/models/*.json (crates/rosier/src/ui_tests/models.rs and models/).
 #
 # tests/proofs has what Lean proves of the rules rosier works by. `cargo test` compares rosier with
 # the cases Lean writes out (crates/rosier/src/proofs.rs).

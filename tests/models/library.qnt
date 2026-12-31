@@ -229,3 +229,138 @@ module library {
     FILES.forall(f => s.screen.stars.get(f) == s.db.stars.get(f) or s.db.stars.get(f) == 2) }
   val invariant = stays and ofItsFile and scanned and saved and upToDate
 }
+
+// Two rosiers on one library, A (0) and B (1), with one video in it. Each scans the folder in two
+// steps: it looks at the disk, and later writes what it saw to the database. In between the other one
+// may write first. Each also keeps where the user stopped in the video until its writer saves that,
+// and saves stars at once.
+//
+// What is on the disk has a version, a new one each time it is written, and 0 when nothing is there.
+// It is of a life, a new one each time a file is made where none was. The database has the file by
+// a number. A scan that finds another version keeps the number but not the place, which was in the
+// old version. One that finds another file where it saw the old one deleted gives it a new number,
+// without stars or place. Places carry the time the user stopped there, which is a count of steps.
+module scans {
+  type Look = { gen: int, version: int, life: int, before: int }
+  type Place = { pos: int, at: int, id: int, version: int }
+  // `life` is of the version the database has, and `gen` of the look that wrote it last.
+  // `starsLife` is the life of the file the stars were given to.
+  type Db = { id: int, version: int, missing: bool, stars: int, starsLife: int, place: Place,
+              changes: int, life: int, gen: int }
+  type State = {
+    disk: { version: int, life: int },
+    // How often the disk changed, and the last version written.
+    gen: int,
+    written: int,
+    db: Db,
+    ids: int,
+    // What each rosier saw of the disk and not written yet. `before` is -1 when it saw nothing.
+    looks: int -> Look,
+    // Where the user stopped in each rosier, not saved yet. `pos` is 0 when there is none.
+    pending: int -> Place,
+    clock: int,
+    // The last place the user stopped at, in either rosier.
+    latest: Place,
+    // The lives of files that a scan written to the database saw deleted.
+    gone: Set[int],
+    // A scan wrote what it saw over what a later one had written.
+    badScan: bool,
+    steps: int,
+    op: str,
+    arg: int
+  }
+
+  pure val ROSIERS = Set(0, 1)
+  pure val NO_LOOK: Look = { gen: 0, version: 0, life: 0, before: -1 }
+  pure val NO_PLACE: Place = { pos: 0, at: 0, id: 0, version: 0 }
+
+  pure val first: State = {
+    disk: { version: 1, life: 1 }, gen: 1, written: 1,
+    db: { id: 1, version: 1, missing: false, stars: 0, starsLife: 0, place: NO_PLACE, changes: 1, life: 1, gen: 1 },
+    ids: 1, looks: ROSIERS.mapBy(_ => NO_LOOK), pending: ROSIERS.mapBy(_ => NO_PLACE), clock: 0,
+    latest: NO_PLACE, gone: Set(), badScan: false, steps: 0, op: "init", arg: 0
+  }
+
+  pure def lookAt(s: State): Look = { gen: s.gen, version: s.disk.version, life: s.disk.life, before: s.db.changes }
+
+  // The database as it is after `l` was written to it.
+  pure def written(s: State, l: Look): (Db, int) = {
+    val d = s.db
+    val changed = { ...d, changes: d.changes + 1, gen: l.gen, life: l.life }
+    val new = { ...changed, id: s.ids + 1, version: l.version, missing: false, stars: 0, starsLife: 0, place: NO_PLACE }
+    if (l.version == 0) (if (d.missing) d else { ...changed, missing: true, life: d.life }, s.ids)
+    else if (d.missing and l.version == d.version) ({ ...changed, missing: false }, s.ids)
+    else if (d.missing) (new, s.ids + 1)
+    else if (l.version == d.version) (d, s.ids)
+    else ({ ...changed, version: l.version, place: NO_PLACE }, s.ids)
+  }
+
+  // Rosier `r` writes what it saw. Another rosier wrote since, so it looks again.
+  pure def commit(s: State, r: int): State = {
+    val l = s.looks.get(r)
+    if (l.before != s.db.changes) { ...s, looks: s.looks.set(r, lookAt(s)) }
+    else {
+      val (db, ids) = written(s, l)
+      { ...s, db: db, ids: ids, looks: s.looks.set(r, NO_LOOK),
+        gone: if (l.version == 0) s.gone.union(Set(l.life)) else s.gone,
+        badScan: s.badScan or (db != s.db and l.gen < s.db.gen) }
+    }
+  }
+
+  // The writer of `r` saves the place, unless the file is another or another version by now. A place
+  // saved before in the other rosier stays when the user stopped there later.
+  pure def flush(s: State, r: int): State = {
+    val p = s.pending.get(r)
+    val d = s.db
+    val fits = p.pos != 0 and d.id == p.id and d.version == p.version
+    val db = if (fits and p.at >= d.place.at) { ...d, place: p } else d
+    { ...s, db: db, pending: s.pending.set(r, NO_PLACE) }
+  }
+
+  var s: State
+
+  action init = s' = first
+
+  action does(now: State, op: str, arg: int): bool = s' = { ...now, op: op, arg: arg, steps: s.steps + 1 }
+
+  val goes = s.steps < 12
+  val shown = s.db.id != 0 and not(s.db.missing)
+
+  action step = any {
+    all { goes, s.written < 3, does({ ...s, gen: s.gen + 1, written: s.written + 1,
+      disk: { version: s.written + 1, life: if (s.disk.version == 0) s.disk.life + 1 else s.disk.life } }, "write", s.written + 1) },
+    all { goes, s.disk.version != 0, does({ ...s, gen: s.gen + 1, disk: { ...s.disk, version: 0 } }, "delete", 0) },
+    { nondet r = ROSIERS.oneOf()
+      all { goes, s.looks.get(r).before == -1, does({ ...s, looks: s.looks.set(r, lookAt(s)) }, "look", r) } },
+    { nondet r = ROSIERS.oneOf()
+      all { s.looks.get(r).before != -1,
+        does(commit(s, r), if (s.looks.get(r).before == s.db.changes) "commit" else "overtaken", r) } },
+    { nondet r = ROSIERS.oneOf() nondet k = Set(1, 2).oneOf()
+      val p = { pos: k, at: s.clock + 1, id: s.db.id, version: s.db.version }
+      all { goes, shown, s.pending.get(r).pos == 0,
+        does({ ...s, pending: s.pending.set(r, p), clock: s.clock + 1, latest: p }, "note", 10 * r + k) } },
+    { nondet r = ROSIERS.oneOf()
+      all { s.pending.get(r).pos != 0, does(flush(s, r), "flush", r) } },
+    // Stars are saved at once, after the place that waits in the same writer.
+    { nondet r = ROSIERS.oneOf() nondet n = Set(1, 3).oneOf()
+      val f = flush(s, r)
+      all { goes, shown, s.db.stars != n,
+        does({ ...f, db: { ...f.db, stars: n, starsLife: f.db.life } }, "star", 10 * r + n) } },
+  }
+
+  // Nothing is under way.
+  val still = ROSIERS.forall(r => s.looks.get(r).before == -1 and s.pending.get(r).pos == 0)
+
+  // What a scan wrote is not taken back by one that saw the disk before it.
+  val noOldScan = not(s.badScan)
+  // A place in the database is of the version it has.
+  val placeForItsVersion = s.db.place.pos != 0 implies (s.db.place.id == s.db.id and s.db.place.version == s.db.version)
+  // Once saved, the database has the last place the user stopped at in the version it has, from
+  // whichever rosier.
+  val latestPlace = still and s.latest.id == s.db.id and s.latest.version == s.db.version implies
+    (s.db.place.pos == s.latest.pos and s.db.place.at == s.latest.at)
+  // Stars stay with the file they were given to. Another file made after a scan saw that one
+  // deleted does not get them.
+  val starsOfItsFile = s.db.stars != 0 implies not(s.gone.exists(k => s.db.starsLife <= k and k < s.db.life))
+  val invariant = noOldScan and placeForItsVersion and latestPlace and starsOfItsFile
+}

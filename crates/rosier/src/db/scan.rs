@@ -543,6 +543,24 @@ fn drives_out(
     Ok(out)
 }
 
+/// What a scan saw of a folder, not written to the index yet. The tests of the models take the
+/// two steps of [`sync_source`] apart with it.
+#[cfg(test)]
+pub(crate) struct Look(Option<i64>, media::Scan);
+
+/// Looks at the disk for a scan of `src`.
+#[cfg(test)]
+pub(crate) fn look(conn: &Connection, src: &Source) -> Result<Look> {
+    Ok(Look(changes_of(conn, src)?, crate::dirs::scan(&src.path)))
+}
+
+/// Writes what `look` saw, or nothing when another rosier wrote since (None). A scan then looks
+/// again.
+#[cfg(test)]
+pub(crate) fn write_look(conn: &mut Connection, src: &Source, Look(before, scan): Look) -> Result<Option<SyncStats>> {
+    sync_scan_since(conn, src, cfg!(any(windows, target_os = "macos")), before, scan, &own_device)
+}
+
 #[cfg(test)]
 fn sync_scan(
     conn: &mut Connection,
