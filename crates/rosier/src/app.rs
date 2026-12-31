@@ -48,8 +48,6 @@ use crate::{i18n, theme, thumbpool, ui};
 
 /// How long a note such as "3 new" stays in the status bar.
 const NOTE_SHOWN: Duration = Duration::from_secs(6);
-/// How long a picture takes to fade into the next.
-pub const FADE: Duration = Duration::from_millis(350);
 
 /// How long the controls stay up without pointer movement.
 pub const CONTROLS_IDLE: Duration = Duration::from_millis(2500);

@@ -324,7 +324,7 @@ fn stars_do_not_move_a_favorite() {
     lib.toggle_favorite(nr(1));
     // One from outside the library, which the database does not have.
     lib.marks.favorites.push(-1);
-    lib.since.touched.insert(-1);
+    lib.since.changed.marks.insert((Touched::Favorite, -1));
     lib.apply(Snapshot { favorites: vec![1, 2, 3], ..snapshot(&sources, items) });
     assert_eq!(lib.marks.favorites, vec![1, 3, 5, 4, -1]);
 }
@@ -1238,4 +1238,49 @@ fn find_locates_entries_by_path() {
     assert_eq!(lib.path(lib.find(Path::new("/p/trip/c.mp4")).unwrap()), Some(Path::new("/p/trip/c.mp4")));
     assert_eq!(lib.find(Path::new("/p/zzz.jpg")), None);
     assert_eq!(lib.path(nr(99)), None);
+}
+
+/// What is watched while the library is read is kept when it arrives. A profile that is not whole
+/// or not a number is left out.
+#[test]
+fn what_is_watched_while_the_library_is_read_stays() {
+    let sources = vec![Source { id: 1, path: PathBuf::from("/a") }];
+    let items = || vec![entry(1, "/a/1.mp4", Kind::Video, 1, 1), entry(2, "/a/2.mp4", Kind::Video, 1, 1)];
+    let dur = HEAT_BINS as f64;
+    let mut lib = Library::default();
+    lib.apply(snapshot(&sources, items()));
+    lib.read_started();
+    lib.add_watched(nr(0), 7.5, dur, 2.0);
+    let mut elsewhere = vec![0.0; HEAT_BINS];
+    (elsewhere[3], elsewhere[7]) = (1.0, 0.5);
+    lib.apply(Snapshot { heat: HashMap::from([(1, elsewhere.clone())]), ..snapshot(&sources, items()) });
+    elsewhere[7] = 2.0;
+    assert_eq!(lib.marks.heat[&1], elsewhere);
+    // The next read is believed again.
+    lib.read_started();
+    let not_a_number = [vec![f32::NAN], vec![1.0; HEAT_BINS - 1]].concat();
+    let broken = HashMap::from([(1, vec![1.0; 3]), (2, not_a_number)]);
+    lib.apply(Snapshot { heat: broken, ..snapshot(&sources, items()) });
+    assert!(lib.marks.heat.is_empty());
+    lib.add_watched(nr(0), dur - 0.5, dur, 1.0);
+}
+
+/// Stars given here while the library is read say nothing of the other marks of that file, which
+/// another rosier may have made.
+#[test]
+fn stars_leave_the_other_marks_of_a_file_to_the_read() {
+    let sources = vec![Source { id: 1, path: PathBuf::from("/a") }];
+    let items = || vec![entry(1, "/a/1.mp4", Kind::Video, 1, 1)];
+    let mut lib = Library::default();
+    lib.apply(snapshot(&sources, items()));
+    lib.read_started();
+    let _ = lib.set_rating(nr(0), 4);
+    lib.apply(Snapshot {
+        favorites: vec![1],
+        hidden: HashSet::from([1]),
+        loops: HashMap::from([(1, (1.0, 2.0))]),
+        ..snapshot(&sources, items())
+    });
+    assert_eq!((lib.rating(nr(0)), lib.is_favorite(nr(0)), lib.is_hidden(nr(0))), (4, true, true));
+    assert_eq!(lib.loop_of(nr(0)), Some((1.0, 2.0)));
 }

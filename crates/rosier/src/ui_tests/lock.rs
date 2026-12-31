@@ -31,7 +31,7 @@ fn type_in(h: &mut Harness, text: &str) {
     }
 }
 
-fn open_privacy(h: &mut Harness) {
+pub(super) fn open_privacy(h: &mut Harness) {
     h.keys("ctrl-,");
     h.click(&format!("settings-{:?}", Page::Privacy));
 }

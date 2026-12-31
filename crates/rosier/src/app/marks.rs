@@ -98,7 +98,7 @@ impl Base {
         // folder that was taken out.
         let saved = self.saver.saved();
         let change = async move {
-            let _ = saved.recv().await;
+            anyhow::ensure!(saved.recv().await != Ok(false), "earlier changes wait to be saved");
             change(&db::open(&db_path)?)
         };
         jobs::run(cx, change, |this: &mut crate::app::Rosier, res, cx| {
@@ -283,16 +283,19 @@ impl Marker<'_> {
     pub(crate) fn set_favorites(&mut self, files: &[EntryIx], on: bool, cx: &mut Context<Rosier>) {
         let (mut changed, mut joining) = (false, Vec::new());
         for &i in files {
-            let Some(marked) = self.base.lib.set_favorite(i, on) else { continue };
-            // Not a file only looked at, nor a hidden one, which the favorites leave out.
-            if on && marked.lasts() && !self.base.lib.is_hidden(i) {
-                joining.push(i);
-            }
-            changed = true;
             // Saved in the order they were added, which is the list's own.
-            self.base.keep([marked]);
+            if let Some(marked) = self.base.lib.set_favorite(i, on) {
+                // Not a file only looked at, nor a hidden one, which the favorites leave out.
+                if on && marked.lasts() && !self.base.lib.is_hidden(i) {
+                    joining.push(i);
+                }
+                changed = true;
+                self.base.keep([marked]);
+            }
+            // The photo may be one already while its RAW file, marked alone before, is not.
             for raw in self.browser.raws_with(&self.base.lib, &self.base.settings, i) {
                 let marked = self.base.lib.set_favorite(raw, on);
+                changed |= marked.is_some();
                 self.base.keep(marked);
             }
         }

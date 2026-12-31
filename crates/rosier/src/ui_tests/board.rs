@@ -104,6 +104,13 @@ impl Open {
         self.settle();
     }
 
+    pub(super) fn hide_folder(&mut self, dir: PathBuf) {
+        self.h.update(|r, cx| r.browser.set_hidden(&mut r.base, dir.clone(), true, cx));
+        let hidden = |r: &Rosier| (r.base.lib.excluded().contains(&dir) && !r.base.ingest.is_reading()).then_some(());
+        assert!(self.h.wait_for(hidden).is_some());
+        self.settle();
+    }
+
     /// The folder of the test, as the library names it. On macOS that is another path.
     pub(super) fn root(&self) -> PathBuf {
         rosier_media::media::canonical_or_original(&self.h._dir.0)
@@ -1354,11 +1361,7 @@ fn a_hidden_picture_shows_nowhere(cx: &mut TestAppContext) {
     more(&mut b);
     b.put(&["trip/img_0.jpg", "other.png"]);
     let dir = b.h.read(|r| r.base.lib.sources()[0].path.join("trip"));
-    b.h.update(|r, cx| {
-        r.base.lib.excluded_mut().push(dir);
-        cx.notify();
-    });
-    b.settle();
+    b.hide_folder(dir);
     b.draw();
     assert!(b.h.read(|r| !r.boards.pictures().contains_key(&1)));
     b.h.update(|r, _| r.boards.pick(HashSet::from([1])));
@@ -1741,11 +1744,7 @@ fn looking_goes_on_from_a_hidden_picture(cx: &mut TestAppContext) {
     b.put(&["trip/img_0.jpg", "pngs/shot_0.png", "pngs/shot_1.png"]);
     b.keys("tab enter");
     let dir = b.h.read(|r| r.base.lib.sources()[0].path.join("trip"));
-    b.h.update(|r, cx| {
-        r.base.lib.excluded_mut().push(dir);
-        cx.notify();
-    });
-    b.settle();
+    b.hide_folder(dir);
     b.keys("right");
     assert_eq!(b.h.read(|r| r.boards.looking()), Some(2));
     b.keys("right right");

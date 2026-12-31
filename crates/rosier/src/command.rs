@@ -167,7 +167,8 @@ pub fn is_to_sidebar(press: Press) -> bool {
 
 /// Whether `press` does something to the tile selected in the library.
 pub fn acts_on_selected(press: Press) -> bool {
-    press.plain && matches!(press.key, "f" | "enter" | "t") || press.stars().is_some()
+    let named = press.plain && matches!(press.key, "f" | "enter" | "t") || press.stars().is_some();
+    named || of_both(press) == Some(Command::AddToBoard)
 }
 
 /// What `press` asks for on either screen before anything else there hears it. `board`

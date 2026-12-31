@@ -8,6 +8,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Shift + G while the next picture loads puts the one on screen on the board. It put nothing there. In the library it no longer takes a tile you scrolled away from.
+- D in vertical scroll no longer bookmarks or unbookmarks a page before you can see it.
+- Stars, favorites and Delete no longer go to a picture that cannot be read when only the one beside it shows in vertical scroll.
+- Ctrl + Z puts a hidden file back in its place also when a file before it is gone by then, and a tall picture opened after a video comes back where you had scrolled to.
+- When you hide a picture in one pane, another pane with two pages side by side in vertical scroll stays on its pages.
+- The question before a folder leaves the library closes when that folder is gone. It could remove another folder that got its number.
+- The edges of the sidebar and of the board beside the library go all the way to where you let go of them.
+- In the row of what you opened last, the keys stay on the item you chose when another one goes away.
+- Making several photos favorites at once includes the RAW file of a photo that already was one.
+- The player bar takes the colors of the last frame when you turn or seek a paused video.
+- A picture that fades in does so to its end in picture in picture while the main window shows the library.
+- A video or comic that cannot be opened on a network share that is gone no longer freezes the window.
+- What you watch of a video while the library is read again counts for the most watched scenes.
+- A bookmark, turn, crop or book view set just before the file is renamed goes along to the new name.
+- When two Rosier windows use one library, each keeps the favorites, hidden files, hidden folders, settings and boards that the other one changed meanwhile.
+- A file moved to another folder of its drive while the drive was out keeps its stars and tags.
+- A picture that is cut short while the board copies it is no longer kept as if it were whole.
+- In an EPUB, a page whose picture has a ">" in its description is no longer missing.
+- A video that is still being copied when you open it plays once the copy is done. It could go on saying that it cannot be shown.
+- A bookmark or turn given to a file just before it was deleted does not go to another file that gets its name.
+- After you set the clock back, the wait after wrong passwords ends after 30 seconds, and the search you used last stays first.
 - The sidebar scrolls along at once when you go through its folders with the keys. It stayed behind until the next key or move of the pointer.
 - When you go on to the next password box with Tab, the one before no longer keeps its cursor.
 - Move a paused video back to its very start, and it begins there the next time. It went on from the earlier place before.

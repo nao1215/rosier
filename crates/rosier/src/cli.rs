@@ -523,6 +523,8 @@ fn execute(command: &Command, path: &Path) -> Result<Output> {
         let conn = db::open_read_only(path)?;
         let mut out = Output::new(&["path", "present", "missing"]);
         // Not those a viewer shows in private mode, here either.
+        // Read at one moment, or one added in between would be listed.
+        let conn = conn.unchecked_transaction()?;
         let private = db::private_elsewhere(&conn, &[])?;
         for s in db::source_counts(&conn)?.into_iter().filter(|s| !private.contains(&s.source.path)) {
             out.rows.push(vec![path_value(&s.source.path), number(s.present), number(s.missing)]);

@@ -42,8 +42,11 @@ fn a_slideshow_goes_on_after_a_video_that_fails(cx: &mut TestAppContext) {
         p.state_mut().play.interval = Duration::from_secs(3600);
         let playing = p.generation;
         r.viewer.on_video(&mut r.base, playing, rosier_media::video::Msg::Failed, cx);
+    });
+    let error = h.wait_for(|r| r.viewer.panes[0].notes.error.as_ref()?.name.clone());
+    assert_eq!(error.as_deref(), Some("a_clip.mp4"));
+    h.update(|r, cx| {
         let p = &mut r.viewer.panes[0];
-        assert_eq!(p.notes.error.as_ref().and_then(|e| e.name.as_deref()), Some("a_clip.mp4"));
         assert!(!p.slide_due(), "the error stays for the interval");
         p.state_mut().play.interval = Duration::ZERO;
         r.tick(cx);

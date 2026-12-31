@@ -45,6 +45,12 @@ impl Searches {
         &self.all
     }
 
+    /// When one used at `now` is said to be, which is later than any other. The clock may have
+    /// gone back, and two may be used within a second.
+    pub fn used_at(&self, now: i64) -> i64 {
+        self.all.iter().map(|s| s.used + 1).max().map_or(now, |later| later.max(now))
+    }
+
     pub fn change(&mut self, change: Change) {
         make(&mut self.all, &change);
         self.since.push(change);
@@ -124,6 +130,15 @@ mod tests {
         all.take_read(vec![search("a", 9)], true);
         assert_eq!(names(&all), ["a"]);
         assert!(!all.read_began());
+    }
+
+    /// With the clock set back, the one used now is still the last one.
+    #[test]
+    fn one_used_after_the_clock_went_back_is_later() {
+        let mut all = Searches::default();
+        assert_eq!(all.used_at(5), 5);
+        all.change(Change::New(search("a", 100)));
+        assert_eq!((all.used_at(50), all.used_at(200)), (101, 200));
     }
 
     /// Another rosier made one of the new name meanwhile. The renamed one takes its place, as in

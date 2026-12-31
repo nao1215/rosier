@@ -502,6 +502,7 @@ impl Lock {
             if let Some(page) = this.shell.lock_page_mut() {
                 page.bad_picture = kept.is_err();
                 page.load_previews(db_path, pick, cx);
+                cx.notify();
             }
         });
     }

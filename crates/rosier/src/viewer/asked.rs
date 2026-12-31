@@ -175,13 +175,6 @@ impl Viewer {
     pub(crate) fn can_unhide(&self) -> bool {
         self.just_hidden.is_some()
     }
-
-    /// Follows files that were renamed.
-    pub(crate) fn hidden_was_renamed(&mut self, renamed: &[(PathBuf, PathBuf)]) {
-        if let Some(hidden) = &mut self.just_hidden {
-            hidden.renamed(renamed);
-        }
-    }
 }
 
 impl crate::viewer::panes::Panes {

@@ -1131,7 +1131,7 @@ fn regression_detail_and_faded_pictures_are_released_after_the_event(cx: &mut Te
         let faded = ready_color(0, 20).image;
         let p = &mut r.viewer.panes[0];
         p.state_mut().sharp.cut = Some((detail.clone(), [0.0; 4]));
-        p.state_mut().screen.fade_from = Some((faded.clone(), std::time::Instant::now() - crate::app::FADE * 2));
+        p.state_mut().screen.fade_from = Some((faded.clone(), std::time::Instant::now() - crate::pane::FADE * 2));
         crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
         // Fitted: the cut-out is no longer wanted.
         r.viewer.sight_of(&mut r.base, 0).update_detail(cx);

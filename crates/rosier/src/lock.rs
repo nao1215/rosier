@@ -72,6 +72,14 @@ impl Password {
         (self.wrong, self.wrong_at) = if right { (0, 0) } else { (self.wrong.saturating_add(1), now) };
     }
 
+    /// The clock is at `now`. Set back, it is as if the last wrong password came now, or the wait
+    /// would last until the clock is there again. Returns whether that changed something.
+    pub fn settle(&mut self, now: u64) -> bool {
+        let ahead = self.wrong_at > now;
+        self.wrong_at = self.wrong_at.min(now);
+        ahead
+    }
+
     /// Seconds from `now` until the next password is taken, 0 for at once.
     ///
     /// Every fifth wrong one in a row has it wait. A clock set back does not
@@ -176,15 +184,37 @@ pub fn write(db_path: &Path, password: Option<&Password>) -> Result<()> {
 /// password since this one read it. Without one any more, all is right.
 pub fn answer(db_path: &Path, given: &str, now: u64) -> (Option<Password>, Option<bool>) {
     let Some(mut password) = read(db_path) else { return (None, Some(true)) };
+    let moved = password.settle(now);
     if password.wait(now) > 0 {
+        if moved {
+            keep(db_path, &password);
+        }
         return (Some(password), None);
     }
     let right = password.is(given);
     password.answered(right, now);
-    if let Err(e) = write(db_path, Some(&password)) {
+    keep(db_path, &password);
+    (Some(password), Some(right))
+}
+
+/// Keeps how many wrong ones were given, and when.
+fn keep(db_path: &Path, password: &Password) {
+    if let Err(e) = write(db_path, Some(password)) {
         log::warn!("keeping the count of wrong passwords: {e:#}");
     }
-    (Some(password), Some(right))
+}
+
+/// `settle` for a password that waits, kept for the next `answer`. Like that, it goes
+/// by the file.
+pub fn settle(db_path: &Path, password: &mut Password, now: u64) {
+    if password.settle(now)
+        && let Some(mut there) = read(db_path)
+    {
+        if there.settle(now) {
+            keep(db_path, &there);
+        }
+        *password = there;
+    }
 }
 
 /// The longest side of the picture kept for the lock screen, enough for most

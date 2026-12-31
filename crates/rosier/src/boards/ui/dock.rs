@@ -78,6 +78,7 @@ fn dock_edge(cx: &mut Context<Rosier>) -> Div {
     let follow = gpui::canvas(
         |_, _, _| {},
         move |_, (), window, _| {
+            let all_w = f32::from(window.viewport_size().width);
             crate::viewer::ui::controls::follow_drag(
                 window,
                 view,
@@ -87,9 +88,10 @@ fn dock_edge(cx: &mut Context<Rosier>) -> Div {
                         this.boards.stand.dock_w = (from_w - f32::from(at.x) + from_x).max(DOCK_MIN);
                     }
                 },
-                |this, _| {
+                move |this, _| {
                     this.boards.stand.dock_drag = None;
-                    // As wide as it could be drawn.
+                    // As wide as it can be drawn.
+                    this.boards.stand.lay_out_dock(all_w);
                     this.boards.stand.dock_w = this.boards.stand.dock_shown;
                 },
             );
@@ -108,6 +110,7 @@ fn dock_edge(cx: &mut Context<Rosier>) -> Div {
             gpui::MouseButton::Left,
             cx.listener(|this, ev: &gpui::MouseDownEvent, _, cx| {
                 this.boards.stand.dock_drag = Some((f32::from(ev.position.x), this.boards.stand.dock_shown));
+                this.viewer.controls.drag_from(ev.position);
                 cx.stop_propagation();
                 cx.notify();
             }),

@@ -23,6 +23,8 @@ pub struct ScreenState {
     pub glass_src: Option<rosier_media::pixels::Bgra>,
     /// Entry of the picture in `frame` (None for video frames).
     pub shown: Option<EntryIx>,
+    /// While `frame` is still of the item before, the entry of that.
+    pub leaving: Option<EntryIx>,
     /// The generation whose picture is on screen. Until it equals `generation`,
     /// the last item's picture still shows (see `on_screen`).
     pub shown_gen: u64,
@@ -61,6 +63,7 @@ impl Default for Screen {
             glass: None,
             glass_src: None,
             shown: None,
+            leaving: None,
             shown_gen: 0,
             frame_long: 0,
             decoded_long: 0,
@@ -128,12 +131,17 @@ impl Screen {
 
     /// Has the item count as another than the one on screen, though it may be the same file.
     pub fn forget_shown(&mut self) {
-        self.s.shown = None;
+        (self.s.shown, self.s.leaving) = (None, None);
     }
 
     /// Takes the blurred strip of a new frame.
     pub fn take_strip(&mut self, strip: Bgra) {
         self.s.glass_src = Some(strip);
+    }
+
+    /// Whether the picture before is fading out.
+    pub fn fades(&self) -> bool {
+        self.fade_from.as_ref().is_some_and(|(_, at)| at.elapsed() < super::FADE)
     }
 
     /// Whether `frame` is drawn in black and white. While the next item loads, or could
@@ -152,6 +160,7 @@ impl Screen {
             glass: _,
             glass_src: _,
             shown,
+            leaving,
             shown_gen: _,
             frame_long: _,
             decoded_long: _,
@@ -166,6 +175,7 @@ impl Screen {
             fades_gray: _,
         } = &mut self.s;
         *shown = shown.and_then(|i| to.now(i));
+        *leaving = leaving.and_then(|i| to.now(i));
     }
 
     /// Lets go of what belongs to the file on screen.
@@ -175,6 +185,7 @@ impl Screen {
             glass: _,
             glass_src,
             shown,
+            leaving,
             shown_gen,
             frame_long: _,
             decoded_long: _,
@@ -188,7 +199,7 @@ impl Screen {
             gray_left: _,
             fades_gray: _,
         } = &mut self.s;
-        (*shown, *shown_gen, *glass_src) = (None, 0, None);
+        (*shown, *leaving, *shown_gen, *glass_src) = (None, None, 0, None);
     }
 
     /// Begins with the item that loads now.
@@ -198,6 +209,7 @@ impl Screen {
             glass: _,
             glass_src: _,
             shown,
+            leaving,
             shown_gen: _,
             frame_long: _,
             decoded_long: _,
@@ -211,7 +223,7 @@ impl Screen {
             gray_left: _,
             fades_gray: _,
         } = &mut self.s;
-        *shown = None;
+        *leaving = shown.take().or(*leaving);
         (*first_missing, *page_missing) = (false, false);
     }
 }

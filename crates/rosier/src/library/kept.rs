@@ -38,6 +38,11 @@ impl Kept {
         self.searches.all()
     }
 
+    /// When a kept search used at `now` is said to be (see `Searches::used_at`).
+    pub fn search_used_at(&self, now: i64) -> i64 {
+        self.searches.used_at(now)
+    }
+
     /// The folders and books opened last, newest first.
     pub fn recent(&self) -> impl Iterator<Item = &Path> {
         self.recent.paths()

@@ -201,6 +201,7 @@ impl Offers<'_> {
             }
         });
         let there = |p: &&PathBuf| self.base.lib.stand_for(p).next().is_some();
+        let chosen = row.chosen.map(|k| row.items.swap_remove(k));
         row.items = row.opened.iter().filter(there).take(crate::recent::SHOWN).cloned().collect();
         if row.items.is_empty() {
             self.viewer.recent.row = None;
@@ -208,7 +209,9 @@ impl Offers<'_> {
         }
         let was = std::mem::replace(&mut row.track, Track::new(w, row.items.len()));
         row.scroll = row.scroll.clamp(0.0, row.track.max);
-        row.chosen = row.chosen.map(|k| k.min(row.items.len() - 1));
+        // Others may have come or gone before the one the keys are on.
+        let now = chosen.and_then(|path| row.items.iter().position(|p| *p == path));
+        row.chosen = now.or_else(|| row.chosen.map(|k| k.min(row.items.len() - 1)));
         // The one the keys are on stays in sight as the pane gets narrower.
         if let Some(k) = row.chosen.filter(|_| was != row.track) {
             row.scroll = row.track.showing(k, row.scroll);

@@ -262,6 +262,7 @@ impl crate::browser::sidebar::Sidebar {
                 MouseButton::Left,
                 cx.listener(|this, ev: &gpui::MouseDownEvent, _, cx| {
                     this.browser.sidebar.hold_edge(f32::from(ev.position.x));
+                    this.viewer.controls.drag_from(ev.position);
                     cx.stop_propagation();
                     cx.notify();
                 }),
@@ -528,7 +529,7 @@ impl Rosier {
     /// The row of the `si`th library folder.
     fn source_row(&self, si: usize, cx: &mut Context<Self>) -> Stateful<Div> {
         let src = &self.base.lib.sources()[si];
-        let (id, path) = (src.id, src.path.clone());
+        let (of, path) = (src.clone(), src.path.clone());
         let count = match &self.browser.narrowed {
             Some(n) => n.source(si),
             None => self.base.lib.count_in_source(si, self.browser.listing.kind),
@@ -563,7 +564,7 @@ impl Rosier {
                 .when(!self.shell.asks_to_remove(), |d| d.tooltip(crate::ui::tip(t("tip.remove-folder"))))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
-                    this.shell.ask_to_remove(id);
+                    this.shell.ask_to_remove(of.clone());
                     cx.notify();
                 })),
         )

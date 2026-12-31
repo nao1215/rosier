@@ -339,6 +339,11 @@ mod tests {
         assert_eq!(std::fs::read_to_string(own.join("x (2).png")).unwrap(), "two");
         assert_eq!(std::fs::read_to_string(&a).unwrap(), "one");
         assert_eq!(std::fs::read_dir(&own).unwrap().count(), 2, "nothing is left half written");
+        // One cut short, or longer by now, is not kept as if it were whole.
+        for len in [2, 4] {
+            assert!(keep_in(&own, "y.png", &What::File(&a, len)).is_err());
+        }
+        assert_eq!(std::fs::read_dir(&own).unwrap().count(), 2, "nothing is left half written");
         // One that came there by another hand is not written over, and what an ended rosier
         // left is.
         std::fs::write(own.join("x (3).png"), "mine").unwrap();

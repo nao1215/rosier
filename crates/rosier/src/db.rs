@@ -458,7 +458,7 @@ fn wide(mut b: &[u8]) -> Vec<u16> {
     out
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Source {
     pub id: i64,
     pub path: PathBuf,
@@ -492,10 +492,25 @@ pub fn is_another(conn: &Connection, id: i64, file: &Path, was: Version, content
     Ok(now.is_some_and(|(path, version)| !version.same_as(was) && (content || !same(&path))))
 }
 
+/// Where the file `id` is, as the library has it now.
+pub fn path_of(conn: &Connection, id: i64) -> Result<Option<PathBuf>> {
+    let path = conn.query_row("SELECT path FROM item WHERE id = ?1", [id], |r| r.get(0)).optional()?;
+    Ok(path.map(blob_path))
+}
+
+/// Whether the library has a file at `path`, or had one there last.
+pub fn has_file(conn: &Connection, path: &Path) -> Result<bool> {
+    Ok(conn.query_row("SELECT EXISTS (SELECT 1 FROM item WHERE path = ?1)", [path_blob(path)], |r| r.get(0))?)
+}
+
 /// Whether two paths differ at most in case.
 pub fn same_but_case(a: &Path, b: &Path) -> bool {
     scan::fold(path_blob(a)) == scan::fold(path_blob(b))
 }
+
+/// What stands between two folders of a path in the database. A backslash is a letter of a name
+/// anywhere but on Windows.
+const SEPARATORS: &str = if cfg!(windows) { "x'2f', x'5c'" } else { "x'2f'" };
 
 /// Whether one of two folders holds the other but for case.
 fn near_but_case(a: &Path, b: &Path) -> bool {
@@ -519,7 +534,7 @@ fn rename_source_in_case(conn: &Connection, s: &mut Source, now: PathBuf) -> Res
             &format!(
                 "UPDATE OR IGNORE {table} SET path = CAST(?2 || substr(path, length(?1) + 1) AS BLOB)
                  WHERE substr(path, 1, length(?1)) = ?1
-                   AND (length(path) = length(?1) OR substr(path, length(?1) + 1, 1) IN (x'2f', x'5c'))"
+                   AND (length(path) = length(?1) OR substr(path, length(?1) + 1, 1) IN ({SEPARATORS}))"
             ),
             params![path_blob(&s.path), path_blob(&now)],
         )?;
@@ -543,7 +558,7 @@ pub fn add_source(conn: &Connection, path: &Path) -> Result<()> {
 /// saved together or not at all.
 pub fn add_source_in(conn: &Connection, path: &Path, private: bool) -> Result<()> {
     let path = rosier_media::media::canonical_or_original(path);
-    let tx = conn.unchecked_transaction()?;
+    let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
     let mut existing = sources(&tx)?;
     if cfg!(any(windows, target_os = "macos")) {
         for s in &mut existing {

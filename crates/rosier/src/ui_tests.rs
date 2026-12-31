@@ -37,6 +37,7 @@ mod hide_key;
 #[cfg(target_os = "linux")]
 mod key_table;
 mod lock;
+mod meanwhile;
 mod menus;
 mod moving_tiles;
 mod opening;

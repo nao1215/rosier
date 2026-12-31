@@ -25,6 +25,8 @@ struct ReadAgain {
     looked: Looked,
     /// The list on screen.
     entries: Entries,
+    /// The hidden folders of the list on screen.
+    hidden: Vec<PathBuf>,
     /// The folders added here in private mode.
     own: Vec<PathBuf>,
     away: Option<watch::Away>,
@@ -61,7 +63,7 @@ fn rescan_error(e: &anyhow::Error) -> String {
 
 impl ReadAgain {
     fn read(self) -> anyhow::Result<ReadBack> {
-        let ReadAgain { db_path, sources, only, stale, shown, looked, entries, own, away } = self;
+        let ReadAgain { db_path, sources, only, stale, shown, looked, entries, hidden: was_hidden, own, away } = self;
         let mut conn = db::open(&db_path)?;
         let mut total = db::SyncStats::default();
         let mut issues = HashMap::new();
@@ -93,14 +95,17 @@ impl ReadAgain {
         // Another rosier on this library may have put in a new
         // file first. This scan found nothing new then, though
         // the file is not in the list on screen.
+        // All that follows is from one moment. A folder it adds in private mode in between would
+        // show.
+        let conn = conn.unchecked_transaction()?;
         let stamp = db::stamp(&conn)?;
-        let index = if total.is_empty() && !stale && shown == Some(stamp) {
+        let elsewhere = db::private_elsewhere(&conn, &own)?;
+        let hidden = db::excluded_here(&conn, &elsewhere)?;
+        let index = if total.is_empty() && !stale && shown == Some(stamp) && hidden == was_hidden {
             None
         } else {
             // A folder looked at that a library folder holds now
             // was read by this scan, so its files are the library's.
-            let elsewhere = db::private_elsewhere(&conn, &own)?;
-            let hidden = db::excluded_here(&conn, &elsewhere)?;
             let looking = looked.without_held(&sources, &hidden);
             let mut items = db::visible_items(&conn)?;
             items.retain(|e| !elsewhere.iter().any(|d| e.path.starts_with(d)));
@@ -118,7 +123,7 @@ impl ReadAgain {
             entries.iter().filter(|e| edited.contains(&e.id)).for_each(crate::thumb::forget);
         }
         crate::thumb::forget_all(std::mem::take(&mut total.gone));
-        let now = super::library::shown_sources(&conn, &db::private_elsewhere(&conn, &own)?)?;
+        let now = super::library::shown_sources(&conn, &elsewhere)?;
         let other_sources = (!same_sources(&now, &sources)).then_some(now);
         Ok(ReadBack { total, index, issues, other_sources, failed })
     }
@@ -164,11 +169,11 @@ impl crate::app::Base {
         if self.hold_rescans {
             return;
         }
-        if self.ingest.indexing {
+        if self.ingest.is_reading() {
             self.ingest.index.again = true;
             return;
         }
-        self.ingest.begin_read();
+        self.ingest.scanning = true;
         // The status bar says folders are being checked (it may be a while).
         cx.notify();
         let before = Before {
@@ -192,6 +197,7 @@ impl crate::app::Base {
             shown: self.ingest.index.stamp,
             looked: before.looked.clone(),
             entries: self.lib.entries().clone(),
+            hidden: self.lib.excluded().to_vec(),
             own: self.ingest.private_files.added().to_vec(),
             away: self.ingest.watch.as_ref().map(watch::Watch::away),
         };
@@ -206,7 +212,7 @@ impl crate::app::Base {
             again.read()
         };
         jobs::run(cx, gate.hold(read), move |this: &mut Rosier, read, cx| {
-            this.base.ingest.end_read();
+            this.base.ingest.scanning = false;
             match read {
                 Ok(mut back) => {
                     if let Some(read) = only {
@@ -281,7 +287,6 @@ impl Rosier {
         total.moved_onto.retain(old);
         self.base.lib.apply_sync(&total);
         self.boards.board_follows(&mut self.base, &total.renamed);
-        self.viewer.hidden_was_renamed(&total.renamed);
         for (from, to) in &total.renamed_folders {
             self.base.ingest.private_files.renamed(from, to);
         }

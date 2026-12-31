@@ -11,7 +11,7 @@ use gpui::Context;
 use super::cannot_open;
 use super::work::run_for;
 use crate::app::{Base, Rosier};
-use crate::pane::{Pane, StripPage, strip_base, strip_max};
+use crate::pane::{Pane, PaneError, StripPage, strip_base, strip_max};
 use crate::render_images::to_render_image;
 use crate::viewer::jobs_on_a_pane::Strip;
 use rosier_media::glass;
@@ -55,9 +55,10 @@ impl Strip<'_> {
         if let Some((e, _)) = want.first()
             && p.reading.column.pages.is_empty()
             && p.reading.column.loading.is_empty()
-            && want.iter().all(|(e, _)| p.reading.column.failed.contains(&e.path))
+            && want.iter().all(|(e, _)| p.reading.column.failed.contains_key(&e.path))
+            && let Some(why) = p.reading.column.failed.get(&e.path).cloned()
         {
-            p.notes_mut().fail(cannot_open(&e.path));
+            p.notes_mut().fail(why);
         }
         let px_scale = p.view.px_size.0 as f32 / p.view.rect.2.max(1.0);
         for (e, width) in want {
@@ -75,7 +76,7 @@ impl Strip<'_> {
             if e.kind == Kind::Image
                 && !p.reading.column.pages.iter().any(|s| s.path == e.path && sharp(s))
                 && !p.reading.column.loading.contains(&e.path)
-                && !p.reading.column.failed.contains(&e.path)
+                && !p.reading.column.failed.contains_key(&e.path)
             {
                 self.read_page(e, long, cx);
             }
@@ -98,12 +99,12 @@ impl Strip<'_> {
             &self.viewer.panes[self.ix],
             cx,
             gate.hold(async move {
-                let d = rosier_media::picture::decode_image(&e, long)?;
+                let d = rosier_media::picture::decode_image(&e, long).map_err(|_| cannot_open(&e.path))?;
                 let glass = glass::strip(&d.image);
                 let (full, animated) = (d.full, d.more || !d.frames.is_empty());
                 let image = to_render_image(rosier_media::resize::roomy(d.image, d.full, long))
-                    .ok_or_else(|| anyhow::anyhow!("cannot draw the page"))?;
-                anyhow::Ok(StripPage { path: e.path, long, image, glass, full, animated })
+                    .ok_or_else(|| cannot_open(&e.path))?;
+                Ok(StripPage { path: e.path, long, image, glass, full, animated })
             }),
             move |this, ix, page, cx| {
                 // Turned while it was read, it is read again as it is now.
@@ -112,7 +113,7 @@ impl Strip<'_> {
                     this.viewer.strip_of(&mut this.base, ix).fill(cx);
                     return;
                 }
-                this.viewer.strip_of(&mut this.base, ix).take_page(&read, page.ok(), cx);
+                this.viewer.strip_of(&mut this.base, ix).take_page(&read, page, cx);
             },
         );
     }
@@ -228,7 +229,7 @@ impl Strip<'_> {
 
     /// Puts the page `read` in the column it was read for, or says that it
     /// could not be read.
-    fn take_page(&mut self, read: &Entry, page: Option<StripPage>, cx: &mut Context<Rosier>) {
+    fn take_page(&mut self, read: &Entry, page: Result<StripPage, PaneError>, cx: &mut Context<Rosier>) {
         self.pane().reading_mut().column_mut().loading.retain(|q| *q != read.path);
         // Written over meanwhile: read again as it is now.
         if self.base.lib.rewritten(read) {
@@ -236,15 +237,18 @@ impl Strip<'_> {
             return;
         }
         let p = self.pane();
-        let Some(page) = page else {
-            p.reading_mut().column_mut().failed.push(read.path.clone());
-            // Nothing to show around here: the pane says why
-            // it is black, until a page further on is read.
-            if p.reading.column.pages.is_empty() && p.reading.column.loading.is_empty() {
-                p.notes_mut().fail(cannot_open(&read.path));
-                cx.notify();
+        let page = match page {
+            Ok(page) => page,
+            Err(why) => {
+                p.reading_mut().column_mut().failed.insert(read.path.clone(), why.clone());
+                // Nothing to show around here: the pane says why
+                // it is black, until a page further on is read.
+                if p.reading.column.pages.is_empty() && p.reading.column.loading.is_empty() {
+                    p.notes_mut().fail(why);
+                    cx.notify();
+                }
+                return;
             }
-            return;
         };
         p.notes_mut().clear_error();
         let end = p.at_end_since();

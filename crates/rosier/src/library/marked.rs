@@ -56,11 +56,10 @@ impl Mark {
     /// placed here.
     fn about(&self) -> About<'_> {
         match self {
-            Self::Watch(id, _) | Self::Heat(id, _) | Self::Loop(id, _) => About::Content(*id),
+            Self::Watch(id, _) | Self::Unfinished(id) | Self::Heat(id, _) | Self::Loop(id, _) => About::Content(*id),
             Self::Rating(id, _)
             | Self::Favorite(id, _)
             | Self::Hidden(id, _)
-            | Self::Unfinished(id)
             | Self::Tag(crate::tags::Change::Put { id, .. }) => About::File(*id),
             Self::Turn(p, _)
             | Self::Bookmarks(p, _)
@@ -69,6 +68,21 @@ impl Mark {
             | Self::Crop(p, _)
             | Self::Recent(p, _) => About::Path(p),
             Self::Tag(_) | Self::Search(_) => About::Nothing,
+        }
+    }
+}
+
+impl Mark {
+    /// The path of the file or folder it is kept by.
+    fn path_mut(&mut self) -> Option<&mut PathBuf> {
+        match self {
+            Self::Turn(p, _)
+            | Self::Bookmarks(p, _)
+            | Self::Shift(p, ..)
+            | Self::Layout(p, _)
+            | Self::Crop(p, _)
+            | Self::Recent(p, _) => Some(p),
+            _ => None,
         }
     }
 }
@@ -125,6 +139,8 @@ pub struct Marked {
     mark: Mark,
     /// The file it was given to as that was then, for one kept by the file's number.
     file: Option<(PathBuf, Version)>,
+    /// The number of the file it was given to, for one kept by the file's path.
+    named: Option<i64>,
     /// It is about something in the library, and is saved. What is only looked at leaves
     /// nothing behind.
     lasts: bool,
@@ -155,6 +171,19 @@ impl Marked {
         matches!(self.mark.about(), About::Content(_))
     }
 
+    /// The number of the file it was given to, for one kept by the file's path.
+    pub fn named(&self) -> Option<(i64, &Path)> {
+        let About::Path(path) = self.mark.about() else { return None };
+        self.named.map(|id| (id, path))
+    }
+
+    /// The mark, kept by the path `now`, as the file was renamed before it is saved.
+    pub fn renamed(&self, now: PathBuf) -> Mark {
+        let mut mark = self.mark.clone();
+        mark.path_mut().into_iter().for_each(|path| path.clone_from(&now));
+        mark
+    }
+
     /// The same, kept only while rosier runs.
     pub(super) fn only_here(self) -> Self {
         Self { lasts: false, ..self }
@@ -162,7 +191,7 @@ impl Marked {
 
     #[cfg(test)]
     pub fn of_no_library(mark: Mark, file: Option<(PathBuf, Version)>) -> Self {
-        Self { mark, file, lasts: true }
+        Self { mark, file, named: None, lasts: true }
     }
 }
 
@@ -175,14 +204,15 @@ impl Library {
             let visited = self.files.find(p).is_some_and(|i| !kept(self.files.entries[i].id));
             !visited && self.files.sources.iter().any(|s| p.starts_with(&s.path))
         };
-        let (lasts, id) = match mark.about() {
-            About::File(id) | About::Content(id) => (kept(id), Some(id)),
-            About::Path(p) => (held(p), None),
-            About::Nothing => (true, None),
+        let of = |p: &Path| self.files.find(p).map(|i| self.files.entries[i].id).filter(|&id| kept(id));
+        let (lasts, id, named) = match mark.about() {
+            About::File(id) | About::Content(id) => (kept(id), Some(id), None),
+            About::Path(p) => (held(p), None, of(p)),
+            About::Nothing => (true, None, None),
         };
         let file = id.and_then(|id| self.files.find_id(id)).and_then(|i| self.files.entries.get(i));
         let file = file.map(|e| (e.path.clone(), e.version()));
-        Marked { mark, file, lasts }
+        Marked { mark, file, named, lasts }
     }
 
     /// As if the user had made `mark`, for the tests of what is saved.

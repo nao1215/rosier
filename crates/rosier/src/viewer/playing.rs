@@ -133,7 +133,7 @@ impl Rosier {
         let pos = items.iter().position(|&k| k == i).unwrap_or(0);
         // What was hidden from the list before does not come back into this one.
         if let Some(hidden) = &mut self.viewer.just_hidden {
-            hidden.leave(self.viewer.panes[ix].place);
+            hidden.leave(&self.viewer.panes[ix]);
         }
         // The folder's remembered book view, if it has one; else the pane
         // keeps the one it reads in.

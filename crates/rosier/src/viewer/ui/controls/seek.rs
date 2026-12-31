@@ -161,8 +161,8 @@ fn ab_marks(ix: usize, a: f32, b: f32, cx: &mut Context<Rosier>) -> AnyElement {
             .child(div().w(px(4.0)).h(px(18.0)).rounded_full().bg(theme::accent()))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                    this.viewer.controls.slider = Some(held);
+                cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                    this.viewer.controls.hold(held, ev.position);
                     cx.stop_propagation();
                     cx.notify();
                 }),

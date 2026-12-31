@@ -9,7 +9,7 @@ use crate::app::{Base, Rosier, Screen};
 use crate::both::Marker;
 use crate::entries::EntryIx;
 use crate::jobs;
-use crate::library::{PaneSource, Scope};
+use crate::library::{PaneSource, Replaced, Scope};
 use crate::pane::{BackAt, Pane};
 use crate::reel::Playing;
 use crate::viewer::Viewer;
@@ -27,13 +27,6 @@ fn undo_time() -> Duration {
     Duration::from_secs(5)
 }
 
-/// The files a pane goes through, and their order from before a shuffle.
-pub(crate) type Order = (Vec<EntryIx>, Option<Vec<EntryIx>>);
-
-pub(crate) fn order_of(p: &Pane) -> Order {
-    (p.items.clone(), p.unshuffled.clone())
-}
-
 /// What Delete hid last in the viewer.
 pub(crate) struct JustHidden {
     /// The file, and the RAW files that went with it.
@@ -46,15 +39,6 @@ pub(crate) struct JustHidden {
 }
 
 impl JustHidden {
-    /// Has the undo find the files under the names `renamed` gave them.
-    pub(crate) fn renamed(&mut self, renamed: &[(PathBuf, PathBuf)]) {
-        for file in &mut self.files {
-            if let Some((_, to)) = renamed.iter().find(|(from, _)| from == file) {
-                file.clone_from(to);
-            }
-        }
-    }
-
     /// Has the undo find the lists of folders where they are `now`.
     pub(crate) fn folders_renamed(&mut self, now: impl Fn(&Path) -> Option<PathBuf>) {
         for queue in &mut self.queues {
@@ -63,6 +47,72 @@ impl JustHidden {
             {
                 *dir = now;
             }
+        }
+    }
+
+    /// Has the undo know the hidden files and those around them after the library was replaced.
+    pub(crate) fn follow(&mut self, to: &Replaced) {
+        let paired = self.queues.iter_mut().filter_map(|q| q.paired.as_mut()).flat_map(|(a, b)| [a, b]);
+        for file in self.files.iter_mut().chain(paired) {
+            if let Some(now) = to.path(file) {
+                *file = now;
+            }
+        }
+        for queue in &mut self.queues {
+            queue.was.follow(to);
+            queue.unshuffled.iter_mut().for_each(|was| was.follow(to));
+        }
+    }
+}
+
+/// One in a list that files were hidden from.
+#[derive(Clone, Copy, PartialEq)]
+enum Was {
+    /// The file of this number in `JustHidden::files`.
+    Hidden(usize),
+    /// One that stayed.
+    Beside(EntryIx),
+}
+
+/// A list as it was before files were hidden from it. A hidden file comes back behind the one it
+/// was behind, whatever has joined or left the list since.
+struct Before(Vec<Was>);
+
+impl Before {
+    /// `list`, from which `files` go.
+    fn of(list: &[EntryIx], files: &[EntryIx]) -> Self {
+        let was = |i: &EntryIx| files.iter().position(|f| f == i).map_or(Was::Beside(*i), Was::Hidden);
+        Self(list.iter().map(was).collect())
+    }
+
+    fn follow(&mut self, to: &Replaced) {
+        self.0.retain_mut(|was| match was {
+            Was::Hidden(_) => true,
+            Was::Beside(i) => to.now(*i).map(|now| *i = now).is_some(),
+        });
+    }
+
+    /// Where the hidden files were in it.
+    fn hidden(&self) -> impl Iterator<Item = (usize, usize)> {
+        self.0.iter().enumerate().filter_map(|(at, was)| match was {
+            Was::Hidden(k) => Some((at, *k)),
+            Was::Beside(_) => None,
+        })
+    }
+
+    /// Puts the hidden ones, which are `files` now, back in `list`.
+    fn put_back(&self, list: &mut Vec<EntryIx>, files: &[Option<EntryIx>]) {
+        for (at, k) in self.hidden() {
+            let Some(i) = files[k].filter(|i| !list.contains(i)) else { continue };
+            // The one right before it may be gone, and then it is the next one up.
+            let behind = self.0[..at].iter().rev().find_map(|was| {
+                let before = match was {
+                    Was::Hidden(k) => files[*k],
+                    Was::Beside(i) => Some(*i),
+                };
+                list.iter().position(|k| Some(*k) == before)
+            });
+            list.insert(behind.map_or(0, |k| k + 1), i);
         }
     }
 }
@@ -75,10 +125,9 @@ struct Queue {
     /// What it played. With something else in it since, the list is another.
     source: Option<PaneSource>,
     listed: bool,
-    /// The places in the list, and in the order from before a shuffle, each
-    /// with the number of the file in `JustHidden::files`.
-    places: Vec<(usize, usize)>,
-    unshuffled: Option<Vec<(usize, usize)>>,
+    /// The list, and the order from before a shuffle.
+    was: Before,
+    unshuffled: Option<Before>,
     /// Nothing was left in it.
     emptied: bool,
     /// The pane was given another list since, if of the same folder.
@@ -105,50 +154,11 @@ impl Queue {
     }
 }
 
-/// `places` in a list that was `before` and took files in or let some go since, as `after`.
-/// Each stays behind the file it was behind.
-fn moved_along(places: &mut [(usize, usize)], before: &[EntryIx], after: &[EntryIx]) {
-    for (n, (place, _)) in places.iter_mut().enumerate() {
-        // Those hidden with it came before it and are not in the lists.
-        let rest = place.saturating_sub(n);
-        // The one right before it may be gone, and then it is the next one up.
-        let behind = before.iter().take(rest).rev().find_map(|file| after.iter().position(|k| k == file));
-        let at = behind.map_or(0, |k| k + 1);
-        *place = at + n;
-    }
-}
-
 impl JustHidden {
-    /// Takes note that the pane at `place` took files in or let some go. Its list, and the
-    /// order from before a shuffle, went from `before` to `after`.
-    pub(crate) fn took_in(&mut self, place: usize, before: &Order, after: &Order) {
-        for queue in self.queues.iter_mut().filter(|q| q.place == place) {
-            moved_along(&mut queue.places, &before.0, &after.0);
-            if let (Some(places), Some(was), Some(now)) = (&mut queue.unshuffled, &before.1, &after.1) {
-                moved_along(places, was, now);
-            }
-        }
-    }
-
-    /// Takes note that the pane at `place` goes through another list now.
-    pub(crate) fn leave(&mut self, place: usize) {
-        for queue in self.queues.iter_mut().filter(|q| q.place == place) {
-            queue.left = true;
-        }
-    }
-}
-
-/// Where in `list` each of `files` is.
-fn places(list: &[EntryIx], files: &[EntryIx]) -> Vec<(usize, usize)> {
-    let of = |(at, i)| files.iter().position(|f| f == i).map(|k| (at, k));
-    list.iter().enumerate().filter_map(of).collect()
-}
-
-/// Puts `files` back in `list` at `places`, in the order they were taken out.
-fn put_back(list: &mut Vec<EntryIx>, places: &[(usize, usize)], files: &[Option<EntryIx>]) {
-    for &(at, k) in places {
-        if let Some(i) = files[k].filter(|i| !list.contains(i)) {
-            list.insert(at.min(list.len()), i);
+    /// Takes note that pane `p` is about to go through another list.
+    pub(crate) fn leave(&mut self, p: &Pane) {
+        for queue in &mut self.queues {
+            queue.left |= queue.is_of(p);
         }
     }
 }
@@ -156,17 +166,17 @@ fn put_back(list: &mut Vec<EntryIx>, places: &[(usize, usize)], files: &[Option<
 /// Takes `files` out of the list of pane `p`, which stays on what it shows or
 /// goes to the next. None when it has none of them.
 fn take_out(p: &mut Pane, files: &[EntryIx]) -> Option<Queue> {
-    let places_in = places(&p.items, files);
-    if places_in.is_empty() {
-        return None;
-    }
+    let was = Before::of(&p.items, files);
+    // Those before it that go too bring the next one forward.
+    let before = was.hidden().filter(|(at, _)| *at < p.pos).count();
+    was.hidden().next()?;
     let without = |list: &[EntryIx]| list.iter().copied().filter(|k| !files.contains(k)).collect::<Vec<_>>();
     let items = without(&p.items);
     let queue = Queue {
         place: p.place,
         source: p.source.clone(),
         listed: p.listed,
-        unshuffled: p.unshuffled.as_deref().map(|order| places(order, files)),
+        unshuffled: p.unshuffled.as_deref().map(|order| Before::of(order, files)),
         emptied: items.is_empty(),
         left: false,
         lent: false,
@@ -174,10 +184,8 @@ fn take_out(p: &mut Pane, files: &[EntryIx]) -> Option<Queue> {
         reel: p.play.reel.as_ref().map(Playing::parked),
         private: p.opened_private,
         quiet_at: p.reading.noted.quiet_at,
-        places: places_in,
+        was,
     };
-    // Those before it that go too bring the next one forward.
-    let before = queue.places.iter().filter(|(at, _)| *at < p.pos).count();
     let order = p.unshuffled.as_deref().map(without);
     // Past the last one it is the one before.
     let next = (p.pos - before).min(items.len().saturating_sub(1));
@@ -191,17 +199,17 @@ fn with_back(p: &Pane, queue: &Queue, files: &[Option<EntryIx>]) -> (Vec<EntryIx
     let mut items = p.items.clone();
     let mut order = p.unshuffled.clone();
     match (&mut order, &queue.unshuffled) {
-        (Some(order), Some(places)) => {
-            put_back(order, places, files);
-            put_back(&mut items, &queue.places, files);
+        (Some(order), Some(was)) => {
+            was.put_back(order, files);
+            queue.was.put_back(&mut items, files);
         }
         // The shuffle ended since, or began.
-        (None, Some(places)) => put_back(&mut items, places, files),
+        (None, Some(was)) => was.put_back(&mut items, files),
         (Some(order), None) => {
-            put_back(order, &queue.places, files);
-            put_back(&mut items, &queue.places, files);
+            queue.was.put_back(order, files);
+            queue.was.put_back(&mut items, files);
         }
-        (None, None) => put_back(&mut items, &queue.places, files),
+        (None, None) => queue.was.put_back(&mut items, files),
     }
     (items, order)
 }
@@ -239,7 +247,8 @@ impl Opener<'_> {
         if others {
             self.reload(cx);
         } else if self.viewer.panes.in_column(&self.base.lib, self.ix) {
-            // Pages that moved up in a column.
+            // Pages that moved up in a column, whose top may be the second of a pair now.
+            self.viewer.strip_of(self.base, self.ix).keep_within(cx);
             self.viewer.strip_of(self.base, self.ix).fill(cx);
         }
         others

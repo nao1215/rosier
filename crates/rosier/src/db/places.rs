@@ -76,7 +76,8 @@ pub fn set_heat(conn: &Connection, item_id: i64, bins: &[f32]) -> Result<()> {
         .transpose()?;
     let kept =
         conn.query_row("SELECT bins FROM heat WHERE item_id = ?1", [item_id], |r| r.get::<_, Vec<u8>>(0)).optional()?;
-    let kept = kept.map(|b| bins_of(&b)).filter(|k| k.len() == bins.len());
+    let sound = |k: &Vec<f32>| k.len() == bins.len() && k.iter().all(|b| b.is_finite() && *b >= 0.0);
+    let kept = kept.map(|b| bins_of(&b)).filter(sound);
     let most = |(i, v): (usize, &f32)| kept.as_ref().map_or(*v, |k| v.max(k[i]));
     let b: Vec<u8> = bins.iter().enumerate().map(most).flat_map(f32::to_le_bytes).collect();
     conn.execute("INSERT OR REPLACE INTO heat (item_id, bins) VALUES (?1, ?2)", params![item_id, b])?;
@@ -259,9 +260,13 @@ pub fn set_shift(conn: &Connection, path: &Path, shift: &BookShift) -> Result<()
 /// `now`. What another rosier changed in them since stays.
 pub fn change_shift(conn: &Connection, path: &Path, was: &BookShift, now: &BookShift) -> Result<()> {
     let of = |s: &BookShift| (s.size, s.mtime, s.mtime_ns);
-    let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+    // The caller may hold the database already.
+    let tx = conn
+        .is_autocommit()
+        .then(|| rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate))
+        .transpose()?;
     // Another file is under the name by now, and has pages of its own.
-    let there = tx
+    let there = conn
         .query_row("SELECT size, mtime, mtime_ns FROM item WHERE path = ?1", [path_blob(path)], |r| {
             Ok((r.get::<_, i64>(0)? as u64, r.get::<_, i64>(1)? as u64, r.get::<_, u32>(2)?))
         })
@@ -270,7 +275,7 @@ pub fn change_shift(conn: &Connection, path: &Path, was: &BookShift, now: &BookS
         return Ok(());
     }
     let empty = || BookShift { size: now.size, mtime: now.mtime, mtime_ns: now.mtime_ns, ..Default::default() };
-    let kept = tx
+    let kept = conn
         .query_row(
             "SELECT path, size, mtime, mtime_ns, pages FROM book_shift WHERE path = ?1",
             [path_blob(path)],
@@ -291,6 +296,9 @@ pub fn change_shift(conn: &Connection, path: &Path, was: &BookShift, now: &BookS
         kept.retain(|p| now.contains(p) || !was.contains(p));
         kept.extend(now.difference(was));
     }
-    set_shift(&tx, path, &kept)?;
-    Ok(tx.commit()?)
+    set_shift(conn, path, &kept)?;
+    if let Some(tx) = tx {
+        tx.commit()?;
+    }
+    Ok(())
 }

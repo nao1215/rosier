@@ -111,7 +111,7 @@ pub struct Column {
     pub pages: Vec<StripPage>,
     pub loading: Vec<PathBuf>,
     /// Pages that could not be read, not tried again while this item is open.
-    pub failed: Vec<PathBuf>,
+    pub failed: std::collections::HashMap<PathBuf, super::PaneError>,
     /// Where End took the column. It is not the end any more once a page there
     /// is read and is taller than was thought.
     pub sent_to_end: Option<SentToEnd>,

@@ -20,8 +20,10 @@ pub(crate) use private::PrivateFiles;
 pub(crate) struct Ingest {
     /// True once the index has been read the first time.
     loaded: bool,
-    /// True while the database is read or sources are rescanned.
-    indexing: bool,
+    /// How many reads of the database are under way.
+    reads: usize,
+    /// The folders are being read. It goes on when a read of the database ends.
+    scanning: bool,
     /// Watches the sources for changes on disk.
     watch: Option<watch::Watch>,
     /// Folders picked during onboarding, not yet added.
@@ -72,16 +74,16 @@ impl Ingest {
 
     /// Whether the database or the folders are being read.
     pub(crate) fn is_reading(&self) -> bool {
-        self.indexing
+        self.reads > 0 || self.scanning
     }
 
-    /// The database or the folders are being read from now on.
+    /// A read of the database begins.
     pub(crate) fn begin_read(&mut self) {
-        self.indexing = true;
+        self.reads += 1;
     }
 
     pub(crate) fn end_read(&mut self) {
-        self.indexing = false;
+        self.reads = self.reads.saturating_sub(1);
     }
 
     /// Takes the files that the library has now. The others wait on.
@@ -165,7 +167,8 @@ impl Ingest {
     pub(crate) fn new() -> Self {
         Self {
             loaded: false,
-            indexing: false,
+            reads: 0,
+            scanning: false,
             watch: None,
             pending_sources: Vec::new(),
             sync_note: None,

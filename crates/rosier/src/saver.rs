@@ -9,6 +9,7 @@ use crate::session::{self, Session};
 mod places;
 mod writer;
 
+use writer::Part;
 pub(crate) use writer::{Saving, Writer};
 
 /// What the one writer saves, in the order given.
@@ -19,28 +20,32 @@ pub(crate) enum Order {
     Board(i64, Arc<crate::board::Board>, Arc<Saving>),
     /// How a board is looked at, alone.
     BoardView(i64, crate::board::View, Arc<Saving>),
-    BoardName(i64, String),
-    BoardGone(i64),
+    BoardName(i64, String, Arc<Saving>),
+    BoardGone(i64, Arc<Saving>),
     /// One that was deleted is there again.
     BoardBack(i64, String, Arc<crate::board::Board>, Arc<Saving>),
     /// The folders added and the tags made in private mode, forgotten as rosier quits.
     ForgetPrivate(Vec<PathBuf>, Vec<String>),
     /// Every prompt kept for the search.
     ForgetPrompts,
-    /// Nothing to save. Says that all given before it is, or failed.
-    Saved(async_channel::Sender<()>),
+    /// Nothing to save. Says once all given before it was tried, and whether none of it has to
+    /// be tried again.
+    Saved(async_channel::Sender<bool>),
     /// Nothing to save. Has those that failed tried again.
     Again,
 }
 
 impl Order {
-    /// Who waits for it to be saved, and whether it is all of a board.
-    pub(super) fn saving(&self) -> Option<(&Saving, bool)> {
-        match self {
-            Self::Board(_, _, saving) | Self::BoardBack(_, _, _, saving) => Some((saving, true)),
-            Self::BoardView(_, _, saving) => Some((saving, false)),
-            _ => None,
-        }
+    /// Who waits for it to be saved, and what it is of which board.
+    pub(super) fn saving(&self) -> Option<(&Saving, (i64, Part))> {
+        let (saving, id, part) = match self {
+            Self::Board(id, _, saving) => (saving, id, Part::Items),
+            Self::BoardView(id, _, saving) => (saving, id, Part::View),
+            Self::BoardName(id, _, saving) => (saving, id, Part::Name),
+            Self::BoardGone(id, saving) | Self::BoardBack(id, _, _, saving) => (saving, id, Part::Whole),
+            _ => return None,
+        };
+        Some((saving, (*id, part)))
     }
 }
 
@@ -144,7 +149,12 @@ impl Saver {
             return;
         }
         let file = session::file(&self.db_path);
-        let there = std::fs::read_to_string(&file).unwrap_or_default();
+        let there = match std::fs::read_to_string(&file) {
+            Ok(there) => there,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            // Written now, what another rosier has in it would be lost. It is tried again.
+            Err(e) => return log::warn!("reading {}: {e}", file.display()),
+        };
         let whole = session::with_changes_of_others(&text, &self.saved_session, &there);
         if session::write(&file, &whole).is_ok() {
             self.saved_session = text;
@@ -163,8 +173,9 @@ impl Saver {
         let _ = self.orders.try_send(order);
     }
 
-    /// Tells once all given to be saved until now is.
-    pub(crate) fn saved(&self) -> async_channel::Receiver<()> {
+    /// Tells once all given to be saved until now was tried. False when some waits for the
+    /// database, and may come after what is done next.
+    pub(crate) fn saved(&self) -> async_channel::Receiver<bool> {
         let (tell, told) = async_channel::bounded(1);
         self.order(Order::Saved(tell));
         told

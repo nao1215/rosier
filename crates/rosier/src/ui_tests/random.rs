@@ -356,7 +356,7 @@ fn right_columns(h: &mut Harness) {
     let lacks = |r: &Rosier, ix: usize| -> Vec<PathBuf> {
         let p = &r.viewer.panes[ix];
         let there = |path: &Path| {
-            p.reading.column.pages.iter().any(|s| s.path == path) || p.reading.column.failed.iter().any(|f| f == path)
+            p.reading.column.pages.iter().any(|s| s.path == path) || p.reading.column.failed.contains_key(path)
         };
         let want = r
             .viewer

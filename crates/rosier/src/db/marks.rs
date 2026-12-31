@@ -36,9 +36,12 @@ fn favorites_id(conn: &Connection) -> Result<i64> {
 
 /// Item ids in the favorites playlist, in the order they were added.
 pub fn favorites(conn: &Connection) -> Result<Vec<i64>> {
-    let id = favorites_id(conn)?;
-    let mut st = conn.prepare("SELECT item_id FROM playlist_item WHERE playlist_id = ?1 ORDER BY position")?;
-    let rows = st.query_map([id], |r| r.get(0))?;
+    // Without the playlist there are none. It is not created here, as a read may not write.
+    let mut st = conn.prepare(
+        "SELECT item_id FROM playlist_item WHERE playlist_id = (SELECT id FROM playlist WHERE name = ?1)
+         ORDER BY position",
+    )?;
+    let rows = st.query_map([FAVORITES], |r| r.get(0))?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 

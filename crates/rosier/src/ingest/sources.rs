@@ -123,10 +123,15 @@ impl Browser {
             }
             this.base.saver.forget_files(&ids);
         };
-        // Another rosier may have taken it out, and added one that has its number.
+        // Another rosier may have taken it out, and added one that has its number. It must not do
+        // so between the look and the removal either.
         let same = move |s: &db::Source| s.id == id && dir_asked.as_ref() == Some(&s.path);
         let remove = move |conn: &rusqlite::Connection| {
-            if db::sources(conn)?.iter().any(same) { db::remove_source(conn, id) } else { Ok(Vec::new()) }
+            let alone = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+            let there = db::sources(&alone)?.iter().any(same);
+            let files = if there { db::remove_source(&alone, id)? } else { Vec::new() };
+            alone.commit()?;
+            Ok(files)
         };
         base.change_db(remove, gone, cx);
     }
