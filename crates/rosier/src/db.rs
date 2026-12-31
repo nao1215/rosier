@@ -37,8 +37,8 @@ pub use learned::{
 #[cfg(test)]
 pub use places::set_shift;
 pub use places::{
-    Watch, bookmarks, change_shift, crops, heat, layouts, loops, recent, set_bookmark, set_crop, set_heat, set_layout,
-    set_loop, set_position, set_recent, set_turn, set_unfinished, shifts, turns, watch,
+    Watch, bookmarks, change_shift, crops, heat, layouts, loops, most_watched, recent, set_bookmark, set_crop,
+    set_heat, set_layout, set_loop, set_position, set_recent, set_turn, set_unfinished, shifts, turns, watch,
 };
 
 pub use marks::{
@@ -280,7 +280,9 @@ pub fn open(path: &Path) -> Result<Connection> {
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
     let conn = Connection::open(path).with_context(|| format!("opening {}", path.display()))?;
-    conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;")?;
+    // Deleted rows are overwritten. SQLite would leave them in the file, and with them the names
+    // of what private mode forgot.
+    conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;")?;
     // A new one is made in one go: each table on its own waits for the disk.
     let new: bool = conn.query_row("SELECT NOT EXISTS (SELECT 1 FROM sqlite_master)", [], |r| r.get(0))?;
     if new {
@@ -289,9 +291,29 @@ pub fn open(path: &Path) -> Result<Connection> {
     conn.execute_batch(SCHEMA)?;
     migrate(&conn)?;
     if new {
-        conn.execute_batch("COMMIT")?;
+        conn.execute_batch(&format!("PRAGMA user_version = {CLEAN}; COMMIT"))?;
     }
     Ok(conn)
+}
+
+/// The version of a database with no deleted rows left in its file.
+const CLEAN: i64 = 5;
+
+/// Rewrites the database once if deleted rows may still be in its file. Up to 0.27.0 they were not
+/// overwritten.
+pub fn clean(conn: &Connection) -> Result<()> {
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if version < CLEAN {
+        conn.execute_batch(&format!("VACUUM; PRAGMA user_version = {CLEAN};"))?;
+        empty_log(conn)?;
+    }
+    Ok(())
+}
+
+/// Empties the write-ahead log beside the database. Deleted rows stay in it until the last rosier
+/// closes, and longer if that one is killed.
+pub fn empty_log(conn: &Connection) -> Result<()> {
+    Ok(conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")?)
 }
 
 /// Brings a database made by an older rosier up to `SCHEMA`.
@@ -475,9 +497,16 @@ pub fn source_of(sources: &[Source], path: &Path) -> Option<usize> {
     sources.iter().position(|s| path.starts_with(&s.path))
 }
 
-/// Whether file `id` of the library is not `file` but another, or none any more. One that another rosier
+/// Whether the file `now` is another than `was`, whose number it has. One that another rosier
 /// found moved has the same size and time, and a name changed in case only is the same
 /// file's where the system ignores case. With `content` one written over since is another too.
+pub fn are_two((now, version): (&Path, Version), (was, old): (&Path, Version), content: bool) -> bool {
+    let ignore_case = cfg!(any(windows, target_os = "macos"));
+    let same = || now == was || (ignore_case && same_but_case(now, was));
+    !version.same_as(old) && (content || !same())
+}
+
+/// Whether file `id` of the library is not `file` but another (see `are_two`), or none any more.
 pub fn is_another(conn: &Connection, id: i64, file: &Path, was: Version, content: bool) -> Result<bool> {
     let row = |r: &rusqlite::Row| {
         let version =
@@ -485,11 +514,7 @@ pub fn is_another(conn: &Connection, id: i64, file: &Path, was: Version, content
         Ok((r.get::<_, Vec<u8>>(0)?, version))
     };
     let now = conn.query_row("SELECT path, size, mtime, mtime_ns FROM item WHERE id = ?1", [id], row).optional()?;
-    let same = |now: &[u8]| {
-        let ignore_case = cfg!(any(windows, target_os = "macos"));
-        now == path_blob(file) || (ignore_case && scan::fold(now) == scan::fold(path_blob(file)))
-    };
-    Ok(now.is_none_or(|(path, version)| !version.same_as(was) && (content || !same(&path))))
+    Ok(now.is_none_or(|(path, version)| are_two((&blob_path(path), version), (file, was), content)))
 }
 
 /// Where the file `id` is, as the library has it now.

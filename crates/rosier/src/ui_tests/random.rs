@@ -504,6 +504,7 @@ fn kept(r: &Rosier, pages: bool) -> Option<Kept> {
         let i = p.current()?;
         let file = r.base.lib.path(i)?.to_path_buf();
         let comes = !p.opened_private
+            && !r.base.ingest.in_private_source(&r.base.lib, &file)
             && !r.base.ingest.looking_at(&r.base.lib, p)
             && p.notes.error.is_none()
             && file.exists()
@@ -933,8 +934,9 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             format!("dropped {name}, just made, on {pane}")
         }
         60 | 61 => {
-            // From a folder opened in private mode alone, which leaves no trace.
-            let name = ["a.png", "b.png", ".dot.png", "c.cbz", "d.webm"][rng.below(5)];
+            // From a folder opened in private mode alone, which leaves no trace. The folder
+            // itself, now and then.
+            let name = ["a.png", "b.png", ".dot.png", "c.cbz", "d.webm", ""][rng.below(6)];
             let file = h._dir.0.join("Hushed").join(name);
             if !file.exists() {
                 return format!("no {name}");
@@ -1465,12 +1467,12 @@ fn let_time_pass(h: &mut Harness) {
 }
 
 /// Checks that nothing kept on the disk is of the folder `dir`, or names it.
-fn no_trace_of(h: &Harness, dir: &Path) {
+fn no_trace_of(kept: &TempDir, dir: &Path) {
     let drawn: Vec<PathBuf> =
         crate::thumb::KEPT.lock().unwrap().iter().filter(|p| p.starts_with(dir)).cloned().collect();
     assert!(drawn.is_empty(), "thumbnails of private files: {drawn:?}");
     let name = dir.file_name().unwrap().as_encoded_bytes();
-    for file in std::fs::read_dir(h._dir.0.join("data")).unwrap().flatten() {
+    for file in std::fs::read_dir(kept.0.join("data")).unwrap().flatten() {
         let text = std::fs::read(file.path()).unwrap_or_default();
         assert!(!text.windows(name.len()).any(|w| w == name), "{} names {}", file.path().display(), dir.display());
     }
@@ -1709,10 +1711,10 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
         same_by_file(&mut h, &conn);
     }
     h.read(check);
-    no_trace_of(&h, &hushed);
     // Its pictures and videos go now, not with the last seed.
-    h.cx.update(|window, _| window.remove_window());
     let_time_pass(&mut h);
+    let dir = h.close();
+    no_trace_of(&dir, &hushed);
 }
 
 #[gpui::test]

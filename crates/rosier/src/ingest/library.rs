@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use gpui::Context;
 
-use crate::app::{Base, Rosier, Screen};
+use crate::app::{Base, Order, Rosier, Screen};
 use crate::both::Marker;
 use crate::browser::Browser;
 use crate::jobs;
@@ -14,6 +14,9 @@ use crate::saver::{Moment, UpTo};
 use crate::viewer::Viewer;
 use crate::{db, i18n, watch};
 use rosier_media::media::Kind;
+
+/// How long after the start an old database is cleaned (see `db::clean`).
+const CLEAN_AFTER: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// What a picture waiting to open shows with, which is the sources, their index,
 /// the favorites, the hidden folders, and the folder looked at it is in.
@@ -144,28 +147,9 @@ impl Reading {
         let mut items = db::visible_items(conn)?;
         items.retain(|e| !elsewhere.iter().any(|d| e.path.starts_with(d)));
         let items = crate::library::with_visit(items, self.looked.entries());
-        Ok(Snapshot {
-            index: Index::build(&sources, items),
-            sources,
-            favorites: db::favorites(conn)?,
-            excluded: db::excluded_here(conn, elsewhere)?,
-            hidden: db::hidden_items(conn)?,
-            watch: db::watch(conn)?,
-            heat: db::heat(conn)?,
-            loops: db::loops(conn)?,
-            ratings: db::ratings(conn)?,
-            tags: db::tags(conn)?,
-            private_tags: db::private_tags(conn)?.into_iter().filter(|t| !self.own_tags.contains(t)).collect(),
-            searches: db::searches(conn)?,
-            taken: db::taken(conn)?,
-            shapes: db::shapes(conn)?,
-            layouts: db::layouts(conn)?,
-            crops: db::crops(conn)?,
-            recent: db::recent(conn)?,
-            shifts: db::shifts(conn)?,
-            bookmarks: db::bookmarks(conn)?,
-            turns: db::turns(conn)?,
-        })
+        let mut read = Snapshot::of(conn, elsewhere, sources, items)?;
+        read.private_tags.retain(|t| !self.own_tags.contains(t));
+        Ok(read)
     }
 }
 
@@ -406,6 +390,10 @@ impl Rosier {
                     _ => {}
                 }
                 self.restore_panes(just, cx);
+                if first {
+                    // Once the start is over, as it takes a while for a large library.
+                    jobs::later(cx, CLEAN_AFTER, |this, _| this.base.saver.order(Order::Clean));
+                }
                 // The lists of the panes may need more of the files than that of the grid.
                 self.queues().read_prompts(cx);
                 self.queues().read_shapes(cx);

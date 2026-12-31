@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 pub use crate::db::Source;
-use crate::db::Watch;
+use crate::db::{self, Watch};
 use crate::entries::{Entries, EntryIx};
 use rosier_media::media::{self, Entry, Kind};
 
@@ -84,6 +84,40 @@ pub struct Snapshot {
     pub turns: HashMap<PathBuf, u8>,
 }
 
+impl Snapshot {
+    /// Reads what the database keeps, for the files `items` in `sources`. The folders `elsewhere`
+    /// are another rosier's in private mode, and what is hidden in them is left out.
+    pub fn of(
+        conn: &rusqlite::Connection,
+        elsewhere: &[PathBuf],
+        sources: Vec<Source>,
+        items: Vec<rosier_media::media::Entry>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            index: Index::build(&sources, items),
+            sources,
+            favorites: db::favorites(conn)?,
+            excluded: db::excluded_here(conn, elsewhere)?,
+            hidden: db::hidden_items(conn)?,
+            watch: db::watch(conn)?,
+            heat: db::heat(conn)?,
+            loops: db::loops(conn)?,
+            ratings: db::ratings(conn)?,
+            tags: db::tags(conn)?,
+            private_tags: db::private_tags(conn)?.into_iter().collect(),
+            searches: db::searches(conn)?,
+            taken: db::taken(conn)?,
+            shapes: db::shapes(conn)?,
+            layouts: db::layouts(conn)?,
+            crops: db::crops(conn)?,
+            recent: db::recent(conn)?,
+            shifts: db::shifts(conn)?,
+            bookmarks: db::bookmarks(conn)?,
+            turns: db::turns(conn)?,
+        })
+    }
+}
+
 /// The files of the folders added, with what the user marked, as they are in memory.
 /// The database has the same.
 #[derive(Default)]
@@ -130,6 +164,7 @@ use marks::Marks;
 pub use marked::{Mark, Marked, Place, Revisions};
 pub use names::{folder_crumbs, folder_title, source_name};
 pub use others::add_found_by_another;
+#[cfg(test)]
 use watched::HEAT_BINS;
 pub use watched::{Watched, at_video_end};
 

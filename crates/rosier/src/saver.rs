@@ -38,6 +38,8 @@ pub(crate) enum Order {
     ForgetPrivate(Vec<PathBuf>, Vec<String>),
     /// Every prompt kept for the search.
     ForgetPrompts,
+    /// Takes deleted rows that are still in the database file out of it (see `db::clean`).
+    Clean,
     /// Nothing to save. Says once all given before it was tried, and whether none of it has to
     /// be tried again.
     Saved(async_channel::Sender<bool>),

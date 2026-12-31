@@ -1,6 +1,6 @@
 //! Adds what a read of the database does not have yet.
 
-use super::{BookShift, HEAT_BINS, Mark, Marked, Snapshot};
+use super::{BookShift, Mark, Marked, Snapshot};
 use crate::db::Watch;
 
 impl Snapshot {
@@ -8,10 +8,13 @@ impl Snapshot {
     /// database has once it is saved (see `saver::writer`).
     pub fn give(&mut self, given: &Marked) {
         let mut mark = given.mark().clone();
-        // A file that left the library takes nothing. One written over takes nothing that was about
-        // the contents it had before.
-        if let Some((id, (_, was), content)) = given.file()
-            && self.index.by_id(id).is_none_or(|now| content && !now.version().same_as(*was))
+        // A file that left the library takes nothing, and neither does another that has its number.
+        // One written over takes nothing that was about the contents it had before.
+        let another = |now: &rosier_media::media::Entry, (path, was): &(std::path::PathBuf, _), content| {
+            crate::db::are_two((&now.path, now.version()), (path, *was), content)
+        };
+        if let Some((id, was, content)) = given.file()
+            && self.index.by_id(id).is_none_or(|now| another(now, was, content))
         {
             return;
         }
@@ -36,9 +39,8 @@ impl Snapshot {
             }
             Mark::Unfinished(id) => self.watch.get_mut(&id).into_iter().for_each(|w| w.finished = false),
             Mark::Heat(id, now) => {
-                let read = self.heat.entry(id).or_insert_with(|| vec![0.0; HEAT_BINS]);
-                read.resize(now.len(), 0.0);
-                read.iter_mut().zip(now).for_each(|(read, now)| *read = read.max(now));
+                let read = self.heat.remove(&id);
+                self.heat.insert(id, crate::db::most_watched(read.as_deref(), &now));
             }
             Mark::Loop(id, Some(ab)) => _ = self.loops.insert(id, ab),
             Mark::Loop(id, None) => _ = self.loops.remove(&id),

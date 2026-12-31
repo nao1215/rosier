@@ -6,7 +6,9 @@ use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension as _, params};
 
 use super::marks::forget_private_tags;
-use super::{Source, all_or_nothing, blob_path, entry_row, has_column, is_private, now, path_blob, source_of, sources};
+use super::{
+    Source, all_or_nothing, blob_path, empty_log, entry_row, has_column, is_private, now, path_blob, source_of, sources,
+};
 use rosier_media::media::Entry;
 
 /// Forgets a source, its files (and their playlist entries) and the colors of
@@ -48,10 +50,12 @@ pub fn forget_private_sources(conn: &Connection) -> Result<()> {
         let mut st = conn.prepare("SELECT path FROM source WHERE private != 0")?;
         st.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?
     };
+    let any = !paths.is_empty();
     for p in paths {
         forget_private_source(conn, &blob_path(p))?;
     }
-    forget_private_tags(conn)
+    forget_private_tags(conn)?;
+    if any { empty_log(conn) } else { Ok(()) }
 }
 
 /// Forgets the private source stored as `path`, and what is kept by path for it

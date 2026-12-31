@@ -177,9 +177,15 @@ impl Writer {
             Order::Mark(_, marked) => save_mark(c, marked),
             Order::ForgetPrivate(dirs, tags) => {
                 dirs.iter().try_for_each(|d| db::forget_private_source(c, d))?;
-                tags.iter().try_for_each(|name| db::forget_private_tag(c, name))
+                tags.iter().try_for_each(|name| db::forget_private_tag(c, name))?;
+                db::empty_log(c)
             }
             Order::ForgetPrompts => db::forget_prompts(c),
+            // Another rosier may hold the database. The next start tries it again.
+            Order::Clean => {
+                db::clean(c).unwrap_or_else(|e| log::warn!("cleaning the database: {e:#}"));
+                Ok(())
+            }
             Order::Board(id, board, _) => db::boards::save(c, *id, board),
             Order::BoardView(id, view, _) => db::boards::save_view(c, *id, *view),
             Order::BoardName(id, name, _) => db::boards::rename(c, *id, name),
@@ -194,10 +200,17 @@ impl Writer {
 }
 
 fn save_mark(c: &rusqlite::Connection, marked: &Marked) -> anyhow::Result<()> {
-    let mark = marked.mark();
     // A scan that finds the file written over or renamed does so before the look at it here or
     // after the save.
     let held = rusqlite::Transaction::new_unchecked(c, rusqlite::TransactionBehavior::Immediate)?;
+    save_in(c, marked)?;
+    held.commit()?;
+    Ok(())
+}
+
+/// `save_mark`, with the database held already.
+fn save_in(c: &rusqlite::Connection, marked: &Marked) -> anyhow::Result<()> {
+    let mark = marked.mark();
     // Nothing is kept of a folder that left the library.
     if let Some(path) = marked.unnumbered()
         && db::source_of(&db::sources(c)?, path).is_none()
@@ -236,9 +249,7 @@ fn save_mark(c: &rusqlite::Connection, marked: &Marked) -> anyhow::Result<()> {
         Mark::Layout(path, bits) => db::set_layout(c, path, *bits),
         Mark::Crop(path, crop) => db::set_crop(c, path, *crop),
         Mark::Recent(path, at) => db::set_recent(c, path, *at),
-    }?;
-    held.commit()?;
-    Ok(())
+    }
 }
 
 /// Whether the same save may work later, as the database is only out of reach
@@ -434,5 +445,158 @@ mod tests {
             assert_eq!(writer.save(), Vec::<String>::new());
             assert_eq!(db::watch(&c).unwrap()[&e.id].finished, still);
         }
+    }
+
+    /// Each kind of mark there is, on file `e`.
+    fn all_marks(e: &rosier_media::media::Entry) -> Vec<Mark> {
+        use crate::{saved, tags};
+        let (id, path) = (e.id, e.path.clone());
+        let search = |name: &str, used| saved::Search {
+            name: name.into(),
+            text: name.into(),
+            kind: crate::filters::KindFilter::All,
+            orientation: Default::default(),
+            used,
+        };
+        let shift = |pages: &[usize]| BookShift {
+            pages: pages.iter().copied().collect(),
+            size: e.size,
+            mtime: e.mtime,
+            mtime_ns: e.mtime_ns,
+            ..Default::default()
+        };
+        let watch = |finished| db::Watch { duration: None, position: 3.0, at: 7, finished };
+        let put = |name: &str, on| tags::Change::Put { id, name: name.into(), on };
+        vec![
+            Mark::Rating(id, 3),
+            Mark::Rating(id, 0),
+            Mark::Favorite(id, true),
+            Mark::Favorite(id, false),
+            Mark::Hidden(id, true),
+            Mark::Hidden(id, false),
+            Mark::Tag(put("owl", true)),
+            Mark::Tag(put("owl", false)),
+            Mark::Tag(put("new", true)),
+            Mark::Tag(tags::Change::New { name: "new".into(), private: false }),
+            Mark::Tag(tags::Change::Rename { from: "owl".into(), to: "bear".into() }),
+            Mark::Tag(tags::Change::Delete("owl".into())),
+            Mark::Search(saved::Change::New(search("new", 9))),
+            Mark::Search(saved::Change::Used(search("sea", 1), 9)),
+            Mark::Search(saved::Change::Rename { search: search("sea", 1), to: "lake".into() }),
+            Mark::Search(saved::Change::Delete(search("sea", 1))),
+            Mark::Watch(id, watch(false)),
+            Mark::Watch(id, watch(true)),
+            Mark::Unfinished(id),
+            Mark::Heat(id, vec![1.0, 3.0]),
+            Mark::Loop(id, Some((1.0, 2.0))),
+            Mark::Loop(id, None),
+            Mark::Turn(path.clone(), 1),
+            Mark::Turn(path.clone(), 0),
+            Mark::Bookmarks(path.clone(), vec![(1, true), (4, false)]),
+            Mark::Bookmarks(path.clone(), vec![(4, false)]),
+            Mark::Shift(path.clone(), shift(&[]), shift(&[2])),
+            Mark::Shift(path.clone(), shift(&[5]), shift(&[])),
+            Mark::Layout(path.clone(), Some(1)),
+            Mark::Layout(path.clone(), None),
+            Mark::Crop(path, true),
+        ]
+    }
+
+    /// What a mark changes in what was read while it waits to be saved is what the database has once
+    /// it is, whatever became of its file meanwhile and whatever was kept before.
+    #[test]
+    fn a_mark_that_waits_shows_as_it_is_saved() {
+        use crate::library::{Index, Library, Snapshot};
+        let dir = TempDir::new("writer-waits");
+        let media = dir.0.join("media");
+        std::fs::create_dir(&media).unwrap();
+        let media = media.canonicalize().unwrap();
+        std::fs::write(media.join("a.cbz"), "book").unwrap();
+        let begin = dir.0.join("begin.db");
+        let mut c = db::open(&begin).unwrap();
+        db::add_source(&c, &media).unwrap();
+        let src = db::sources(&c).unwrap().remove(0);
+        db::sync_source(&mut c, &src).unwrap();
+        let e = db::present_items(&c).unwrap().remove(0);
+        let mut lib = Library::default();
+        lib.replace(vec![src.clone()], Index::build(std::slice::from_ref(&src), vec![e.clone()]), vec![], vec![]);
+        let as_marked = |mark| Arc::new(lib.as_marked(mark));
+        // What was kept of it, with a watch profile that is as it should be, of another length,
+        // or not of numbers a video has.
+        let full = |c: &rusqlite::Connection, heat: &[f32]| {
+            let before = [1, 4, 6, 8, 12, 13, 17, 20, 22, 26, 28];
+            let mut marks = all_marks(&e);
+            marks.push(Mark::Tag(crate::tags::Change::Put { id: e.id, name: "owl".into(), on: true }));
+            let sea = all_marks(&e).into_iter().find_map(|m| match m {
+                Mark::Search(crate::saved::Change::Used(search, _)) => Some(search),
+                _ => None,
+            });
+            marks.push(Mark::Search(crate::saved::Change::New(sea.unwrap())));
+            marks.push(Mark::Bookmarks(e.path.clone(), vec![(4, true)]));
+            let gives = |k: &usize| !before.contains(k);
+            for (_, mark) in marks.iter().enumerate().filter(|(k, _)| gives(k)) {
+                save_mark(c, &as_marked(mark.clone())).unwrap();
+            }
+            let heat: Vec<u8> = heat.iter().flat_map(|b| b.to_le_bytes()).collect();
+            c.execute("INSERT OR REPLACE INTO heat (item_id, bins) VALUES (?1, ?2)", (e.id, heat)).unwrap();
+        };
+        let path = |name: &str| media.join(name).into_os_string().into_encoded_bytes();
+        // What another rosier or a scan made of the file since.
+        let since: [(&str, &dyn Fn(&rusqlite::Connection)); 6] = [
+            ("as it was", &|_| {}),
+            ("renamed", &|c| _ = c.execute("UPDATE item SET path = ?1", [path("b.cbz")]).unwrap()),
+            ("written over", &|c| _ = c.execute("UPDATE item SET size = 99", []).unwrap()),
+            ("another", &|c| _ = c.execute("UPDATE item SET size = 99, path = ?1", [path("c.cbz")]).unwrap()),
+            ("with no exact time", &|c| _ = c.execute("UPDATE item SET mtime_ns = 0", []).unwrap()),
+            ("gone", &|c| _ = c.execute("DELETE FROM item", []).unwrap()),
+        ];
+        let befores: [Option<&[f32]>; 4] = [None, Some(&[2.0, 2.0]), Some(&[5.0]), Some(&[5.0, -1.0])];
+        let read = |c: &rusqlite::Connection| {
+            Snapshot::of(c, &[], db::sources(c).unwrap(), db::visible_items(c).unwrap()).unwrap()
+        };
+        let mut wrong = Vec::new();
+        for (before, heat) in befores.iter().enumerate() {
+            let c = db::open(&dir.0.join(format!("{before}.db"))).unwrap();
+            c.execute("ATTACH ?1 AS was", [begin.to_str().unwrap()]).unwrap();
+            c.execute_batch("INSERT INTO source SELECT * FROM was.source; INSERT INTO item SELECT * FROM was.item")
+                .unwrap();
+            c.execute_batch("DETACH was").unwrap();
+            if let Some(heat) = heat {
+                full(&c, heat);
+            }
+            for (name, change) in since {
+                for mark in all_marks(&e) {
+                    let what = format!("{mark:?} on the file {name}, before {before}");
+                    let mark = as_marked(mark);
+                    c.execute_batch("SAVEPOINT one").unwrap();
+                    change(&c);
+                    let mut here = read(&c);
+                    here.give(&mark);
+                    save_in(&c, &mark).unwrap();
+                    let mut saved = read(&c);
+                    c.execute_batch("ROLLBACK TO one; RELEASE one").unwrap();
+                    // Listed by when each was used, wherever they are shown.
+                    here.searches.sort_by_key(|s| s.used);
+                    saved.searches.sort_by_key(|s| s.used);
+                    let differ = [
+                        ("favorites", here.favorites != saved.favorites),
+                        ("hidden", here.hidden != saved.hidden),
+                        ("watch", here.watch != saved.watch),
+                        ("heat", here.heat != saved.heat),
+                        ("loops", here.loops != saved.loops),
+                        ("ratings", here.ratings != saved.ratings),
+                        ("tags", here.tags != saved.tags),
+                        ("searches", here.searches != saved.searches),
+                        ("layouts", here.layouts != saved.layouts),
+                        ("crops", here.crops != saved.crops),
+                        ("shifts", here.shifts != saved.shifts),
+                        ("bookmarks", here.bookmarks != saved.bookmarks),
+                        ("turns", here.turns != saved.turns),
+                    ];
+                    wrong.extend(differ.iter().filter(|(_, differs)| *differs).map(|(of, _)| format!("{of}: {what}")));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 }
