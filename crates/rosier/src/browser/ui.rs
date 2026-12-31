@@ -293,7 +293,7 @@ impl Rosier {
                 })),
             )
             // In a window of its own the board is nothing of this one.
-            .when(!self.boards.stand.has_window(), |d| {
+            .when(!self.boards.stand.has_window() && self.base.settings.boards, |d| {
                 d.child(
                     one(
                         "board-open",

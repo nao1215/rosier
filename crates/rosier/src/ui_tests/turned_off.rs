@@ -122,3 +122,43 @@ fn a_start_after_features_turned_off_shows_neither(cx: &mut TestAppContext) {
     h.settle();
     assert_eq!(h.read(|r| (r.browser.listing().scope.clone(), r.boards.stand.is_open())), (Scope::All, false));
 }
+
+/// With the boards turned off, the library has no button for the board, G and opening it from
+/// elsewhere do nothing, and files from elsewhere go on no board.
+#[gpui::test]
+fn the_boards_turned_off_open_from_nowhere(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.update(|r, cx| r.set_settings(|s| s.boards = false, cx));
+    h.settle();
+    assert!(crate::ui::drawn_bounds("board-open").is_none(), "no button");
+    h.update(|r, cx| {
+        r.toggle_board(cx);
+        r.board_place().bring(cx);
+    });
+    h.settle();
+    assert!(!h.read(|r| r.boards.stand.is_open()));
+    let file = h.read(|r| r.base.lib.entries().iter().next().unwrap().path.clone());
+    h.update(|r, cx| r.boards.drop_files(&mut r.base, &[file], (10.0, 10.0), cx));
+    h.settle();
+    assert_eq!(h.read(|r| r.boards.board().items().len()), 0);
+}
+
+/// A key of a feature turned off leaves the selection where it is, also on a tile scrolled away.
+#[gpui::test]
+fn a_key_turned_off_leaves_the_selection(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let i = h.read(|r| r.browser.tiles.shown()[0]);
+    h.update(|r, cx| {
+        r.browser.select(i);
+        r.set_settings(|s| (s.favorites, s.stars, s.tags, s.boards) = (false, false, false, false), cx);
+    });
+    h.update(|r, _| r.browser.set_tile_size(crate::theme::TILE_MAX));
+    h.settle();
+    h.update(|r, _| r.browser.grid().scroll_to(gpui::ListOffset { item_ix: 6, offset_in_item: px(0.0) }));
+    h.settle();
+    assert!(crate::ui::drawn_bounds(&format!("tile-{i}")).is_none(), "scrolled away");
+    for key in ["f", "t", "ctrl-5", "shift-g"] {
+        h.keys(key);
+        assert_eq!(h.read(|r| r.browser.tiles.selected()), Some(i), "{key}");
+    }
+}
