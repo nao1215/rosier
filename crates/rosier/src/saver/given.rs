@@ -71,6 +71,12 @@ impl Given {
     }
 
     /// Lets go of the saved ones. Only call it with no read under way, as one may lack them.
+    /// How many marks it holds.
+    #[cfg(test)]
+    pub(crate) fn held(&self) -> usize {
+        self.marks.len()
+    }
+
     pub(crate) fn let_go_of_saved(&mut self) {
         // When one is being saved, which may take a while, they go the next time.
         let upto = self.saved.0.try_lock().map_or(0, |upto| upto.has);

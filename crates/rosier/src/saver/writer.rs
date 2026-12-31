@@ -395,7 +395,7 @@ mod tests {
         db::add_source(&db::open(&db_path).unwrap(), &folder).unwrap();
         let other = db::open(&db_path).unwrap();
         other.execute_batch("BEGIN IMMEDIATE").unwrap();
-        let mut writer = Writer::new(db_path.clone());
+        let mut writer = Writer::new(db_path);
         writer.give(mark(Mark::Turn(folder.join("a.jpg"), 1)));
         let start = Instant::now();
         assert_eq!(writer.finish(start + Duration::from_millis(400)), 1);
