@@ -611,6 +611,13 @@ fn a_setting_changed_in_another_rosier_stays(cx: &mut TestAppContext) {
     });
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(text.lines().any(|l| l == "lock-after 5") && text.lines().any(|l| l == "scheme light"), "{text}");
+    // A damaged file is written anew.
+    std::fs::write(&file, b"scope all\n\xff").unwrap();
+    h.update(|r, _| {
+        r.base.window.choose_scheme(Some(false));
+        r.save_session();
+    });
+    assert!(std::fs::read_to_string(&file).unwrap().lines().any(|l| l == "scheme dark"));
 }
 
 /// Stars given to a picture another rosier took out do not go to the one that has

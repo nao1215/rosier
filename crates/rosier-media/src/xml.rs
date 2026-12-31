@@ -29,6 +29,16 @@ pub fn tags<'a>(xml: &'a str, name: &str) -> impl Iterator<Item = &'a str> + 'a 
 pub fn attr(tag: &str, name: &str) -> Option<String> {
     let mut from = 0;
     while let Some(k) = tag[from..].find(name) {
+        // What stands in another attribute's value is not an attribute. A quote left open counts as
+        // a letter.
+        let quoted = tag[from..from + k].find(['"', '\'']).and_then(|open| {
+            let (q, value) = tag[from + open..].split_at(1);
+            Some(from + open + value.find(q)? + 2)
+        });
+        if let Some(end) = quoted {
+            from = end;
+            continue;
+        }
         let at = from + k;
         from = at + name.len();
         // A whole attribute name, not the end of a longer one.
@@ -211,5 +221,8 @@ mod tests {
         let x: Vec<_> = tags("<a alt=\"1 > 0\" x='5'/><a x=6' y='7'>", "a").map(|t| attr(t, "x")).collect();
         assert_eq!(x, [Some("5".into()), None]);
         assert_eq!(attr(" xx x x='8'", "x"), Some("8".into()));
+        assert_eq!(attr(r#" title="See href and href='a'""#, "href"), None);
+        assert_eq!(attr(r#" title="href='a' é" href="b""#, "href"), Some("b".into()));
+        assert_eq!(attr(r#" title="open href='a'"#, "href"), Some("a".into()));
     }
 }

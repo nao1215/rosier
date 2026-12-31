@@ -151,7 +151,10 @@ impl Saver {
         let file = session::file(&self.db_path);
         let there = match std::fs::read_to_string(&file) {
             Ok(there) => there,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            // One that is not text is damaged. Rosier started without it, and writes it anew.
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::InvalidData) => {
+                String::new()
+            }
             // Written now, what another rosier has in it would be lost. It is tried again.
             Err(e) => return log::warn!("reading {}: {e}", file.display()),
         };

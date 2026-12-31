@@ -162,6 +162,13 @@ impl crate::viewer::Viewer {
 }
 
 impl crate::app::Base {
+    /// Begins the rescan that was asked for while something was read, once nothing is.
+    pub(super) fn rescan_if_asked(&mut self, cx: &mut Context<Rosier>) {
+        if !self.ingest.is_reading() && std::mem::take(&mut self.ingest.index.again) {
+            self.rescan(cx);
+        }
+    }
+
     /// Rescans every source in the background and refreshes the library if
     /// anything changed on disk. A request while a scan runs queues one more.
     pub(crate) fn rescan(&mut self, cx: &mut Context<Rosier>) {
@@ -230,9 +237,7 @@ impl crate::app::Base {
                     this.base.ingest.say(rescan_error(&e));
                 }
             }
-            if std::mem::take(&mut this.base.ingest.index.again) {
-                this.base.rescan(cx);
-            }
+            this.base.rescan_if_asked(cx);
             cx.notify();
         });
     }
