@@ -474,7 +474,7 @@ const JOB_MEMBERS: usize = 20;
 /// of its own. What a macro writes is not counted.
 const LARGE: [(&str, usize, usize); 8] = [
     ("Rosier", 149, 5),
-    ("Viewer", 100, 17),
+    ("Viewer", 99, 17),
     ("Pane", 96, 1),
     ("Library", 79, 5),
     ("ui::BoardView", 70, 23),
