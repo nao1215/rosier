@@ -60,11 +60,10 @@ impl BoardView {
     /// The note that is written, over all others, and as tall as it takes.
     pub(super) fn written_note(&self, cx: &Context<Self>) -> Option<(Rect, Div)> {
         let b = &self.rosier.read(cx).boards;
-        let (what, Field::Note(input)) = self.writing.as_ref()? else { return None };
-        let (r, color) = match *what {
-            Writes::Note(id) => b.desk.board.item(id).map(|i| ((i.x, i.y, i.w, i.h), i.color))?,
-            Writes::New(r, color, _) => (r, color),
-            Writes::Name => return None,
+        let Writing::Note(of, input) = self.writing.as_ref()? else { return None };
+        let (r, color) = match *of {
+            Note::There(id) => b.desk.board.item(id).map(|i| ((i.x, i.y, i.w, i.h), i.color))?,
+            Note::New { at, color, .. } => (at, color),
         };
         let (view, (x, y, w, h)) = (b.desk.board.view, b.desk.board.view.on_screen(r));
         let h = h.max(input.read(cx).height() + 2.0 * NOTE_PAD * note_zoom(view.zoom));
@@ -94,7 +93,7 @@ impl BoardView {
             return None;
         }
         let now = match self.writing {
-            Some((Writes::New(_, color, _), _)) => Some(color),
+            Some(Writing::Note(Note::New { color, .. }, _)) => Some(color),
             _ => notes.first().map(|i| i.color).filter(|c| notes.iter().all(|i| i.color == *c)),
         };
         let dot = |k: usize| {
@@ -158,7 +157,7 @@ impl BoardView {
         let (x, y, w, h) = b.desk.board.view.on_screen((i.x, i.y, i.w, i.h));
         let id = i.id;
         let Some(source) = &i.source else {
-            let written = matches!(&self.writing, Some((Writes::Note(k), _)) if *k == i.id);
+            let written = matches!(&self.writing, Some(Writing::Note(Note::There(k), _)) if *k == i.id);
             if b.desk.notes_hidden || written {
                 return Vec::new();
             }

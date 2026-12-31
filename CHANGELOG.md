@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In an EPUB, a page whose picture has a ">" in its description is no longer missing.
 - A video that is still being copied when you open it plays once the copy is done. It could go on saying that it cannot be shown.
 - A bookmark or turn given to a file just before it was deleted does not go to another file that gets its name.
+- On a slow disk the window no longer stands still while Rosier reads which boards there are.
 - After you set the clock back, the wait after wrong passwords ends after 30 seconds, and the search you used last stays first.
 - The sidebar scrolls along at once when you go through its folders with the keys. It stayed behind until the next key or move of the pointer.
 - When you go on to the next password box with Tab, the one before no longer keeps its cursor.

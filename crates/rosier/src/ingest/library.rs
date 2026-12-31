@@ -387,7 +387,7 @@ impl Rosier {
                 self.base.ingest.looked = all;
                 let board = self.base.ingest.restore.as_ref().filter(|_| first).map(|s| (s.board, s.board_side));
                 // Also when the first time could not read the library.
-                self.boards.list_boards(&mut self.base);
+                self.boards.list_boards(&mut self.base, cx);
                 // With nothing in the library and no file opened, the
                 // first screen shows.
                 if first && snapshot.sources.is_empty() && self.base.screen != Screen::Split {

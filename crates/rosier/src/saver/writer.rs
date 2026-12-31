@@ -17,6 +17,8 @@ pub(crate) enum Part {
     Items,
     View,
     Name,
+    /// When it was last on screen. Nobody misses it if it is lost.
+    Shown,
     /// All of it, as it is deleted or there again.
     Whole,
 }
@@ -40,7 +42,7 @@ impl Saving {
         if saved {
             let has = |other: Part| part == other || part == Part::Whole || (part, other) == (Part::Items, Part::View);
             failed.retain(|(of, other)| *of != id || !has(*other));
-        } else {
+        } else if part != Part::Shown {
             failed.insert((id, part));
         }
         self.waiting.fetch_sub(1, Ordering::AcqRel);
@@ -147,6 +149,7 @@ impl Writer {
             Order::Board(id, board, _) => db::boards::save(c, *id, board),
             Order::BoardView(id, view, _) => db::boards::save_view(c, *id, *view),
             Order::BoardName(id, name, _) => db::boards::rename(c, *id, name),
+            Order::BoardShown(id, at, _) => db::boards::used(c, *id, *at),
             Order::BoardGone(id, _) => db::boards::delete(c, *id),
             Order::BoardBack(id, name, board, _) => {
                 db::boards::bring_back(c, *id, name, crate::app::now_secs() * 1000, board)

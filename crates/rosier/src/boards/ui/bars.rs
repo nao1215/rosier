@@ -4,9 +4,8 @@
 use super::BAR;
 use super::BoardView;
 use super::Drag;
-use super::Field;
 use super::SMALL_BOARD;
-use super::Writes;
+use super::Writing;
 use crate::assets::Icon;
 use crate::i18n::t;
 use crate::pip;
@@ -119,7 +118,7 @@ impl BoardView {
         let open = !b.desk.board.locked;
         let can = |yes: bool| yes.then_some(false);
         let named = match &self.writing {
-            Some((_, Field::Name(input))) => self.writing_box(input, 200.0, cx).into_any_element(),
+            Some(Writing::Name(input)) => self.writing_box(input, 200.0, cx).into_any_element(),
             _ => crate::ui::identified("board-name")
                 .flex()
                 .flex_row()
@@ -299,7 +298,7 @@ impl BoardView {
 
     /// Keeps the name that is written in the bar, as that is pressed beside it.
     fn name_is_written(&mut self, cx: &mut Context<Self>) {
-        if matches!(self.writing, Some((_, Field::Name(_)))) {
+        if matches!(self.writing, Some(Writing::Name(_))) {
             self.finish_writing(true, cx);
         }
     }
@@ -388,7 +387,7 @@ impl BoardView {
                         this.rosier.update(cx, |r, cx| r.boards.new_board(&mut r.base, cx));
                     }))
                     .child(act("board-rename", "board.rename", Icon::Note, |this, w, cx| {
-                        this.write(Writes::Name, w, cx);
+                        this.write_name(w, cx);
                     }))
             })
             .when(b.folder().is_some_and(|dir| dir.is_dir()), |d| {

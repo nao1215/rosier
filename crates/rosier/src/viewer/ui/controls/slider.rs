@@ -4,9 +4,10 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Bounds, Context, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, canvas, div, px};
+use gpui::{AnyElement, Bounds, Context, MouseButton, MouseDownEvent, Pixels, canvas, div, px};
 
 use crate::app::Rosier;
+use crate::pointer::{self, follow_drag};
 use crate::theme;
 use crate::ui::DrawnAs as _;
 use crate::viewer::Slider;
@@ -29,60 +30,6 @@ pub(super) fn pill_geometry(w: f32, h: f32) -> (f32, f32) {
     let pill_w = (w - 24.0).clamp(120.0, 840.0);
     let top = (h - theme::PILL_H - 16.0).max(8.0);
     (top, pill_w)
-}
-
-/// Follows a drag held on a slider, an A-B mark or the sidebar's edge over the
-/// whole window, so one that strays off it, or past its end, still sets it.
-///
-/// Listening on every frame, and asking at each move whether it is `held`, also
-/// catches moves that come before the next frame. `on_move` gets where the
-/// pointer is while the left button is down, and where it was let go. `on_release` runs once when it is
-/// let go (a button up, or a move with no button down), after `Controls::slider` is
-/// cleared.
-pub(crate) fn follow_drag(
-    window: &mut gpui::Window,
-    view: gpui::WeakEntity<Rosier>,
-    held: impl Fn(&Rosier) -> bool + Clone + 'static,
-    on_move: impl Fn(&mut Rosier, gpui::Point<Pixels>, &mut Context<Rosier>) + 'static,
-    on_release: impl Fn(&mut Rosier, &mut Context<Rosier>) + Clone + 'static,
-) {
-    let on_move = std::rc::Rc::new(on_move);
-    let (v, held_now, release, moved) = (view.clone(), held.clone(), on_release.clone(), on_move.clone());
-    window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
-        if phase != gpui::DispatchPhase::Bubble {
-            return;
-        }
-        let _ = v.update(cx, |this, cx| {
-            if !held_now(this) {
-                return;
-            }
-            if ev.pressed_button == Some(MouseButton::Left) {
-                this.viewer.controls.slider_at = Some(ev.position);
-                moved(this, ev.position, cx);
-            } else {
-                this.viewer.controls.let_go_of_slider();
-                this.viewer.settle_scenes(&mut this.base, cx);
-                release(this, cx);
-            }
-            cx.notify();
-        });
-    });
-    window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, _, cx| {
-        if phase == gpui::DispatchPhase::Bubble && ev.button == MouseButton::Left {
-            let _ = view.update(cx, |this, cx| {
-                if held(this) {
-                    // The last move may not have been told.
-                    if this.viewer.controls.slider_at.take().is_some_and(|at| at != ev.position) {
-                        on_move(this, ev.position, cx);
-                    }
-                    this.viewer.controls.let_go_of_slider();
-                    this.viewer.settle_scenes(&mut this.base, cx);
-                    on_release(this, cx);
-                    cx.notify();
-                }
-            });
-        }
-    });
 }
 
 impl SliderStyle {
@@ -192,7 +139,10 @@ pub(super) fn slider_along(
                         view.clone(),
                         move |this| this.viewer.controls.slider == Some(slider),
                         move |this, at, _| on_set(this, frac(&bounds, at)),
-                        |_, _| {},
+                        |this, cx| {
+                            this.viewer.controls.let_go_of_slider();
+                            this.viewer.settle_scenes(&mut this.base, cx);
+                        },
                     );
                 },
             )
@@ -206,7 +156,8 @@ pub(super) fn slider_along(
             MouseButton::Left,
             cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
                 set_down(this, frac(&b2, ev.position));
-                this.viewer.controls.hold(slider, ev.position);
+                this.viewer.controls.hold(slider);
+                pointer::pressed(ev.position, cx);
                 cx.stop_propagation();
                 cx.notify();
             }),

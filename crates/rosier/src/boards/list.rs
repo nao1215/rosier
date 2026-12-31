@@ -148,15 +148,23 @@ impl crate::boards::list::Gallery {
 impl crate::boards::Boards {
     /// Reads which boards there are, for the number beside them in the sidebar. The board
     /// itself is read once it is opened.
-    pub(crate) fn list_boards(&mut self, base: &mut crate::app::Base) {
-        if self.shelf.loaded || self.shelf.counted || base.saver.private() {
+    pub(crate) fn list_boards(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+        let known = |b: &Self| b.shelf.loaded || b.shelf.counted;
+        if known(self) || base.saver.private() {
             return;
         }
         self.shelf.find_home(base);
-        match db::open(base.saver.db_path()).and_then(|conn| boards::list(&conn)) {
-            Ok(list) => (self.shelf.list, self.shelf.counted) = (list, true),
+        let db_path = base.saver.db_path().clone();
+        let read = async move { boards::list(&db::open(&db_path)?) };
+        jobs::run(cx, read, move |this: &mut Rosier, read, cx| match read {
+            // A board was opened meanwhile, which has the list of them.
+            _ if known(&this.boards) || this.base.saver.private() => {}
+            Ok(list) => {
+                (this.boards.shelf.list, this.boards.shelf.counted) = (list, true);
+                cx.notify();
+            }
             Err(e) => log::warn!("listing the boards: {e:#}"),
-        }
+        });
     }
 
     /// Reads the pictures of the next board in the list that has none, or that changed.

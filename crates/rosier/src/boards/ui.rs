@@ -36,7 +36,7 @@ use gpui::{
 use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::board::{CLEAR, Corner, Item, Rect, Source, View};
-use crate::boards::{Boards, Draft, Shows};
+use crate::boards::{Boards, Draft, Note, Shows};
 use crate::i18n::{t, tf};
 use crate::jobs;
 use crate::search::{SearchEvent, SearchInput};
@@ -111,27 +111,17 @@ enum Drag {
     },
 }
 
-/// What is being written.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Writes {
-    Note(u64),
-    /// A note that is not there yet, at this place of the board, in this color and on this
-    /// picture.
-    New(Rect, u8, Option<u64>),
-    Name,
-}
-
-/// Where it is written.
-enum Field {
+/// What is being written, and where.
+enum Writing {
     Name(Entity<SearchInput>),
-    Note(Entity<NoteInput>),
+    Note(Note, Entity<NoteInput>),
 }
 
-impl Field {
+impl Writing {
     fn focus(&self, cx: &App) -> FocusHandle {
         match self {
-            Field::Name(input) => input.focus_handle(cx),
-            Field::Note(input) => input.focus_handle(cx),
+            Self::Name(input) => input.focus_handle(cx),
+            Self::Note(_, input) => input.focus_handle(cx),
         }
     }
 }
@@ -159,7 +149,7 @@ pub struct BoardView {
     more: bool,
     help: bool,
     help_scroll: gpui::ScrollHandle,
-    writing: Option<(Writes, Field)>,
+    writing: Option<Writing>,
     /// The name is written, and a press is under way that is not in its box.
     leaves_name: bool,
     /// The writing ended in this box. If that had the keys, the board has them again.
@@ -282,7 +272,7 @@ impl BoardView {
     #[cfg(test)]
     pub(crate) fn note_input(&self) -> Option<Entity<NoteInput>> {
         match &self.writing {
-            Some((_, Field::Note(input))) => Some(input.clone()),
+            Some(Writing::Note(_, input)) => Some(input.clone()),
             _ => None,
         }
     }
@@ -363,7 +353,7 @@ impl BoardView {
             None => window.focus(&this.focus, cx),
             // The name is done with a press of the left button outside of its box, whatever
             // is pressed there, and goes on with the other buttons.
-            Some((_, Field::Name(_))) if ev.button == MouseButton::Left => {
+            Some(Writing::Name(_)) if ev.button == MouseButton::Left => {
                 this.leaves_name = true;
                 cx.defer_in(window, |this, _, cx| {
                     if std::mem::take(&mut this.leaves_name) {
@@ -371,8 +361,8 @@ impl BoardView {
                     }
                 });
             }
-            Some((_, field)) => {
-                window.focus(&field.focus(cx), cx);
+            Some(writing) => {
+                window.focus(&writing.focus(cx), cx);
                 window.prevent_default();
             }
         })
@@ -506,7 +496,7 @@ impl BoardView {
             // Another board, on which nothing was begun yet.
             self.turn = turn;
             self.drag = None;
-            self.keys_back = self.writing.take().map(|(_, field)| field.focus(cx)).or(self.keys_back.take());
+            self.keys_back = self.writing.take().map(|w| w.focus(cx)).or(self.keys_back.take());
         }
         // Pressed in the library since, that keeps the keys.
         if let Some(of) = self.keys_back.take()
@@ -516,7 +506,7 @@ impl BoardView {
         }
         if std::mem::take(&mut self.asked_for_keys) {
             // A note that is still written goes on.
-            let to = self.writing.as_ref().map_or_else(|| self.focus.clone(), |(_, field)| field.focus(cx));
+            let to = self.writing.as_ref().map_or_else(|| self.focus.clone(), |w| w.focus(cx));
             window.focus(&to, cx);
         }
         let scale = window.scale_factor();
@@ -660,8 +650,8 @@ impl Render for BoardView {
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 // The box itself empties with the first Esc.
                 // While the IME composes, the key is the IME's.
-                let name = |f: &Field| matches!(f, Field::Name(input) if !input.read(cx).composes());
-                if ev.keystroke.key == "escape" && this.writing.as_ref().is_some_and(|(_, f)| name(f)) {
+                let name = |w: &Writing| matches!(w, Writing::Name(input) if !input.read(cx).composes());
+                if ev.keystroke.key == "escape" && this.writing.as_ref().is_some_and(name) {
                     this.finish_writing(false, cx);
                     window.focus(&this.focus, cx);
                     cx.stop_propagation();

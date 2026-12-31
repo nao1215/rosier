@@ -115,8 +115,6 @@ pub(crate) struct Controls {
     /// The slider the left button went down on and still holds. It follows the
     /// pointer anywhere in the window until let go.
     pub(super) slider: Option<Slider>,
-    /// Where the pointer was last heard of on the slider held.
-    pub(super) slider_at: Option<gpui::Point<gpui::Pixels>>,
     /// When a slider was last let go (see `DRAG_TAIL`).
     pub(super) let_go_at: Option<Instant>,
     /// The slideshow interval button held down (pane, -1 or 1, since when),
@@ -128,15 +126,9 @@ pub(crate) struct Controls {
 }
 
 impl Controls {
-    /// Takes hold of `slider`, with the pointer at `at`.
-    pub(crate) fn hold(&mut self, slider: Slider, at: gpui::Point<gpui::Pixels>) {
+    /// Takes hold of `slider`.
+    pub(crate) fn hold(&mut self, slider: Slider) {
         self.slider = Some(slider);
-        self.drag_from(at);
-    }
-
-    /// Takes note that what `follow_drag` follows was pressed at `at`.
-    pub(crate) fn drag_from(&mut self, at: gpui::Point<gpui::Pixels>) {
-        self.slider_at = Some(at);
     }
 
     /// Opens the row of stars of pane `ix`, with the pointer on none yet.
@@ -268,7 +260,6 @@ impl Default for Controls {
             star: None,
             volume: None,
             slider: None,
-            slider_at: None,
             let_go_at: None,
             interval: None,
             interval_repeated: false,
@@ -384,7 +375,6 @@ impl Controls {
 
     /// Lets go of the slider held, if one is. Returns whether one was.
     pub(crate) fn let_go_of_slider(&mut self) -> bool {
-        self.slider_at = None;
         let held = self.slider.take().is_some();
         if held {
             self.let_go_at = Some(Instant::now());
