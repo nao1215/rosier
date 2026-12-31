@@ -23,7 +23,9 @@ A new file counts as a part. One that draws is named `ui_*.rs` or added to `SCRE
 
 When the test fails, move the shared code down to a part instead of adding the file to `SCREEN`, unless the file really draws.
 
-The same test limits how large a type may be. A type has at most 50 methods, and a struct with 8 or more methods has at most 17 fields. One that `both!` or `job!` makes has at most 20 methods, as it only changes the state of others. The types that were already over a limit are listed in `LARGE`, and their numbers only go down. If a type reaches a limit, look for the part of it that has a job of its own and make that a type.
+The library is at the bottom, with the files, their marks and what is known of them. The library screen, the viewer and the boards stand on it and should not know each other, though some older code still goes through `both.rs`. A change to one of them is one of its methods. A change to several is a function in `src/flows`, which borrows only what it changes and returns what is left to do in the window. `flows/hide.rs` is the first.
+
+The test checks that flows do not name gpui, the window, `Rosier`, `Base`, `Viewer` or `Saver`, and do not wait for anything. `Rosier` can reach everything, so its number of methods is written down in `METHODS_OF_ROSIER` and only goes down.
 
 ## Lints
 

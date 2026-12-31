@@ -491,7 +491,7 @@ fn a_flow_borrows_only_what_it_changes() {
     let mut seen = 0;
     for file in files {
         let text = without_tests(&std::fs::read_to_string(&file).unwrap());
-        for word in ["gpui::", "Context<", "Rosier", "Base", "Viewer", "Saver", "async "] {
+        for word in ["gpui::", "Context<", "Rosier", "Base", "Viewer", "Saver", "window::", "async "] {
             assert!(!text.contains(word), "{} knows of {word}", file.display());
         }
         seen += 1;
