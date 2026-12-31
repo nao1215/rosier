@@ -8,6 +8,9 @@ use serde_json::Value;
 use super::*;
 use crate::saver::{BUSY, Order};
 
+mod on_board;
+mod scans;
+
 /// A read or a scan that is held, by its number in the model. The scan has 0.
 type Held = BTreeMap<u64, async_channel::Sender<()>>;
 
