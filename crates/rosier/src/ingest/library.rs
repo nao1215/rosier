@@ -338,7 +338,7 @@ impl Rosier {
             // what this one was to open.
             if self.base.ingest.index.latest > moment.nth {
                 self.base.ingest.looked = looked.union(&self.base.ingest.looked);
-                self.base.ingest.end_read();
+                self.base.end_read();
                 return self.load_library(Vec::new(), cx);
             }
             self.base.ingest.index.latest = moment.nth;
@@ -350,7 +350,7 @@ impl Rosier {
             self.browser.save_watch(&mut self.base);
             self.base.saver.given().complete(snapshot, *moment);
         }
-        self.base.ingest.end_read();
+        self.base.end_read();
         for o in self.base.ingest.opening.iter_mut().filter(|o| files.contains(&o.files)) {
             o.read = true;
         }

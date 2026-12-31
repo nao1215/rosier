@@ -568,3 +568,22 @@ fn a_file_made_under_an_old_name_keeps_it_on_the_board(cx: &mut TestAppContext) 
     let paths: Vec<_> = b.items().iter().filter_map(|i| i.source.as_ref().map(|s| s.path.clone())).collect();
     assert_eq!(paths, [first, old]);
 }
+
+/// Marks given while the library is read are held for that read. Once it ends, those saved go.
+#[gpui::test]
+fn marks_saved_during_a_read_go_when_it_ends(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.update(|r, _| {
+        r.base.ingest.begin_read();
+        let id = r.base.lib.entries().iter().next().unwrap().id;
+        let marked = r.base.lib.as_marked(crate::library::Mark::Rating(id, 3));
+        r.base.keep([marked]);
+    });
+    h.settle();
+    let done = h.update(|r, _| r.base.saver.saved());
+    h.settle();
+    assert_eq!(done.try_recv(), Ok(true));
+    assert_eq!(h.update(|r, _| r.base.saver.given().held()), 1, "the read under way needs it");
+    h.update(|r, _| r.base.end_read());
+    assert_eq!(h.update(|r, _| r.base.saver.given().held()), 0);
+}

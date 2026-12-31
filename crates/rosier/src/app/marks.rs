@@ -61,6 +61,17 @@ impl Base {
             self.revisions.count(marked.mark());
             self.saver.save(marked);
         }
+        self.let_go_of_saved();
+    }
+
+    /// A read of the database ends. What was saved meanwhile is no longer given to the next.
+    pub(crate) fn end_read(&mut self) {
+        self.ingest.end_read();
+        self.let_go_of_saved();
+    }
+
+    /// Lets go of the marks saved, which no read under way still needs.
+    fn let_go_of_saved(&mut self) {
         if !self.ingest.reads_library() {
             self.saver.given().let_go_of_saved();
         }
