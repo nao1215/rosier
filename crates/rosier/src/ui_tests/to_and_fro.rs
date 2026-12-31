@@ -593,11 +593,8 @@ fn the_first_direction_and_back_leaves_the_half(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         let path = r.base.lib.path(i).unwrap().to_path_buf();
         r.base.lib.layouts_mut().set(&path, None);
-        r.viewer.set_first_book(
-            &mut r.base,
-            rosier_media::book::FirstBook { view: rosier_media::book::FirstView::Single, rtl: true },
-            cx,
-        );
+        let first = rosier_media::book::FirstBook { view: rosier_media::book::FirstView::Single, rtl: true };
+        r.set_settings(|s| s.first_book = first, cx);
         r.viewer.toggle_split_wide(&mut r.base, cx);
     });
     h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).go_to_page(3, cx));
@@ -605,7 +602,7 @@ fn the_first_direction_and_back_leaves_the_half(cx: &mut TestAppContext) {
     for rtl in [false, true] {
         h.update(|r, cx| {
             let first = rosier_media::book::FirstBook { rtl, ..r.base.settings.first_book };
-            r.viewer.set_first_book(&mut r.base, first, cx);
+            r.set_settings(|s| s.first_book = first, cx);
         });
     }
     assert_eq!(h.read(|r| r.viewer.panes[0].reading.book_at()), 2.5);

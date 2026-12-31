@@ -57,7 +57,7 @@ impl Viewer {
             light: base.window.scheme(),
             crop_margins: self.look().crop_margins,
             split_wide: self.look().split_wide,
-            settings: base.settings,
+            settings: *base.settings,
         }
     }
 }
@@ -80,18 +80,7 @@ impl Rosier {
         if now.split_wide != to.split_wide {
             self.viewer.toggle_split_wide(&mut self.base, cx);
         }
-        self.base.settings = to.settings;
-        self.apply_memory(cx);
-        let stacks = |s: &Settings| (s.raw_with_jpeg, s.stack_bursts);
-        if stacks(&now.settings) != stacks(&to.settings) {
-            self.browser.reshow(&mut self.base);
-        }
-        if now.settings.scenes != to.settings.scenes {
-            self.scenes_switched(cx);
-        }
-        if now.settings.first_book != to.settings.first_book {
-            self.viewer.set_first_book(&mut self.base, to.settings.first_book, cx);
-        }
+        self.set_settings(|s| *s = to.settings, cx);
         self.browser.tile_player(&mut self.base).hover(None, (0, 0), cx);
         cx.notify();
     }

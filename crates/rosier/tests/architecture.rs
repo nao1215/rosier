@@ -465,7 +465,7 @@ fn images_go_back_by_themselves() {
 
 /// How many methods `Rosier` has. They can reach everything, so this only goes down. A change to one
 /// part is a method of that part, and a change to several is a function in `flows`.
-const METHODS_OF_ROSIER: usize = 149;
+const METHODS_OF_ROSIER: usize = 148;
 
 #[test]
 fn the_main_object_only_gets_smaller() {

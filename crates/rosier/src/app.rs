@@ -155,7 +155,7 @@ pub(crate) struct Base {
     pub(crate) screen: Screen,
     pub(crate) lib: Library,
     /// What the settings window sets.
-    pub(crate) settings: crate::prefs::Settings,
+    pub(crate) settings: crate::prefs::Chosen,
     pub(crate) scenes: crate::scene_lists::Scenes,
     pub(crate) pictures: Pictures,
     pub(crate) input: Input,

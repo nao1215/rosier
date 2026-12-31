@@ -345,8 +345,7 @@ fn less_memory_has_fewer_videos_play_at_once(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         let videos = moving(r);
         r.browser.moving_tiles_mut().take_for(&videos, 1920 * 1080);
-        r.base.settings.save_memory = true;
-        r.apply_memory(cx);
+        r.set_settings(|s| s.save_memory = true, cx);
     });
     ticks_until(&mut h, "six are left", |r| moving(r).len() == 6);
 }

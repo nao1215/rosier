@@ -650,17 +650,6 @@ impl Rosier {
         self.queues().read_shapes(cx);
     }
 
-    /// Does so once the setting was changed, and writes it down.
-    pub(crate) fn apply_memory(&mut self, cx: &mut Context<Self>) {
-        self.base.pictures.tell_memory(&self.base.settings);
-        self.take_thumbs(None, cx);
-        for ix in 0..self.viewer.panes.len() {
-            self.viewer.strip_of(&mut self.base, ix).fill(cx);
-        }
-        self.save_session();
-        cx.notify();
-    }
-
     /// Takes every thumbnail made by now, `first` before them. Returns whether
     /// one of them is used.
     ///

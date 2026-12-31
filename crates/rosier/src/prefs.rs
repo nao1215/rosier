@@ -179,6 +179,78 @@ impl Settings {
     }
 }
 
+/// The settings as the user chose them. They read as `Settings`, and change only through
+/// `change`, which says what else the change asks for.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Chosen(Settings);
+
+impl std::ops::Deref for Chosen {
+    type Target = Settings;
+
+    fn deref(&self) -> &Settings {
+        &self.0
+    }
+}
+
+/// A test sets them as it likes, without what else that would ask for.
+#[cfg(test)]
+impl std::ops::DerefMut for Chosen {
+    fn deref_mut(&mut self) -> &mut Settings {
+        &mut self.0
+    }
+}
+
+impl Chosen {
+    pub fn change(&mut self, f: impl FnOnce(&mut Settings)) -> Changes {
+        let before = self.0;
+        f(&mut self.0);
+        before.changes(&self.0)
+    }
+
+    /// Changes one that asks for nothing else, as debug builds check.
+    pub fn change_alone(&mut self, f: impl FnOnce(&mut Settings)) {
+        let changes = self.change(f);
+        debug_assert_eq!(changes, Changes::default(), "this change asks for more");
+    }
+}
+
+/// What else a change of the settings asks for. Each that is set is done by whoever changed
+/// them, so a setting changed from anywhere has the same done.
+#[must_use]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Changes {
+    /// The memory the pictures may take.
+    pub memory: bool,
+    /// Which files are one tile: a RAW with its JPEG, a burst.
+    pub tiles_of: bool,
+    /// What a tile playing now goes by: when tiles play, and whether they are blurred.
+    pub tile_playing: bool,
+    /// Which scenes the sidebar lists.
+    pub scenes: bool,
+    /// How a book opens that was never set to another view.
+    pub first_book: bool,
+    /// Whether the search looks in prompts.
+    pub prompts: bool,
+    /// Whether files are named, which the status bar may do.
+    pub file_names: bool,
+}
+
+impl Settings {
+    /// What changing these to `to` asks for.
+    pub fn changes(&self, to: &Settings) -> Changes {
+        Changes {
+            memory: self.save_memory != to.save_memory,
+            tiles_of: (self.raw_with_jpeg, self.stack_bursts) != (to.raw_with_jpeg, to.stack_bursts),
+            tile_playing: (self.video_tiles, self.book_tiles, self.blur_thumbs)
+                != (to.video_tiles, to.book_tiles, to.blur_thumbs),
+            scenes: self.scenes != to.scenes,
+            first_book: self.first_book != to.first_book,
+            prompts: self.search_prompts != to.search_prompts,
+            file_names: self.hide_file_names != to.hide_file_names,
+        }
+    }
+}
+
 /// The pictures for the lock screen that come with rosier.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Background {
@@ -304,5 +376,23 @@ impl Fit {
 
     pub fn from_key(k: &str) -> Option<Fit> {
         Fit::ALL.into_iter().find(|f| f.key() == k)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A change asks for what it changes, and nothing for a setting that asks for nothing.
+    #[test]
+    fn a_change_asks_for_what_it_changes() {
+        let mut chosen = Chosen::default();
+        assert_eq!(chosen.change(|s| s.magnifier = 90), Changes::default());
+        assert_eq!(chosen.change(|s| s.save_memory = true), Changes { memory: true, ..Changes::default() });
+        assert_eq!(chosen.change(|s| s.blur_thumbs = true), Changes { tile_playing: true, ..Changes::default() });
+        let both = chosen.change(|s| (s.stack_bursts, s.hide_file_names) = (false, true));
+        assert_eq!(both, Changes { tiles_of: true, file_names: true, ..Changes::default() });
+        assert_eq!(chosen.change(|s| s.save_memory = true), Changes::default(), "as it was");
+        assert!(chosen.save_memory && chosen.magnifier == 90);
     }
 }

@@ -50,7 +50,7 @@ impl Rosier {
             sync_settings: look.sync_settings,
             crop_margins: look.crop_margins,
             split_wide: look.split_wide,
-            settings: self.base.settings,
+            settings: *self.base.settings,
             split: self.viewer.panes.len(),
             split_side: look.side_by_side,
             in_player: self.base.screen == Screen::Split,
@@ -157,7 +157,8 @@ impl Rosier {
         self.browser.restore(s);
         self.viewer.restore(s);
         self.base.window.choose_scheme(s.light);
-        self.base.settings = s.settings;
+        // As rosier starts, all that the settings go by is made after them, or here.
+        let _ = self.base.settings.change(|now| *now = s.settings);
         // Turned off in private mode, where the list noted before stays noted.
         if self.browser.listing().scope == Scope::Scenes && self.base.settings.scenes == ScenesOf::None {
             self.browser.list(Scope::All);

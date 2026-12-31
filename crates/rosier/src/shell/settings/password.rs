@@ -471,7 +471,7 @@ impl super::SettingsWindow {
             div().children([0, 1, 5, 10, 15, 30].map(|n| {
                 menu_row(format!("lock-after-{n}").into(), name(n).to_string(), n == now).on_click(cx.listener(
                     move |this, _, _, cx| {
-                        this.base.settings.lock_after = n;
+                        this.base.settings.change_alone(|s| s.lock_after = n);
                         this.shell.close_list(cx);
                     },
                 ))
@@ -496,7 +496,7 @@ impl Lock {
             let db_path = this.base.saver.db_path();
             let kept = picture.and_then(|jpeg| lock::keep_picture(db_path, &jpeg, &path));
             match &kept {
-                Ok(()) => this.base.settings.own_background = true,
+                Ok(()) => this.base.settings.change_alone(|s| s.own_background = true),
                 Err(e) => log::info!("a picture for the lock screen: {e:#}"),
             }
             if let Some(page) = this.shell.lock_page_mut() {
@@ -528,10 +528,12 @@ impl Shell {
     /// Takes one of the pictures that come with rosier, or the user's own. That
     /// one stays there to pick again.
     fn set_background(&mut self, base: &mut Base, picked: Option<Background>, cx: &mut Context<Rosier>) {
-        base.settings.own_background = picked.is_none();
-        if let Some(background) = picked {
-            base.settings.background = background;
-        }
+        base.settings.change_alone(|s| {
+            s.own_background = picked.is_none();
+            if let Some(background) = picked {
+                s.background = background;
+            }
+        });
         // One still being read is no longer wanted.
         let pick = self.lock.pick_anew();
         if let Some(page) = self.lock_page_mut() {

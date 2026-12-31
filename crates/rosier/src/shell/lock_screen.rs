@@ -353,7 +353,8 @@ impl super::Shell {
     /// Takes the user's picture away. One of rosier's is there again.
     pub(super) fn remove_lock_picture(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
         lock::forget_picture(base.saver.db_path());
-        let shown = std::mem::take(&mut base.settings.own_background);
+        let shown = base.settings.own_background;
+        base.settings.change_alone(|s| s.own_background = false);
         if let Some(page) = self.lock_page_mut() {
             page.forget_own();
         }
