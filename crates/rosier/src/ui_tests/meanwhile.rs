@@ -536,3 +536,35 @@ fn a_rename_shown_late_still_moves_the_picture_on_the_board(cx: &mut TestAppCont
     assert!(b.h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some(), "the held scan is shown");
     assert_eq!(b.items()[0].source.as_ref().map(|s| s.path.clone()), Some(new));
 }
+
+/// A scan found a file renamed. Before that is shown, another file came under the old name and was
+/// put on the board. That one keeps the old name, and only the renamed one follows.
+#[gpui::test]
+fn a_file_made_under_an_old_name_keeps_it_on_the_board(cx: &mut TestAppContext) {
+    let mut b = super::board::open(cx);
+    b.put(&["trip/img_0.jpg"]);
+    let first = b.items()[0].source.as_ref().unwrap().path.clone();
+    let old = first.with_file_name("img_1.jpg");
+    let new = old.with_file_name("renamed.jpg");
+    assert!(b.h.wait_for(|r| (!r.boards.owes()).then_some(())).is_some());
+    let conn = &mut crate::db::open(&b.h.read(|r| r.base.saver.db_path().clone())).unwrap();
+    let shown = hold(&mut b.h, "folders");
+    std::fs::rename(&old, &new).unwrap();
+    b.h.cx.update(|_, cx| b.h.view.update(cx, |r, cx| r.base.rescan(cx)));
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !crate::db::present_items(conn).unwrap().iter().any(|e| e.path == new) {
+        assert!(Instant::now() < deadline, "not scanned");
+        b.h.cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    picture(&old, 30, 20, 9);
+    let read = hold(&mut b.h, "board");
+    b.h.update(|r, cx| r.boards.put(&mut r.base, vec![crate::board::Source { path: old.clone(), page: None }], cx));
+    assert!(b.h.wait_for(|r| (r.boards.work.came_so_far() == 1).then_some(())).is_some(), "the new file is read");
+    drop(shown);
+    assert!(b.h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some(), "the held scan is shown");
+    drop(read);
+    assert!(b.h.wait_for(|r| (!r.boards.busy()).then_some(())).is_some());
+    let paths: Vec<_> = b.items().iter().filter_map(|i| i.source.as_ref().map(|s| s.path.clone())).collect();
+    assert_eq!(paths, [first, old]);
+}

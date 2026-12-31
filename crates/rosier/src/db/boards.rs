@@ -163,8 +163,9 @@ fn renamed_since(conn: &Connection, id: i64, board: &Board) -> Result<HashMap<i6
             continue;
         }
         // Put on the board after the scan, by the name this rosier knew. It is the one file of its
-        // size and time.
-        let Some((size, mtime, ns)) = i.stamp else { continue };
+        // size and time. A time without its nanoseconds, as on FAT or from an archive, is shared
+        // by too many: a file deleted would give the picture another.
+        let Some((size, mtime, ns)) = i.stamp.filter(|&(_, _, ns)| ns != 0) else { continue };
         let paths: Vec<Vec<u8>> =
             same.query_map(params![size as i64, mtime as i64, ns], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
         if let [now] = &paths[..] {
@@ -357,6 +358,65 @@ mod tests {
         board.add(vec![put], None, None);
         save(&c, id, &board).unwrap();
         assert_eq!(read(&c, id).items()[0].source.as_ref().map(|s| &s.path), Some(&b));
+    }
+
+    /// A file deleted leaves its picture its name, also where another file has the same size and a
+    /// time that says no nanoseconds.
+    #[test]
+    fn a_picture_of_a_deleted_file_takes_no_other_of_its_size_and_second() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        for name in ["a.jpg", "b.jpg"] {
+            std::fs::write(folder.join(name), b"x").unwrap();
+            std::fs::File::options().write(true).open(folder.join(name)).unwrap().set_modified(at).unwrap();
+        }
+        crate::db::add_source(&c, &folder).unwrap();
+        let src = crate::db::sources(&c).unwrap().remove(0);
+        crate::db::sync_source(&mut c, &src).unwrap();
+        let a = src.path.join("a.jpg");
+        let e = crate::db::present_items(&c).unwrap().into_iter().find(|e| e.path == a).unwrap();
+        assert_eq!(e.mtime_ns, 0);
+        let id = create(&c, "A", 1, &Board::default()).unwrap();
+        std::fs::remove_file(&a).unwrap();
+        crate::db::sync_source(&mut c, &src).unwrap();
+        let mut board = Board::default();
+        let put = New { stamp: Some((e.size, e.mtime, e.mtime_ns)), ..new(a.to_str().unwrap(), None) };
+        board.add(vec![put], None, None);
+        save(&c, id, &board).unwrap();
+        assert_eq!(read(&c, id).items()[0].source.as_ref().map(|s| &s.path), Some(&a));
+    }
+
+    /// A copy the board keeps beside the database stays its picture, also when it has the size and
+    /// time of a file of the library that was renamed.
+    #[test]
+    fn a_copy_of_the_board_keeps_its_name_beside_a_renamed_file_like_it() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("a.jpg"), b"x").unwrap();
+        crate::db::add_source(&c, &folder).unwrap();
+        let src = crate::db::sources(&c).unwrap().remove(0);
+        crate::db::sync_source(&mut c, &src).unwrap();
+        let e = crate::db::present_items(&c).unwrap().remove(0);
+        let own =
+            rosier_media::media::canonical_or_original(Path::new(c.path().unwrap()).parent().unwrap()).join("boards");
+        std::fs::create_dir_all(&own).unwrap();
+        let copy = own.join("copy.jpg");
+        std::fs::write(&copy, b"x").unwrap();
+        let at = std::time::UNIX_EPOCH + std::time::Duration::new(e.mtime, e.mtime_ns);
+        std::fs::File::options().write(true).open(&copy).unwrap().set_modified(at).unwrap();
+        let stamp = rosier_media::media::entry(copy.clone(), || std::fs::metadata(&copy).ok())
+            .map(|e| (e.size, e.mtime, e.mtime_ns));
+        assert_eq!(stamp, Some((e.size, e.mtime, e.mtime_ns)), "the copy has the size and time of the file");
+        let id = create(&c, "A", 1, &Board::default()).unwrap();
+        std::fs::rename(src.path.join("a.jpg"), src.path.join("b.jpg")).unwrap();
+        crate::db::sync_source(&mut c, &src).unwrap();
+        let mut board = Board::default();
+        board.add(vec![New { stamp, ..new(copy.to_str().unwrap(), None) }], None, None);
+        save(&c, id, &board).unwrap();
+        assert_eq!(read(&c, id).items()[0].source.as_ref().map(|s| &s.path), Some(&copy));
     }
 
     /// A picture that only a folder seen in private mode has under a new name keeps the name the

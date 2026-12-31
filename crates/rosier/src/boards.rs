@@ -288,11 +288,16 @@ struct Coming {
     there: (HashSet<u64>, HashSet<u64>),
     /// Those that were read, each with its place among all.
     read: Mutex<Vec<(usize, New)>>,
-    /// The files renamed since, by the names they had, for each time some were.
-    renamed: Mutex<Vec<HashMap<PathBuf, PathBuf>>>,
+    /// The files renamed since, by the names they had, for each time some were. Each has the name
+    /// it got, and the size and time it kept, by which a file made since under the old name is
+    /// told from it.
+    renamed: Mutex<Vec<Renamed>>,
     /// Something could not be kept, as on a full disk.
     lost: std::sync::atomic::AtomicBool,
 }
+
+/// Files renamed, by the names they had: the name each got, and the size and time it kept.
+type Renamed = HashMap<PathBuf, (PathBuf, Option<Stamp>)>;
 
 /// A board that is not on screen.
 struct Put {
@@ -659,10 +664,14 @@ impl Boards {
         let shown = if self.private() { &all } else { &renamed };
         // What is read for a board goes by the board it was put on, which need not be the one
         // shown now. Only private mode's has no number.
+        // The library is read again after this. It may have the file by either name, until then.
+        let lib = &base.lib;
+        let of = |p: &Path| lib.find(p).and_then(|i| lib.entries().get(i)).map(stamp_of);
+        let kept = |from: &Path, to: &Path| of(to).or_else(|| of(from));
         for coming in &self.work.coming {
             let of = if coming.on.0.is_none() { &all } else { &renamed };
             let mut since = coming.renamed.lock().unwrap_or_else(PoisonError::into_inner);
-            since.push(of.iter().map(|(from, to)| (from.to_path_buf(), to.to_path_buf())).collect());
+            since.push(of.iter().map(|(from, to)| (from.to_path_buf(), (to.to_path_buf(), kept(from, to)))).collect());
         }
         let b = &mut *self;
         let shows = b.desk.board.renamed(shown);
