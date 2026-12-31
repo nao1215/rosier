@@ -393,3 +393,36 @@ fn the_pages_flip_again_after_a_new_file(cx: &mut TestAppContext) {
     h.cx.executor().advance_clock(Duration::from_millis(600));
     assert!(h.wait_for(|r| r.browser.pointed().play.is_some().then_some(())).is_some());
 }
+
+/// A file of a folder opened before, with a dot at the start of its name, given by itself
+/// in private mode. The folder in the row neither shows it nor opens on it, then or after.
+#[gpui::test]
+fn a_dot_file_given_in_private_stays_out_of_the_row(cx: &mut TestAppContext) {
+    let mut h = opened_all(cx, "recent-dot");
+    let f9 = h.read(|r| r.base.lib.sources()[0].path.join("f9"));
+    picture(&f9.join(".dot.png"), 32, 32, 7);
+    let stands = |h: &mut Harness| super::stacks::names(h, |r| r.base.lib.stand_for(&f9).collect());
+    h.keys("ctrl-shift-n");
+    h.update(|r, cx| r.viewer.dropped(&mut r.base, &[f9.join(".dot.png")], Some(0), cx));
+    assert!(
+        h.wait_for(|r| r.viewer.panes[0].current().filter(|&i| r.base.lib.path(i).unwrap().ends_with(".dot.png")))
+            .is_some()
+    );
+    h.settle();
+    assert_eq!(stands(&mut h), ["p0.png", "p1.png", "p2.png"]);
+    h.keys("ctrl-shift-n");
+    h.settle();
+    assert_eq!(stands(&mut h), ["p0.png", "p1.png", "p2.png"]);
+    h.update(|r, cx| {
+        r.viewer.set_focus(&mut r.base, 1);
+        cx.notify();
+    });
+    h.settle();
+    assert_eq!(row(&mut h)[..2], ["vol.cbz", "f9"]);
+    assert!(
+        h.wait_for(|r| r.viewer.recent.row().as_ref().is_some_and(|row| !row.fans.is_empty()).then_some(())).is_some()
+    );
+    h.cx.simulate_click(item(1), Modifiers::none());
+    h.settle();
+    assert_eq!(super::stacks::names(&mut h, |r| r.viewer.panes[1].current().into_iter().collect()), ["p0.png"]);
+}

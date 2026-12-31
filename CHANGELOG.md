@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The question whether to remove a folder no longer removes it when another window removed it and added it again meanwhile.
 - Stars and tags given to a file you opened from outside the library do not go to another file that has its name when you add the folder.
 - Stars, hearts, tags, turns and bookmarks you gave a file in private mode no longer stay with it when you add its folder to the library. A turn you gave a file outside private mode now does, as stars do.
+- After you open a file whose name starts with a dot by itself, it no longer shows in the grid of its folder with subfolders, or in the row of recently opened folders and the pane that opens from there.
 - A picture renamed while the board still reads it, or by a scan of another window, keeps its new name on the board.
 - A picture you put on the board while another Rosier window finds it renamed is saved by its new name. It kept the old name, which no file has by then.
 - Ctrl + Z after Delete no longer shows another hidden file that got the name of the deleted one.

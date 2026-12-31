@@ -481,6 +481,31 @@ fn a_dot_file_given_before_stays_out_of_its_folder(cx: &mut TestAppContext) {
     assert_eq!(shown(&mut h), [".secret.png", "b.png", "c.png", "d.png"]);
 }
 
+/// A file whose name starts with a dot, given in private mode, then its folder dropped in
+/// the same mode. The grid of the folder leaves it out, and so does a pane opened from it.
+#[gpui::test]
+fn a_dot_file_given_in_private_stays_out_of_its_folder_dropped_after(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Elsewhere");
+    picture(&dir.join("b.png"), 60, 40, 3);
+    picture(&dir.join(".secret.png"), 60, 40, 3);
+    let dir = dir.canonicalize().unwrap();
+    h.keys("ctrl-shift-n");
+    h.update(|r, cx| r.viewer.dropped(&mut r.base, &[dir.join(".secret.png")], None, cx));
+    assert!(h.wait_frame(0));
+    h.settle();
+    h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&dir), None, cx));
+    h.settle();
+    assert_eq!(h.read(|r| r.base.screen), Screen::Browse);
+    assert_eq!(names(&mut h, |r| r.browser.tiles.shown().to_vec()), ["b.png"]);
+    h.update(|r, cx| {
+        let tile = r.browser.tiles.shown()[0];
+        r.open(tile, cx);
+    });
+    h.settle();
+    assert_eq!(names(&mut h, |r| r.viewer.panes[0].items.clone()), ["b.png"]);
+}
+
 /// A picture opened while hidden, shown again, then hidden with Delete. It stays away
 /// as the library changes.
 #[gpui::test]
