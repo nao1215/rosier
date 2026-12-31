@@ -233,7 +233,7 @@ impl Library {
                 .filter(|(d, _)| d.starts_with(p))
                 .flat_map(|(_, files)| files.iter().copied())
                 // A folder looked at lists its files itself, and none above it does.
-                .filter(|&i| self.listed(i) && (kept(e[i].id) || e[i].path.parent() == Some(p)))
+                .filter(|&i| self.listed(i) && (kept(e[i].id) || e[i].path.parent() == Some(p) && self.of_scans(i)))
                 .collect(),
             Scope::Folder(p) => self.own_files(p),
             // Shown again from here: it stays in the list until it changes.
@@ -308,21 +308,29 @@ impl Library {
 
     /// The files that stand for `path`, a folder or book opened before. They
     /// are those directly in the folder, or the book. None when it is
-    /// not in the library now (hidden, or on a drive that is out).
+    /// not in the library now (hidden, or on a drive that is out). A dot file asked for by
+    /// itself is not one of them.
     pub fn stand_for(&self, path: &Path) -> impl Iterator<Item = EntryIx> {
         let folder = self.files.dirs.get(path);
         let book = folder.is_none().then(|| self.files.find(path)).flatten();
-        folder.into_iter().flatten().copied().chain(book).filter(|&i| self.listed(i))
+        let folder = folder.into_iter().flatten().copied().filter(|&i| self.of_scans(i));
+        folder.chain(book).filter(|&i| self.listed(i))
     }
 
     /// Files directly in `dir`, not in its subfolders, in natural order. One no
     /// scan lists, which was asked for by itself, is not among them.
     fn own_files(&self, dir: &Path) -> Vec<EntryIx> {
-        let of_scans = |i: EntryIx| kept(self.files.entries[i].id) || !media::dot_name(&self.files.entries[i].path);
         self.files
             .dirs
             .get(dir)
-            .map_or_default(|v| v.iter().copied().filter(|&i| self.listed(i) && of_scans(i)).collect())
+            .map_or_default(|v| v.iter().copied().filter(|&i| self.listed(i) && self.of_scans(i)).collect())
+    }
+
+    /// Whether a scan lists entry `i`: one of the library's, or one only looked at with no
+    /// dot at the start of its name. A dot file asked for by itself is in no folder's list.
+    fn of_scans(&self, i: EntryIx) -> bool {
+        let e = &self.files.entries[i];
+        kept(e.id) || !media::dot_name(&e.path)
     }
 }
 
