@@ -28,6 +28,11 @@ pub struct Kept {
     pub(super) recent: Recent,
     /// The searches kept under a name.
     pub(super) searches: crate::saved::Searches,
+    /// Pictures only looked at that were turned here, with the turn they were given. A read
+    /// may give them another meanwhile. Their turns go into the library with
+    /// their folders, as they are shown then, upright too; the others' stay as the library has
+    /// them.
+    pub(super) turned: std::collections::HashMap<std::path::PathBuf, u8>,
 }
 
 impl Kept {

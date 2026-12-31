@@ -1084,3 +1084,76 @@ fn a_book_marked_in_private_is_as_the_library_has_it_once_its_folder_is_added(cx
     assert_eq!(kept, (None, None, None, None), "nothing marked in private is saved");
     assert_eq!(h.read(marks), (None, None, None, None), "the library shows it as it has it");
 }
+
+/// A picture marked in private mode from outside the library, then opened again outside it,
+/// whose folder is added after that. What private mode gave it is not the library's.
+#[gpui::test]
+fn marks_of_private_mode_stay_out_after_the_picture_is_opened_again(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let folder = h._dir.0.join("Elsewhere");
+    picture(&folder.join("a.png"), 30, 20, 1);
+    let folder = folder.canonicalize().unwrap();
+    let photo = folder.join("a.png");
+    look_at_in_private(&mut h, &photo);
+    h.update(|r, cx| {
+        let i = r.base.lib.find(&photo).unwrap();
+        r.browser.set_rating(&mut r.base, i, 3, cx);
+        r.marker().toggle_favorite(i, cx);
+        r.toggle_private(cx);
+    });
+    h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&photo), None, cx));
+    h.settle();
+    let i = add_folder_of(&mut h, &folder, &photo, false);
+    let id = h.read(|r| r.base.lib.entries()[i].id);
+    let (stars, hearts) = saved(&mut h, |c| (crate::db::ratings(c).unwrap(), crate::db::favorites(c).unwrap()));
+    assert_eq!((stars.get(&id), hearts.contains(&id)), (None, false), "not saved");
+    assert_eq!(h.read(|r| (r.base.lib.rating(i), r.base.lib.is_favorite(i))), (0, false));
+}
+
+/// A picture opened in private mode from outside the library, which another rosier turns once
+/// its folder is in the library there. Once this one has the folder too, the picture has that
+/// turn, and turned again it is saved with both.
+#[gpui::test]
+fn a_turn_another_rosier_saved_stays_after_private_mode(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let folder = h._dir.0.join("Elsewhere");
+    picture(&folder.join("a.png"), 30, 20, 1);
+    let folder = folder.canonicalize().unwrap();
+    let photo = folder.join("a.png");
+    look_at_in_private(&mut h, &photo);
+    // The other rosier's save.
+    saved(&mut h, |c| crate::db::set_turn(c, &photo, 1).unwrap());
+    let i = add_folder_of(&mut h, &folder, &photo, false);
+    assert_eq!(rosier_media::turn::of(&photo), 1, "as the other rosier left it");
+    h.update(|r, _| {
+        let marked = r.base.lib.turn(i, 1);
+        r.base.keep(marked);
+    });
+    let turns = saved(&mut h, |c| crate::db::turns(c).unwrap());
+    assert_eq!(turns.get(&photo), Some(&2));
+}
+
+/// A picture from outside the library, turned and turned back, whose folder another rosier had
+/// with the picture turned. Once this one adds the folder, the picture is as it was turned here,
+/// upright, and saved so.
+#[gpui::test]
+fn a_picture_turned_back_before_its_folder_is_added_is_saved_upright(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let folder = h._dir.0.join("Elsewhere");
+    picture(&folder.join("a.png"), 30, 20, 1);
+    let folder = folder.canonicalize().unwrap();
+    let photo = folder.join("a.png");
+    h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&photo), None, cx));
+    let shown = h.wait_for(|r| r.viewer.panes[0].current().filter(|&i| r.base.lib.path(i) == Some(photo.as_path())));
+    assert!(shown.is_some());
+    h.update(|r, cx| {
+        r.marker().turn(0, 1, cx);
+        r.marker().turn(0, 3, cx);
+    });
+    assert_eq!(rosier_media::turn::of(&photo), 0);
+    // The other rosier's save.
+    saved(&mut h, |c| crate::db::set_turn(c, &photo, 1).unwrap());
+    add_folder_of(&mut h, &folder, &photo, false);
+    let turns = saved(&mut h, |c| crate::db::turns(c).unwrap());
+    assert_eq!((turns.get(&photo).copied().unwrap_or(0), rosier_media::turn::of(&photo)), (0, 0));
+}
