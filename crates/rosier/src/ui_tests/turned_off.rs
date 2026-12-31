@@ -102,3 +102,23 @@ fn folder_colors_turned_off_have_no_menu(cx: &mut TestAppContext) {
     h.keys("down down right");
     assert_eq!(h.read(|r| r.shell.menus.folder_menu().map(|m| (m.colors, m.cursor))), Some((false, Some(0))));
 }
+
+/// rosier closed on the list of stars, with the board beside the library, starts on all files and
+/// without the board once the stars and the boards are turned off.
+#[gpui::test]
+fn a_start_after_features_turned_off_shows_neither(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.update(|r, cx| {
+        r.set_scope(Scope::Rated, cx);
+        r.set_board_apart(false, cx);
+    });
+    assert!(h.wait_for(|r| r.boards.stand.is_open().then_some(())).is_some());
+    h.update(|r, _| r.save_session());
+    let file = h.read(|r| crate::session::file(r.base.saver.db_path()));
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, format!("{text}stars 0\nboards 0\n")).unwrap();
+    let mut h = h.restart(cx);
+    assert!(h.wait_for(|r| r.base.ingest.is_loaded().then_some(())).is_some());
+    h.settle();
+    assert_eq!(h.read(|r| (r.browser.listing().scope.clone(), r.boards.stand.is_open())), (Scope::All, false));
+}

@@ -415,10 +415,14 @@ impl Rosier {
                 // Another rosier may have taken the private folder out.
                 self.base.ingest.private_files.retain_kept(|k| self.base.lib.source_of(k).is_some());
                 self.marker().mark_again(early, cx);
+                // The boards turned off leave the board of the last session where it is.
+                let (board, boards) = (board.filter(|_| self.base.settings.boards), self.base.settings.boards);
                 match board {
                     Some((Some(at), _)) => self.board_place().restore(at, cx),
                     Some((None, side)) if side.open && !side.apart => self.board_place().open_after_lock(cx),
-                    _ if first && self.boards.stand.takes_place_now() => self.board_place().open_after_lock(cx),
+                    _ if boards && first && self.boards.stand.takes_place_now() => {
+                        self.board_place().open_after_lock(cx)
+                    }
                     _ => {}
                 }
                 self.restore_panes(just, cx);
