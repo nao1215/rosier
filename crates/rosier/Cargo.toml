@@ -110,9 +110,7 @@ raw-window-handle = "0.6.2"
 # Finder tags: the property list in a folder's extended attribute.
 core-foundation = "0.10"
 
-# Checks which modules may depend on which (tests/architecture.rs) and how large
-# a type is (tests/type_sizes.rs). On one system only, as the answer is the same
-# on all of them.
+# Checks which modules may depend on which (tests/architecture.rs). On one
+# system only, as the answer is the same on all of them.
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 archunit = "1.0"
-syn = { version = "2", features = ["full"] }
