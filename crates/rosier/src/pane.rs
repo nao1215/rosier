@@ -544,7 +544,10 @@ impl Pane {
             self.state.list.s.queue.upcoming = None;
             false
         } else {
-            self.jump(pos);
+            // The way shuffle took goes on past the one that went.
+            let queue = &mut self.state.list.s.queue;
+            (queue.pos, queue.upcoming) = (pos, None);
+            self.begin_at_first_page();
             had_current
         }
     }

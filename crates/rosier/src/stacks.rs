@@ -57,6 +57,12 @@ impl Stacks {
     }
 }
 
+/// The files that a pane opened from `list` goes through, as the library has them now.
+pub fn files_of(lib: &Library, settings: &Settings, list: &crate::library::ListOf) -> Vec<EntryIx> {
+    let mut shown = lib.list(list);
+    fold(lib, &mut shown, settings).opened(&shown)
+}
+
 /// Leaves out of `shown` the files that another one's tile stands for, as far
 /// as `settings` want that.
 pub fn fold(lib: &Library, shown: &mut Vec<EntryIx>, settings: &Settings) -> Stacks {

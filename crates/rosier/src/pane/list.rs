@@ -160,9 +160,9 @@ impl std::ops::Deref for ListState {
 
 /// What becomes of each field as the pane goes on, which is settled for all of them here.
 impl List {
-    /// The caller has the queue follow, and nothing else here holds the number of a file. Nor does any
-    /// of it change as an item goes or comes.
-    pub(super) fn follow(&self) {
+    /// The caller has the queue follow, and nothing else here holds the number of a file. The hidden
+    /// file it was asked for goes by its name now.
+    pub fn follow(&mut self, to: &crate::library::Replaced) {
         let ListState {
             source: _,
             queue: _,
@@ -170,9 +170,12 @@ impl List {
             given: _,
             opened_from: _,
             private_list: _,
-            asked: _,
+            asked,
             order: _,
             went_back: _,
-        } = &self.s;
+        } = &mut self.s;
+        if let Some(now) = asked.as_deref().and_then(|path| to.path(path)) {
+            *asked = Some(now);
+        }
     }
 }

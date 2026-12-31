@@ -172,7 +172,8 @@ impl crate::browser::tiles::Grid {
                         .child(icon(ic, 14.0, if on { theme::text() } else { theme::text_faint() }))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if this.browser.grid.justified != justified {
-                                this.browser.toggle_justified(&mut this.base, cx);
+                                this.browser.toggle_justified(cx);
+                                this.queues().read_shapes(cx);
                             }
                         }))
                 }),

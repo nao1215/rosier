@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
 use gpui::Context;
 
 use crate::app::{Order, Rosier};
-use crate::library::{KindFilter, Library, ListOf, SortBy};
+use crate::filters::Kinds;
+use crate::library::{Library, ListOf, SortBy};
 use crate::{db, thumb};
 use rosier_media::media::{Entry, Kind, Version};
 
@@ -172,7 +173,7 @@ pub(super) struct Readers {
     /// How many files' shapes are still to be read for the orientation filter.
     pub(super) sizes: Option<usize>,
     /// The kind of file they are read of, and what stops the reading.
-    size_reader: Option<(KindFilter, Arc<AtomicBool>)>,
+    size_reader: Option<(Kinds, Arc<AtomicBool>)>,
     /// When the files were last listed as shapes came in, and how long to wait
     /// with the next time.
     sizes_listed: Option<(Instant, Duration)>,
@@ -529,7 +530,7 @@ impl crate::app::Base {
         jobs::run(cx, async move { db::forget_prompts(&db::open(&path)?) }, move |this, gone, cx| {
             this.base.ingest.reading.prompts = None;
             match gone {
-                Ok(()) => this.base.read_prompts(this.browser.listing(), cx),
+                Ok(()) => this.queues().read_prompts(cx),
                 // Tried again the next time this is called, or at quit.
                 Err(e) => {
                     log::warn!("deleting the prompts kept: {e:#}");
@@ -616,7 +617,7 @@ impl crate::app::Base {
     /// in yet, a batch at a time. The matches show as they come. With the
     /// setting off it deletes those kept, if that is still to be done. Only one
     /// of these runs at a time, and it calls this again at its end.
-    pub(crate) fn read_prompts(&mut self, listing: &ListOf, cx: &mut Context<Rosier>) {
+    pub(crate) fn read_prompts(&mut self, wanted: Wanted, cx: &mut Context<Rosier>) {
         if self.ingest.reading.prompts.is_some() || !self.ingest.loaded {
             return;
         }
@@ -625,7 +626,7 @@ impl crate::app::Base {
         if self.ingest.reading.prompts_to_forget && (!on || self.ingest.reading.prompts_turn.load(Relaxed) > 0) {
             return self.forget_prompts(cx);
         }
-        if !on || listing.query.is_empty() {
+        if !on || !wanted.prompts {
             return;
         }
         let load = !std::mem::replace(&mut self.ingest.reading.prompts_loaded, true);
@@ -705,7 +706,7 @@ impl crate::app::Base {
                 this.queues().show_prompts_found(cx);
                 // Files that arrived while reading get their turn, or the
                 // deletion that waited for this.
-                this.base.read_prompts(this.browser.listing(), cx);
+                this.queues().read_prompts(cx);
             });
         });
     }
@@ -715,14 +716,14 @@ impl crate::app::Base {
     ///
     /// It does so only while the grid is justified, so the square grid's index
     /// never waits on it. Each batch packs the rows again.
-    pub(crate) fn read_shapes(&mut self, listing: &ListOf, justified: bool, cx: &mut Context<Rosier>) {
-        if self.ingest.reading.shapes || !(justified || listing.sifts_shapes()) {
+    pub(crate) fn read_shapes(&mut self, wanted: Wanted, cx: &mut Context<Rosier>) {
+        if self.ingest.reading.shapes || !wanted.shapes() {
             return;
         }
         let mut todo = self.lib.unread(crate::library::Unread::Shape);
         todo.retain(|e| !self.ingest.reading.failed.is_away(e));
         if todo.is_empty() {
-            self.read_sizes(listing, cx);
+            self.read_sizes(wanted, cx);
             return;
         }
         self.ingest.reading.shapes = true;
@@ -772,7 +773,7 @@ impl crate::app::Base {
                             packed = Instant::now();
                             cx.notify();
                         }
-                        this.browser.grid.is_justified() || this.browser.listing().sifts_shapes()
+                        this.queues().wanted().shapes()
                     })
                     .unwrap_or(false);
                 if !go_on {
@@ -783,7 +784,7 @@ impl crate::app::Base {
                 this.base.ingest.reading.shapes = false;
                 this.queues().list_sizes(true, cx);
                 // Files that arrived while reading get their turn.
-                this.base.read_shapes(this.browser.listing(), this.browser.grid.is_justified(), cx);
+                this.queues().read_shapes(cx);
             });
         });
     }
@@ -794,26 +795,24 @@ impl crate::app::Base {
     ///
     /// Threads of its own do it. Opening a file can take seconds, and what is
     /// saved as rosier quits waits for the shared ones.
-    pub(crate) fn read_sizes(&mut self, listing: &ListOf, cx: &mut Context<Rosier>) {
+    pub(crate) fn read_sizes(&mut self, wanted: Wanted, cx: &mut Context<Rosier>) {
         // Another filter asks for other files.
-        if let Some((kind, stop)) = &self.ingest.reading.size_reader {
-            if *kind == listing.kind && listing.sifts_shapes() {
+        if let Some((kinds, stop)) = &self.ingest.reading.size_reader {
+            if wanted.sizes_of == Some(*kinds) {
                 return;
             }
             stop.store(true, Relaxed);
             self.ingest.reading.size_reader = None;
             self.ingest.reading.sizes = None;
         }
-        if !listing.sifts_shapes() {
-            return;
-        }
-        let mut todo = self.lib.unread(crate::library::Unread::Size(listing.kind));
+        let Some(kinds) = wanted.sizes_of else { return };
+        let mut todo = self.lib.unread(crate::library::Unread::Size(kinds));
         todo.retain(|e| self.ingest.reading.failed.to_read(Part::Size, e));
         if todo.is_empty() {
             return;
         }
         let stop = Arc::new(AtomicBool::new(false));
-        self.ingest.reading.size_reader = Some((listing.kind, stop.clone()));
+        self.ingest.reading.size_reader = Some((kinds, stop.clone()));
         let mut left = todo.len();
         self.ingest.reading.sizes = Some(left);
         let queue = Arc::new(std::sync::Mutex::new(std::collections::VecDeque::from(todo)));
@@ -871,6 +870,7 @@ impl crate::app::Base {
                             this.browser.grid.pack_for_shapes();
                             cx.notify();
                         }
+                        this.queues().list_sizes_left(cx);
                         return false;
                     }
                     this.base.ingest.reading.sizes = Some(left);
@@ -890,13 +890,82 @@ impl crate::app::Base {
                 this.base.ingest.reading.sizes = None;
                 this.queues().list_sizes(true, cx);
                 // Files that arrived while reading get their turn.
-                this.base.read_shapes(this.browser.listing(), this.browser.grid.is_justified(), cx);
+                this.queues().read_shapes(cx);
             });
         });
     }
 }
 
+/// What the lists need to know of the files, that of the grid and those the panes were opened from.
+#[derive(Clone, Copy)]
+pub(crate) struct Wanted {
+    /// One of them is of a search, which may look in prompts.
+    prompts: bool,
+    justified: bool,
+    /// Which files those are of that let through only some shapes.
+    sizes_of: Option<Kinds>,
+}
+
+impl Wanted {
+    fn by<'a>(lists: impl Iterator<Item = &'a ListOf>, justified: bool) -> Self {
+        let mut wanted = Self { prompts: false, justified, sizes_of: None };
+        for list in lists {
+            wanted.prompts |= !list.query.is_empty();
+            if list.sifts_shapes() {
+                wanted.sizes_of = Some(wanted.sizes_of.unwrap_or_default().and(list.kind));
+            }
+        }
+        wanted
+    }
+
+    fn shapes(self) -> bool {
+        self.justified || self.sizes_of.is_some()
+    }
+}
+
 impl Queues<'_> {
+    /// What the lists need. Those opened in private mode count only while that lasts, as what is
+    /// read after it is saved.
+    pub(crate) fn wanted(&self) -> Wanted {
+        let private = self.base.saver.private();
+        let opened = self.viewer.panes.all().filter(|p| private || !p.private_list).filter_map(|p| p.list());
+        Wanted::by(std::iter::once(self.browser.listing()).chain(opened), self.browser.grid.is_justified())
+    }
+
+    /// Reads the prompts that the searches need (see `Base::read_prompts`).
+    pub(crate) fn read_prompts(&mut self, cx: &mut Context<Rosier>) {
+        let wanted = self.wanted();
+        self.base.read_prompts(wanted, cx);
+    }
+
+    /// Reads the shapes that the grid and the filters need (see `Base::read_shapes`).
+    pub(crate) fn read_shapes(&mut self, cx: &mut Context<Rosier>) {
+        let wanted = self.wanted();
+        self.base.read_shapes(wanted, cx);
+        self.list_sizes_left(cx);
+    }
+
+    /// The same once the filters changed (see `Base::read_sizes`).
+    pub(crate) fn read_sizes(&mut self, cx: &mut Context<Rosier>) {
+        let wanted = self.wanted();
+        self.base.read_sizes(wanted, cx);
+        self.list_sizes_left(cx);
+    }
+
+    /// Lists again for the shapes that came last, unless a read under way does so at its end. The
+    /// one that brought them may have been stopped for other files.
+    fn list_sizes_left(&mut self, cx: &mut Context<Rosier>) {
+        let reading = &self.base.ingest.reading;
+        if !reading.shapes && reading.size_reader.is_none() && self.base.lib.learned.has_new_shapes() {
+            self.list_sizes(true, cx);
+        }
+    }
+
+    /// Whether the grid or a pane goes through a list that is `such`.
+    fn any_list(&self, such: impl Fn(&ListOf) -> bool) -> bool {
+        such(self.browser.listing()) || self.viewer.panes.all().filter_map(|p| p.list()).any(such)
+    }
+
     /// Puts the grid and the panes in order again where that goes by the dates taken, as more of
     /// them came in.
     fn list_by_dates(&mut self, cx: &mut Context<Rosier>) {
@@ -909,17 +978,17 @@ impl Queues<'_> {
 
     fn show_prompts_found(&mut self, cx: &mut Context<Rosier>) {
         let listed = !self.browser.listing().query.is_empty();
-        if listed || self.viewer.panes.all().any(|p| p.list().is_some_and(|list| !list.query.is_empty())) {
+        if self.any_list(|list| !list.query.is_empty()) {
             // As in `list_sizes`, a picture made meanwhile is found now.
-            let following = self.following();
+            let following = self.following_of(|list| !list.query.is_empty());
             if listed {
                 self.browser.reshow(self.base);
             }
             // The search may leave out one that it let through before its prompt was known.
             self.viewer.leave_out_unfit(self.base, &following, cx);
             self.take_in_new(following, cx);
-            self.base.lib.learned.listed_learned();
         }
+        self.base.lib.learned.listed_prompts();
         cx.notify();
     }
 
@@ -945,7 +1014,7 @@ impl Queues<'_> {
             self.base.lib.learned.forget_prompts();
             self.show_prompts_found(cx);
         }
-        self.base.read_prompts(self.browser.listing(), cx);
+        self.read_prompts(cx);
         cx.notify();
     }
 
@@ -954,24 +1023,25 @@ impl Queues<'_> {
     /// it is a tenth of the time at most.
     pub(crate) fn list_sizes(&mut self, last: bool, cx: &mut Context<Rosier>) {
         const EVERY: Duration = Duration::from_millis(500);
-        if !self.browser.listing().sifts_shapes() {
-            return;
+        let listed = self.browser.listing().sifts_shapes();
+        if !self.any_list(ListOf::sifts_shapes) {
+            return self.base.lib.learned.listed_shapes();
         }
         if last || self.base.ingest.reading.sizes_listed.is_none_or(|(at, wait)| at.elapsed() >= wait) {
             let began = Instant::now();
             // A file that came is let through now that its shape is known.
-            let following = self.following();
+            let following = self.following_of(ListOf::sifts_shapes);
             // Still on the first file, it stays on the first as others come in
             // before it. That is where a new list starts.
-            if self.browser.tiles.is_on_first() {
+            if listed && self.browser.tiles.is_on_first() {
                 let first = self.browser.tiles.selected();
                 self.browser.recompute_shown(self.base);
                 self.browser.tiles.stay_on_first(first);
-            } else {
+            } else if listed {
                 self.browser.reshow(self.base);
             }
             self.take_in_new(following, cx);
-            self.base.lib.learned.listed_learned();
+            self.base.lib.learned.listed_shapes();
             self.base.ingest.reading.sizes_listed = Some((Instant::now(), EVERY.max(began.elapsed() * 9)));
             cx.notify();
         }

@@ -723,7 +723,7 @@ fn a_rescan_moves_a_long_list_without_searching_for_each_file(cx: &mut TestAppCo
         // One file at the front goes: every place moves up.
         let index = crate::library::Index::build(r.base.lib.sources(), entries[1..].to_vec());
         rosier_media::media::COMPARES.set(0);
-        r.replace_library(crate::library::Fresh::Files(index), cx);
+        r.replace_library(crate::library::Fresh::Files(index), None, cx);
         rosier_media::media::COMPARES.get()
     });
     let (shown, order) = h.read(|r| {
@@ -1641,7 +1641,7 @@ fn a_new_file_joins_a_filtered_list_with_its_shape(cx: &mut TestAppContext) {
     let src = h.read(|r| r.base.lib.sources()[0].path.clone());
     h.update(|r, cx| {
         r.browser.filter_orientation(Orientation::Wide);
-        r.base.read_shapes(r.browser.listing(), r.browser.grid.is_justified(), cx);
+        r.queues().read_shapes(cx);
     });
     assert!(h.wait_for(|r| (r.browser.tiles.shown().len() == 3).then_some(())).is_some());
     h.update(|r, cx| r.open(r.browser.tiles.shown()[0], cx));

@@ -235,7 +235,7 @@ impl Rosier {
             return;
         };
         let index = crate::library::Index::build(&[], crate::library::visit_entries(vec![entry]));
-        self.replace_library(Fresh::Files(index), cx);
+        self.replace_library(Fresh::Files(index), None, cx);
     }
 
     /// Opens the files given that the library has now.

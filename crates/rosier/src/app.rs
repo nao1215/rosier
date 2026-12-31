@@ -292,7 +292,13 @@ impl Rosier {
         let focus = cx.focus_handle();
         let search =
             cx.new(|cx| crate::search::SearchInput::new(i18n::t("search.placeholder").into(), focus.clone(), cx));
-        cx.subscribe(&search, |this, _, ev, cx| this.browser.on_search(&mut this.base, ev, cx)).detach();
+        cx.subscribe(&search, |this, _, ev, cx| {
+            this.browser.on_search(&mut this.base, ev, cx);
+            if matches!(ev, crate::search::SearchEvent::Changed) {
+                this.queues().read_prompts(cx);
+            }
+        })
+        .detach();
         Self::watch_keys(cx);
         let mut this = Self {
             base: Base {

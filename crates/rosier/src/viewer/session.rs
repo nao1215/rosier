@@ -170,7 +170,15 @@ impl Rosier {
             let prompts = self.base.settings.search_prompts;
             let list = state.list.map(|list| list.into_list(prompts)).or_else(|| of_it.then_some(shown));
             let list = list.filter(|_| state.listed).map(|list| {
-                let files = self.browser.files_of_list(&self.base.lib, &self.base.settings, &list);
+                let mut files = self.browser.files_of_list(&self.base.lib, &self.base.settings, &list);
+                // It may be found by its prompt, which is not read yet.
+                if prompts && !list.query.is_empty() && at(&files).is_none() {
+                    let any = ListOf { query: Default::default(), ..list.clone() };
+                    let mut any = self.browser.files_of_list(&self.base.lib, &self.base.settings, &any);
+                    let found: std::collections::HashSet<EntryIx> = files.iter().copied().chain(file).collect();
+                    any.retain(|i| found.contains(i));
+                    files = any;
+                }
                 (list, files)
             });
             let list = list.filter(|(_, files)| at(files).is_some());

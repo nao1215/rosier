@@ -250,9 +250,9 @@ pub enum Unread {
     Taken,
     /// The shape of a picture, which its header says.
     Shape,
-    /// The size of those files of the library that are of this kind and whose header does not say
+    /// The size of those files of the library that are of these kinds and whose header does not say
     /// it, or that have none. A picture whose header is still to be read is not among them.
-    Size(KindFilter),
+    Size(crate::filters::Kinds),
     /// The length of a video.
     Length,
     /// The prompt of a picture or video.
@@ -458,7 +458,7 @@ impl Library {
         let new = |e: &&Entry| match what {
             Unread::Taken => e.kind == Kind::Image && !self.learned.taken.contains_key(&e.id),
             Unread::Shape => e.kind == Kind::Image && !self.learned.shapes.contains_key(&e.id),
-            Unread::Size(kind) => kept(e.id) && kind.takes(e.kind) && self.learned.lacks_size(e),
+            Unread::Size(kinds) => kept(e.id) && kinds.takes(e.kind) && self.learned.lacks_size(e),
             Unread::Length => e.kind == Kind::Video && self.watched.of(e.id).duration.is_none(),
             // Only of files that can hold one.
             Unread::Prompt => {
@@ -476,8 +476,7 @@ impl Library {
         for (id, (version, text)) in kept {
             let here = self.files.find_id(id).and_then(|i| self.files.entries.get(i));
             if here.is_some_and(|e| e.version().same_as(version)) {
-                self.learned.changed.insert(id);
-                self.learned.prompts.entry(id).or_insert(text);
+                self.learned.take_prompt(id, text);
             }
         }
     }

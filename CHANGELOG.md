@@ -35,6 +35,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When another Rosier window finds a video moved and then written over, what you watched of the old one no longer shows for the new one.
 - The grid with rows of even width lays out a video in its own shape when you change the filter while its size is being read.
 - Hiding a file that Rosier leaves out of the library, such as one whose name starts with a dot, no longer changes the number beside its folder.
+- A pane opened from a search or from only wide, tall or square files takes in new ones that fit, also once the library shows something else.
+- Favorites you take out or add while their pane is away are in the order of the list when it comes back.
+- When you make a photo a favorite, its RAW file joins a pane that goes through RAW favorites.
+- A hidden picture you opened from outside stays in the list of its pane when it is renamed.
+- When a folder is renamed and gets a new file at once, a pane that goes through it has the new file too.
+- Shuffled favorites shown two by two keep their order when you add one.
+- When you delete a JPEG while its pane is shuffled, the way back goes to its RAW file.
+- A pane lent to the board keeps its own order when new files come in.
+- A picture whose prompt has a word you searched away leaves the pane, also when new files came in before the prompts were listed.
+- After a restart, a pane that goes through a search in prompts has the pictures found by their prompt alone again, also when the search box is empty.
 - A video finished in another Rosier window stays finished when you go on in it here.
 - A favorite you take out and add again while the library is read stays at the end of the list.
 - New files that come in while the library is read show even if that read fails.

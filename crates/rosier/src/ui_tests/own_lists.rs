@@ -1,7 +1,7 @@
 //! Each pane goes through the list it was opened from, whatever the library shows since.
 
 use super::opening::read_again;
-use super::prompts::{found, prompted};
+use super::prompts::{found, kept, prompted};
 use super::stacks::{names, taken};
 use super::*;
 use crate::query::Query;
@@ -299,7 +299,7 @@ fn a_prompt_read_later_joins_a_list_that_is_not_shown(cx: &mut TestAppContext) {
         r.open(fox, cx);
         r.screens().browse(None, cx);
         r.set_scope(Scope::All, cx);
-        r.base.read_prompts(r.browser.listing(), cx);
+        r.queues().read_prompts(cx);
     });
     assert!(h.wait_for(|r| (r.viewer.panes[0].items.len() == 2).then_some(())).is_some());
     assert_eq!(list(&mut h, 0), ["b.png", "fox.png"]);
@@ -380,4 +380,396 @@ fn a_search_of_private_mode_is_not_kept(cx: &mut TestAppContext) {
     let mut h = h.restart(cx);
     assert!(h.wait_frame(0));
     assert_eq!(list(&mut h, 0), ["a.jpg", "b.jpg", "c.png"]);
+}
+
+/// A pane opened from the wide pictures takes in a new one, though the library shows all by then.
+#[gpui::test]
+fn a_new_wide_picture_joins_a_list_of_wide_ones_that_is_not_shown(cx: &mut TestAppContext) {
+    let dir = TempDir::new("wide-later");
+    let src = dir.0.join("Pictures");
+    ["a.jpg", "c.jpg"].iter().for_each(|n| picture(&src.join(n), 60, 30, 1));
+    picture(&src.join("tall.jpg"), 30, 60, 1);
+    let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
+    assert!(h.wait_for(|r| (r.base.lib.entries().len() == 3).then_some(())).is_some());
+    h.update(|r, cx| {
+        r.browser.filter_orientation(crate::library::Orientation::Wide);
+        r.queues().read_shapes(cx);
+    });
+    let wide = |r: &Rosier| r.base.lib.list(r.browser.listing()).len() == 2;
+    assert!(h.wait_for(|r| wide(r).then_some(())).is_some());
+    h.update(|r, _| r.browser.recompute_shown(&mut r.base));
+    h.update(|r, cx| r.open(r.browser.tiles.shown()[0], cx));
+    assert_eq!(list(&mut h, 0), ["a.jpg", "c.jpg"]);
+    h.keys("escape");
+    h.update(|r, _| {
+        r.browser.filter_orientation(crate::library::Orientation::All);
+        r.browser.recompute_shown(&mut r.base);
+    });
+    picture(&src.join("b.jpg"), 60, 30, 1);
+    read_again(&mut h);
+    let joined = h.wait_for(|r| (r.viewer.panes[0].items.len() == 3).then_some(()));
+    assert_eq!((joined, list(&mut h, 0)), (Some(()), ["a.jpg", "b.jpg", "c.jpg"].map(String::from).to_vec()));
+}
+
+/// The same for a search in the prompts, once the search box is empty.
+#[gpui::test]
+fn a_new_prompt_joins_a_search_that_is_not_shown(cx: &mut TestAppContext) {
+    let dir = TempDir::new("prompt-cleared");
+    let src = dir.0.join("Pictures");
+    std::fs::create_dir_all(&src).unwrap();
+    ["a.png", "c.png"].iter().for_each(|n| prompted(&src.join(n), "a fox"));
+    let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
+    assert!(h.wait_for(|r| (r.base.lib.entries().len() == 2).then_some(())).is_some());
+    h.update(|r, cx| r.queues().toggle_search_prompts(cx));
+    assert_eq!(found(&mut h, "fox"), ["a.png", "c.png"]);
+    h.update(|r, cx| r.open(r.browser.tiles.shown()[0], cx));
+    h.keys("escape");
+    look_for(&mut h, "");
+    prompted(&src.join("b.png"), "a fox");
+    read_again(&mut h);
+    let joined = h.wait_for(|r| (r.viewer.panes[0].items.len() == 3).then_some(()));
+    assert_eq!((joined, list(&mut h, 0)), (Some(()), ["a.png", "b.png", "c.png"].map(String::from).to_vec()));
+}
+
+/// Favorites changed while their pane is away are in the order of the list once it is back.
+#[gpui::test]
+fn favorites_changed_while_a_pane_is_away_are_in_order(cx: &mut TestAppContext) {
+    let (mut h, dir) = library(cx, &["a.jpg", "d.jpg", "b.jpg", "c.jpg"]);
+    let [a, d, b, c] = ["a.jpg", "d.jpg", "b.jpg", "c.jpg"].map(|n| at(&mut h, &dir, n));
+    favor(&mut h, &[a, b, c]);
+    sort(&mut h, SortBy::Size);
+    h.update(|r, cx| r.set_split(2, cx));
+    open(&mut h, 0, Scope::All, a);
+    open(&mut h, 1, Scope::Favorites, a);
+    assert_eq!(list(&mut h, 1), ["a.jpg", "b.jpg", "c.jpg"]);
+    h.update(|r, cx| {
+        r.viewer.set_focus(&mut r.base, 0);
+        r.set_split(1, cx);
+    });
+    favor(&mut h, &[b]);
+    favor(&mut h, &[d]);
+    h.update(|r, cx| r.set_split(2, cx));
+    assert_eq!(list(&mut h, 1), ["a.jpg", "d.jpg", "c.jpg"]);
+}
+
+/// The RAW file that gets the mark of its JPEG joins a pane that goes through RAW favorites.
+#[gpui::test]
+fn a_raw_favorite_joins_a_list_of_raw_favorites(cx: &mut TestAppContext) {
+    let (mut h, dir) = library(cx, &["a.CR2", "b.CR2", "b.jpg"]);
+    let [a, jpeg] = ["a.CR2", "b.jpg"].map(|n| at(&mut h, &dir, n));
+    favor(&mut h, &[a]);
+    look_for(&mut h, ".cr2");
+    open(&mut h, 0, Scope::Favorites, a);
+    assert_eq!(list(&mut h, 0), ["a.CR2"]);
+    h.keys("escape");
+    look_for(&mut h, "");
+    h.update(|r, cx| r.set_scope(Scope::All, cx));
+    favor(&mut h, &[jpeg]);
+    assert_eq!(list(&mut h, 0), ["a.CR2", "b.CR2"]);
+}
+
+/// A hidden picture opened from outside stays in the list of its pane when it is renamed.
+#[gpui::test]
+fn a_hidden_picture_asked_for_stays_as_it_is_renamed(cx: &mut TestAppContext) {
+    let (mut h, dir) = library(cx, &["a.jpg", "b.jpg", "c.jpg"]);
+    let b = at(&mut h, &dir, "b.jpg");
+    h.update(|r, cx| r.marker().toggle_hidden(b, cx));
+    h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
+    h.update(|r, cx| r.set_scope(Scope::All, cx));
+    h.update(|r, cx| r.viewer.dropped(&mut r.base, &[dir.join("b.jpg")], None, cx));
+    assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
+    assert_eq!(list(&mut h, 0), ["a.jpg", "b.jpg", "c.jpg"]);
+    std::fs::rename(dir.join("b.jpg"), dir.join("bb.jpg")).unwrap();
+    read_again(&mut h);
+    assert_eq!(list(&mut h, 0), ["a.jpg", "bb.jpg", "c.jpg"]);
+}
+
+/// A folder renamed as a picture comes into it. The pane that goes through it has both.
+#[gpui::test]
+fn a_new_picture_in_a_renamed_folder_joins_its_list(cx: &mut TestAppContext) {
+    let dir = TempDir::new("renamed-new");
+    let src = dir.0.join("Pictures");
+    ["in/a.jpg", "in/c.jpg", "other.jpg"]
+        .iter()
+        .enumerate()
+        .for_each(|(k, n)| picture(&src.join(n), 30 + k as u32, 30, 1));
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    assert!(h.wait_for(|r| (r.base.lib.entries().len() == 3).then_some(())).is_some());
+    let root = h.read(|r| r.base.lib.sources()[0].path.clone());
+    let a = at(&mut h, &root.join("in"), "a.jpg");
+    open(&mut h, 0, Scope::Folder(root.join("in")), a);
+    h.keys("escape");
+    h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
+    std::fs::rename(root.join("in"), root.join("out")).unwrap();
+    picture(&root.join("out/b.jpg"), 50, 30, 1);
+    read_again(&mut h);
+    assert_eq!(list(&mut h, 0), ["a.jpg", "b.jpg", "c.jpg"]);
+}
+
+/// The way back of a shuffle goes to the RAW file whose JPEG went, as the list does.
+#[gpui::test]
+fn the_way_back_goes_to_the_raw_file_of_a_deleted_jpeg(cx: &mut TestAppContext) {
+    for (away, both) in [(true, false), (false, false), (true, true), (false, true)] {
+        let (mut h, dir) = library(cx, &["a.jpg", "b.CR2", "b.jpg", "c.CR2", "c.jpg", "d.jpg"]);
+        let [a, b, c] = ["a.jpg", "b.jpg", "c.jpg"].map(|n| at(&mut h, &dir, n));
+        h.update(|r, cx| r.set_split(2, cx));
+        open(&mut h, 0, Scope::All, a);
+        open(&mut h, 1, Scope::All, b);
+        h.update(|r, cx| {
+            r.viewer.set_focus(&mut r.base, 1);
+            while !r.viewer.panes[1].shuffled() {
+                r.viewer.stepper_of(&mut r.base, 1).cycle_play_order(cx);
+            }
+        });
+        assert!(h.read(|r| r.viewer.panes[1].steps_at_random()), "the case this is about");
+        h.update(|r, cx| {
+            let to = r.viewer.panes[1].items.iter().position(|&i| i == c).unwrap();
+            r.viewer.panes[1].jump_by_hand(to);
+            r.viewer.opener_of(&mut r.base, 1).load(cx);
+        });
+        if away {
+            h.update(|r, cx| {
+                r.viewer.set_focus(&mut r.base, 0);
+                r.set_split(1, cx);
+            });
+        }
+        std::fs::remove_file(dir.join("b.jpg")).unwrap();
+        // Also as the one on screen goes, and the next comes.
+        if both {
+            std::fs::remove_file(dir.join("c.jpg")).unwrap();
+        }
+        read_again(&mut h);
+        if away {
+            h.update(|r, cx| r.set_split(2, cx));
+        }
+        h.update(|r, cx| r.viewer.stepper_of(&mut r.base, 1).by_hand(-1, cx));
+        let on = names(&mut h, |r| r.viewer.panes[1].current().into_iter().collect());
+        assert_eq!(on, ["b.CR2"], "away {away}, both {both}");
+    }
+}
+
+/// A pane lent to the board keeps the order it was opened in, though the one that stands in its
+/// place goes through another list in the order of that.
+#[gpui::test]
+fn a_lent_pane_keeps_an_order_that_is_not_its_lists(cx: &mut TestAppContext) {
+    let (mut h, dir) = library(cx, &["a.jpg", "b.jpg", "c.jpg", "d.jpg"]);
+    let [a, b, c, d] = ["a.jpg", "b.jpg", "c.jpg", "d.jpg"].map(|n| at(&mut h, &dir, n));
+    h.update(|r, cx| [a, b, c].into_iter().for_each(|i| r.browser.set_rating(&mut r.base, i, 5, cx)));
+    open(&mut h, 0, Scope::Rated, a);
+    h.keys("escape");
+    // The list goes on without the pane.
+    h.update(|r, cx| r.browser.set_rating(&mut r.base, b, 3, cx));
+    assert_eq!(list(&mut h, 0), ["a.jpg", "b.jpg", "c.jpg"]);
+    let mut b = super::board::open_of(h, cx);
+    b.put(&["c.jpg", "d.jpg"]);
+    b.keys("ctrl-a p");
+    assert!(b.h.wait_for(|r| (r.viewer.panes.len() == 2 && r.boards.lent_panes().is_some()).then_some(())).is_some());
+    open(&mut b.h, 0, Scope::All, d);
+    put(&dir.join("e.jpg"), 3);
+    read_again(&mut b.h);
+    assert_eq!(list(&mut b.h, 0), ["a.jpg", "b.jpg", "c.jpg", "d.jpg", "e.jpg"]);
+    b.h.update(|r, cx| r.back_from_board(cx));
+    assert_eq!(list(&mut b.h, 0), ["a.jpg", "b.jpg", "c.jpg"]);
+}
+
+/// A picture that a search leaves out once its prompt is known goes from the pane, also when the
+/// library was listed for another reason in between.
+#[gpui::test]
+fn a_prompt_known_before_other_files_came_still_leaves_the_pane(cx: &mut TestAppContext) {
+    let dir = TempDir::new("prompt-between");
+    let src = dir.0.join("Pictures");
+    std::fs::create_dir_all(&src).unwrap();
+    ["a.png", "b.png", "c.png"].iter().for_each(|n| prompted(&src.join(n), "saffron fields"));
+    let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
+    assert!(h.wait_for(|r| (r.base.lib.entries().len() == 3).then_some(())).is_some());
+    h.update(|r, cx| r.queues().toggle_search_prompts(cx));
+    assert_eq!(found(&mut h, ".png -fox"), ["a.png", "b.png", "c.png"]);
+    h.update(|r, cx| r.open(r.browser.tiles.shown()[0], cx));
+    h.keys("escape");
+    h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
+    // Read by now, and not listed yet.
+    let b = h.read(|r| r.base.lib.entries().named("b.png").unwrap());
+    h.update(|r, _| {
+        let id = r.base.lib.entries()[b].id;
+        r.base.lib.learned.learn_prompt(id, crate::query::fold("a fox"));
+    });
+    prompted(&src.join("d.png"), "a whale");
+    read_again(&mut h);
+    assert!(h.wait_for(|r| r.base.ingest.prompts_left().is_none().then_some(())).is_some());
+    h.settle();
+    assert_eq!(list(&mut h, 0), ["a.png", "c.png", "d.png"]);
+}
+
+/// A favorite added while the others are gone through two by two at random leaves their order.
+#[gpui::test]
+fn a_spread_at_random_stays_as_a_favorite_is_added(cx: &mut TestAppContext) {
+    let files = ["a.jpg", "b.jpg", "c.jpg", "d.jpg", "e.jpg", "f.jpg", "z.jpg"];
+    let (mut h, dir) = library(cx, &files);
+    let at = files.map(|n| at(&mut h, &dir, n));
+    favor(&mut h, &at[..6]);
+    open(&mut h, 0, Scope::Favorites, at[0]);
+    let spread = Layout { spread: true, rtl: false, vertical: false, cover: false };
+    h.update(|r, cx| {
+        r.viewer.reader_of(&mut r.base, 0).set_layout(Some(spread), cx);
+        while !r.viewer.panes[0].shuffled() {
+            r.viewer.stepper_of(&mut r.base, 0).cycle_play_order(cx);
+        }
+        r.viewer.stepper_of(&mut r.base, 0).by_hand(1, cx);
+        r.viewer.stepper_of(&mut r.base, 0).by_hand(1, cx);
+    });
+    assert!(h.wait_frame(0));
+    let on = |h: &mut Harness| (list(h, 0), names(h, |r| r.viewer.panes[0].current().into_iter().collect()));
+    let (mut before, showed) = on(&mut h);
+    favor(&mut h, &at[6..]);
+    before.push("z.jpg".into());
+    assert_eq!(on(&mut h), (before, showed));
+}
+
+/// A folder of generated pictures, each with the prompt beside its name, once prompts are searched.
+fn made(cx: &mut TestAppContext, files: &[(&str, &str)]) -> (Harness, PathBuf) {
+    let dir = TempDir::new("own-prompts");
+    let src = dir.0.join("Pictures");
+    std::fs::create_dir_all(&src).unwrap();
+    files.iter().for_each(|(name, prompt)| prompted(&src.join(name), prompt));
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    assert!(h.wait_for(|r| (r.base.lib.entries().len() == files.len()).then_some(())).is_some());
+    h.update(|r, cx| r.queues().toggle_search_prompts(cx));
+    let src = h.read(|r| r.base.lib.sources()[0].path.clone());
+    (h, src)
+}
+
+/// What is read after private mode is kept. A search of that mode does not have it read.
+#[gpui::test]
+fn a_search_of_private_mode_has_no_prompt_read_after_it(cx: &mut TestAppContext) {
+    let (mut h, dir) = made(cx, &[("a.png", "a fox"), ("c.png", "a whale")]);
+    h.update(|r, cx| r.toggle_private(cx));
+    assert_eq!(found(&mut h, "fox"), ["a.png"]);
+    let a = at(&mut h, &dir, "a.png");
+    h.update(|r, cx| r.open(a, cx));
+    h.keys("escape");
+    assert_eq!(found(&mut h, "").len(), 2);
+    h.update(|r, cx| r.toggle_private(cx));
+    prompted(&dir.join("b.png"), "a fox");
+    read_again(&mut h);
+    h.settle();
+    assert_eq!((list(&mut h, 0).len(), kept(&mut h)), (1, 0));
+}
+
+/// The next list is not taken for one that lacks a file only as its prompt is not known.
+#[gpui::test]
+fn prompts_no_longer_searched_are_settled(cx: &mut TestAppContext) {
+    let (mut h, dir) = made(cx, &[("a.png", "a fox"), ("b.png", "a whale")]);
+    assert_eq!(found(&mut h, "fox"), ["a.png"]);
+    assert_eq!(found(&mut h, "").len(), 2);
+    h.update(|r, cx| r.queues().toggle_search_prompts(cx));
+    let a = at(&mut h, &dir, "a.png");
+    assert!(!h.read(|r| r.base.lib.learned_of(a)));
+}
+
+/// The search box is empty by then, and the picture shown is found by its prompt alone.
+#[gpui::test]
+fn a_search_in_prompts_is_back_after_a_restart(cx: &mut TestAppContext) {
+    let (mut h, dir) = made(cx, &[("b.png", "a fox"), ("fox.png", "a whale"), ("z.png", "a whale")]);
+    assert_eq!(found(&mut h, "fox"), ["b.png", "fox.png"]);
+    let b = at(&mut h, &dir, "b.png");
+    h.update(|r, cx| r.open(b, cx));
+    h.keys("escape");
+    assert_eq!(found(&mut h, "").len(), 3);
+    h.update(|r, _| r.save_session());
+    let mut h = h.restart(cx);
+    assert!(h.wait_for(|r| r.viewer.panes[0].current()).is_some());
+    assert!(h.wait_for(|r| r.base.ingest.prompts_left().is_none().then_some(())).is_some());
+    h.settle();
+    assert_eq!(list(&mut h, 0), ["b.png", "fox.png"]);
+    prompted(&dir.join("d.png"), "a fox");
+    read_again(&mut h);
+    assert!(h.wait_for(|r| (r.viewer.panes[0].items.len() == 3).then_some(())).is_some());
+    assert_eq!(list(&mut h, 0), ["b.png", "d.png", "fox.png"]);
+}
+
+/// A read stopped for another filter had brought a shape that no list was made with yet.
+#[gpui::test]
+fn a_shape_read_last_joins_a_list_that_is_not_shown(cx: &mut TestAppContext) {
+    let dir = TempDir::new("wide-last");
+    let src = dir.0.join("Pictures");
+    ["a.jpg", "c.jpg"].iter().for_each(|n| picture(&src.join(n), 60, 30, 1));
+    picture(&src.join("b.jpg"), 30, 60, 1);
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    assert!(h.wait_for(|r| (r.base.lib.entries().len() == 3).then_some(())).is_some());
+    h.update(|r, cx| {
+        r.browser.filter_orientation(crate::library::Orientation::Wide);
+        r.queues().read_shapes(cx);
+    });
+    let wide = |r: &Rosier| r.base.lib.list(r.browser.listing()).len() == 2;
+    assert!(h.wait_for(|r| wide(r).then_some(())).is_some());
+    h.settle();
+    h.update(|r, cx| {
+        r.open(r.browser.tiles.shown()[0], cx);
+        r.screens().browse(None, cx);
+        r.browser.filter_orientation(crate::library::Orientation::All);
+        r.browser.recompute_shown(&mut r.base);
+        let b = r.base.lib.entries().named("b.jpg").unwrap();
+        let b = r.base.lib.entries()[b].clone();
+        r.base.lib.learned.learn_size(&b, (60, 30));
+        r.queues().read_shapes(cx);
+    });
+    assert_eq!(list(&mut h, 0), ["a.jpg", "b.jpg", "c.jpg"]);
+}
+
+#[gpui::test]
+fn a_hidden_picture_asked_for_is_renamed_while_its_pane_is_away(cx: &mut TestAppContext) {
+    let (mut h, dir) = library(cx, &["a.jpg", "b.jpg", "c.jpg"]);
+    let [a, b] = ["a.jpg", "b.jpg"].map(|n| at(&mut h, &dir, n));
+    h.update(|r, cx| {
+        r.marker().toggle_hidden(b, cx);
+        r.set_scope(Scope::Favorites, cx);
+        r.set_split(2, cx);
+    });
+    open(&mut h, 0, Scope::All, a);
+    h.update(|r, cx| r.viewer.dropped(&mut r.base, &[dir.join("b.jpg")], Some(1), cx));
+    assert!(h.wait_for(|r| r.viewer.panes[1].on_screen().then_some(())).is_some());
+    h.update(|r, cx| {
+        r.viewer.set_focus(&mut r.base, 0);
+        r.set_split(1, cx);
+    });
+    std::fs::rename(dir.join("b.jpg"), dir.join("bb.jpg")).unwrap();
+    read_again(&mut h);
+    h.update(|r, cx| r.set_split(2, cx));
+    put(&dir.join("d.jpg"), 3);
+    read_again(&mut h);
+    assert_eq!(list(&mut h, 1), ["a.jpg", "bb.jpg", "c.jpg", "d.jpg"]);
+}
+
+/// The order of a pane that comes back changes only where its files did, and it goes on to the
+/// next favorite when its own is none any more.
+#[gpui::test]
+fn a_pane_of_favorites_comes_back_as_it_was_put_away(cx: &mut TestAppContext) {
+    let (mut h, dir) = library(cx, &["a.jpg", "x.jpg", "b.jpg", "c.jpg", "d.jpg", "e.jpg"]);
+    let [a, x, b, c, d, e] = ["a.jpg", "x.jpg", "b.jpg", "c.jpg", "d.jpg", "e.jpg"].map(|n| at(&mut h, &dir, n));
+    favor(&mut h, &[a, b, c, d, e]);
+    sort(&mut h, SortBy::Size);
+    h.update(|r, cx| r.set_split(2, cx));
+    open(&mut h, 0, Scope::All, a);
+    open(&mut h, 1, Scope::Favorites, d);
+    let split = |h: &mut Harness, n: usize| {
+        h.update(|r, cx| {
+            r.viewer.set_focus(&mut r.base, 0);
+            r.set_split(n, cx);
+        });
+    };
+    let own = ["a.jpg", "c.jpg", "b.jpg", "d.jpg", "e.jpg"];
+    h.update(|r, _| {
+        let order = own.map(|n| r.base.lib.find(&dir.join(n)).unwrap());
+        r.viewer.panes[1].list_mut().queue_mut().keep_order(&order);
+        r.viewer.panes[1].list_mut().queue_mut().unshuffled = None;
+    });
+    split(&mut h, 1);
+    split(&mut h, 2);
+    assert_eq!(list(&mut h, 1), own);
+    split(&mut h, 1);
+    favor(&mut h, &[a, d, x]);
+    split(&mut h, 2);
+    assert_eq!(list(&mut h, 1), ["x.jpg", "b.jpg", "c.jpg", "e.jpg"]);
+    let on = names(&mut h, |r| r.viewer.panes[1].current().into_iter().collect());
+    assert_eq!(on, ["e.jpg"]);
 }
