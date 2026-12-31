@@ -12,6 +12,7 @@
 [![License](https://img.shields.io/github/license/nao1215/rosier)](./LICENSE)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/nao1215/rosier/badge)](https://scorecard.dev/viewer/?uri=github.com/nao1215/rosier)
 [![Listed in Awesome macOS open source applications](https://img.shields.io/badge/awesome-macOS%20apps-2A5CAA?logo=awesomelists&logoColor=white)](https://github.com/serhii-londar/open-source-mac-os-apps)
+[![Listed on Rustyard](https://rustyard.store/badge.svg)](https://rustyard.store/apps/rosier/)
 
 
 # rosier
