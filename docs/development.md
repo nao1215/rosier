@@ -23,6 +23,10 @@ A new file counts as a part. One that draws is named `ui_*.rs` or added to `SCRE
 
 When the test fails, move the shared code down to a part instead of adding the file to `SCREEN`, unless the file really draws.
 
+## How large a type may be
+
+`crates/rosier/tests/type_sizes.rs` measures every type. It may have 50 methods, 17 fields and an `impl` in 8 files. Those that were over a limit when the test was written are listed there, and their numbers only go down. If a type reaches a limit, look for the part of it that has a job of its own and make that a type.
+
 ## Lints
 
 `[workspace.lints]` in `Cargo.toml` lists what clippy checks beyond its default set, and the CI runs it on Linux, Windows and macOS with warnings as errors. Say why an `unsafe` block is sound in a `// SAFETY:` comment above it. An `allow`, `expect` or `ignore` needs a `reason`.
