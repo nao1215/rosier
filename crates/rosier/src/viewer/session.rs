@@ -9,6 +9,7 @@ use crate::app::{Base, Rosier, Screen};
 use crate::entries::EntryIx;
 use crate::library::{ListOf, Scope};
 use crate::pane::{Pane, PaneSource};
+use crate::queue::Queue;
 use crate::session::{KeptList, PaneState, Session};
 
 impl crate::viewer::panes::Panes {
@@ -174,10 +175,13 @@ impl Rosier {
                 // It may be found by its prompt, which is not read yet.
                 if prompts && !list.query.is_empty() && at(&files).is_none() {
                     let any = ListOf { query: Default::default(), ..list.clone() };
-                    let mut any = self.browser.files_of_list(&self.base.lib, &self.base.settings, &any);
-                    let found: std::collections::HashSet<EntryIx> = files.iter().copied().chain(file).collect();
-                    any.retain(|i| found.contains(i));
-                    files = any;
+                    let known: std::collections::HashSet<EntryIx> = files.iter().copied().chain(file).collect();
+                    let mut order = self.base.lib.list(&any);
+                    order.retain(|i| known.contains(i));
+                    let mut queue = Queue::default();
+                    queue.open(files, 0);
+                    queue.take_in(&order);
+                    files = queue.items;
                 }
                 (list, files)
             });
