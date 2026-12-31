@@ -136,9 +136,17 @@ fn renamed_since(conn: &Connection, id: i64, board: &Board) -> Result<HashMap<i6
          WHERE item.size = ?1 AND item.mtime = ?2 AND item.mtime_ns = ?3 AND item.missing = 0
            AND source.private = 0 LIMIT 2",
     )?;
+    // The copies a board keeps of files from elsewhere, beside the database, are no scan's to rename.
+    let own = conn
+        .path()
+        .and_then(|db| Path::new(db).parent())
+        .map(|dir| rosier_media::media::canonical_or_original(dir).join("boards"));
     let mut renamed = HashMap::new();
     for i in board.items() {
         let Some(source) = i.source.as_ref() else { continue };
+        if own.as_ref().is_some_and(|own| source.path.starts_with(own)) {
+            continue;
+        }
         let before = path_blob(&source.path);
         if found.query_row([&before], |r| r.get(0))? {
             continue;
