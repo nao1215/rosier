@@ -227,7 +227,8 @@ impl Rosier {
         let of_picked = !opens && self.browser.tiles.picked_any();
         // A key of a feature turned off does nothing, nor moves the selection.
         let asked = [command::of_library(press, false), command::of_both(press), command::of_window(press, false)];
-        let off = asked.into_iter().flatten().any(|c| c.feature().is_some_and(|f| !self.base.settings.has(f)));
+        let features = self.base.settings.features();
+        let off = asked.into_iter().flatten().any(|c| c.feature().is_some_and(|f| !features.has(f)));
         if command::acts_on_selected(press) && !of_picked && !off && self.browser.select_in_view(&self.base.lib) {
             cx.notify();
             return true;
@@ -256,7 +257,7 @@ impl Rosier {
     /// Does what a key asked for. In the viewer it is for the chosen pane.
     fn run(&mut self, asked: Command, window: &mut Window, cx: &mut Context<Self>) {
         // A feature turned off has no keys.
-        if asked.feature().is_some_and(|feature| !self.base.settings.has(feature)) {
+        if asked.feature().is_some_and(|feature| !self.base.settings.features().has(feature)) {
             return;
         }
         let f = self.viewer.panes.focused();

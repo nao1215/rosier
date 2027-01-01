@@ -17,9 +17,9 @@ type Rows = Vec<Row>;
 /// `groups` without the keys of a feature the settings turned off.
 fn without_features_off(
     mut groups: Vec<(Option<&'static str>, Rows)>,
-    settings: &crate::prefs::Settings,
+    features: crate::features::Features,
 ) -> Vec<(Option<&'static str>, Rows)> {
-    use crate::prefs::Feature;
+    use crate::features::Feature;
     let of = |label: &str| match label {
         "help.fav" => Some(Feature::Favorites),
         "help.rate" => Some(Feature::Stars),
@@ -28,7 +28,7 @@ fn without_features_off(
         _ => None,
     };
     for (_, rows) in &mut groups {
-        rows.retain(|row| of(row.1).is_none_or(|feature| settings.has(feature)));
+        rows.retain(|row| of(row.1).is_none_or(|feature| features.has(feature)));
     }
     groups.retain(|(_, rows)| !rows.is_empty());
     groups
@@ -392,7 +392,7 @@ impl Rosier {
                 groups
             }
         };
-        without_features_off(groups, &self.base.settings)
+        without_features_off(groups, self.base.settings.features())
     }
 
     /// Opens the shortcut sheet at its top, or closes it.
