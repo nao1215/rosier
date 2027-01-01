@@ -588,7 +588,7 @@ impl Rosier {
                     .opacity(0.35)
             }))
             .child(over)
-            .children((entry.kind == Kind::Video && self.browser.plays.pointed.tile == Some(i)).then(|| {
+            .children((entry.kind == Kind::Video && self.browser.plays.pointed.over == Some(i)).then(|| {
                 let drawn = self.browser.plays.pointed.drawn.clone();
                 gpui::canvas(move |bounds, _, _| drawn.set(Some((i, bounds))), |_, _, _, _| {}).absolute().size_full()
             }))
@@ -631,6 +631,13 @@ impl Rosier {
                     this.viewer.press_tile(&this.lib, i, cx);
                 }),
             )
+            // Let go of away from the tile, the video opened for the press does not play.
+            .when(self.viewer.holds_pressed_video(&file), |d| {
+                d.on_mouse_up_out(
+                    gpui::MouseButton::Left,
+                    cx.listener(|this, _, _, _| this.viewer.let_go_of_pressed_video()),
+                )
+            })
             .when(board.is_some(), |d| self.pictures.tile_drag(d, i, &file, cx))
             .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| this.tile_clicked(&file, ev.modifiers(), cx)))
             .into_any_element()

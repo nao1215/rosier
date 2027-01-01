@@ -1880,10 +1880,13 @@ fn a_video_starts_opening_as_the_button_goes_down(cx: &mut TestAppContext) {
     h.cx.simulate_mouse_down(at, left, Modifiers::none());
     h.settle();
     assert_eq!(h.read(held), Some(true));
-    h.cx.simulate_mouse_up(gpui::point(gpui::px(2.0), gpui::px(2.0)), left, Modifiers::none());
-    h.settle();
+    // Held longer than a picture waits, it is kept for the button.
     std::thread::sleep(Duration::from_millis(1100));
     h.update(|r, cx| r.tick(cx));
+    assert_eq!(h.read(held), Some(true), "kept while the button is down");
+    // Let go of away from the tile, it does not open, and its player goes.
+    h.cx.simulate_mouse_up(gpui::point(gpui::px(2.0), gpui::px(2.0)), left, Modifiers::none());
+    h.settle();
     assert!(h.read(|r| r.viewer.early().is_none() && r.nav.in_library()));
 }
 
@@ -1945,9 +1948,12 @@ fn a_video_stepped_to_starts_from_its_beginning(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     h.update(|r, cx| crate::viewer::drive::stepper(0, r).bar_step(true, cx));
     assert_eq!(h.read(|r| r.viewer.panes[0].current()), Some(b));
+    // A frame of b itself, once its length is known: before that its place reads 0.
     let at = h.wait_for(|r| {
-        let v = r.viewer.panes[0].play.video.as_ref().filter(|_| r.viewer.panes[0].screen.frame.is_some())?;
-        r.viewer.panes[0].play.video_of.as_ref().is_some_and(|e| e.path.ends_with("b.webm")).then(|| v.status().0)
+        let p = &r.viewer.panes[0];
+        let v = p.play.video.as_ref().filter(|_| p.on_screen())?;
+        let (at, length, _) = v.status();
+        (p.play.video_of.as_ref().is_some_and(|e| e.path.ends_with("b.webm")) && length > 0.0).then_some(at)
     });
     assert!(at.is_some_and(|t| t < 5.0), "from its beginning, at {at:?}");
 
@@ -1961,11 +1967,24 @@ fn a_video_stepped_to_starts_from_its_beginning(cx: &mut TestAppContext) {
 /// over the tile's picture.
 #[gpui::test]
 fn a_video_grows_out_of_its_tile_until_its_first_frame(cx: &mut TestAppContext) {
+    grows_out_of_its_tile(cx, crate::prefs::TileMotion::Pointed);
+}
+
+/// Also where the videos of the library do not play in their tiles.
+#[gpui::test]
+fn a_video_grows_out_of_a_tile_that_never_plays(cx: &mut TestAppContext) {
+    grows_out_of_its_tile(cx, crate::prefs::TileMotion::Never);
+}
+
+/// A clip opened from its tile, with the tiles' videos moving as `motion` says: at once its
+/// thumbnail stands in, where the tile was, and then its first frame grows to the pane.
+fn grows_out_of_its_tile(cx: &mut TestAppContext, motion: crate::prefs::TileMotion) {
     if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
     let mut h = Harness::open(cx, true);
+    h.update(|r, _| r.settings.video_tiles = motion);
     let clip = h.read(|r| r.lib.sources()[0].path.join("trip/a_clip.mp4"));
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/motion.mp4"), &clip).unwrap();
     h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
@@ -1977,10 +1996,12 @@ fn a_video_grows_out_of_its_tile_until_its_first_frame(cx: &mut TestAppContext) 
     let left = gpui::MouseButton::Left;
     h.cx.simulate_mouse_down(tile.center(), left, Modifiers::none());
     h.cx.simulate_mouse_up(tile.center(), left, Modifiers::none());
-    // At once, before mpv can have a frame.
+    // At once, before mpv can have a frame, and where the panes are: below rosier's own title
+    // bar, where it has one.
     let from = h.read(|r| r.viewer.panes[0].screen.stand_in.as_ref().map(|s| s.from));
-    let x = f32::from(tile.origin.x);
-    assert!(from.is_some_and(|f| (f.0 - x).abs() < 1.0), "out of the tile at {x}: {from:?}");
+    let (x, y) = (f32::from(tile.origin.x), f32::from(tile.origin.y) - h.read(|r| r.window.titlebar_h()));
+    let at = |f: crate::pane::Rect| (f.0 - x).abs() < 1.0 && (f.1 - y).abs() < 1.0;
+    assert!(from.is_some_and(at), "out of the tile at {x}, {y}: {from:?}");
     // The thumbnail, as the tile shows it, not a frame playing there.
     let thumb = |r: &Rosier| {
         let shown = r.viewer.panes[0].screen.stand_in.as_ref().and_then(|s| s.image.as_ref()).map(|d| d.id);

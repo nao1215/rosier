@@ -93,6 +93,8 @@ impl TilePlay {
 pub(crate) struct PointedTile {
     /// The tile, if it is a video or a book.
     pub(crate) tile: Option<EntryIx>,
+    /// The tile under the pointer, also one that plays nothing there (the setting says never).
+    pub(crate) over: Option<EntryIx>,
     /// What the tile plays once the pointer has rested on it. A video plays muted, and a book flips
     /// through its pages.
     pub(crate) play: Option<TilePlay>,
@@ -701,6 +703,7 @@ impl TilePlayer<'_> {
     /// unless the library's tiles move by themselves.
     pub(crate) fn hover(&mut self, i: Option<EntryIx>, px: (u32, u32), cx: &mut Context<Rosier>) {
         self.plays.pointed.seq += 1;
+        self.plays.pointed.over = i;
         if self.plays.pointed.play.take().is_some_and(|old| old.frame.is_some()) {
             cx.notify();
         }

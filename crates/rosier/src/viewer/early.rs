@@ -5,6 +5,9 @@ use std::time::Instant;
 
 use super::decode::{self, decode_ready};
 use super::{PRESS_HELD, view_long};
+
+/// How long a video pressed in the library waits, paused, for the button to come up.
+const VIDEO_PRESS_HELD: std::time::Duration = std::time::Duration::from_secs(10);
 use crate::db;
 use crate::pane::{Pane, Ready};
 use rosier_media::media::{Entry, Kind};
@@ -20,10 +23,10 @@ const EARLY_LONG: u32 = 1920;
 /// A picture pressed in the library decodes the same way until the button is let
 /// go, which opens it.
 pub(crate) struct Early {
-    pub(super) entry: Entry,
+    pub(crate) entry: Entry,
     pub(super) what: EarlyFile,
     /// When it was pressed in the library.
-    pub(super) pressed: Option<Instant>,
+    pub(crate) pressed: Option<Instant>,
 }
 
 pub(super) enum EarlyFile {
@@ -131,8 +134,12 @@ impl Early {
     }
 
     /// Whether it was pressed in the library and never opened.
+    ///
+    /// A video waits longer: it is a player, opened already, and one let go of while the button
+    /// is still down would be opened again when it comes up. A new press takes its place.
     pub(crate) fn left(&self) -> bool {
-        self.pressed.is_some_and(|at| at.elapsed() > PRESS_HELD)
+        let held = if self.holds_video() { VIDEO_PRESS_HELD } else { PRESS_HELD };
+        self.pressed.is_some_and(|at| at.elapsed() > held)
     }
 
     /// Whether it was read from the file as `entry` has it.
@@ -147,6 +154,11 @@ impl Early {
             EarlyFile::Picture(_) | EarlyFile::Video(_) => None,
             EarlyFile::Book(book) => Some(book.outside.clone()),
         }
+    }
+
+    /// Whether it is a video, held paused.
+    pub(crate) fn holds_video(&self) -> bool {
+        matches!(self.what, EarlyFile::Video(_))
     }
 
     /// The video it holds paused, if it is one.
