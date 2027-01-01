@@ -583,7 +583,12 @@ fn the_fit_menu_sets_how_the_picture_fills_the_pane(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     assert_eq!(h.read(|r| r.viewer.panes[0].view.fit), crate::pane::Fit::Actual);
     // Over a picture, the player's keys and not a video's.
-    let titles = h.read(|r| r.help_groups().into_iter().filter_map(|(t, _)| t).collect::<Vec<_>>());
+    let titles = h.read(|r| {
+        crate::shell::help::help_groups(&r.nav, &r.browser, &r.viewer, &r.lib, &r.settings)
+            .into_iter()
+            .filter_map(|(t, _)| t)
+            .collect::<Vec<_>>()
+    });
     assert!(titles.contains(&"help.slideshow") && !titles.contains(&"help.video"), "{titles:?}");
     // Over a picture, Up and Down leave the volume (a video's) alone.
     let volume = h.read(|r| r.viewer.panes[0].play.volume);

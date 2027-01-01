@@ -7,7 +7,10 @@ use gpui::Context;
 use crate::app::Rosier;
 use crate::pane::Pane;
 use crate::pip;
+use crate::shell::Unlocked;
+use crate::tagging::Tagging;
 use crate::viewer::Viewer;
+use crate::window::MainWindow;
 
 /// The window of picture in picture.
 #[derive(Default)]
@@ -77,25 +80,31 @@ impl Pip {
     }
 }
 
-impl Rosier {
+impl Viewer {
     /// Opens picture in picture (the split view in a small, chrome-less window
-    /// kept above others), or closes it.
-    pub(crate) fn toggle_pip(&mut self, cx: &mut Context<Self>) {
-        let Some(unlocked) = self.shell.lock.unlocked().filter(|_| !self.viewer.pip.opening) else { return };
+    /// kept above others), or closes it. Not while locked.
+    pub(crate) fn toggle_pip(
+        &mut self,
+        unlocked: Option<Unlocked>,
+        tagging: &mut Tagging,
+        window: &mut MainWindow,
+        cx: &mut Context<Rosier>,
+    ) {
+        let Some(unlocked) = unlocked.filter(|_| !self.pip.opening) else { return };
         // Opening or closing a window from inside this update would make the
         // PiP view read Rosier while it is still borrowed (gpui panics), so
         // both happen after the current update finishes.
-        if let Some(handle) = self.viewer.pip.window.take() {
+        if let Some(handle) = self.pip.window.take() {
             cx.defer(move |app| {
                 let _ = handle.update(app, |_, window, _| window.remove_window());
             });
             cx.notify();
             return;
         }
-        self.viewer.pip.open(&self.viewer.panes, None, unlocked, cx);
+        self.pip.open(&self.panes, None, unlocked, cx);
         // Nothing opens with nothing to show, and the pane that waits goes on waiting.
-        if self.viewer.pip.opening {
-            self.viewer.aim_pip_at_waiting(&mut self.tagging, &mut self.window, cx);
+        if self.pip.opening {
+            self.aim_pip_at_waiting(tagging, window, cx);
         }
     }
 }

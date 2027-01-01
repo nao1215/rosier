@@ -350,63 +350,8 @@ impl crate::viewer::Viewer {
 }
 
 impl Rosier {
-    /// The groups of keys that work on the current screen.
-    ///
-    /// In the library they are the library's. In the viewer they are those of what the
-    /// focused pane shows, a picture, an animation or a video. The first screen has two keys.
-    pub(crate) fn help_groups(&self) -> Vec<(Option<&'static str>, Rows)> {
-        let groups = match self.nav.screen() {
-            Screen::Onboarding => vec![(None, ONBOARDING.to_vec())],
-            Screen::Browse => {
-                let mut groups = named(BROWSE);
-                // The lists of boards and scenes have no files to choose or mark.
-                if matches!(
-                    &self.browser.listing().scope,
-                    crate::library::Scope::Boards | crate::library::Scope::Scenes
-                ) {
-                    let of_files = |row: &Row| {
-                        let of_choosing = matches!(row.1, "help.choose" | "help.choose-range" | "chosen.none");
-                        let of_marks = matches!(row.1, "help.fav" | "help.rate" | "side.tags" | "board.add");
-                        of_choosing || of_marks || matches!(row.1, "help.page" | "help.tiles")
-                    };
-                    groups.iter_mut().for_each(|(_, rows)| rows.retain(|row| !of_files(row)));
-                    groups.retain(|(_, rows)| !rows.is_empty());
-                }
-                groups
-            }
-            Screen::Split => {
-                let pane = self.viewer.panes.get(self.viewer.panes.focused());
-                let video = pane.is_some_and(|p| p.play.video.is_some());
-                let animation = pane.is_some_and(crate::pane::Pane::is_animation);
-                let groups: Vec<Group> = if video { VIDEO } else { PICTURE }
-                    .iter()
-                    .map(|&group| if animation && group.0 == "help.slideshow" { ANIMATION } else { group })
-                    .collect();
-                let mut groups = named(&groups);
-                for (_, rows) in &mut groups {
-                    *rows =
-                        rows.iter().filter_map(|&row| self.viewer.help_row(&self.lib, &self.settings, row)).collect();
-                }
-                groups.retain(|(_, rows)| !rows.is_empty());
-                groups
-            }
-        };
-        without_features_off(groups, self.settings.features())
-    }
-
-    /// Opens the shortcut sheet at its top, or closes it.
-    pub(crate) fn toggle_help(&mut self, cx: &mut Context<Self>) {
-        self.shell.show_help = !self.shell.show_help;
-        if self.shell.show_help {
-            self.shell.close_settings(&mut self.window, cx);
-            self.shell.help_scroll.set_offset(gpui::point(px(0.0), px(0.0)));
-            self.overlays().close_menus();
-        }
-        cx.notify();
-    }
-
     pub(crate) fn render_help(&mut self, wide: f32, cx: &mut Context<Self>) -> AnyElement {
-        let keys = key_columns(self.help_groups(), wide);
+        let keys = key_columns(help_groups(&self.nav, &self.browser, &self.viewer, &self.lib, &self.settings), wide);
         modal_backdrop("help")
             .p_4()
             .overflow_hidden()
@@ -455,6 +400,65 @@ impl crate::app::Shell {
         let Some(by) = crate::ui::key_scroll(key, height) else { return false };
         crate::ui::scroll_by_key(&self.help_scroll, by);
         true
+    }
+}
+
+/// The groups of keys that work on the current screen.
+///
+/// In the library they are the library's. In the viewer they are those of what the
+/// focused pane shows, a picture, an animation or a video. The first screen has two keys.
+pub(crate) fn help_groups(
+    nav: &crate::navigation::Navigation,
+    browser: &crate::browser::Browser,
+    viewer: &crate::viewer::Viewer,
+    lib: &Library,
+    settings: &Settings,
+) -> Vec<(Option<&'static str>, Rows)> {
+    let groups = match nav.screen() {
+        Screen::Onboarding => vec![(None, ONBOARDING.to_vec())],
+        Screen::Browse => {
+            let mut groups = named(BROWSE);
+            // The lists of boards and scenes have no files to choose or mark.
+            if matches!(&browser.listing().scope, crate::library::Scope::Boards | crate::library::Scope::Scenes) {
+                let of_files = |row: &Row| {
+                    let of_choosing = matches!(row.1, "help.choose" | "help.choose-range" | "chosen.none");
+                    let of_marks = matches!(row.1, "help.fav" | "help.rate" | "side.tags" | "board.add");
+                    of_choosing || of_marks || matches!(row.1, "help.page" | "help.tiles")
+                };
+                groups.iter_mut().for_each(|(_, rows)| rows.retain(|row| !of_files(row)));
+                groups.retain(|(_, rows)| !rows.is_empty());
+            }
+            groups
+        }
+        Screen::Split => {
+            let pane = viewer.panes.get(viewer.panes.focused());
+            let video = pane.is_some_and(|p| p.play.video.is_some());
+            let animation = pane.is_some_and(crate::pane::Pane::is_animation);
+            let groups: Vec<Group> = if video { VIDEO } else { PICTURE }
+                .iter()
+                .map(|&group| if animation && group.0 == "help.slideshow" { ANIMATION } else { group })
+                .collect();
+            let mut groups = named(&groups);
+            for (_, rows) in &mut groups {
+                *rows = rows.iter().filter_map(|&row| viewer.help_row(lib, settings, row)).collect();
+            }
+            groups.retain(|(_, rows)| !rows.is_empty());
+            groups
+        }
+    };
+    without_features_off(groups, settings.features())
+}
+
+impl crate::app::Overlays<'_> {
+    /// Opens the shortcut sheet at its top, or closes it.
+    pub(crate) fn toggle_help(&mut self, cx: &mut Context<Rosier>) {
+        self.shell.show_help = !self.shell.show_help;
+        if self.shell.show_help {
+            self.shell.close_settings(self.window, cx);
+            self.shell.help_scroll.set_offset(gpui::point(px(0.0), px(0.0)));
+            self.close_menus();
+        }
+        cx.notify();
     }
 }
 

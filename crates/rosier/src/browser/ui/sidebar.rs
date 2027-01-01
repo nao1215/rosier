@@ -319,7 +319,10 @@ impl crate::shell::Menus {
             let row = |k: usize, label: &'static str, on: bool| {
                 crate::viewer::ui::menus::menu_row(format!("color-menu-{k}").into(), t(label).to_string(), on)
                     .when(menu.cursor == Some(k), |row| row.bg(theme::raised_hover()))
-                    .on_click(cx.listener(move |this, _, _, cx| this.pick_color_menu_row(k, cx)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let home = this.home.clone();
+                        this.overlays().pick_color_menu_row(&home, k, cx);
+                    }))
             };
             let color_rows = Color::ALL.into_iter().enumerate().map(|(k, color)| {
                 row(k, color.label(), colors.contains(&color))
@@ -387,7 +390,7 @@ impl crate::shell::Menus {
         row.on_mouse_down(
             MouseButton::Right,
             cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
-                this.open_folder_menu(clicked.clone(), ev.position, cx);
+                this.overlays().open_folder_menu(clicked.clone(), ev.position, cx);
             }),
         )
         .children(self.render_folder_menu(lib, dir, cx))
@@ -439,7 +442,7 @@ impl crate::shell::Shell {
                                     .map(|i| gpui::img(i).absolute().top(px(5.0)).left(px(5.0)).size(px(16.0))),
                             ),
                     )
-                    .on_click(cx.listener(|this, _, _, cx| this.open_settings(cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.overlays().open_settings(cx))),
             )
     }
 }

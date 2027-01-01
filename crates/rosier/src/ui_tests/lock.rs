@@ -60,7 +60,7 @@ fn q_hides_everything_and_q_brings_it_back(cx: &mut TestAppContext) {
     });
     assert_eq!(state, (Screen::Browse, false, false, false, 1));
     assert_eq!(h.read(|r| r.browser.tiles.selected()), selected);
-    h.update(|r, cx| r.open_settings(cx));
+    h.update(|r, cx| r.overlays().open_settings(cx));
     assert!(h.read(|r| !r.shell.settings_open()), "nor the menu of macOS");
     h.keys("q");
     assert!(!locked(&mut h) && drawn("side-settings"));
@@ -333,7 +333,7 @@ fn picture_in_picture_over_the_first_screen_locks(cx: &mut TestAppContext) {
     assert!(!locked(&mut h), "there is nothing to hide");
     h.update(|r, cx| {
         r.viewer.panes[0].state_mut().list.source = Some(crate::pane::PaneSource::Favorites);
-        r.toggle_pip(cx);
+        r.viewer.toggle_pip(r.shell.lock.unlocked(), &mut r.tagging, &mut r.window, cx);
     });
     waits_for(&mut h, "open", |r| r.viewer.pip.window().is_some());
     h.update(|r, cx| {

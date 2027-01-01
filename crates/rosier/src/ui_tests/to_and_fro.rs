@@ -522,7 +522,7 @@ fn a_picture_hidden_in_the_library_leaves_picture_in_picture(cx: &mut TestAppCon
     let [a, b] = trip(&mut h, [1, 2]);
     h.update(|r, cx| r.open(a, cx));
     assert!(h.wait_frame(0));
-    h.update(|r, cx| r.toggle_pip(cx));
+    h.update(|r, cx| r.viewer.toggle_pip(r.shell.lock.unlocked(), &mut r.tagging, &mut r.window, cx));
     assert!(h.wait_for(|r| r.viewer.pip.window().is_some().then_some(())).is_some());
     h.update(|r, cx| r.screens().show_library_for_pip(cx));
     h.update(|r, cx| r.marker().toggle_tile_hidden(b, cx));
@@ -603,7 +603,7 @@ fn picture_in_picture_points_at_the_pane_that_waits(cx: &mut TestAppContext) {
     });
     h.keys("escape");
     assert_eq!(h.read(|r| (r.viewer.picking_for(), r.viewer.panes.focused())), (Some(1), 0));
-    h.update(|r, cx| r.toggle_pip(cx));
+    h.update(|r, cx| r.viewer.toggle_pip(r.shell.lock.unlocked(), &mut r.tagging, &mut r.window, cx));
     assert!(h.wait_for(|r| r.viewer.pip.window().is_some().then_some(())).is_some());
     assert_eq!(h.read(|r| (r.viewer.picking_for(), r.viewer.panes.focused())), (None, 1));
 }
@@ -665,7 +665,7 @@ fn picture_in_picture_points_at_a_pane_that_waits_later(cx: &mut TestAppContext)
     h.update(|r, cx| {
         r.set_split(2, cx);
         r.viewer.set_focus(&mut r.tagging, &mut r.window, 0);
-        r.toggle_pip(cx);
+        r.viewer.toggle_pip(r.shell.lock.unlocked(), &mut r.tagging, &mut r.window, cx);
     });
     assert!(h.wait_for(|r| r.viewer.pip.window().is_some().then_some(())).is_some());
     h.keys("escape");
@@ -679,7 +679,7 @@ fn a_pane_goes_on_asking_as_no_picture_in_picture_opens(cx: &mut TestAppContext)
     h.update(|r, cx| {
         r.set_split(2, cx);
         r.screens().browse(Some(0), cx);
-        r.toggle_pip(cx);
+        r.viewer.toggle_pip(r.shell.lock.unlocked(), &mut r.tagging, &mut r.window, cx);
     });
     assert_eq!(h.read(|r| (r.viewer.picking_for(), r.viewer.pick_asked())), (Some(0), true));
 }

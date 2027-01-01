@@ -470,7 +470,7 @@ impl BoardView {
                         "board-in-library",
                         Icon::Library,
                         ("board.in-library", ""),
-                        can(r.board_tile().is_some()),
+                        can(crate::boards::panes::board_tile(&r.boards, &r.lib, &r.browser).is_some()),
                         |this, _, cx| {
                             this.rosier.update(cx, |r, cx| r.board_in_library(cx));
                         },

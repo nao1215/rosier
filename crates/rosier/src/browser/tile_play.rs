@@ -846,18 +846,18 @@ impl TilePlayer<'_> {
     }
 }
 
-impl Rosier {
-    /// Follows whether `window` can be seen. Nothing plays in the tiles of one
-    /// minimized or behind another.
-    pub(crate) fn follow_window(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let view = cx.weak_entity();
-        window
-            .observe_window_visibility(move |visibility, _, cx| {
-                let _ = view.update(cx, |this, cx| this.window_seen(visibility.is_visible(), cx));
-            })
-            .detach();
-    }
+/// Follows whether `window` can be seen. Nothing plays in the tiles of one minimized or behind
+/// another.
+pub(crate) fn follow_window(window: &Window, cx: &mut Context<Rosier>) {
+    let view = cx.weak_entity();
+    window
+        .observe_window_visibility(move |visibility, _, cx| {
+            let _ = view.update(cx, |this, cx| this.window_seen(visibility.is_visible(), cx));
+        })
+        .detach();
+}
 
+impl Rosier {
     pub(crate) fn window_seen(&mut self, visible: bool, cx: &mut Context<Self>) {
         self.window.seen(visible);
         let on = self.shell.tiles_move(&self.settings, &self.nav, &self.window);

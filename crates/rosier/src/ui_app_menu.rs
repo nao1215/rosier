@@ -20,7 +20,7 @@ pub(crate) fn init(cx: &mut App) {
                     if let Some(rosier) = window.downcast::<Rosier>() {
                         let _ = rosier.update(cx, |r, window, cx| {
                             window.activate_window();
-                            r.open_settings(cx);
+                            r.overlays().open_settings(cx);
                         });
                     }
                 }

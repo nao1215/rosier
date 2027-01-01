@@ -35,6 +35,7 @@ pub(crate) use crate::window::MainWindow;
 #[cfg(feature = "devtools")]
 pub(crate) use busy::report_busy;
 pub(crate) use marks::Marker;
+pub(crate) use menus::Overlays;
 #[cfg(test)]
 pub(crate) use menus::menu_open;
 pub(crate) use offers::Offers;
@@ -539,7 +540,7 @@ impl Render for Rosier {
                     self.viewer.title(&self.lib, &self.settings, &self.nav),
                     search,
                     panels,
-                    Some(Box::new(cx.listener(|this, _, _, cx| this.toggle_help(cx)))),
+                    Some(Box::new(cx.listener(|this, _, _, cx| this.overlays().toggle_help(cx)))),
                 )
             }))
             // The overlays cover the body only: the title bar stays usable.

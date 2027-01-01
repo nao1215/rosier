@@ -340,20 +340,6 @@ impl super::Shell {
 }
 
 impl Rosier {
-    /// Opens the settings, from the library or the player.
-    pub(crate) fn open_settings(&mut self, cx: &mut Context<Self>) {
-        let covered =
-            self.shell.settings_window.is_some() || self.shell.confirm_remove.is_some() || self.shell.lock.covers();
-        if covered || self.nav.onboarding() {
-            return;
-        }
-        self.overlays().close_menus();
-        self.viewer.magnifier.close(cx);
-        self.shell.close_help();
-        self.shell.settings_window = Some(SettingsWindow::new());
-        cx.notify();
-    }
-
     pub(crate) fn render_settings(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let settings = self.shell.settings_window.as_ref()?;
         let (page, bars) = (settings.page, &self.shell.bars);
@@ -670,4 +656,20 @@ fn name_and_about(name: impl Into<SharedString>, about: Option<SharedString>) ->
         .line_height(px(21.0))
         .child(name.into())
         .children(about.map(|about| div().text_xs().line_height(px(18.0)).text_color(theme::text_faint()).child(about)))
+}
+
+impl crate::app::Overlays<'_> {
+    /// Opens the settings, from the library or the player.
+    pub(crate) fn open_settings(&mut self, cx: &mut Context<Rosier>) {
+        let covered =
+            self.shell.settings_window.is_some() || self.shell.confirm_remove.is_some() || self.shell.lock.covers();
+        if covered || self.nav.onboarding() {
+            return;
+        }
+        self.close_menus();
+        self.viewer.magnifier.close(cx);
+        self.shell.close_help();
+        self.shell.settings_window = Some(SettingsWindow::new());
+        cx.notify();
+    }
 }

@@ -315,7 +315,7 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
                 let view = cx.new(|cx| {
                     let mut r = Rosier::new(db_path.clone(), initial.clone(), early.take(), cx);
                     r.window.opened_as(handle);
-                    r.follow_window(window, cx);
+                    crate::browser::follow_window(window, cx);
                     // On Linux and FreeBSD, color_scheme reports the desktop's changes.
                     #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
                     cx.observe_window_appearance(window, |_, _, cx| cx.notify()).detach();

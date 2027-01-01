@@ -502,7 +502,7 @@ fn resetting_the_page_takes_the_scenes_away(cx: &mut TestAppContext) {
     let Some((mut h, _)) = with_scenes(cx) else { return };
     h.update(|r, cx| r.set_scope(Scope::Scenes, cx));
     h.update(|r, cx| {
-        r.open_settings(cx);
+        r.overlays().open_settings(cx);
         r.shell.show_settings_page(&mut r.window, &r.home, crate::shell::settings::Page::Library, cx);
     });
     h.click("settings-reset");

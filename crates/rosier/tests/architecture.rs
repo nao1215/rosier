@@ -935,13 +935,27 @@ fn images_go_back_by_themselves() {
 
 /// How many methods `Rosier` has. They can reach everything, so this only goes down. A change to one
 /// part is a method of that part, and a change to several is a function in `flows`.
-const METHODS_OF_ROSIER: usize = 148;
+const METHODS_OF_ROSIER: usize = 136;
 
 #[test]
 fn the_main_object_only_gets_smaller() {
     let project = archunit::metrics_in(SHIPPED.as_path()).analyze().unwrap();
     let rosier = project.types().iter().find(|t| t.simple_name() == "Rosier").unwrap();
     assert_eq!(rosier.methods().len() + rosier.associated_functions().len(), METHODS_OF_ROSIER);
+}
+
+/// How many owners `Rosier` holds. An owner that another one can hold goes into it, so this only
+/// goes down.
+const FIELDS_OF_ROSIER: f64 = 15.0;
+
+#[test]
+fn the_main_object_holds_no_more_owners() {
+    let rule = archunit::metrics_in(SHIPPED.as_path())
+        .for_types_matching("Rosier")
+        .count()
+        .field_count()
+        .should_be_below_or_equal(FIELDS_OF_ROSIER);
+    assert_passes!(rule);
 }
 
 /// The rules of a part that need no window. They are in a file of their own.

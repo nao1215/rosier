@@ -71,10 +71,10 @@ impl super::Menus {
     }
 }
 
-impl Rosier {
+impl crate::app::Overlays<'_> {
     /// Opens the menu of the folder `dir` where a right-click asked for it.
-    pub(crate) fn open_folder_menu(&mut self, dir: PathBuf, at: Point<Pixels>, cx: &mut Context<Self>) {
-        self.overlays().close_menus();
+    pub(crate) fn open_folder_menu(&mut self, dir: PathBuf, at: Point<Pixels>, cx: &mut Context<Rosier>) {
+        self.close_menus();
         let with_colors = self.settings.features().folder_colors().is_some();
         let menu = FolderMenu { dir, at: Some(at), top: true, colors: false, cursor: None, with_colors };
         self.shell.menus.folder_menu = Some(menu);
@@ -83,11 +83,11 @@ impl Rosier {
 
     /// Opens the colors of the folder `dir` alone, for the keys, which
     /// start on the first color.
-    pub(crate) fn open_color_menu(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
+    pub(crate) fn open_color_menu(&mut self, dir: PathBuf, cx: &mut Context<Rosier>) {
         if self.settings.features().folder_colors().is_none() {
             return;
         }
-        self.overlays().close_menus();
+        self.close_menus();
         let menu = FolderMenu { dir, at: None, top: false, colors: true, cursor: Some(0), with_colors: true };
         self.shell.menus.folder_menu = Some(menu);
         cx.notify();
@@ -97,7 +97,7 @@ impl Rosier {
     ///
     /// Up and Down move through the rows shown last, and Enter picks the one
     /// they are on. Right goes into the colors and Left back out of them.
-    pub(crate) fn folder_menu_key(&mut self, key: &str, cx: &mut Context<Self>) {
+    pub(crate) fn folder_menu_key(&mut self, home: &crate::home::Home, key: &str, cx: &mut Context<Rosier>) {
         let Some(menu) = &mut self.shell.menus.folder_menu else { return };
         let last = match (menu.colors, menu.with_colors) {
             (true, _) => FolderMenu::REMOVE_ALL,
@@ -116,7 +116,7 @@ impl Rosier {
                 menu.cursor = Some(FolderMenu::COLOR);
             }
             ("enter", Some(FolderMenu::OPEN)) if !menu.colors => self.shell.menus.open_folder_in_file_manager(cx),
-            ("enter", Some(row)) => self.pick_color_menu_row(row, cx),
+            ("enter", Some(row)) => self.pick_color_menu_row(home, row, cx),
             _ => return,
         }
         cx.notify();
@@ -124,11 +124,11 @@ impl Rosier {
 
     /// Closes the folder menu and does to its folder what the color row
     /// `row` says.
-    pub(crate) fn pick_color_menu_row(&mut self, row: usize, cx: &mut Context<Self>) {
+    pub(crate) fn pick_color_menu_row(&mut self, home: &crate::home::Home, row: usize, cx: &mut Context<Rosier>) {
         let Some(menu) = self.shell.menus.folder_menu.take() else { return };
         let Some(on) = self.settings.features().folder_colors() else { return };
         let change = FolderMenu::picked(row);
-        self.browser.colors.change(on, &self.home, menu.dir, change, cx);
+        self.browser.colors.change(on, home, menu.dir, change, cx);
         cx.notify();
     }
 }

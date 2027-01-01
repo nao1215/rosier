@@ -58,9 +58,9 @@ fn the_settings_open_from_the_sidebar_and_with_the_keys(cx: &mut TestAppContext)
     assert_eq!((page(&mut h), h.read(|r| r.nav.screen())), (None, Screen::Split));
     // The shortcuts take its place, and it takes theirs.
     h.keys("ctrl-,");
-    h.update(|r, cx| r.toggle_help(cx));
+    h.update(|r, cx| r.overlays().toggle_help(cx));
     assert!(h.read(|r| r.shell.help_open() && !r.shell.settings_open()));
-    h.update(|r, cx| r.open_settings(cx));
+    h.update(|r, cx| r.overlays().open_settings(cx));
     assert!(h.read(|r| !r.shell.help_open() && r.shell.settings_open()));
 }
 
@@ -279,7 +279,9 @@ fn the_wheel_can_zoom(cx: &mut TestAppContext) {
     let state = |h: &mut Harness| h.read(|r| (r.viewer.panes[0].pos, r.viewer.panes[0].view.zoom > 1.0));
     let wheel_help = |h: &mut Harness| {
         h.read(|r| {
-            let rows = r.help_groups().into_iter().flat_map(|(_, rows)| rows);
+            let rows = crate::shell::help::help_groups(&r.nav, &r.browser, &r.viewer, &r.lib, &r.settings)
+                .into_iter()
+                .flat_map(|(_, rows)| rows);
             rows.filter(|(keys, _)| keys.last() == Some(&"Wheel")).map(|(_, label)| label).collect::<Vec<_>>()
         })
     };
@@ -530,7 +532,7 @@ fn the_support_page_opens_github_and_the_store(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_licenses_have_a_scrollbar(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    h.update(|r, cx| r.open_settings(cx));
+    h.update(|r, cx| r.overlays().open_settings(cx));
     h.settle();
     h.click("settings-About");
     h.click("about-licenses");

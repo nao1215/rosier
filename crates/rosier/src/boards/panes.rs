@@ -110,7 +110,7 @@ impl Rosier {
 
     /// Selects the tile of the picture on the board that was picked.
     pub(crate) fn board_in_library(&mut self, cx: &mut Context<Self>) {
-        let Some(i) = self.board_tile() else { return };
+        let Some(i) = board_tile(&self.boards, &self.lib, &self.browser) else { return };
         self.screens().browse(None, cx);
         if !self.browser.tiles.shows(i) {
             self.browser.filter_kind(crate::library::KindFilter::All);
@@ -132,13 +132,13 @@ impl Rosier {
         self.window.to_front(cx);
         cx.notify();
     }
+}
 
-    /// The tile of the only picture picked, unless its file is not in the library.
-    pub(crate) fn board_tile(&self) -> Option<EntryIx> {
-        let picked = self.boards.desk.picked_pictures();
-        let [id] = picked[..] else { return None };
-        let path = &self.boards.desk.board.item(id)?.source.as_ref()?.path;
-        let i = self.lib.find(path).filter(|&i| crate::library::kept(self.lib.entries()[i].id))?;
-        Some(self.browser.tiles.tile_of(i))
-    }
+/// The tile of the only picture picked on the board, unless its file is not in the library.
+pub(crate) fn board_tile(boards: &Boards, lib: &Library, browser: &crate::browser::Browser) -> Option<EntryIx> {
+    let picked = boards.desk.picked_pictures();
+    let [id] = picked[..] else { return None };
+    let path = &boards.desk.board.item(id)?.source.as_ref()?.path;
+    let i = lib.find(path).filter(|&i| crate::library::kept(lib.entries()[i].id))?;
+    Some(browser.tiles.tile_of(i))
 }

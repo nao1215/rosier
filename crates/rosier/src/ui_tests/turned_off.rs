@@ -72,7 +72,13 @@ fn features_turned_off_leave_the_screen_and_the_keys(cx: &mut TestAppContext) {
     h.keys("f ctrl-5 g");
     let state = h.read(|r| (r.lib.is_favorite(i), r.lib.rating(i), r.boards.stand.is_open()));
     assert_eq!(state, (true, 3, false), "the keys do nothing, and what the file had stays");
-    let help = h.read(|r| r.help_groups().into_iter().flat_map(|(_, rows)| rows).map(|row| row.1).collect::<Vec<_>>());
+    let help = h.read(|r| {
+        crate::shell::help::help_groups(&r.nav, &r.browser, &r.viewer, &r.lib, &r.settings)
+            .into_iter()
+            .flat_map(|(_, rows)| rows)
+            .map(|row| row.1)
+            .collect::<Vec<_>>()
+    });
     assert!(!help.iter().any(|l| ["help.fav", "help.rate", "side.tags", "board.open"].contains(l)), "{help:?}");
     h.update(|r, cx| r.set_settings(|s| (s.favorites, s.stars) = (true, true), cx));
     h.keys("ctrl-5");
@@ -95,9 +101,9 @@ fn folder_colors_turned_off_have_no_menu(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let dir = h.read(|r| r.lib.sources()[0].path.clone());
     h.update(|r, cx| r.set_settings(|s| s.folder_colors = false, cx));
-    h.update(|r, cx| r.open_color_menu(dir.clone(), cx));
+    h.update(|r, cx| r.overlays().open_color_menu(dir.clone(), cx));
     assert!(h.read(|r| r.shell.menus.folder_menu().is_none()));
-    h.update(|r, cx| r.open_folder_menu(dir.clone(), gpui::point(px(40.0), px(200.0)), cx));
+    h.update(|r, cx| r.overlays().open_folder_menu(dir.clone(), gpui::point(px(40.0), px(200.0)), cx));
     assert_eq!(h.read(|r| r.shell.menus.folder_menu().map(|m| m.with_colors)), Some(false));
     h.keys("down down right");
     assert_eq!(h.read(|r| r.shell.menus.folder_menu().map(|m| (m.colors, m.cursor))), Some((false, Some(0))));
@@ -356,7 +362,7 @@ fn what_is_open_of_a_feature_closes_as_it_is_turned_off(cx: &mut TestAppContext)
     h.update(|r, cx| r.set_settings(|s| s.tags = false, cx));
     assert!(h.read(|r| !r.tagging.is_open() && r.tagging.writing.is_none()));
     let dir = h.read(|r| r.lib.sources()[0].path.clone());
-    h.update(|r, cx| r.open_folder_menu(dir, gpui::point(px(40.0), px(200.0)), cx));
+    h.update(|r, cx| r.overlays().open_folder_menu(dir, gpui::point(px(40.0), px(200.0)), cx));
     h.update(|r, cx| r.set_settings(|s| s.folder_colors = false, cx));
     assert!(h.read(|r| r.shell.menus.folder_menu().is_none()));
     h.update(|r, cx| r.open(i, cx));

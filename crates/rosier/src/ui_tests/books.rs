@@ -1501,7 +1501,11 @@ fn book_view_shows_a_folder_two_pictures_at_a_time(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     assert!(h.read(|r| r.viewer.panes.pages(&r.lib, 0).is_some_and(|p| p.reads_rtl())), "laid out right to left");
     let turn = h.read(|r| {
-        r.help_groups().into_iter().flat_map(|(_, rows)| rows).find(|(k, _)| *k == ["←", "→"]).map(|(_, l)| l)
+        crate::shell::help::help_groups(&r.nav, &r.browser, &r.viewer, &r.lib, &r.settings)
+            .into_iter()
+            .flat_map(|(_, rows)| rows)
+            .find(|(k, _)| *k == ["←", "→"])
+            .map(|(_, l)| l)
     });
     assert_eq!(turn, Some("help.rtlturn"), "the shortcut sheet says so");
     let start = h.read(|r| r.viewer.panes[0].pos);
@@ -1524,8 +1528,15 @@ fn the_shortcuts_are_those_of_the_view(cx: &mut TestAppContext) {
     let path = path.canonicalize().unwrap();
     h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
     let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
-    let labels =
-        |h: &mut Harness| h.read(|r| r.help_groups().into_iter().flat_map(|(_, rows)| rows).map(|r| r.1).collect());
+    let labels = |h: &mut Harness| {
+        h.read(|r| {
+            crate::shell::help::help_groups(&r.nav, &r.browser, &r.viewer, &r.lib, &r.settings)
+                .into_iter()
+                .flat_map(|(_, rows)| rows)
+                .map(|r| r.1)
+                .collect()
+        })
+    };
     let has = |labels: &Vec<&str>, of: &[&str]| of.iter().map(|l| labels.contains(l)).collect::<Vec<_>>();
     let changing = ["help.scroll", "help.page", "help.zoomreset", "help.hide", "help.shift", "help.bookmark"];
     open_named(&mut h, "img_2.jpg");
