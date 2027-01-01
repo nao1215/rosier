@@ -47,7 +47,13 @@ if (step === "load") {
         return gl?.getParameter(gl.getExtension("WEBGL_debug_renderer_info").UNMASKED_RENDERER_WEBGL);
     })()`);
     if (!renderer?.includes("SwiftShader")) throw Error("Expected WebGL2 on SwiftShader");
-    const size = await evaluate('[innerWidth,innerHeight,devicePixelRatio,navigator.language, Date.now()]');
+    // The window can still be taking its size from kago when the page is up.
+    const measure = () => evaluate('[innerWidth,innerHeight,devicePixelRatio,navigator.language, Date.now()]');
+    let size = await measure();
+    for (let tries = 0; tries < 100 && (size[0] !== +width || size[1] !== +height); tries++) {
+        await delay(100);
+        size = await measure();
+    }
     if (size[0] !== +width || size[1] !== +height || size[2] !== 1 ||
         size[3] !== "ja" || size[4] !== 1798761600000) throw Error("Unexpected viewport or locale " + size);
     while (await sample(80) === await sample(160)) await delay(100);
