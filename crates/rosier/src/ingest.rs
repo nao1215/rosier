@@ -13,8 +13,11 @@ mod readers;
 mod rescan;
 mod sources;
 
-pub(crate) use given::Dropped;
-use given::Opening;
+pub(crate) use given::Opening;
+pub(crate) use given::{Dropped, given_files};
+pub(crate) use library::{Early, MarksOf, Read, index_error, let_go_of_private, marks_on_looked_at};
+pub(crate) use readers::Wanted;
+pub(crate) use rescan::{Before, ReadBack, rescan_error, same_sources};
 pub(crate) use sources::name_in_log;
 
 pub(crate) struct Ingest {
@@ -80,9 +83,33 @@ impl Ingest {
         self.scanning
     }
 
-    #[cfg(test)]
+    /// The last session, while it waits for the library to put the panes back.
     pub(crate) fn last_session(&self) -> Option<&Session> {
         self.restore.as_ref()
+    }
+
+    /// Has the last session's panes put back once the library is read.
+    pub(crate) fn wait_with(&mut self, session: Session) {
+        self.restore = Some(session);
+    }
+
+    /// Has the last session stay in the library, as what it showed is not there.
+    pub(crate) fn last_session_in_library(&mut self) {
+        if let Some(s) = &mut self.restore {
+            s.in_player = false;
+        }
+    }
+
+    /// Folders picked during onboarding, to add once it is over.
+    pub(crate) fn pick_source(&mut self, path: PathBuf) {
+        if !self.pending_sources.contains(&path) {
+            self.pending_sources.push(path);
+        }
+    }
+
+    /// Takes the folders picked during onboarding.
+    pub(crate) fn take_picked_sources(&mut self) -> Vec<PathBuf> {
+        std::mem::take(&mut self.pending_sources)
     }
 
     /// Whether the database or the folders are being read, `reads_library` being whether the
@@ -92,7 +119,7 @@ impl Ingest {
     }
 
     /// Takes the files that the library has now. The others wait on.
-    fn take_ready(&mut self, lib: &Library) -> Vec<Opening> {
+    pub(crate) fn take_ready(&mut self, lib: &Library) -> Vec<Opening> {
         let (ready, waiting) = std::mem::take(&mut self.opening).into_iter().partition(|o| o.found(lib).is_some());
         self.opening = waiting;
         ready

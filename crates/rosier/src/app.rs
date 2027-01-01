@@ -14,6 +14,7 @@ use gpui::{Context, MouseButton, Window, div, prelude::*, px};
 #[cfg(feature = "devtools")]
 mod busy;
 mod clock;
+mod intake;
 pub(crate) mod marks;
 mod menus;
 mod offers;
