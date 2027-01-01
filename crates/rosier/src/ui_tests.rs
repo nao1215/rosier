@@ -101,6 +101,7 @@ fn comic(path: &Path, pages: impl Iterator<Item = Vec<u8>>) {
 /// `pngs/`, and an unreadable file at the top.
 fn library(root: &Path) -> PathBuf {
     let src = root.join("Pictures");
+    let written = std::time::SystemTime::now();
     for i in 0..6u8 {
         picture(&src.join(format!("trip/img_{i}.jpg")), 64 + 8 * u32::from(i), 48, i * 40);
     }
@@ -109,7 +110,22 @@ fn library(root: &Path) -> PathBuf {
         picture(&src.join(format!("pngs/shot_{i}.png")), 32, 32, i * 70);
     }
     std::fs::write(src.join("broken.jpg"), b"not a picture").unwrap();
+    // All from one moment, as they were written across a second on a slow run, and the
+    // first then sorted apart by date.
+    same_time(&src, written);
     src
+}
+
+/// Gives every file under `dir` the modification time `at`.
+fn same_time(dir: &Path, at: std::time::SystemTime) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            same_time(&path, at);
+        } else {
+            std::fs::File::options().write(true).open(&path).unwrap().set_modified(at).unwrap();
+        }
+    }
 }
 
 /// The modifier rosier's shortcuts take (`keys::shortcut`), Command on macOS
