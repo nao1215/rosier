@@ -146,7 +146,7 @@ mod tests {
             assert_eq!(one.iter().collect::<Vec<_>>(), [f]);
             assert!(Feature::ALL.iter().all(|&g| one.has(g) == (g == f)));
         }
-        assert!(with(&[]).is_empty() && with(&[]).stars().is_none());
+        assert!(with(&[]).iter().next().is_none() && with(&[]).stars().is_none());
         assert!(with(&[Feature::Stars]).stars().is_some() && with(&[Feature::Stars]).tags().is_none());
     }
 

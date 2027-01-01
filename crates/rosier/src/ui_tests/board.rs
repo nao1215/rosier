@@ -679,7 +679,7 @@ fn a_picture_from_elsewhere_is_copied(cx: &mut TestAppContext) {
     b.h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&outside), None, cx));
     assert!(b.h.wait_for(|r| (r.base.lib.sources().len() == 2 && !r.base.ingest.is_reading()).then_some(())).is_some());
     b.h.update(|r, cx| {
-        r.boards.put(On::test(), &mut r.base, vec![Source { path: outside.join("a.png"), page: None }], cx)
+        r.boards.put(On::test(), &mut r.base, vec![Source { path: outside.join("a.png"), page: None }], cx);
     });
     assert!(b.h.wait_for(|r| (r.boards.board().items().len() == 1).then_some(())).is_some());
     let was = b.items();
@@ -800,7 +800,7 @@ fn private_mode_has_a_board_of_its_own(cx: &mut TestAppContext) {
     assert!(b.h.wait_for(|r| r.base.lib.find(&secret.join("s.png")).filter(|_| !r.base.ingest.is_reading())).is_some());
     b.h.keys("ctrl-shift-n");
     b.h.update(|r, cx| {
-        r.boards.put(On::test(), &mut r.base, vec![Source { path: secret.join("s.png"), page: None }], cx)
+        r.boards.put(On::test(), &mut r.base, vec![Source { path: secret.join("s.png"), page: None }], cx);
     });
     b.settle();
     assert_eq!(b.items(), usual);
