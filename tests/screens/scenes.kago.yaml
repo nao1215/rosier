@@ -55,12 +55,12 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # The Library page of the settings.
       - click: [223, 766]
-      - click: [260, "${middle} + 229"]
-      - move: [640, "${middle} + 90"]
+      - click: [260, "${top} + 211"]
+      - move: [640, "${top} + 72"]
       - shot: off
       # "Both", the last of the four.
-      - click: [1008, "${middle} + 497"]
-      - move: [640, "${middle} + 90"]
+      - click: [1008, "${top} + 479"]
+      - move: [640, "${top} + 72"]
       - shot: on
       - key: esc
       - click: [100, "${top} + 184"]
