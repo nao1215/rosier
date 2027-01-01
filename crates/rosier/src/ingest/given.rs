@@ -11,6 +11,7 @@ use crate::i18n;
 use crate::jobs;
 use crate::library::{Fresh, Library, Scope};
 use crate::pane::Compared;
+use crate::private_mode::Origin;
 use crate::session::Session;
 use crate::viewer::Asked;
 
@@ -43,6 +44,9 @@ pub(crate) struct Dropped {
     now: Vec<rosier_media::media::Entry>,
     /// The picture of the board that it is, to compare it with others.
     compared: Option<Compared>,
+    /// When it was dropped or picked. A folder dropped in private mode goes
+    /// with it, also when the mode changed while it was looked at.
+    origin: Origin,
 }
 
 /// The pictures, videos and books among `paths`, by the path the library keeps them
@@ -84,7 +88,27 @@ impl Dropped {
         let now = files.iter().filter_map(entry).collect();
         let several =
             paths.iter().filter(|p| rosier_media::media::kind_of(p).is_some() && !folders_as_given.contains(p));
-        Dropped { dirs, several: several.count() > 1, folders_as_given, files, now, compared: None }
+        Dropped {
+            dirs,
+            several: several.count() > 1,
+            folders_as_given,
+            files,
+            now,
+            compared: None,
+            origin: Origin::default(),
+        }
+    }
+
+    /// Folders picked in the dialog, as if they were dropped.
+    pub(crate) fn of_folders(paths: Vec<PathBuf>) -> Self {
+        let dirs = paths.iter().map(|p| rosier_media::media::canonical_or_original(p)).collect();
+        let (files, now) = (Vec::new(), Vec::new());
+        Dropped { dirs, folders_as_given: paths, files, several: false, now, compared: None, origin: Origin::default() }
+    }
+
+    /// Taken as asked for in `origin`.
+    pub(crate) fn asked_in(self, origin: Origin) -> Self {
+        Dropped { origin, ..self }
     }
 
     pub(crate) fn compared(self, compared: Compared) -> Self {
@@ -120,10 +144,15 @@ impl crate::viewer::Viewer {
         given: bool,
         cx: &mut Context<Rosier>,
     ) {
-        let (paths, private) = (paths.to_vec(), base.record.private().spell());
+        let (paths, origin) = (paths.to_vec(), base.record.private().origin());
         let id = base.input.next_drop();
         base.ingest.opening.push(Opening::looked_at(pane.unwrap_or(self.panes.focused()), id));
-        jobs::run(cx, async move { Dropped::look(&paths) }, move |this, dropped, cx| {
+        let gate = crate::probe::gate("drop");
+        let look = async move {
+            gate.pass().await;
+            Dropped::look(&paths).asked_in(origin)
+        };
+        jobs::run(cx, look, move |this, dropped, cx| {
             let waits = this.base.ingest.opening.iter().position(|o| o.looking == Some(id));
             let waits = waits.map(|k| this.base.ingest.opening.remove(k).pane);
             // One dropped there before, on a slower drive, is not to come after it.
@@ -132,7 +161,7 @@ impl crate::viewer::Viewer {
                 this.base.ingest.opening.retain(|o| waits != Some(o.pane) || o.looking.is_none_or(|other| other > id));
             }
             // Dropped in private mode, it is not for what comes after that.
-            if private.is_some() && this.base.record.private().spell() != private {
+            if !origin.is_public() && this.base.record.private().origin() != origin {
                 return;
             }
             // The first screen asks for folders. A file opens all the same, as one
@@ -262,10 +291,12 @@ impl Rosier {
         // dropped there brought in its whole folder, more than was chosen.
         // It shows them as the user dropped them.
         if self.base.nav.onboarding() {
-            self.folders_picked(dropped.folders_as_given, cx);
+            self.folders_picked(dropped.folders_as_given, dropped.origin, cx);
             return;
         }
-        let Dropped { dirs, files, now, several, compared, .. } = dropped;
+        let Dropped { dirs, files, now, several, compared, origin, .. } = dropped;
+        // As it was when it was dropped.
+        let private = !origin.is_public();
         let covered = |p: &std::path::Path| self.base.lib.source_of(p).is_some();
         // In private mode not a folder that holds a library folder. Adding
         // it would take that folder's files over, and the parent would stay
@@ -273,7 +304,7 @@ impl Rosier {
         let holds_source = |d: &std::path::Path| self.base.lib.sources().iter().any(|s| s.path.starts_with(d));
         // One that private mode added goes with it, unless it is added again after.
         let stays_out = |d: &std::path::Path| {
-            if self.base.record.private().on() {
+            if private {
                 covered(d) || holds_source(d)
             } else {
                 covered(d) && !self.base.record.private().in_private_source(&self.base.lib, d)
@@ -288,7 +319,7 @@ impl Rosier {
         // in private mode.
         let folders: Vec<PathBuf> =
             files.iter().filter(|f| !self.base.lib.holds(f)).filter_map(|f| f.parent()).map(PathBuf::from).collect();
-        if self.base.record.private().on() {
+        if private {
             self.base.record.private_mut().files_mut().give(folders, &files);
         } else {
             // What private mode gave one opened then is not for it now, nor for another of its
@@ -328,7 +359,7 @@ impl Rosier {
         }
         // In private mode a drop leaves no trace: what it added to the
         // library is forgotten when rosier quits.
-        if self.base.record.private().on() {
+        if private {
             self.base.record.private_mut().files_mut().add(&add);
         } else {
             self.base.record.private_mut().files_mut().keep(add.clone());

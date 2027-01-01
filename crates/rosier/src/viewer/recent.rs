@@ -166,7 +166,7 @@ impl Viewer {
     /// Takes `path` off the folders and books opened last.
     pub(crate) fn forget_recent(&mut self, base: &mut Base, path: &Path, cx: &mut Context<Rosier>) {
         let marked = base.lib.forget_opened(path, crate::app::now_ms());
-        base.keep([marked]);
+        base.keep([marked.erasing()]);
         if let Some(row) = &mut self.recent.row {
             row.opened.retain(|p| p != path);
             row.items.retain(|p| p != path);

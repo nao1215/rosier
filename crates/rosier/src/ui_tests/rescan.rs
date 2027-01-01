@@ -816,7 +816,7 @@ fn a_new_folder_shows_before_the_others_are_read_again(cx: &mut TestAppContext) 
     let (open, gate) = async_channel::bounded(1);
     probe::close_gate("folders", gate);
     picture(&late, 20, 20, 1);
-    h.update(|r, cx| r.folders_picked(vec![new.clone()], cx));
+    h.update(|r, cx| r.folders_picked(vec![new.clone()], r.base.record.private().origin(), cx));
     let new = rosier_media::media::canonical_or_original(&new).join("new.jpg");
     assert!(h.wait_for(|r| r.base.lib.find(&new)).is_some(), "it waits for the other folder");
     assert!(h.read(|r| r.base.ingest.is_reading() && r.base.lib.find(&late).is_none()));
@@ -841,7 +841,7 @@ fn a_folder_added_during_a_rescan_keeps_its_files(cx: &mut TestAppContext) {
     assert!(h.wait_for(|_| (probe::at_gate("folders").0 == 1).then_some(())).is_some());
     let new = h._dir.0.join("Added");
     picture(&new.join("new.jpg"), 20, 20, 1);
-    h.update(|r, cx| r.folders_picked(vec![new.clone()], cx));
+    h.update(|r, cx| r.folders_picked(vec![new.clone()], r.base.record.private().origin(), cx));
     assert!(h.wait_for(|r| (r.base.lib.sources().len() == 2).then_some(())).is_some());
     // Were the new folder read already, its files would be here by now.
     h.settle();
@@ -1210,8 +1210,8 @@ fn a_folder_another_rosier_added_comes_in(cx: &mut TestAppContext) {
 }
 
 /// A folder another rosier takes out of the library leaves the grid here, which
-/// goes on to all files. A folder added for good inside it, when it was private,
-/// is private like the rest if it comes back.
+/// goes on to all files. A folder added for good inside it, after it came in through
+/// private mode, is private like the rest if it comes back.
 #[gpui::test]
 fn a_folder_another_rosier_took_out_is_left(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -1222,7 +1222,9 @@ fn a_folder_another_rosier_took_out_is_left(cx: &mut TestAppContext) {
     h.update(|r, cx| r.toggle_private(cx));
     h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&secret), None, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.base.ingest.is_reading())).is_some());
-    h.update(|r, cx| r.folders_picked(vec![secret.join("Keep")], cx));
+    // Out of private mode, as one picked in it would go with it.
+    h.update(|r, cx| r.toggle_private(cx));
+    h.update(|r, cx| r.folders_picked(vec![secret.join("Keep")], r.base.record.private().origin(), cx));
     h.settle();
     assert!(h.read(|r| !r.base.record.private().in_private_source(&r.base.lib, &photo)
         && r.browser.listing().scope == Scope::Folder(secret.clone())));
