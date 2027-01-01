@@ -247,13 +247,13 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
     let home = home::Home::at(cli::viewer_database_path());
     let db_path = home.db().to_path_buf();
     // Before anything else: the first picture's decode takes about as long as gpui's window, and
-    // checking or making the library would only come before both. Early reads the library only if
-    // it opens, as it is.
+    // checking the library would only come before both. A new one is made beside them. Early reads
+    // the library only if it is there.
     let mut early = viewer::Early::start(&initial, &db_path);
     if db_path.try_exists()? {
         db::check_version(&db_path)?;
     } else {
-        db::first_run(&db_path)?;
+        db::first_run_in_background(&db_path)?;
     }
     let _db_lock = cli::viewer_lock(&db_path);
     #[cfg(feature = "devtools")]
