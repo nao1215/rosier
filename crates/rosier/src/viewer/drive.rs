@@ -46,18 +46,7 @@ pub(crate) fn reader(ix: usize, app: &mut Rosier) -> Reader<'_> {
 
 /// The `Sight` of pane `ix`.
 pub(crate) fn sight(ix: usize, app: &mut Rosier) -> Sight<'_> {
-    let b = &mut app.base;
-    app.viewer.sight_of(
-        &mut b.lib,
-        &b.settings,
-        &mut b.record,
-        &b.nav,
-        &mut b.ingest,
-        &b.home,
-        &mut b.window,
-        &mut b.tagging,
-        ix,
-    )
+    app.viewer.sight_of(&app.base.lib, &app.base.settings, ix)
 }
 
 /// The `Stepper` of pane `ix`.
@@ -158,4 +147,19 @@ pub(super) fn column_page_read(
         return;
     }
     strip(ix, app).take_page(read, page, cx);
+}
+
+/// Makes what pane `ix` shows `factor` times as large around `at` in the window, for Ctrl + wheel
+/// or a pinch: its picture, or the column of its pages.
+pub(crate) fn zoom_under(
+    ix: usize,
+    app: &mut Rosier,
+    factor: f32,
+    at: gpui::Point<gpui::Pixels>,
+    cx: &mut Context<Rosier>,
+) {
+    let titlebar_h = app.base.window.titlebar_h();
+    if !sight(ix, app).zoom_under(factor, at, titlebar_h, cx) {
+        strip(ix, app).zoom(factor, cx);
+    }
 }

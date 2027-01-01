@@ -15,7 +15,7 @@ use crate::tagging::Tagging;
 use crate::window::MainWindow;
 
 macro_rules! job {
-    ($(#[$doc:meta])* $name:ident<$a:lifetime>, $of:ident, { $($field:ident: $ty:ty,)* }) => {
+    ($(#[$doc:meta])* $name:ident<$a:lifetime>, $(#[$wide:meta])? $of:ident, { $($field:ident: $ty:ty,)* }) => {
         $(#[$doc])*
         pub(crate) struct $name<$a> {
             pub(super) viewer: &$a mut Viewer,
@@ -30,7 +30,7 @@ macro_rules! job {
         }
 
         impl Viewer {
-            #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
+            $(#[$wide])?
             pub(crate) fn $of<$a>(&$a mut self, $($field: $ty,)* ix: usize) -> $name<$a> {
                 $name { viewer: self, $($field,)* ix }
             }
@@ -53,6 +53,7 @@ reads_pages!(Strip Reader Sight Stepper Opener);
 job!(
     /// The column of pages in vertical scroll.
     Strip<'a>,
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     strip_of,
     {
         lib: &'a mut Library,
@@ -69,6 +70,7 @@ job!(
 job!(
     /// The book in it, or its folder read as pages.
     Reader<'a>,
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     reader_of,
     {
         lib: &'a mut Library,
@@ -87,20 +89,15 @@ job!(
     Sight<'a>,
     sight_of,
     {
-        lib: &'a mut Library,
+        lib: &'a Library,
         settings: &'a Settings,
-        record: &'a mut Record,
-        nav: &'a Navigation,
-        ingest: &'a mut Ingest,
-        home: &'a Home,
-        window: &'a mut MainWindow,
-        tagging: &'a mut Tagging,
     }
 );
 
 job!(
     /// Its steps to another item, page or scene.
     Stepper<'a>,
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     stepper_of,
     {
         lib: &'a mut Library,
@@ -117,6 +114,7 @@ job!(
 job!(
     /// What it opens, from the read of the file until it shows.
     Opener<'a>,
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     opener_of,
     {
         lib: &'a mut Library,
@@ -133,6 +131,7 @@ job!(
 job!(
     /// The video it plays.
     Film<'a>,
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     film_of,
     {
         lib: &'a mut Library,
@@ -150,6 +149,7 @@ job!(
 job!(
     /// What the wheel and the keys do to it.
     Hand<'a>,
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     hand_of,
     {
         lib: &'a mut Library,
@@ -167,6 +167,7 @@ job!(
 job!(
     /// What it does as the library or its file changes under it.
     Follower<'a>,
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     follower_of,
     {
         lib: &'a mut Library,

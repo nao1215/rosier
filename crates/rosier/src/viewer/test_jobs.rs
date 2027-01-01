@@ -30,20 +30,7 @@ pub(crate) fn on_video(generation: u64, msg: Msg, r: &mut Rosier, cx: &mut gpui:
 /// does.
 pub(crate) fn show_ready(ix: usize, r: &mut Rosier, ready: Ready, cx: &mut gpui::Context<Rosier>) {
     let b = &mut r.base;
-    crate::viewer::present::show_ready(
-        &mut r.viewer,
-        &mut b.lib,
-        &b.settings,
-        &mut b.record,
-        &b.nav,
-        &mut b.ingest,
-        &b.home,
-        &mut b.window,
-        &mut b.tagging,
-        ix,
-        ready,
-        cx,
-    );
+    crate::viewer::present::show_ready(&mut r.viewer, &b.lib, &b.settings, b.record.private(), ix, ready, cx);
 }
 
 /// Fills in the column of pane `ix`, as a change of its size or its pages does.

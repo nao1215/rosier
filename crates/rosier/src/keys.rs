@@ -349,17 +349,7 @@ impl Rosier {
             Command::PickNone => self.browser.tiles.pick_no_tiles(),
             Command::Info => self.viewer.details.toggle_info(&self.viewer.panes, &self.base.lib, cx),
             Command::Clipping => self.viewer.details.toggle_clipping(&mut self.viewer.panes, cx),
-            Command::SyncView => self.viewer.toggle_sync_view(
-                &mut self.base.lib,
-                &self.base.settings,
-                &mut self.base.record,
-                &self.base.nav,
-                &mut self.base.ingest,
-                &self.base.home,
-                &mut self.base.window,
-                &mut self.base.tagging,
-                cx,
-            ),
+            Command::SyncView => self.viewer.toggle_sync_view(&self.base.lib, &self.base.settings, cx),
             Command::SyncSettings => self.viewer.toggle_sync_settings(
                 &mut self.base.lib,
                 &self.base.settings,

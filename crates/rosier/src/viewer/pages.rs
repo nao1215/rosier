@@ -285,20 +285,7 @@ impl Reader<'_> {
         let crop = self.viewer.books.crops(self.lib, &self.viewer.panes[self.ix]);
         let key = book_key(&pages, rtl, long, crop);
         if let Some(r) = self.viewer.panes[self.ix].ahead_mut().take_book_ready(&key) {
-            show_ready(
-                self.viewer,
-                self.lib,
-                self.settings,
-                self.record,
-                self.nav,
-                self.ingest,
-                self.home,
-                self.window,
-                self.tagging,
-                self.ix,
-                r,
-                cx,
-            );
+            show_ready(self.viewer, self.lib, self.settings, self.record.private(), self.ix, r, cx);
             self.pane().screen_mut().forget_shown();
             prefetch_spread(self.viewer, self.lib, self.settings, self.ix, cx);
             return true;
@@ -320,14 +307,9 @@ impl Reader<'_> {
                 Ok(r) => {
                     show_ready(
                         &mut this.viewer,
-                        &mut this.base.lib,
+                        &this.base.lib,
                         &this.base.settings,
-                        &mut this.base.record,
-                        &this.base.nav,
-                        &mut this.base.ingest,
-                        &this.base.home,
-                        &mut this.base.window,
-                        &mut this.base.tagging,
+                        this.base.record.private(),
                         ix,
                         r,
                         cx,

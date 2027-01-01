@@ -141,19 +141,7 @@ impl Film<'_> {
         // Named like a VR video, and in the shape of one: this frame
         // is flat still, and the next comes looked around in.
         if pane.look_around_as_named() {
-            self.viewer
-                .sight_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    self.ix,
-                )
-                .apply_sphere(cx);
+            self.viewer.sight_of(self.lib, self.settings, self.ix).apply_sphere(cx);
             return;
         }
         let Some(image) = to_render_image(image) else { return };

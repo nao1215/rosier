@@ -6,32 +6,21 @@ use gpui::Context;
 use super::Viewer;
 use super::work::{listen_for, run_for};
 use crate::app::Rosier;
-use crate::home::Home;
-use crate::ingest::Ingest;
 use crate::library::Library;
-use crate::navigation::Navigation;
 use crate::pane::{Pane, Ready};
 use crate::prefs::Settings;
 use crate::private_mode::PrivateMode;
-use crate::record::Record;
 use crate::render_images::to_render_image;
-use crate::tagging::Tagging;
-use crate::window::MainWindow;
 use rosier_media::media::Kind;
 use rosier_media::video::Video;
 
 /// Puts the decoded picture `r` on screen in pane `ix`, for a file opened or a view of a book.
-#[expect(clippy::too_many_arguments, reason = "it borrows each owner the pane's sight uses")]
+/// `private` says how it is named in the log and whether its motion is kept.
 pub(crate) fn show_ready(
     viewer: &mut Viewer,
-    lib: &mut Library,
+    lib: &Library,
     settings: &Settings,
-    record: &mut Record,
-    nav: &Navigation,
-    ingest: &mut Ingest,
-    home: &Home,
-    window: &mut MainWindow,
-    tagging: &mut Tagging,
+    private: &PrivateMode,
     ix: usize,
     r: Ready,
     cx: &mut Context<Rosier>,
@@ -40,7 +29,7 @@ pub(crate) fn show_ready(
     crate::optrace::decoded(viewer, lib, ix, &r);
     // For packaging/macos/check-open.sh.
     if let Some(path) = r.entry.and_then(|i| lib.path(i)) {
-        log::info!("shows {}", crate::ingest::name_in_log(record.private(), lib, path));
+        log::info!("shows {}", crate::ingest::name_in_log(private, lib, path));
     }
     let pane = &mut viewer.panes[ix];
     // A picture new on screen that says it is a 360° one (a sharper
@@ -70,10 +59,9 @@ pub(crate) fn show_ready(
     // A locked, zoomed-in view, a fit that shows more than the pane, or a pane that grew
     // while it was read: decode the new picture as sharp as it is drawn, and cut its
     // full-size part past 8K.
-    let sharpening =
-        viewer.sight_of(lib, settings, record, nav, ingest, home, window, tagging, ix).sharpen_for_size(cx);
+    let sharpening = viewer.sight_of(lib, settings, ix).sharpen_for_size(cx);
     if viewer.panes[ix].view.zoom > 1.0 || viewer.panes[ix].wants_detail() {
-        viewer.sight_of(lib, settings, record, nav, ingest, home, window, tagging, ix).update_detail(cx);
+        viewer.sight_of(lib, settings, ix).update_detail(cx);
     }
     // An animation shows its first frame at once; every frame follows.
     if partial && !sharpening {
@@ -82,12 +70,12 @@ pub(crate) fn show_ready(
     }
     if let Some(mode) = sphere.filter(|_| detect) {
         viewer.panes[ix].around_mut().mode = Some(mode);
-        viewer.sight_of(lib, settings, record, nav, ingest, home, window, tagging, ix).apply_sphere(cx);
+        viewer.sight_of(lib, settings, ix).apply_sphere(cx);
     } else if viewer.panes[ix].around.mode.is_some() {
-        viewer.sight_of(lib, settings, record, nav, ingest, home, window, tagging, ix).update_sphere(cx);
+        viewer.sight_of(lib, settings, ix).update_sphere(cx);
     }
     if !viewer.panes[ix].motion.has && viewer.panes[ix].around.mode.is_none() {
-        start_motion(&viewer.panes[ix], lib, record.private(), cx);
+        start_motion(&viewer.panes[ix], lib, private, cx);
     }
     cx.notify();
 }
