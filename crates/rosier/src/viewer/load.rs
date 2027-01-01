@@ -280,8 +280,8 @@ impl Opener<'_> {
                         }
                         super::pages::split_pages(&mut this.viewer, &this.base.lib, &this.base.settings, ix);
                         // Same item: keep the generation, show it now.
-                        drive::reader(ix, this).open(entry_ix);
-                        drive::reader(ix, this).show(cx);
+                        drive::opener(ix, this).list_pages(entry_ix);
+                        drive::opener(ix, this).show_pages(cx);
                         super::pages::read_contents(path.clone(), pages.clone(), cx);
                         if let Some(known) = known {
                             super::pages::read_wide_pages(path, pages, known, cx);
@@ -392,20 +392,7 @@ impl Opener<'_> {
         pane.begin_item(crate::pane::Starting { item, private: self.record.private().on(), synced });
         let Some(entry_ix) = ix else { return };
         let entry = self.lib.entries()[entry_ix].clone();
-        let opened = self
-            .viewer
-            .reader_of(
-                self.lib,
-                self.settings,
-                self.record,
-                self.nav,
-                self.ingest,
-                self.home,
-                self.window,
-                self.tagging,
-                self.ix,
-            )
-            .open(entry_ix);
+        let opened = self.list_pages(entry_ix);
         // After the book view is known, as the pane then goes to the first of the two pictures.
         if self.viewer.details.show_info {
             self.viewer.details.read_info(&self.viewer.panes[self.ix], self.lib, cx);
@@ -415,21 +402,7 @@ impl Opener<'_> {
             cx.notify();
             return;
         }
-        if self
-            .viewer
-            .reader_of(
-                self.lib,
-                self.settings,
-                self.record,
-                self.nav,
-                self.ingest,
-                self.home,
-                self.window,
-                self.tagging,
-                self.ix,
-            )
-            .show(cx)
-        {
+        if self.show_pages(cx) {
             return;
         }
         match entry.kind {
@@ -594,17 +567,7 @@ impl Marker<'_> {
                     self.viewer.panes[j].turned(entry.path.clone());
                 }
                 self.viewer
-                    .opener_of(
-                        &mut self.base.lib,
-                        &self.base.settings,
-                        &mut self.base.record,
-                        &self.base.nav,
-                        &mut self.base.ingest,
-                        &self.base.home,
-                        &mut self.base.window,
-                        &mut self.base.tagging,
-                        j,
-                    )
+                    .opener_of(&self.base.lib, &self.base.settings, &self.base.record, &self.base.nav, j)
                     .reload(cx);
             } else if self.viewer.panes.in_column(&self.base.lib, j) {
                 fill_column(self.viewer, &self.base.lib, &self.base.settings, j, cx);

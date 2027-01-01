@@ -797,17 +797,7 @@ fn split_wide_pages_shows_halves_and_keeps_bookmarks(cx: &mut TestAppContext) {
     });
     assert_eq!(pages(&mut h), Some(4));
     h.update(|r, cx| {
-        r.viewer.toggle_split_wide(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            cx,
-        );
+        r.viewer.toggle_split_wide(&r.base.lib, &r.base.settings, &r.base.record, &r.base.nav, cx);
     });
     assert_eq!(pages(&mut h), Some(5), "the wide page in two");
     let names = h.read(|r| r.viewer.panes[0].reading.book.as_ref().unwrap().pages().to_vec());
@@ -837,17 +827,7 @@ fn split_wide_pages_shows_halves_and_keeps_bookmarks(cx: &mut TestAppContext) {
     });
     // Whole again: still on page 2, still bookmarked.
     h.update(|r, cx| {
-        r.viewer.toggle_split_wide(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            cx,
-        );
+        r.viewer.toggle_split_wide(&r.base.lib, &r.base.settings, &r.base.record, &r.base.nav, cx);
     });
     assert_eq!((pages(&mut h), h.read(|r| r.viewer.panes[0].reading.page)), (Some(4), 1));
     assert!(h.read(|r| r.viewer.panes.pages(&r.base.lib, 0).is_some_and(|p| p.view_bookmarked())));
@@ -875,17 +855,7 @@ fn the_first_half_of_a_wide_last_page_keeps_the_place(cx: &mut TestAppContext) {
         job::reader(0, r).set_layout(Some(single), cx);
     });
     h.update(|r, cx| {
-        r.viewer.toggle_split_wide(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            cx,
-        );
+        r.viewer.toggle_split_wide(&r.base.lib, &r.base.settings, &r.base.record, &r.base.nav, cx);
     });
     assert_eq!(h.read(|r| r.viewer.panes[0].reading.book.as_ref().map(|b| b.len())), Some(4));
     h.update(|r, cx| {
@@ -930,32 +900,12 @@ fn crop_margins_shows_pages_without_their_border(cx: &mut TestAppContext) {
     };
     assert!(full(&mut h, (200, 300)), "the whole page");
     h.update(|r, cx| {
-        r.viewer.toggle_crop(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            cx,
-        );
+        r.viewer.toggle_crop(&r.base.lib, &r.base.settings, &r.base.record, &r.base.nav, cx);
     });
     assert!(full(&mut h, (160, 240)), "the page without its border");
     assert!(h.read(|r| r.session().crop_margins), "kept with the session");
     h.update(|r, cx| {
-        r.viewer.toggle_crop(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            cx,
-        );
+        r.viewer.toggle_crop(&r.base.lib, &r.base.settings, &r.base.record, &r.base.nav, cx);
     });
     assert!(full(&mut h, (200, 300)), "whole again");
     // Zoomed far in and locked there, switching again: the pages are put
@@ -967,17 +917,7 @@ fn crop_margins_shows_pages_without_their_border(cx: &mut TestAppContext) {
     h.keys("z");
     assert!(h.read(|r| r.viewer.panes[0].view.lock_view));
     h.update(|r, cx| {
-        r.viewer.toggle_crop(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            cx,
-        );
+        r.viewer.toggle_crop(&r.base.lib, &r.base.settings, &r.base.record, &r.base.nav, cx);
     });
     assert!(full(&mut h, (160, 240)), "cropped, zoomed in");
     assert!(h.read(|r| r.viewer.panes[0].view.zoom) > 7.0);
@@ -1018,17 +958,7 @@ fn crop_margins_is_remembered_for_each_book(cx: &mut TestAppContext) {
         job::reader(0, r).crop(cx);
     });
     h.update(|r, cx| {
-        r.viewer.toggle_crop(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            cx,
-        );
+        r.viewer.toggle_crop(&r.base.lib, &r.base.settings, &r.base.record, &r.base.nav, cx);
     });
     assert!(!h.read(|r| r.viewer.books.crops(&r.base.lib, &r.viewer.panes[0])));
     assert!(open(&mut h, "scanned.cbz"));
@@ -2530,10 +2460,10 @@ fn a_slideshow_in_vertical_scroll_glides_down_and_then_moves_on(cx: &mut TestApp
         r.base.tagging.open = None;
         // The first frame starts the clock; the next moves the column by
         // the time since, a pane's height per interval: 0.1 s of 5 s is 2%.
-        assert!(job::strip(0, r).glide(cx));
+        assert!(job::glide(0, r, cx));
         r.viewer.panes[0].state_mut().reading.column.glided_at =
             Some(std::time::Instant::now() - std::time::Duration::from_millis(100));
-        assert!(job::strip(0, r).glide(cx));
+        assert!(job::glide(0, r, cx));
         let out =
             (r.viewer.panes[0].reading.column.scroll, r.viewer.panes[0].reading.page, r.viewer.panes[0].slide_due());
         r.viewer.panes[0].play_mut().toggle_slideshow();
@@ -2550,7 +2480,7 @@ fn a_slideshow_in_vertical_scroll_glides_down_and_then_moves_on(cx: &mut TestApp
             r.viewer.panes[0].state_mut().play.slideshow = true;
             r.viewer.panes[0].state_mut().reading.column.glided_at =
                 Some(std::time::Instant::now() - std::time::Duration::from_millis(100));
-            let m = job::strip(0, r).glide(cx);
+            let m = job::glide(0, r, cx);
             r.viewer.panes[0].state_mut().play.slideshow = false;
             m
         });
@@ -3072,17 +3002,7 @@ fn a_book_written_over_stays_on_the_half_of_its_page(cx: &mut TestAppContext) {
         job::reader(0, r).set_layout(Some(single), cx);
     });
     h.update(|r, cx| {
-        r.viewer.toggle_split_wide(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            cx,
-        );
+        r.viewer.toggle_split_wide(&r.base.lib, &r.base.settings, &r.base.record, &r.base.nav, cx);
     });
     for page in [4, 2, 3] {
         h.update(|r, cx| {

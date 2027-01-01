@@ -3,7 +3,7 @@
 
 use crate::app::Rosier;
 use crate::pane::Ready;
-pub(crate) use crate::viewer::drive::{film, hand, opener, reader, sight, stepper, strip};
+pub(crate) use crate::viewer::drive::{film, glide, hand, opener, reader, sight, stepper, strip};
 use rosier_media::video::Msg;
 
 /// Hands `msg` to the video of the pane that plays `generation`'s item, as a message from mpv comes

@@ -57,19 +57,7 @@ impl Stepper<'_> {
         cx: &mut Context<Rosier>,
     ) {
         self.pane().stop_at_end(at, back);
-        self.viewer
-            .opener_of(
-                self.lib,
-                self.settings,
-                self.record,
-                self.nav,
-                self.ingest,
-                self.home,
-                self.window,
-                self.tagging,
-                self.ix,
-            )
-            .load(cx);
+        self.viewer.opener_of(self.lib, self.settings, self.record, self.nav, self.ix).load(cx);
         let p = self.pane();
         if p.current() == item {
             p.look_as_before(private, gray);
@@ -161,17 +149,7 @@ impl Stepper<'_> {
             // end: on to the next item.
             if !self
                 .viewer
-                .strip_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    self.ix,
-                )
+                .strip_of(self.lib, self.settings, self.record, self.nav, self.ix)
                 .scroll(delta as f32 * h * 0.85, cx)
                 || self.viewer.panes[self.ix].cursor() != before
             {
@@ -180,19 +158,7 @@ impl Stepper<'_> {
                 let round = self.viewer.pass_series_behind(self.lib, self.ix, before.pos, None);
                 if self.viewer.panes[self.ix].pos != to {
                     self.pane().reading_mut().turn_to(entered_at);
-                    self.viewer
-                        .opener_of(
-                            self.lib,
-                            self.settings,
-                            self.record,
-                            self.nav,
-                            self.ingest,
-                            self.home,
-                            self.window,
-                            self.tagging,
-                            self.ix,
-                        )
-                        .load(cx);
+                    self.viewer.opener_of(self.lib, self.settings, self.record, self.nav, self.ix).load(cx);
                 }
                 return round;
             }
@@ -209,19 +175,7 @@ impl Stepper<'_> {
             };
             self.pane().reading_mut().turn_to(entered_at);
             let round = self.viewer.pass_series_behind(self.lib, self.ix, from, round);
-            self.viewer
-                .opener_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    self.ix,
-                )
-                .load(cx);
+            self.viewer.opener_of(self.lib, self.settings, self.record, self.nav, self.ix).load(cx);
             return round;
         }
         if stays {
@@ -263,19 +217,7 @@ impl Stepper<'_> {
             p.reading_mut().turn_to(entered_at);
         }
         let round = self.viewer.pass_series_behind(self.lib, self.ix, from, round);
-        self.viewer
-            .opener_of(
-                self.lib,
-                self.settings,
-                self.record,
-                self.nav,
-                self.ingest,
-                self.home,
-                self.window,
-                self.tagging,
-                self.ix,
-            )
-            .load(cx);
+        self.viewer.opener_of(self.lib, self.settings, self.record, self.nav, self.ix).load(cx);
         round
     }
 
@@ -289,33 +231,9 @@ impl Stepper<'_> {
         if self.viewer.panes.in_column(self.lib, self.ix) {
             if end {
                 let private = self.record.private().on();
-                self.viewer
-                    .strip_of(
-                        self.lib,
-                        self.settings,
-                        self.record,
-                        self.nav,
-                        self.ingest,
-                        self.home,
-                        self.window,
-                        self.tagging,
-                        self.ix,
-                    )
-                    .go_to_end(private, cx);
+                self.viewer.strip_of(self.lib, self.settings, self.record, self.nav, self.ix).go_to_end(private, cx);
             } else {
-                self.viewer
-                    .strip_of(
-                        self.lib,
-                        self.settings,
-                        self.record,
-                        self.nav,
-                        self.ingest,
-                        self.home,
-                        self.window,
-                        self.tagging,
-                        self.ix,
-                    )
-                    .scroll(f32::MIN, cx);
+                self.viewer.strip_of(self.lib, self.settings, self.record, self.nav, self.ix).scroll(f32::MIN, cx);
             }
             return;
         }
@@ -343,19 +261,7 @@ impl Stepper<'_> {
         let (at, _) = p.place();
         if at != to || peeked || p.notes.error.is_some() {
             p.go_to_place(to);
-            self.viewer
-                .opener_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    self.ix,
-                )
-                .load(cx);
+            self.viewer.opener_of(self.lib, self.settings, self.record, self.nav, self.ix).load(cx);
         }
         self.viewer.note_opened(self.lib, self.record, self.ingest, self.ix);
     }
@@ -393,19 +299,7 @@ impl Stepper<'_> {
             let shuffled = p.shuffled();
             p.list_mut().queue_mut().arrange(shuffled, &mut self.viewer.rng);
         } else {
-            self.viewer
-                .opener_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    self.ix,
-                )
-                .reload(cx);
+            self.viewer.opener_of(self.lib, self.settings, self.record, self.nav, self.ix).reload(cx);
         }
     }
 }

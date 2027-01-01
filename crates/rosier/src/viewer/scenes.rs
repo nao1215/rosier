@@ -177,19 +177,7 @@ impl Stepper<'_> {
             pane.list_mut().go_to(pos);
         }
         pane.screen_mut().forget_shown();
-        self.viewer
-            .opener_of(
-                self.lib,
-                self.settings,
-                self.record,
-                self.nav,
-                self.ingest,
-                self.home,
-                self.window,
-                self.tagging,
-                self.ix,
-            )
-            .load(cx);
+        self.viewer.opener_of(self.lib, self.settings, self.record, self.nav, self.ix).load(cx);
     }
 
     /// Leaves out the scene of the pane, of which nothing showed, and plays the next.
@@ -233,20 +221,7 @@ impl Stepper<'_> {
             }
             pane.play_mut().open_paused(true);
             pane.screen_mut().forget_shown();
-            return self
-                .viewer
-                .opener_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    self.ix,
-                )
-                .load(cx);
+            return self.viewer.opener_of(self.lib, self.settings, self.record, self.nav, self.ix).load(cx);
         }
         self.go_scene((at + delta).rem_euclid(n) as usize, None, cx);
         if round && !auto && n > 1 {

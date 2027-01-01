@@ -607,17 +607,7 @@ fn the_page_menu_goes_with_its_book(cx: &mut TestAppContext) {
     };
     open(&mut h, nr(a.row()));
     h.update(|r, cx| {
-        r.viewer.toggle_split_wide(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            cx,
-        );
+        r.viewer.toggle_split_wide(&r.base.lib, &r.base.settings, &r.base.record, &r.base.nav, cx);
     });
     h.update(|r, cx| {
         job::reader(0, r).go_to_page(2, cx);

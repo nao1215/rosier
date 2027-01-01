@@ -331,17 +331,7 @@ impl Marker<'_> {
         }
         if list {
             self.browser.list(to, self.base.settings.features());
-            self.viewer.settle_hidden(
-                &mut self.base.lib,
-                &self.base.settings,
-                &mut self.base.record,
-                &self.base.nav,
-                &mut self.base.ingest,
-                &self.base.home,
-                &mut self.base.window,
-                &mut self.base.tagging,
-                cx,
-            );
+            self.viewer.settle_hidden(&mut self.base.lib, &self.base.settings, &self.base.record, &self.base.nav, cx);
             self.browser.tiles.deselect();
             self.browser.recompute_shown(
                 &self.base.lib,

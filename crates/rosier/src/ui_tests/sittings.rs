@@ -174,17 +174,7 @@ fn vertical_scroll_puts_halves_together_in_every_pane(cx: &mut TestAppContext) {
         });
     });
     h.update(|r, cx| {
-        r.viewer.toggle_split_wide(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            cx,
-        );
+        r.viewer.toggle_split_wide(&r.base.lib, &r.base.settings, &r.base.record, &r.base.nav, cx);
     });
     h.settle();
     let pages = |h: &mut Harness| {

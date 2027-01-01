@@ -665,26 +665,18 @@ impl Screens<'_> {
             To::Back | To::Browse | To::BesidePip => self.viewer.controls.leave_bar(),
             To::FirstRun | To::Player(Enter::Opening) => {}
             To::Player(Enter::Restored) => self.viewer.load_waiting_panes(
-                &mut self.base.lib,
+                &self.base.lib,
                 &self.base.settings,
-                &mut self.base.record,
+                &self.base.record,
                 &self.base.nav,
-                &mut self.base.ingest,
-                &self.base.home,
-                &mut self.base.window,
-                &mut self.base.tagging,
                 cx,
             ),
             To::Player(Enter::Back) => {
                 self.viewer.load_waiting_panes(
-                    &mut self.base.lib,
+                    &self.base.lib,
                     &self.base.settings,
-                    &mut self.base.record,
+                    &self.base.record,
                     &self.base.nav,
-                    &mut self.base.ingest,
-                    &self.base.home,
-                    &mut self.base.window,
-                    &mut self.base.tagging,
                     cx,
                 );
                 // One zoomed in may have let go of its full size.

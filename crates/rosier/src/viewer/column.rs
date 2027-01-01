@@ -161,19 +161,7 @@ impl Strip<'_> {
             let p = self.pane();
             let page = if p.pos < from { usize::MAX } else { 0 };
             p.reading_mut().turn_to(page);
-            self.viewer
-                .opener_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    self.ix,
-                )
-                .load(cx);
+            self.viewer.opener_of(self.lib, self.settings, self.record, self.nav, self.ix).load(cx);
             return;
         }
         // A folder's column moved on to another picture at the top: the info
@@ -303,7 +291,7 @@ impl Viewer {
             if self.gliding(lib, tagging, ix) {
                 window.request_animation_frame();
                 cx.defer_in(window, move |this, _, cx| {
-                    drive::strip(ix, this).glide(cx);
+                    drive::glide(ix, this, cx);
                 });
             } else {
                 self.panes[ix].reading_mut().column_mut().glided_at = None;
@@ -319,8 +307,9 @@ impl Strip<'_> {
     /// It moves down steadily, a pane's height per interval, instead of jumping
     /// a screen each beat. At the end it stops, and the beat after that goes on
     /// to the next item, as a slideshow does.
-    pub(crate) fn glide(&mut self, cx: &mut Context<Rosier>) -> bool {
-        if !self.viewer.gliding(self.lib, self.tagging, self.ix) {
+    /// `tagging` says whether its list of tags is open, which keeps it where it is.
+    pub(crate) fn glide(&mut self, tagging: &crate::tagging::Tagging, cx: &mut Context<Rosier>) -> bool {
+        if !self.viewer.gliding(self.lib, tagging, self.ix) {
             self.viewer.panes[self.ix].reading_mut().column_mut().glided_at = None;
             return false;
         }

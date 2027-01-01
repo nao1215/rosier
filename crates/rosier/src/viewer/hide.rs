@@ -22,21 +22,16 @@ impl Viewer {
 impl Viewer {
     /// Has the files hidden in the library leave its list and those of the panes (see
     /// `flows::lists::settle_hidden`).
-    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     pub(crate) fn settle_hidden(
         &mut self,
         lib: &mut crate::library::Library,
         settings: &crate::prefs::Settings,
-        record: &mut crate::record::Record,
+        record: &crate::record::Record,
         nav: &crate::navigation::Navigation,
-        ingest: &mut crate::ingest::Ingest,
-        home: &crate::home::Home,
-        window: &mut crate::window::MainWindow,
-        tagging: &mut crate::tagging::Tagging,
         cx: &mut Context<Rosier>,
     ) {
         for Check { ix, before } in crate::flows::lists::settle_hidden(lib, &mut self.panes) {
-            self.opener_of(lib, settings, record, nav, ingest, home, window, tagging, ix).pair_again(before, cx);
+            self.opener_of(lib, settings, record, nav, ix).pair_again(before, cx);
         }
     }
 }
@@ -52,19 +47,7 @@ impl Opener<'_> {
             self.reload(cx);
         } else if self.viewer.panes.in_column(self.lib, self.ix) {
             // Pages that moved up in a column, whose top may be the second of a pair now.
-            self.viewer
-                .strip_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    self.ix,
-                )
-                .keep_within(cx);
+            self.viewer.strip_of(self.lib, self.settings, self.record, self.nav, self.ix).keep_within(cx);
             fill_column(self.viewer, self.lib, self.settings, self.ix, cx);
         }
         others
@@ -88,17 +71,7 @@ impl Marker<'_> {
             let ix = regroup.ix;
             if self
                 .viewer
-                .opener_of(
-                    &mut self.base.lib,
-                    &self.base.settings,
-                    &mut self.base.record,
-                    &self.base.nav,
-                    &mut self.base.ingest,
-                    &self.base.home,
-                    &mut self.base.window,
-                    &mut self.base.tagging,
-                    ix,
-                )
+                .opener_of(&self.base.lib, &self.base.settings, &self.base.record, &self.base.nav, ix)
                 .pair_again(regroup.before.take(), cx)
             {
                 let now = self.viewer.panes[ix].current().and_then(|i| self.base.lib.path(i));
@@ -110,19 +83,7 @@ impl Marker<'_> {
         if p.items.is_empty() {
             p.clear();
         } else {
-            self.viewer
-                .opener_of(
-                    &mut self.base.lib,
-                    &self.base.settings,
-                    &mut self.base.record,
-                    &self.base.nav,
-                    &mut self.base.ingest,
-                    &self.base.home,
-                    &mut self.base.window,
-                    &mut self.base.tagging,
-                    ix,
-                )
-                .load(cx);
+            self.viewer.opener_of(&self.base.lib, &self.base.settings, &self.base.record, &self.base.nav, ix).load(cx);
         }
         // Gone while the note shows.
         self.viewer.strip.let_go();
@@ -151,17 +112,7 @@ impl Marker<'_> {
             match again {
                 Again::Load { private, quiet_at } => {
                     self.viewer
-                        .opener_of(
-                            &mut self.base.lib,
-                            &self.base.settings,
-                            &mut self.base.record,
-                            &self.base.nav,
-                            &mut self.base.ingest,
-                            &self.base.home,
-                            &mut self.base.window,
-                            &mut self.base.tagging,
-                            ix,
-                        )
+                        .opener_of(&self.base.lib, &self.base.settings, &self.base.record, &self.base.nav, ix)
                         .load(cx);
                     self.viewer.panes[ix].also_seen_in(private);
                     self.viewer.panes[ix].reading_mut().noted_mut().quiet_at = quiet_at;
@@ -169,17 +120,7 @@ impl Marker<'_> {
                 Again::Regroup(before) => {
                     _ = self
                         .viewer
-                        .opener_of(
-                            &mut self.base.lib,
-                            &self.base.settings,
-                            &mut self.base.record,
-                            &self.base.nav,
-                            &mut self.base.ingest,
-                            &self.base.home,
-                            &mut self.base.window,
-                            &mut self.base.tagging,
-                            ix,
-                        )
+                        .opener_of(&self.base.lib, &self.base.settings, &self.base.record, &self.base.nav, ix)
                         .pair_again(before, cx);
                 }
             }

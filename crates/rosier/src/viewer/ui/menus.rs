@@ -354,14 +354,10 @@ pub(crate) fn book_menu_el(
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.viewer.controls.close_menu();
                 this.viewer.toggle_split_wide(
-                    &mut this.base.lib,
+                    &this.base.lib,
                     &this.base.settings,
-                    &mut this.base.record,
+                    &this.base.record,
                     &this.base.nav,
-                    &mut this.base.ingest,
-                    &this.base.home,
-                    &mut this.base.window,
-                    &mut this.base.tagging,
                     cx,
                 );
             }))

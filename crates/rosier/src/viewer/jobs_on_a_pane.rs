@@ -53,34 +53,25 @@ reads_pages!(Strip Reader Sight Stepper Opener);
 job!(
     /// The column of pages in vertical scroll.
     Strip<'a>,
-    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     strip_of,
     {
-        lib: &'a mut Library,
+        lib: &'a Library,
         settings: &'a Settings,
-        record: &'a mut Record,
+        record: &'a Record,
         nav: &'a Navigation,
-        ingest: &'a mut Ingest,
-        home: &'a Home,
-        window: &'a mut MainWindow,
-        tagging: &'a mut Tagging,
     }
 );
 
 job!(
     /// The book in it, or its folder read as pages.
     Reader<'a>,
-    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     reader_of,
     {
         lib: &'a mut Library,
         settings: &'a Settings,
         record: &'a mut Record,
         nav: &'a Navigation,
-        ingest: &'a mut Ingest,
-        home: &'a Home,
-        window: &'a mut MainWindow,
-        tagging: &'a mut Tagging,
+        ingest: &'a Ingest,
     }
 );
 
@@ -114,17 +105,12 @@ job!(
 job!(
     /// What it opens, from the read of the file until it shows.
     Opener<'a>,
-    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     opener_of,
     {
-        lib: &'a mut Library,
+        lib: &'a Library,
         settings: &'a Settings,
-        record: &'a mut Record,
+        record: &'a Record,
         nav: &'a Navigation,
-        ingest: &'a mut Ingest,
-        home: &'a Home,
-        window: &'a mut MainWindow,
-        tagging: &'a mut Tagging,
     }
 );
 
@@ -167,16 +153,11 @@ job!(
 job!(
     /// What it does as the library or its file changes under it.
     Follower<'a>,
-    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     follower_of,
     {
-        lib: &'a mut Library,
+        lib: &'a Library,
         settings: &'a Settings,
-        record: &'a mut Record,
+        record: &'a Record,
         nav: &'a Navigation,
-        ingest: &'a mut Ingest,
-        home: &'a Home,
-        window: &'a mut MainWindow,
-        tagging: &'a mut Tagging,
     }
 );

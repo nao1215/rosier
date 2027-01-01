@@ -54,14 +54,10 @@ impl Pip {
                         // Panes restored from the session and not shown yet
                         // load now, for picture in picture to show.
                         this.viewer.load_waiting_panes(
-                            &mut this.base.lib,
+                            &this.base.lib,
                             &this.base.settings,
-                            &mut this.base.record,
+                            &this.base.record,
                             &this.base.nav,
-                            &mut this.base.ingest,
-                            &this.base.home,
-                            &mut this.base.window,
-                            &mut this.base.tagging,
                             cx,
                         );
                         this.viewer.resume_videos(this.shell.lock.unlocked());

@@ -940,17 +940,7 @@ impl SettingsWindow {
             |on| self.samples.page_drawing(0, None, page, if on { 0.0 } else { 5.0 }),
             |this, on, cx| {
                 if this.viewer.look().crop_margins != on {
-                    this.viewer.toggle_crop(
-                        &mut this.base.lib,
-                        &this.base.settings,
-                        &mut this.base.record,
-                        &this.base.nav,
-                        &mut this.base.ingest,
-                        &this.base.home,
-                        &mut this.base.window,
-                        &mut this.base.tagging,
-                        cx,
-                    );
+                    this.viewer.toggle_crop(&this.base.lib, &this.base.settings, &this.base.record, &this.base.nav, cx);
                 }
             },
         );
@@ -963,14 +953,10 @@ impl SettingsWindow {
             |this, on, cx| {
                 if this.viewer.look().split_wide != on {
                     this.viewer.toggle_split_wide(
-                        &mut this.base.lib,
+                        &this.base.lib,
                         &this.base.settings,
-                        &mut this.base.record,
+                        &this.base.record,
                         &this.base.nav,
-                        &mut this.base.ingest,
-                        &this.base.home,
-                        &mut this.base.window,
-                        &mut this.base.tagging,
                         cx,
                     );
                 }

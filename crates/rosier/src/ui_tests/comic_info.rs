@@ -186,17 +186,7 @@ fn shift_b_moves_the_halves_of_a_double_page(cx: &mut TestAppContext) {
     files.push(("ComicInfo.xml", xml.as_bytes()));
     open_archive(&mut h, "halves.cbz", None, |path| rosier_media::book::tests::zip_of(path, &files));
     h.update(|r, cx| {
-        r.viewer.toggle_split_wide(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            cx,
-        );
+        r.viewer.toggle_split_wide(&r.base.lib, &r.base.settings, &r.base.record, &r.base.nav, cx);
     });
     h.settle();
     assert!(
