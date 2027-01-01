@@ -638,10 +638,10 @@ fn colors_that_cannot_be_saved_are_said_so(cx: &mut TestAppContext) {
     use crate::folder_colors::{Change, Color};
     let mut h = Harness::open(cx, true);
     let src = h.read(|r| r.base.lib.sources()[0].path.clone());
-    h.update(|r, cx| r.browser.colors.change(&mut r.base, src.clone(), Change::Put(Color::Red), cx));
+    h.update(|r, cx| r.browser.colors.change(On::test(), &mut r.base, src.clone(), Change::Put(Color::Red), cx));
     assert!(h.wait_for(|r| (r.base.lib.learned.colors_of(&src) == [Color::Red]).then_some(())).is_some());
     std::fs::set_permissions(&src, std::fs::Permissions::from_mode(0o555)).unwrap();
-    h.update(|r, cx| r.browser.colors.change(&mut r.base, src.clone(), Change::Put(Color::Blue), cx));
+    h.update(|r, cx| r.browser.colors.change(On::test(), &mut r.base, src.clone(), Change::Put(Color::Blue), cx));
     let name = src.file_name().unwrap().to_string_lossy().into_owned();
     let said = crate::i18n::tf("status.colors_error", &[("name", name)]);
     assert!(h.wait_for(|r| (r.base.ingest.note() == Some(&said)).then_some(())).is_some());
