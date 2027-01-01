@@ -229,7 +229,7 @@ impl Film<'_> {
             let Some(why) = why else {
                 return drive::opener(ix, this).reload(cx);
             };
-            if drive::opener(ix, this).failed(&path, why, cx)
+            if drive::open_failed(ix, this, &path, why, cx)
                 || nothing_shown && drive::stepper(ix, this).leave_scene_out(cx)
             {
                 return;

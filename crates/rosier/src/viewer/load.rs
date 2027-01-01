@@ -350,7 +350,7 @@ impl Opener<'_> {
                         }
                     }
                     Err(failure) => {
-                        if drive::opener(ix, this).failed(&path, failure, cx) {
+                        if drive::open_failed(ix, this, &path, failure, cx) {
                             return;
                         }
                     }
@@ -492,55 +492,56 @@ impl Opener<'_> {
                     let Some(why) = why else {
                         return drive::opener(ix, this).reload(cx);
                     };
-                    drive::opener(ix, this).failed(&path, why, cx);
+                    drive::open_failed(ix, this, &path, why, cx);
                     cx.notify();
                 });
             }
         }
     }
+}
 
-    /// Handles the pane not being able to show `path`. Returns whether the
-    /// pane moved on (or the library opened).
+/// What becomes of a pane that could not show its file (see `Viewer::recovery_from`). The rescan
+/// and the steps after it belong to the owners of the library, done in `drive::open_failed`.
+#[must_use]
+pub(crate) enum Recovery {
+    /// The pane says why. The file is still there.
+    Reported,
+    /// The pane says why, and the library is read again, which tells whether the file came back
+    /// from the last session under another name.
+    Rescan,
+    /// The library is read again, and the pane shows its item at `pos` of what is left.
+    RescanAndLoad { pos: usize },
+    /// The library is read again, and the pane, left with nothing, says why. The library opens once
+    /// every pane is empty.
+    RescanAndBrowseIfEmpty(PaneError),
+}
+
+impl Viewer {
+    /// What pane `ix` does as it could not show `path`.
     ///
-    /// A file gone from disk (moved or deleted since the last scan) leaves the
-    /// pane's list, with the rest of its folder if that went too, and the next
-    /// file shows at once instead of after a rescan. With nothing left in any
-    /// pane the library opens. For a file still there the pane says it cannot
-    /// show it, and also for one it came back on from the last session, until the
+    /// A file gone from disk (moved or deleted since the last scan) leaves the pane's list, with
+    /// the rest of its folder if that went too, and the next file shows at once instead of after
+    /// a rescan. With nothing left in any pane the library opens. For a file still there the pane
+    /// says it cannot show it, and also for one it came back on from the last session, until the
     /// rescan tells whether it was renamed.
-    pub(crate) fn failed(&mut self, path: &Path, failure: Failure, cx: &mut Context<Rosier>) -> bool {
+    pub(crate) fn recovery_from(&mut self, lib: &Library, ix: usize, path: &Path, failure: Failure) -> Recovery {
         let Failure { error, gone, folder_gone } = failure;
         if !gone {
-            self.pane().notes_mut().fail(error);
-            return false;
+            self.panes[ix].notes_mut().fail(error);
+            return Recovery::Reported;
         }
-        let place = self.viewer.panes[self.ix].place;
-        if self.viewer.came_back.files.remove(&place).is_some_and(|file| file == path) {
-            self.pane().notes_mut().fail(error);
-            self.ingest.rescan(self.lib, self.record, self.home, cx);
-            return false;
+        let place = self.panes[ix].place;
+        if self.came_back.files.remove(&place).is_some_and(|file| file == path) {
+            self.panes[ix].notes_mut().fail(error);
+            return Recovery::Rescan;
         }
-        let lib = &self.lib;
-        let pane = &mut self.viewer.panes[self.ix];
+        let pane = &mut self.panes[ix];
         let keep = |k: EntryIx| lib.path(k).is_some_and(|p| p != path && !(folder_gone && p.parent() == path.parent()));
         let kept_before = pane.list_mut().queue_mut().retain(keep);
-        // The library catches up in the background.
-        self.ingest.rescan(self.lib, self.record, self.home, cx);
-        if self.viewer.panes[self.ix].items.is_empty() {
-            self.pane().notes_mut().fail(error);
-            // After the caller is done, which may still set up what it opened.
-            jobs::next(cx, |this, cx| {
-                if this.viewer.panes.iter().all(|p| p.items.is_empty()) {
-                    this.screens().browse(None, cx);
-                }
-            });
-            return true;
+        if pane.items.is_empty() {
+            return Recovery::RescanAndBrowseIfEmpty(error);
         }
-        let pane = &mut self.viewer.panes[self.ix];
-        pane.jump(kept_before.min(pane.items.len() - 1));
-        pane.screen_mut().forget_shown();
-        self.load(cx);
-        true
+        Recovery::RescanAndLoad { pos: kept_before.min(pane.items.len() - 1) }
     }
 }
 
