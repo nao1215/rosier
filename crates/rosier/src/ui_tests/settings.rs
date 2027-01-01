@@ -86,7 +86,7 @@ fn nothing_behind_the_settings_hears_a_key_or_a_press(cx: &mut TestAppContext) {
                 r.browser.listing().scope.clone(),
                 r.browser.sidebar().visible,
                 r.base.lib.ratings().len(),
-                r.base.private.on(),
+                r.base.record.private().on(),
             );
             (
                 r.base.nav.screen(),
@@ -478,7 +478,7 @@ fn settings_changed_in_private_mode_are_kept(cx: &mut TestAppContext) {
     open_page(&mut h, Page::Privacy);
     scroll_down(&mut h);
     h.click("settings-private");
-    assert!(h.read(|r| r.base.private.on() && !r.base.pictures.grid().keep));
+    assert!(h.read(|r| r.base.record.private().on() && !r.base.pictures.grid().keep));
     h.click("settings-Viewer");
     h.click("settings-wheel-1");
     h.keys("escape");
@@ -487,7 +487,7 @@ fn settings_changed_in_private_mode_are_kept(cx: &mut TestAppContext) {
     assert!(text.contains("wheel zoom\n") && !text.contains("img_3") && !text.contains("trip"), "{text}");
     let mut h = h.restart(cx);
     assert_eq!(
-        h.read(|r| (r.base.settings.wheel_zooms, r.base.private.on(), r.base.nav.screen())),
+        h.read(|r| (r.base.settings.wheel_zooms, r.base.record.private().on(), r.base.nav.screen())),
         (true, false, Screen::Browse)
     );
 }

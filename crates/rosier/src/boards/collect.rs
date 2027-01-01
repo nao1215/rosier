@@ -236,7 +236,7 @@ impl crate::boards::Boards {
             sources: base.lib.sources().to_vec(),
             excluded: base.lib.excluded().to_vec(),
             hidden: hidden.map(|(_, e)| e.path.clone()).collect(),
-            of_private: base.private.files().clone(),
+            of_private: base.record.private().files().clone(),
         }
     }
 }

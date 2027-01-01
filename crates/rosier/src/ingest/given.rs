@@ -120,7 +120,7 @@ impl crate::viewer::Viewer {
         given: bool,
         cx: &mut Context<Rosier>,
     ) {
-        let (paths, private) = (paths.to_vec(), base.private.spell());
+        let (paths, private) = (paths.to_vec(), base.record.private().spell());
         let id = base.input.next_drop();
         base.ingest.opening.push(Opening::looked_at(pane.unwrap_or(self.panes.focused()), id));
         jobs::run(cx, async move { Dropped::look(&paths) }, move |this, dropped, cx| {
@@ -132,7 +132,7 @@ impl crate::viewer::Viewer {
                 this.base.ingest.opening.retain(|o| waits != Some(o.pane) || o.looking.is_none_or(|other| other > id));
             }
             // Dropped in private mode, it is not for what comes after that.
-            if private.is_some() && this.base.private.spell() != private {
+            if private.is_some() && this.base.record.private().spell() != private {
                 return;
             }
             // The first screen asks for folders. A file opens all the same, as one
@@ -170,7 +170,7 @@ impl Rosier {
     /// the library is read.
     pub(crate) fn take_last_session(&mut self, cx: &mut Context<Self>) {
         if let Some(s) = Session::load(&self.base.home.session(), self.session()) {
-            self.base.saver.session_was(s.to_text());
+            self.base.record.session_was(s.to_text());
             self.base.window.was_placed(s.window.clone());
             self.apply_view(&s);
             let s = Session { in_player: s.in_player && !s.settings.start_in_library, ..s };
@@ -273,10 +273,10 @@ impl Rosier {
         let holds_source = |d: &std::path::Path| self.base.lib.sources().iter().any(|s| s.path.starts_with(d));
         // One that private mode added goes with it, unless it is added again after.
         let stays_out = |d: &std::path::Path| {
-            if self.base.private.on() {
+            if self.base.record.private().on() {
                 covered(d) || holds_source(d)
             } else {
-                covered(d) && !self.base.private.in_private_source(&self.base.lib, d)
+                covered(d) && !self.base.record.private().in_private_source(&self.base.lib, d)
             }
         };
         let add: Vec<PathBuf> = dirs.iter().filter(|d| !stays_out(d)).cloned().collect();
@@ -288,18 +288,18 @@ impl Rosier {
         // in private mode.
         let folders: Vec<PathBuf> =
             files.iter().filter(|f| !self.base.lib.holds(f)).filter_map(|f| f.parent()).map(PathBuf::from).collect();
-        if self.base.private.on() {
-            self.base.private.files_mut().give(folders, &files);
+        if self.base.record.private().on() {
+            self.base.record.private_mut().files_mut().give(folders, &files);
         } else {
             // What private mode gave one opened then is not for it now, nor for another of its
             // folders, which is no longer private once the folder is not.
-            let private = self.base.private.files();
+            let private = self.base.record.private().files();
             let in_folders =
                 |p: &PathBuf| files.contains(p) || p.parent().is_some_and(|d| folders.iter().any(|f| f == d));
             let looked = self.base.lib.entries().iter().filter(|e| !crate::library::kept(e.id)).map(|e| &e.path);
             let was: Vec<PathBuf> = looked.filter(|p| in_folders(p) && private.has(p, || false)).cloned().collect();
             self.base.lib.forget_looked_at(&was);
-            self.base.private.files_mut().give_in_public(&folders, &files);
+            self.base.record.private_mut().files_mut().give_in_public(&folders, &files);
         }
         if !files.is_empty() {
             // Given while the library is read for the first time.
@@ -328,10 +328,10 @@ impl Rosier {
         }
         // In private mode a drop leaves no trace: what it added to the
         // library is forgotten when rosier quits.
-        if self.base.private.on() {
-            self.base.private.files_mut().add(&add);
+        if self.base.record.private().on() {
+            self.base.record.private_mut().files_mut().add(&add);
         } else {
-            self.base.private.files_mut().keep(add.clone());
+            self.base.record.private_mut().files_mut().keep(add.clone());
         }
         if !add.is_empty() || read {
             self.load_library(add, cx);

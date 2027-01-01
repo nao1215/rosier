@@ -187,7 +187,7 @@ impl Browser {
     pub(crate) fn status_meta(&self, base: &Base) -> Vec<String> {
         let mut meta =
             vec![crate::i18n::tn("grid.items", self.tiles.shown.len(), &[("n", thousands(self.tiles.shown.len()))])];
-        if base.private.on() {
+        if base.record.private().on() {
             meta.insert(0, t("status.private").into());
         }
         // The selected file, so the keys need no pointer to say what is

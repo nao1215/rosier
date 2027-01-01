@@ -154,7 +154,7 @@ impl Viewer {
     /// Not in private mode, nor for a file only looked at or one still showing
     /// that was opened in private mode.
     pub(crate) fn note_opened(&mut self, base: &mut Base, ix: usize) {
-        let Some(p) = self.panes.get(ix).filter(|p| !base.private.on() && !p.opened_private) else {
+        let Some(p) = self.panes.get(ix).filter(|p| !base.record.private().on() && !p.opened_private) else {
             return;
         };
         let marked = p.current().and_then(|i| base.lib.opened(i, crate::app::now_ms()));

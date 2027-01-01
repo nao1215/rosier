@@ -939,7 +939,7 @@ fn regression_a_page_not_saved_yet_outlasts_two_reads(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.viewer.reader_of(&mut r.base, 0).go_to_page(2, cx);
         r.viewer.panes.note_book_pages(&mut r.base, 1);
-        assert!(!r.base.saver.places().is_empty(), "the case this is about");
+        assert!(!r.base.record.saver().places().is_empty(), "the case this is about");
     });
     let known = |r: &Rosier| r.base.lib.resume_book_at(r.base.lib.find(&book)?);
     let page = h.read(known);
@@ -966,7 +966,7 @@ fn held_read(h: &mut Harness, gate: &'static str) -> async_channel::Sender<()> {
 /// Gives the first file three stars, which are in the database after.
 fn star_the_first(h: &mut Harness) {
     h.update(|r, cx| r.browser.set_rating(On::test(), &mut r.base, nr(0), 3, cx));
-    let saved = h.read(|r| r.base.saver.saved());
+    let saved = h.read(|r| r.base.record.saver().saved());
     assert!(h.wait_for(|_| saved.try_recv().ok()).unwrap());
 }
 
@@ -979,7 +979,7 @@ fn regression_stars_outlast_a_place_saved_after_them(cx: &mut TestAppContext) {
     star_the_first(&mut h);
     h.update(|r, _| {
         let noted = r.base.lib.record(nr(1), 30.0, 99.0, false, 1).unwrap();
-        r.base.saver.note(noted);
+        r.base.record.note(noted);
     });
     drop(open);
     assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
@@ -994,7 +994,7 @@ fn a_place_outlasts_a_file_that_is_away(cx: &mut TestAppContext) {
     let away = h._dir.0.join("away.jpg");
     h.update(|r, _| {
         let noted = r.base.lib.record(nr(1), 30.0, 99.0, false, 1).unwrap();
-        r.base.saver.note(noted);
+        r.base.record.note(noted);
     });
     let rescan = |h: &mut Harness, there: bool| {
         h.update(|r, cx| r.base.rescan(cx));
@@ -1041,7 +1041,7 @@ fn nothing_is_kept_of_a_folder_taken_out(cx: &mut TestAppContext) {
     let conn = crate::db::open(&db).unwrap();
     assert!(h.wait_for(|_| crate::db::sources(&conn).unwrap().is_empty().then_some(())).is_some());
     h.update(|r, _| r.base.save(crate::library::Mark::Layout(folder.path.clone(), Some(1))));
-    let saved = h.read(|r| r.base.saver.saved());
+    let saved = h.read(|r| r.base.record.saver().saved());
     assert!(h.wait_for(|_| saved.try_recv().ok()).unwrap());
     assert!(crate::db::layouts(&conn).unwrap().is_empty());
     drop(open);
@@ -1224,7 +1224,7 @@ fn a_folder_another_rosier_took_out_is_left(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.base.ingest.is_reading())).is_some());
     h.update(|r, cx| r.folders_picked(vec![secret.join("Keep")], cx));
     h.settle();
-    assert!(h.read(|r| !r.base.private.in_private_source(&r.base.lib, &photo)
+    assert!(h.read(|r| !r.base.record.private().in_private_source(&r.base.lib, &photo)
         && r.browser.listing().scope == Scope::Folder(secret.clone())));
     let conn = crate::db::open(&h.read(|r| r.base.home.db().to_path_buf())).unwrap();
     let id = crate::db::sources(&conn).unwrap().iter().find(|s| s.path == secret).unwrap().id;
@@ -1233,7 +1233,7 @@ fn a_folder_another_rosier_took_out_is_left(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| (r.base.lib.sources().len() == 1 && !r.base.ingest.is_reading()).then_some(())).is_some());
     assert!(h.read(|r| r.browser.listing().scope == Scope::All && r.base.lib.find(&photo).is_none()));
     assert!(
-        h.read(|r| r.base.private.in_private_source(&r.base.lib, &photo)),
+        h.read(|r| r.base.record.private().in_private_source(&r.base.lib, &photo)),
         "private again when it is dropped again"
     );
 }

@@ -61,6 +61,7 @@ mod proofs;
 mod query;
 mod queue;
 mod recent;
+mod record;
 mod reel;
 mod render_images;
 mod saved;

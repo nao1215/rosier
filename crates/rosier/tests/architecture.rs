@@ -21,7 +21,7 @@ use std::sync::LazyLock;
 use archunit::{FileInfo, assert_passes, files_in, layers_in, pattern};
 
 /// The files that draw with gpui or answer its events.
-const SCREEN: [&str; 27] = [
+const SCREEN: [&str; 28] = [
     "src/app.rs",
     "src/assets.rs",
     "src/boards.rs",
@@ -38,6 +38,7 @@ const SCREEN: [&str; 27] = [
     "src/pictures.rs",
     "src/pip.rs",
     "src/pointer.rs",
+    "src/record.rs",
     "src/render_images.rs",
     "src/saver.rs",
     "src/scene_lists.rs",
@@ -259,6 +260,24 @@ fn what_keeps_state_does_not_hold_the_lock() {
     }
 }
 
+/// Only the record holds the saver, so whatever is kept goes by private mode first. What draws and
+/// what shows does not need it at all.
+#[test]
+fn only_the_record_holds_the_saver() {
+    let holders: Vec<PathBuf> = source_files()
+        .into_iter()
+        .filter(|f| {
+            let text = without_tests(&std::fs::read_to_string(f).unwrap());
+            text.contains(": Saver,") || text.contains(": crate::saver::Saver,")
+        })
+        .collect();
+    let record = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/record.rs");
+    assert_eq!(holders, [record]);
+    for from in ["src/browser.rs", "src/shell.rs", "src/pictures.rs", "src/pip.rs", "src/navigation.rs"] {
+        stays_off(from, &["src/saver.rs", "src/record.rs"]);
+    }
+}
+
 /// What finds the small files beside the database asks `Home`, not the saver, where they are.
 #[test]
 fn the_small_files_are_found_without_the_saver() {
@@ -336,7 +355,7 @@ fn the_features_know_only_the_settings_and_the_lists() {
 }
 
 /// The owners of the window's state. Every new field goes into one of them.
-const OWNERS: [&str; 8] = ["browser", "viewer", "pictures", "shell", "input", "window", "ingest", "saver"];
+const OWNERS: [&str; 8] = ["browser", "viewer", "pictures", "shell", "input", "window", "ingest", "record"];
 
 /// `Rosier` holds a base and the parts that stand on it, and no state of its own. A method that is
 /// given the base does not get at the other parts through it.
@@ -351,34 +370,25 @@ fn the_main_object_holds_only_the_owners() {
     };
     assert_eq!(held("Rosier"), ["base", "boards", "browser", "viewer", "shell"]);
     let base = [
-        "nav",
-        "lib",
-        "settings",
-        "scenes",
-        "pictures",
-        "input",
-        "window",
-        "ingest",
-        "saver",
+        "nav", "lib", "settings", "scenes", "pictures", "input", "window", "ingest", "record",
         // Until the base goes, and each owner that writes a file has its own.
-        "home",
-        "revisions",
-        "tagging",
-        "private",
+        "home", "tagging",
     ];
     assert_eq!(held("Base"), base);
 }
 
 /// What keeps a part of the state, each with its file. A pane shows its `State` to all and lets
 /// nobody change it.
-const CLOSED: [(&str, &str); 12] = [
+const CLOSED: [(&str, &str); 14] = [
     ("boards.rs", "Boards"),
     ("browser.rs", "Browser"),
     ("ingest.rs", "Ingest"),
     ("input.rs", "Input"),
     ("library.rs", "Library"),
     ("pane.rs", "Pane"),
+    ("navigation.rs", "Navigation"),
     ("pictures.rs", "Pictures"),
+    ("record.rs", "Record"),
     ("saver.rs", "Saver"),
     ("scene_lists.rs", "Scenes"),
     ("shell.rs", "Shell"),
@@ -789,7 +799,9 @@ fn no_more_files_ask_about_private_mode() {
             .chain(["src/private_mode.rs", "src/ui_tests/**", "src/**/tests.rs"])
             .map(here),
     );
-    let asks = |text: &str| text.contains("private.on()") || text.contains("private.spell()");
+    let asks = |text: &str| {
+        ["private.on()", "private.spell()", "private().on()", "private().spell()"].iter().any(|a| text.contains(a))
+    };
     let rule = files_in(crate_dir)
         .in_path(others)
         .should()

@@ -62,13 +62,13 @@ impl Rosier {
         // Taken out while the panes change, which would end it otherwise.
         let before = if let Some(before) = self.boards.before.take() {
             self.empty_lent_panes(cx);
-            Before { private: before.private || self.base.private.on(), shown: sources.len(), ..before }
+            Before { private: before.private || self.base.record.private().on(), shown: sources.len(), ..before }
         } else {
             self.save_session();
             let (in_player, picking) =
                 (self.base.nav.in_player(), (self.viewer.picking_for(), self.viewer.pick_asked()));
             let lent = self.lend_panes(cx);
-            Before { lent, in_player, picking, private: self.base.private.on(), shown: sources.len() }
+            Before { lent, in_player, picking, private: self.base.record.private().on(), shown: sources.len() }
         };
         self.viewer.panes.put_side_by_side(sources.len() == 2 || self.viewer.look().side_by_side);
         self.set_split(if sources.len() > 2 { 4 } else { sources.len() }, cx);
