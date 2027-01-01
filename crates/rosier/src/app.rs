@@ -342,7 +342,7 @@ impl Rosier {
         }
         let on = self.shell.tiles_move(&self.base);
         self.browser.tile_player(&mut self.base).stop_unwanted(on, cx);
-        if self.shell.lock.is_locked() {
+        if self.shell.lock.covers() {
             return self.name_window(window);
         }
         self.give_keys_back(window, cx);
@@ -377,8 +377,8 @@ impl Rosier {
 
     /// Brings the player up, with every pane going on where it was.
     pub(crate) fn show_panes(&mut self, cx: &mut Context<Self>) {
-        let locked = self.shell.lock.is_locked();
-        self.screens().go(To::Player(Enter::Back { locked }), cx);
+        self.screens().go(To::Player(Enter::Back), cx);
+        self.viewer.resume_videos(self.shell.lock.unlocked());
         cx.notify();
     }
 }
@@ -408,12 +408,12 @@ impl Rosier {
     /// It is the file shown, but in private mode and locked only rosier.
     fn name_window(&mut self, window: &mut Window) {
         let app = i18n::t("app.title");
-        let name =
-            match self.viewer.title(&self.base).filter(|_| !self.base.private.on() && !self.shell.lock.is_locked()) {
-                Some((name, Some(place))) => format!("{name} — {place} — {app}"),
-                Some((name, None)) => format!("{name} — {app}"),
-                None => app.to_string(),
-            };
+        let name = match self.viewer.title(&self.base).filter(|_| !self.base.private.on() && !self.shell.lock.covers())
+        {
+            Some((name, Some(place))) => format!("{name} — {place} — {app}"),
+            Some((name, None)) => format!("{name} — {app}"),
+            None => app.to_string(),
+        };
         self.base.window.call(name, window);
     }
 }
@@ -468,7 +468,7 @@ impl Render for Rosier {
         #[cfg(feature = "devtools")]
         crate::optrace::frame(window, cx);
         self.before_drawn(window, cx);
-        if self.shell.lock.is_locked() {
+        if self.shell.lock.covers() {
             return self.shell.lock.render(self.base.window.focus(), window, cx);
         }
         let browse = self.base.nav.in_library();
@@ -596,7 +596,7 @@ impl Screens<'_> {
             To::FirstRun => Screen::Onboarding,
             To::Player(_) => Screen::Split,
         };
-        if matches!(to, To::Player(Enter::Back { .. } | Enter::Opening)) {
+        if matches!(to, To::Player(Enter::Back | Enter::Opening)) {
             self.viewer.count_slides_anew(self.base);
         }
         let went = self.base.nav.go(screen);
@@ -619,11 +619,10 @@ impl Screens<'_> {
             To::Back | To::Browse | To::BesidePip => self.viewer.controls.leave_bar(),
             To::FirstRun | To::Player(Enter::Opening) => {}
             To::Player(Enter::Restored) => self.viewer.load_waiting_panes(self.base, cx),
-            To::Player(Enter::Back { locked }) => {
+            To::Player(Enter::Back) => {
                 self.viewer.load_waiting_panes(self.base, cx);
                 // One zoomed in may have let go of its full size.
                 (0..self.viewer.panes.len()).for_each(|ix| self.viewer.sight_of(self.base, ix).update_detail(cx));
-                self.viewer.resume_videos(locked);
             }
         }
     }

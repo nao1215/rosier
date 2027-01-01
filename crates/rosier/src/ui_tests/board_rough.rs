@@ -845,7 +845,7 @@ impl Rough {
         assert_eq!(open, known, "windows of the board\n{done}");
         let (held, board) = (!self.held.is_empty(), self.board());
         let Some(board) = board else { return };
-        if self.h.read(|r| r.shell.lock.is_locked()) {
+        if self.h.read(|r| r.shell.lock.covers()) {
             return;
         }
         // What was let go of over another view is noticed with the next move.
@@ -893,7 +893,7 @@ impl Rough {
         for button in [Left, Middle] {
             self.up(button);
         }
-        if self.h.read(|r| r.shell.lock.is_locked()) {
+        if self.h.read(|r| r.shell.lock.covers()) {
             self.h.keys("q");
         }
         self.sound();
@@ -907,7 +907,7 @@ impl Rough {
         let opens = self.h.wait_for(|r| r.boards.window()).is_some();
         let state = self.h.read(|r| {
             (
-                r.shell.lock.is_locked(),
+                r.shell.lock.covers(),
                 r.boards.unread(),
                 r.base.nav.screen(),
                 r.base.lib.sources().len(),

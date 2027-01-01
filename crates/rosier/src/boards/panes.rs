@@ -56,7 +56,7 @@ impl Rosier {
             (there && !self.boards.hidden_on_board(&self.base, &source)).then_some(source)
         };
         let sources: Vec<Source> = self.boards.desk.picked_pictures().iter().filter_map(shows).collect();
-        if sources.is_empty() || sources.len() > 4 || self.shell.lock.is_locked() {
+        if sources.is_empty() || sources.len() > 4 || self.shell.lock.covers() {
             return false;
         }
         // Taken out while the panes change, which would end it otherwise.
@@ -97,7 +97,7 @@ impl Rosier {
         // Picture in picture shows them over the library too.
         if before.in_player || self.viewer.pip.is_open() {
             self.viewer.load_waiting_panes(&mut self.base, cx);
-            self.viewer.resume_videos(self.shell.lock.is_locked());
+            self.viewer.resume_videos(self.shell.lock.unlocked());
         }
         // To the board as well, which the main window may cover. It has the keys again.
         if let Some(on) = self.base.settings.features().boards().filter(|_| self.boards.stand.is_open()) {

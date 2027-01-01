@@ -11,7 +11,7 @@ fn drawn(name: &str) -> bool {
 }
 
 fn locked(h: &mut Harness) -> bool {
-    h.read(|r| r.shell.lock.is_locked())
+    h.read(|r| r.shell.lock.covers())
 }
 
 fn waits_for(h: &mut Harness, what: &str, ready: impl Fn(&Rosier) -> bool) {
@@ -150,7 +150,7 @@ fn only_the_password_takes_the_lock_away(cx: &mut TestAppContext) {
     // Emptied, so the right one can follow at once.
     type_in(&mut h, "fox-1");
     h.keys("enter");
-    waits_for(&mut h, "unlocked", |r| !r.shell.lock.is_locked());
+    waits_for(&mut h, "unlocked", |r| !r.shell.lock.covers());
     assert!(drawn("side-settings"));
     h.keys("?");
     assert!(h.read(|r| r.shell.help_open()), "the keys are the window's again");
@@ -165,7 +165,7 @@ fn only_the_password_takes_the_lock_away(cx: &mut TestAppContext) {
     h.keys("space");
     type_in(&mut h, "fox-1");
     h.click("lock-go");
-    waits_for(&mut h, "unlocked", |r| !r.shell.lock.is_locked());
+    waits_for(&mut h, "unlocked", |r| !r.shell.lock.covers());
 }
 
 #[gpui::test]
@@ -207,7 +207,7 @@ fn a_start_with_a_password_is_locked(cx: &mut TestAppContext) {
     h2.keys("q");
     type_in(&mut h2, "1234");
     h2.keys("enter");
-    waits_for(&mut h2, "unlocked", |r| !r.shell.lock.is_locked());
+    waits_for(&mut h2, "unlocked", |r| !r.shell.lock.covers());
     h2.update(|r, _| std::fs::remove_file(r.base.home.lock()).unwrap());
     let mut h3 = h2.restart(cx);
     assert!(!locked(&mut h3));
@@ -346,7 +346,7 @@ fn picture_in_picture_over_the_first_screen_locks(cx: &mut TestAppContext) {
     h.settle();
     assert!(locked(&mut h) && h.read(|r| r.viewer.pip.window().is_none()));
     h.keys("q");
-    waits_for(&mut h, "it is back", |r| r.viewer.pip.window().is_some() && !r.shell.lock.is_locked());
+    waits_for(&mut h, "it is back", |r| r.viewer.pip.window().is_some() && !r.shell.lock.covers());
 }
 
 /// A dialog closed while the password is looked at does nothing, also not to
