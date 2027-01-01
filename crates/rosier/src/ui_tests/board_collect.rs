@@ -282,7 +282,7 @@ fn a_board_without_a_library_comes_back(cx: &mut TestAppContext) {
     wait_items(&mut b, 1);
     b.h.update(|r, cx| {
         let id = r.base.lib.sources()[0].id;
-        r.browser.remove_source(&mut r.base, id, cx);
+        r.browser.remove_source(&mut r.base.lib, &r.base.settings, &r.base.record, &r.base.home, id, cx);
     });
     assert!(b.h.wait_for(|r| (r.base.lib.sources().is_empty() && !r.base.ingest.is_reading()).then_some(())).is_some());
     let mut b = b.restart(cx);
@@ -315,7 +315,16 @@ fn a_dropped_folder_is_sorted_first(cx: &mut TestAppContext) {
     picture(&secret.join("a.png"), 20, 30, 1);
     let secret = secret.canonicalize().unwrap();
     b.h.keys("ctrl-shift-n");
-    b.h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&secret), None, cx));
+    b.h.update(|r, cx| {
+        r.viewer.dropped(
+            r.base.record.private(),
+            &mut r.base.input,
+            &mut r.base.ingest,
+            std::slice::from_ref(&secret),
+            None,
+            cx,
+        );
+    });
     assert!(b.h.wait_for(|r| (r.base.lib.sources().len() == 2 && !r.base.ingest.is_reading()).then_some(())).is_some());
     b.h.keys("ctrl-shift-n");
     b.settle();
@@ -401,7 +410,7 @@ fn a_board_closed_over_the_first_screen_stays_closed(cx: &mut TestAppContext) {
     wait_items(&mut b, 1);
     b.h.update(|r, cx| {
         let id = r.base.lib.sources()[0].id;
-        r.browser.remove_source(&mut r.base, id, cx);
+        r.browser.remove_source(&mut r.base.lib, &r.base.settings, &r.base.record, &r.base.home, id, cx);
     });
     assert!(b.h.wait_for(|r| (r.base.lib.sources().is_empty() && !r.base.ingest.is_reading()).then_some(())).is_some());
     let mut b = b.restart(cx);

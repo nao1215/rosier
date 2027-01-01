@@ -314,7 +314,16 @@ pub(crate) fn tag_list(
                 )
                 .child(delete)
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.browser.pick_tag(tags, &mut this.base, &picked, cx);
+                    this.browser.pick_tag(
+                        tags,
+                        &mut this.base.lib,
+                        &this.base.settings,
+                        &mut this.base.record,
+                        &mut this.base.tagging,
+                        &this.base.ingest,
+                        &picked,
+                        cx,
+                    );
                 }))
         })
         .collect();

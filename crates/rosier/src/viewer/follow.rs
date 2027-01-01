@@ -80,11 +80,16 @@ impl Rosier {
         for (ix, was) in before.into_iter().enumerate() {
             self.viewer.follower_of(&mut self.base, ix).follow(&old, was, cx);
         }
-        self.browser.leave_gone_folder(&mut self.base);
+        self.browser.leave_gone_folder(&mut self.base.lib, &self.base.settings, &self.base.ingest);
         self.marker().leave_gone_tag(cx);
         // The folder the keys are on may have gone, or been hidden.
         self.settle_side_cursor();
-        let just = self.browser.recompute_shown(&mut self.base);
+        let just = self.browser.recompute_shown(
+            &self.base.lib,
+            &self.base.settings,
+            &mut self.base.record,
+            &mut self.base.tagging,
+        );
         self.queues().take_in_new(&following, Some(just), cx);
         self.base.lib.learned.listed_shapes();
         // Every file the viewer showed went and nothing took its place (its

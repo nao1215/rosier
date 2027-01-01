@@ -2,13 +2,16 @@
 
 use gpui::{Context, Window, prelude::*};
 
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::both::Marker;
 use crate::browser::Browser;
 use crate::entries::EntryIx;
 use crate::features::{On, Tags};
 use crate::i18n;
+use crate::ingest::Ingest;
 use crate::library::{Library, Scope};
+use crate::prefs::Settings;
+use crate::record::Record;
 use crate::search::{SearchEvent, SearchInput};
 use crate::tagging::{TagMenu, Tagging, TagsOf, Writes};
 use crate::tags::{Change, named};
@@ -132,7 +135,16 @@ impl Rosier {
                 }
                 // After the last comes the row for a new one.
                 match self.base.lib.marks.tags().names().get(k) {
-                    Some(name) => self.browser.pick_tag(on, &mut self.base, name, cx),
+                    Some(name) => self.browser.pick_tag(
+                        on,
+                        &mut self.base.lib,
+                        &self.base.settings,
+                        &mut self.base.record,
+                        &mut self.base.tagging,
+                        &self.base.ingest,
+                        name,
+                        cx,
+                    ),
                     None => self.write_tag(on, Writes::ForChosen, window, cx),
                 }
             }
@@ -147,38 +159,68 @@ impl Rosier {
 }
 
 impl Browser {
-    fn make_tag(&mut self, base: &mut Base, name: &str) {
-        base.record.private_mut().tag_made(name);
-        let marked = base.lib.change_tags(Change::New { name: name.into(), private: base.record.private().on() });
-        base.keep(marked);
+    fn make_tag(&mut self, lib: &mut Library, record: &mut Record, ingest: &Ingest, name: &str) {
+        record.private_mut().tag_made(name);
+        let marked = lib.change_tags(Change::New { name: name.into(), private: record.private().on() });
+        record.keep(lib, marked, ingest.reads_library());
     }
 
     /// Puts the tag `name` on all files the list is for, or takes it off them.
-    pub(crate) fn tag_chosen(&mut self, _: On<Tags>, base: &mut Base, name: &str, on: bool, cx: &mut Context<Rosier>) {
-        let mut files = self.files_to_tag(&base.lib, &base.tagging);
-        let raws: Vec<EntryIx> = files.iter().flat_map(|&i| self.raws_with(&base.lib, &base.settings, i)).collect();
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
+    pub(crate) fn tag_chosen(
+        &mut self,
+        _: On<Tags>,
+        lib: &mut Library,
+        settings: &Settings,
+        record: &mut Record,
+        tagging: &mut Tagging,
+        ingest: &Ingest,
+        name: &str,
+        on: bool,
+        cx: &mut Context<Rosier>,
+    ) {
+        let mut files = self.files_to_tag(lib, tagging);
+        let raws: Vec<EntryIx> = files.iter().flat_map(|&i| self.raws_with(lib, settings, i)).collect();
         files.extend(raws);
         for i in files {
-            let Some(id) = base.lib.entries().get(i).map(|e| e.id) else { continue };
-            let marked = base.lib.change_tags(Change::Put { id, name: name.into(), on });
-            base.keep(marked);
+            let Some(id) = lib.entries().get(i).map(|e| e.id) else { continue };
+            let marked = lib.change_tags(Change::Put { id, name: name.into(), on });
+            record.keep(lib, marked, ingest.reads_library());
         }
-        self.tags_changed(base, cx);
+        self.tags_changed(lib, settings, record, tagging, cx);
     }
 
-    fn tags_changed(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
+    fn tags_changed(
+        &mut self,
+        lib: &Library,
+        settings: &Settings,
+        record: &mut Record,
+        tagging: &mut Tagging,
+        cx: &mut Context<Rosier>,
+    ) {
         if matches!(self.listing.scope, Scope::Tag(_)) {
-            self.recompute_keeping_place(base);
+            self.recompute_keeping_place(lib, settings, record, tagging);
         }
         cx.notify();
     }
 
     /// Puts the tag `name` on the files the list is for, or takes it off once all have it.
-    pub(crate) fn pick_tag(&mut self, tags: On<Tags>, base: &mut Base, name: &str, cx: &mut Context<Rosier>) {
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
+    pub(crate) fn pick_tag(
+        &mut self,
+        tags: On<Tags>,
+        lib: &mut Library,
+        settings: &Settings,
+        record: &mut Record,
+        tagging: &mut Tagging,
+        ingest: &Ingest,
+        name: &str,
+        cx: &mut Context<Rosier>,
+    ) {
         // Another rosier may have deleted it since the list was drawn.
-        if base.lib.marks.tags().has(name) {
-            let on = tag_on_chosen(&base.lib, &self.files_to_tag(&base.lib, &base.tagging), name) != Some(true);
-            self.tag_chosen(tags, base, name, on, cx);
+        if lib.marks.tags().has(name) {
+            let on = tag_on_chosen(lib, &self.files_to_tag(lib, tagging), name) != Some(true);
+            self.tag_chosen(tags, lib, settings, record, tagging, ingest, name, on, cx);
         }
     }
 }
@@ -200,12 +242,22 @@ impl Marker<'_> {
         match what {
             Writes::ForChosen => {
                 let name = there.unwrap_or(name);
-                self.browser.make_tag(self.base, &name);
-                self.browser.tag_chosen(on, self.base, &name, true, cx);
+                self.browser.make_tag(&mut self.base.lib, &mut self.base.record, &self.base.ingest, &name);
+                self.browser.tag_chosen(
+                    on,
+                    &mut self.base.lib,
+                    &self.base.settings,
+                    &mut self.base.record,
+                    &mut self.base.tagging,
+                    &self.base.ingest,
+                    &name,
+                    true,
+                    cx,
+                );
             }
             Writes::New => {
                 if there.is_none() {
-                    self.browser.make_tag(self.base, &name);
+                    self.browser.make_tag(&mut self.base.lib, &mut self.base.record, &self.base.ingest, &name);
                 }
             }
             Writes::Rename(from) if from == name => {}
@@ -253,7 +305,13 @@ impl Marker<'_> {
         self.base.keep(marked);
         self.leave_gone_tag(cx);
         self.browser.count_tags(&self.base.lib, &mut self.base.tagging);
-        self.browser.tags_changed(self.base, cx);
+        self.browser.tags_changed(
+            &self.base.lib,
+            &self.base.settings,
+            &mut self.base.record,
+            &mut self.base.tagging,
+            cx,
+        );
     }
 
     /// Leaves the list of a tag that is no more, here or by another rosier.
@@ -275,7 +333,12 @@ impl Marker<'_> {
             self.browser.list(to, self.base.settings.features());
             self.viewer.settle_hidden(self.base, cx);
             self.browser.tiles.deselect();
-            self.browser.recompute_shown(self.base);
+            self.browser.recompute_shown(
+                &self.base.lib,
+                &self.base.settings,
+                &mut self.base.record,
+                &mut self.base.tagging,
+            );
         }
     }
 

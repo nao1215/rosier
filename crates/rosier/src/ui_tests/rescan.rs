@@ -268,7 +268,7 @@ fn a_date_taken_changed_elsewhere_is_read_again(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| r.base.lib.learned.taken(mid_id)).is_some());
     h.update(|r, _| {
         r.browser.set_sort(crate::library::SortBy::Taken);
-        r.browser.recompute_shown(&mut r.base);
+        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
     });
     let order = |r: &Rosier, a: &std::path::Path, b: &std::path::Path| {
         let at = |p: &std::path::Path| r.browser.tiles.shown().iter().position(|&k| r.base.lib.entries()[k].path == p);
@@ -1039,7 +1039,7 @@ fn nothing_is_kept_of_a_folder_taken_out(cx: &mut TestAppContext) {
     let (open, closed) = async_channel::bounded(1);
     h.update(|r, cx| {
         probe::close_gate("library", closed);
-        r.browser.remove_source(&mut r.base, folder.id, cx);
+        r.browser.remove_source(&mut r.base.lib, &r.base.settings, &r.base.record, &r.base.home, folder.id, cx);
     });
     let db = h.read(|r| r.base.home.db().to_path_buf());
     let conn = crate::db::open(&db).unwrap();
@@ -1128,7 +1128,15 @@ fn a_file_of_a_renamed_folder_opened_first_keeps_its_stars(cx: &mut TestAppConte
     probe::hold_rescans(true);
     std::fs::rename(root.join("trip"), root.join("journey")).unwrap();
     let new = names.map(|name| root.join("journey").join(name));
-    h.update(|r, cx| r.viewer.open_given(&mut r.base, std::slice::from_ref(&new[0]), cx));
+    h.update(|r, cx| {
+        r.viewer.open_given(
+            r.base.record.private(),
+            &mut r.base.input,
+            &mut r.base.ingest,
+            std::slice::from_ref(&new[0]),
+            cx,
+        );
+    });
     let stars = |r: &Rosier, file: &Path| r.base.lib.find(file).map(|i| r.base.lib.rating(i));
     assert_eq!(h.wait_for(|r| stars(r, &new[0])), Some(4));
     h.update(|r, cx| {
@@ -1224,7 +1232,16 @@ fn a_folder_another_rosier_took_out_is_left(cx: &mut TestAppContext) {
     let secret = secret.canonicalize().unwrap();
     let photo = secret.join("Keep/s.png");
     h.update(|r, cx| r.toggle_private(cx));
-    h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&secret), None, cx));
+    h.update(|r, cx| {
+        r.viewer.dropped(
+            r.base.record.private(),
+            &mut r.base.input,
+            &mut r.base.ingest,
+            std::slice::from_ref(&secret),
+            None,
+            cx,
+        );
+    });
     assert!(h.wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.base.ingest.is_reading())).is_some());
     // Out of private mode, as one picked in it would go with it.
     h.update(|r, cx| r.toggle_private(cx));
@@ -1291,7 +1308,16 @@ fn a_rescan_that_fails_on_one_folder_shows_what_the_others_have(cx: &mut TestApp
     let src = h.read(|r| r.base.lib.sources()[0].path.clone());
     let second = h._dir.0.join("Second");
     picture(&second.join("s.png"), 20, 20, 1);
-    h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&second), None, cx));
+    h.update(|r, cx| {
+        r.viewer.dropped(
+            r.base.record.private(),
+            &mut r.base.input,
+            &mut r.base.ingest,
+            std::slice::from_ref(&second),
+            None,
+            cx,
+        );
+    });
     assert!(h.wait_for(|r| (r.base.lib.sources().len() == 2 && !r.base.ingest.is_reading()).then_some(())).is_some());
     let (db, id) = h.read(|r| (r.base.home.db().to_path_buf(), r.base.lib.sources()[1].id));
     crate::db::open(&db)

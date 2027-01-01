@@ -240,7 +240,9 @@ fn undoing_a_hide_after_the_lent_pane_is_back_goes_list_by_list(cx: &mut TestApp
     };
     // Four files from a file manager, with the RAW file by itself.
     let given = ["a.jpg", "c.cr2", "c.jpg", "d.jpg"].map(|name| root.join(name));
-    b.h.update(|r, cx| r.viewer.dropped(&mut r.base, &given, None, cx));
+    b.h.update(|r, cx| {
+        r.viewer.dropped(r.base.record.private(), &mut r.base.input, &mut r.base.ingest, &given, None, cx);
+    });
     assert!(b.h.wait_for(|r| (r.viewer.panes[0].items.len() == 4).then_some(())).is_some());
     let spread = rosier_media::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
     b.h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).set_layout(Some(spread), cx));

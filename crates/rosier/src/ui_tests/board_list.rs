@@ -239,7 +239,16 @@ fn the_list_shows_nothing_of_a_removed_folder(cx: &mut TestAppContext) {
     let other = b.root().join("Other");
     picture(&other.join("a.png"), 20, 30, 1);
     let other = other.canonicalize().unwrap();
-    b.h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&other), None, cx));
+    b.h.update(|r, cx| {
+        r.viewer.dropped(
+            r.base.record.private(),
+            &mut r.base.input,
+            &mut r.base.ingest,
+            std::slice::from_ref(&other),
+            None,
+            cx,
+        );
+    });
     assert!(b.h.wait_for(|r| (r.base.lib.sources().len() == 2 && !r.base.ingest.is_reading()).then_some(())).is_some());
     let file = other.join("a.png");
     b.put(&[file.to_str().unwrap()]);
@@ -249,7 +258,7 @@ fn the_list_shows_nothing_of_a_removed_folder(cx: &mut TestAppContext) {
         r.set_board_apart(false, cx);
         r.toggle_board(cx);
         let id = r.base.lib.sources().iter().find(|s| s.path == other).unwrap().id;
-        r.browser.remove_source(&mut r.base, id, cx);
+        r.browser.remove_source(&mut r.base.lib, &r.base.settings, &r.base.record, &r.base.home, id, cx);
         r.set_scope(Scope::Boards, cx);
     });
     assert!(h.wait_for(|r| (r.base.lib.sources().len() == 1 && !r.base.ingest.is_reading()).then_some(())).is_some());

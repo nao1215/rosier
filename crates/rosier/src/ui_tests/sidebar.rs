@@ -18,7 +18,7 @@ fn a_deep_folder_opens_the_sidebar_folders_above_it_and_can_show_only_its_own_fi
     assert_eq!(h.read(|r| r.browser.tiles.shown().len()), 7);
     h.update(|r, _| {
         r.browser.list_subfolders(Subfolders::Excluded);
-        r.browser.recompute_shown(&mut r.base);
+        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
     });
     assert_eq!(h.read(|r| r.browser.tiles.shown().len()), 6, "day2's picture is left out");
     h.update(|r, cx| r.set_scope(Scope::Folder(day2.clone()), cx));
@@ -677,7 +677,7 @@ fn removing_a_folder_leaves_it_when_added_again(cx: &mut TestAppContext) {
     let conn = crate::db::open(&h.read(|r| r.base.home.db().to_path_buf())).unwrap();
     crate::db::remove_source(&conn, id).unwrap();
     crate::db::add_source(&conn, &path).unwrap();
-    h.update(|r, cx| r.browser.remove_source(&mut r.base, id, cx));
+    h.update(|r, cx| r.browser.remove_source(&mut r.base.lib, &r.base.settings, &r.base.record, &r.base.home, id, cx));
     h.settle();
     assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
     assert_eq!(crate::db::sources(&conn).unwrap().len(), 1);
@@ -732,7 +732,7 @@ fn the_lists_go_from_the_chosen_to_the_unfinished_and_the_hidden(cx: &mut TestAp
             r.base.keep(marked);
         }
         r.browser.list(Scope::Continue, r.base.settings.features());
-        r.browser.recompute_shown(&mut r.base);
+        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
     });
     h.settle();
     let scopes: Vec<Scope> = h.read(|r| r.side_rows().into_iter().map(|row| row.scope).collect());

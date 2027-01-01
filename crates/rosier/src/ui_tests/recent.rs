@@ -353,7 +353,7 @@ fn no_row_without_room_or_history(cx: &mut TestAppContext) {
     h.settle();
     assert!(h.read(|r| r.viewer.recent.row().is_some()));
     let id = h.read(|r| r.base.lib.sources()[0].id);
-    h.update(|r, cx| r.browser.remove_source(&mut r.base, id, cx));
+    h.update(|r, cx| r.browser.remove_source(&mut r.base.lib, &r.base.settings, &r.base.record, &r.base.home, id, cx));
     assert!(h.wait_for(|r| r.base.lib.entries().is_empty().then_some(())).is_some());
     assert_eq!(h.read(|r| (r.base.lib.kept.recent().count(), r.viewer.recent.row().is_none())), (0, true));
     let conn = crate::db::open(&h._dir.0.join("data/rosier.db")).unwrap();
@@ -406,7 +406,16 @@ fn a_dot_file_given_in_private_stays_out_of_the_row(cx: &mut TestAppContext) {
     picture(&f9.join(".dot.png"), 32, 32, 7);
     let stands = |h: &mut Harness| super::stacks::names(h, |r| r.base.lib.stand_for(&f9).collect());
     h.keys("ctrl-shift-n");
-    h.update(|r, cx| r.viewer.dropped(&mut r.base, &[f9.join(".dot.png")], Some(0), cx));
+    h.update(|r, cx| {
+        r.viewer.dropped(
+            r.base.record.private(),
+            &mut r.base.input,
+            &mut r.base.ingest,
+            &[f9.join(".dot.png")],
+            Some(0),
+            cx,
+        );
+    });
     assert!(
         h.wait_for(|r| r.viewer.panes[0].current().filter(|&i| r.base.lib.path(i).unwrap().ends_with(".dot.png")))
             .is_some()

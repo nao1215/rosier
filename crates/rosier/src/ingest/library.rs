@@ -5,11 +5,13 @@ use std::sync::Arc;
 
 use gpui::Context;
 
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::both::Marker;
 use crate::browser::Browser;
+use crate::ingest::Ingest;
 use crate::jobs;
 use crate::library::{Fresh, Index, Library, Looked, Scope, Snapshot, Subfolders};
+use crate::prefs::Settings;
 use crate::private_mode::PrivateMode;
 use crate::saver::{Moment, UpTo};
 use crate::viewer::Viewer;
@@ -243,12 +245,12 @@ pub(crate) fn marks_on_looked_at(lib: &Library, private: &PrivateMode) -> Vec<Ma
 impl Viewer {
     /// Lets go of the folders only looked at that no pane shows, but for those of
     /// `files`, which wait to open.
-    fn let_go_of_looked(&mut self, base: &mut Base, files: &[PathBuf]) {
+    fn let_go_of_looked(&mut self, lib: &Library, ingest: &mut Ingest, files: &[PathBuf]) {
         // Folders opened from outside are kept while a pane shows one. The
         // others go, or each one opened would stay till rosier quits. Not
         // the pane the file waiting to open goes to, which shows it next. What was dropped
         // and is still looked at may be nothing to open.
-        let into: Vec<usize> = base.ingest.opening.iter().filter(|o| o.looking.is_none()).map(|o| o.pane).collect();
+        let into: Vec<usize> = ingest.opening.iter().filter(|o| o.looking.is_none()).map(|o| o.pane).collect();
         let mut shown: Vec<PathBuf> = self
             .panes
             .iter()
@@ -263,13 +265,13 @@ impl Viewer {
         // A list of files given at once has files of other folders too.
         let of_lists = self.panes.all().enumerate().filter(|(ix, p)| p.listed && !into.contains(ix));
         let of_lists = of_lists.map(|(_, p)| p);
-        let looked_at = of_lists.flat_map(|p| &p.items).filter_map(|&i| base.lib.entries().get(i));
+        let looked_at = of_lists.flat_map(|p| &p.items).filter_map(|&i| lib.entries().get(i));
         let looked_at = looked_at.filter(|e| !crate::library::kept(e.id));
         shown.extend(looked_at.filter_map(|e| e.path.parent()).map(PathBuf::from));
         // The folder of a file waiting to open stays, read again with the
         // ids it had (another file of a folder looked at, dropped on it).
         shown.extend(files.iter().filter_map(|f| f.parent()).map(PathBuf::from));
-        base.ingest.looked = base.ingest.looked.keep(&shown);
+        ingest.looked = ingest.looked.keep(&shown);
     }
 }
 
@@ -277,22 +279,22 @@ impl Browser {
     /// Moves the grid from a folder renamed or deleted outside to the nearest
     /// one above it that is still there. It stayed on "Nothing here matches"
     /// before, after a restart too.
-    pub(crate) fn leave_gone_folder(&mut self, base: &mut Base) {
+    pub(crate) fn leave_gone_folder(&mut self, lib: &mut Library, settings: &Settings, ingest: &Ingest) {
         let Scope::Folder(dir) = &self.listing().scope else { return };
         // While the library is being read its list is not whole yet.
-        if !base.ingest.loaded || base.lib.holds_folder(dir) {
+        if !ingest.loaded || lib.holds_folder(dir) {
             return;
         }
         // The library's own folder stays, empty or not.
-        let Some(si) = base.lib.source_of(dir) else { return };
-        let source = &base.lib.sources()[si];
-        let there = |d: &&Path| *d == source.path || base.lib.holds_folder(d);
+        let Some(si) = lib.source_of(dir) else { return };
+        let source = &lib.sources()[si];
+        let there = |d: &&Path| *d == source.path || lib.holds_folder(d);
         if let Some(to) = dir.ancestors().find(there).map(PathBuf::from)
             && to != *dir
         {
-            self.list(Scope::Folder(to), base.settings.features());
+            self.list(Scope::Folder(to), settings.features());
             self.list_subfolders(Subfolders::Included);
-            base.lib.settle_hidden();
+            lib.settle_hidden();
             self.tiles.deselect();
         }
     }
@@ -306,7 +308,7 @@ impl Rosier {
         // waiting for the scan of its folder.
         let files: Vec<Vec<PathBuf>> =
             self.base.ingest.opening.iter().filter(|o| o.looking.is_none()).map(|o| o.files.clone()).collect();
-        self.viewer.let_go_of_looked(&mut self.base, &files.concat());
+        self.viewer.let_go_of_looked(&self.base.lib, &mut self.base.ingest, &files.concat());
         self.base.ingest.index.added.extend(add.iter().map(|p| rosier_media::media::canonical_or_original(p)));
         // The folders added are scanned next, even if the library cannot be read after that.
         self.base.ingest.index.again |= !add.is_empty();

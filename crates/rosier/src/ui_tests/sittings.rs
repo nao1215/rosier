@@ -225,7 +225,7 @@ fn favorite_pictures_take_no_video(cx: &mut TestAppContext) {
         pictures.iter().for_each(|&i| r.marker().toggle_favorite(On::test(), i, cx));
         r.set_scope(Scope::Favorites, cx);
         r.browser.filter_kind(KindFilter::Photos);
-        r.browser.recompute_shown(&mut r.base);
+        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
         r.open(r.browser.tiles.shown()[1], cx);
         r.set_split(2, cx);
         r.marker().toggle_favorite(On::test(), video, cx);
@@ -253,7 +253,7 @@ fn wide_favorites_take_no_tall_one_after_a_restart(cx: &mut TestAppContext) {
         r.marker().toggle_favorite(On::test(), wide, cx);
         r.set_scope(Scope::Favorites, cx);
         r.browser.filter_orientation(crate::library::Orientation::Wide);
-        r.browser.recompute_shown(&mut r.base);
+        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
         r.queues().read_shapes(cx);
     });
     // Once its shape is read.
@@ -284,7 +284,16 @@ fn a_hidden_picture_asked_for_stays_as_others_come(cx: &mut TestAppContext) {
         r.set_scope(Scope::Hidden, cx);
         r.set_scope(Scope::All, cx);
     });
-    h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&file), None, cx));
+    h.update(|r, cx| {
+        r.viewer.dropped(
+            r.base.record.private(),
+            &mut r.base.input,
+            &mut r.base.ingest,
+            std::slice::from_ref(&file),
+            None,
+            cx,
+        );
+    });
     assert!(h.wait_frame(0));
     let on = |h: &mut Harness| {
         h.read(|r| r.viewer.panes[0].current().and_then(|i| r.base.lib.path(i)).map(Path::to_path_buf))
@@ -314,12 +323,30 @@ fn a_file_given_in_private_mode_leaves_no_thumbnail(cx: &mut TestAppContext) {
     }
     let dir = dir.canonicalize().unwrap();
     h.keys("ctrl-shift-n");
-    h.update(|r, cx| r.viewer.dropped(&mut r.base, &[dir.join("one.png")], None, cx));
+    h.update(|r, cx| {
+        r.viewer.dropped(
+            r.base.record.private(),
+            &mut r.base.input,
+            &mut r.base.ingest,
+            &[dir.join("one.png")],
+            None,
+            cx,
+        );
+    });
     assert!(h.wait_frame(0));
     h.keys("ctrl-shift-n");
     assert!(h.read(|r| r.base.record.private().in_private_source(&r.base.lib, &dir.join("two.png"))));
     // Given again in public, they are as any other.
-    h.update(|r, cx| r.viewer.dropped(&mut r.base, &[dir.join("one.png")], None, cx));
+    h.update(|r, cx| {
+        r.viewer.dropped(
+            r.base.record.private(),
+            &mut r.base.input,
+            &mut r.base.ingest,
+            &[dir.join("one.png")],
+            None,
+            cx,
+        );
+    });
     assert!(!h.read(|r| r.base.record.private().in_private_source(&r.base.lib, &dir.join("two.png"))));
 }
 
@@ -364,9 +391,27 @@ fn a_private_look_beside_the_library_leaves_the_library_alone(cx: &mut TestAppCo
     picture(&around.join("loose.png"), 20, 20, 1);
     picture(&own.join(".private/a.png"), 20, 20, 2);
     h.keys("ctrl-shift-n");
-    h.update(|r, cx| r.viewer.dropped(&mut r.base, &[around.join("loose.png")], None, cx));
+    h.update(|r, cx| {
+        r.viewer.dropped(
+            r.base.record.private(),
+            &mut r.base.input,
+            &mut r.base.ingest,
+            &[around.join("loose.png")],
+            None,
+            cx,
+        );
+    });
     h.settle();
-    h.update(|r, cx| r.viewer.dropped(&mut r.base, &[own.join(".private/a.png")], None, cx));
+    h.update(|r, cx| {
+        r.viewer.dropped(
+            r.base.record.private(),
+            &mut r.base.input,
+            &mut r.base.ingest,
+            &[own.join(".private/a.png")],
+            None,
+            cx,
+        );
+    });
     h.settle();
     h.keys("ctrl-shift-n");
     let private = |h: &mut Harness, f: PathBuf| h.read(|r| r.base.record.private().in_private_source(&r.base.lib, &f));
@@ -395,11 +440,15 @@ fn a_file_given_again_is_as_it_is_now(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let files = ["one.png", "two.png"].map(|n| h._dir.0.join("Elsewhere").join(n));
     files.iter().for_each(|f| picture(f, 60, 40, 3));
-    h.update(|r, cx| r.viewer.dropped(&mut r.base, &files, None, cx));
+    h.update(|r, cx| {
+        r.viewer.dropped(r.base.record.private(), &mut r.base.input, &mut r.base.ingest, &files, None, cx);
+    });
     assert!(h.wait_frame(0));
     h.settle();
     picture(&files[0], 90, 77, 5);
-    h.update(|r, cx| r.viewer.dropped(&mut r.base, &files, None, cx));
+    h.update(|r, cx| {
+        r.viewer.dropped(r.base.record.private(), &mut r.base.input, &mut r.base.ingest, &files, None, cx);
+    });
     assert!(h.wait_for(|r| (r.viewer.panes[0].view.full == (90, 77)).then_some(())).is_some());
 }
 
@@ -410,7 +459,7 @@ fn two_raw_files_give_way_to_one_jpeg(cx: &mut TestAppContext) {
     let mut h = taken(cx, &[("a.JPG", at), ("b.CR2", at), ("b.DNG", at)]);
     h.update(|r, cx| {
         r.base.settings.stack_bursts = false;
-        r.browser.reshow(&mut r.base);
+        r.browser.reshow(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
         r.open(r.browser.tiles.shown()[1], cx);
     });
     h.settle();
@@ -434,11 +483,15 @@ fn a_file_given_again_shows_no_old_picture(cx: &mut TestAppContext) {
     h.settle();
     let files = ["a.png", "b.png"].map(|n| h._dir.0.join("Elsewhere").join(n));
     files.iter().for_each(|f| picture(f, 60, 40, 3));
-    h.update(|r, cx| r.viewer.dropped(&mut r.base, &files, None, cx));
+    h.update(|r, cx| {
+        r.viewer.dropped(r.base.record.private(), &mut r.base.input, &mut r.base.ingest, &files, None, cx);
+    });
     assert!(h.wait_for(|r| (r.viewer.panes[0].view.full == (60, 40)).then_some(())).is_some());
     h.settle();
     picture(&files[0], 90, 77, 5);
-    h.update(|r, cx| r.viewer.dropped(&mut r.base, &files, None, cx));
+    h.update(|r, cx| {
+        r.viewer.dropped(r.base.record.private(), &mut r.base.input, &mut r.base.ingest, &files, None, cx);
+    });
     h.settle();
     assert_eq!(h.read(|r| r.viewer.panes[0].view.full), (90, 77));
     h.update(|r, cx| r.viewer.stepper_of(&mut r.base, 0).by_hand(1, cx));
@@ -459,24 +512,60 @@ fn a_dot_file_given_before_stays_out_of_its_folder(cx: &mut TestAppContext) {
     let dir = dir.canonicalize().unwrap();
     let shown = |h: &mut Harness| names(h, |r| r.viewer.panes[0].items.clone());
     h.keys("ctrl-shift-n");
-    h.update(|r, cx| r.viewer.dropped(&mut r.base, &[dir.join(".secret.png")], None, cx));
+    h.update(|r, cx| {
+        r.viewer.dropped(
+            r.base.record.private(),
+            &mut r.base.input,
+            &mut r.base.ingest,
+            &[dir.join(".secret.png")],
+            None,
+            cx,
+        );
+    });
     assert!(h.wait_frame(0));
     h.settle();
     assert_eq!(shown(&mut h), [".secret.png", "b.png"]);
     h.keys("ctrl-shift-n");
     // Known since the folder was looked at.
-    h.update(|r, cx| r.viewer.dropped(&mut r.base, &[dir.join("b.png")], None, cx));
+    h.update(|r, cx| {
+        r.viewer.dropped(
+            r.base.record.private(),
+            &mut r.base.input,
+            &mut r.base.ingest,
+            &[dir.join("b.png")],
+            None,
+            cx,
+        );
+    });
     h.settle();
     assert_eq!(shown(&mut h), ["b.png"]);
     assert!(h.read(|r| r.base.record.private().in_private_source(&r.base.lib, &dir.join(".secret.png"))
         && !r.base.record.private().in_private_source(&r.base.lib, &dir.join("b.png"))));
     picture(&dir.join("c.png"), 60, 40, 3);
     picture(&dir.join("d.png"), 60, 40, 3);
-    h.update(|r, cx| r.viewer.dropped(&mut r.base, &[dir.join("c.png")], None, cx));
+    h.update(|r, cx| {
+        r.viewer.dropped(
+            r.base.record.private(),
+            &mut r.base.input,
+            &mut r.base.ingest,
+            &[dir.join("c.png")],
+            None,
+            cx,
+        );
+    });
     h.settle();
     assert_eq!(shown(&mut h), ["b.png", "c.png", "d.png"]);
     // Asked for again, it is there.
-    h.update(|r, cx| r.viewer.dropped(&mut r.base, &[dir.join(".secret.png")], None, cx));
+    h.update(|r, cx| {
+        r.viewer.dropped(
+            r.base.record.private(),
+            &mut r.base.input,
+            &mut r.base.ingest,
+            &[dir.join(".secret.png")],
+            None,
+            cx,
+        );
+    });
     h.settle();
     assert_eq!(shown(&mut h), [".secret.png", "b.png", "c.png", "d.png"]);
 }
@@ -491,10 +580,28 @@ fn a_dot_file_given_in_private_stays_out_of_its_folder_dropped_after(cx: &mut Te
     picture(&dir.join(".secret.png"), 60, 40, 3);
     let dir = dir.canonicalize().unwrap();
     h.keys("ctrl-shift-n");
-    h.update(|r, cx| r.viewer.dropped(&mut r.base, &[dir.join(".secret.png")], None, cx));
+    h.update(|r, cx| {
+        r.viewer.dropped(
+            r.base.record.private(),
+            &mut r.base.input,
+            &mut r.base.ingest,
+            &[dir.join(".secret.png")],
+            None,
+            cx,
+        );
+    });
     assert!(h.wait_frame(0));
     h.settle();
-    h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&dir), None, cx));
+    h.update(|r, cx| {
+        r.viewer.dropped(
+            r.base.record.private(),
+            &mut r.base.input,
+            &mut r.base.ingest,
+            std::slice::from_ref(&dir),
+            None,
+            cx,
+        );
+    });
     h.settle();
     assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Browse);
     assert_eq!(names(&mut h, |r| r.browser.tiles.shown().to_vec()), ["b.png"]);
@@ -517,7 +624,16 @@ fn a_picture_hidden_again_does_not_come_back(cx: &mut TestAppContext) {
         r.marker().toggle_tile_hidden(i, cx);
         r.set_scope(Scope::Hidden, cx);
     });
-    h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&file), None, cx));
+    h.update(|r, cx| {
+        r.viewer.dropped(
+            r.base.record.private(),
+            &mut r.base.input,
+            &mut r.base.ingest,
+            std::slice::from_ref(&file),
+            None,
+            cx,
+        );
+    });
     assert!(h.wait_frame(0));
     h.update(|r, cx| r.screens().browse(None, cx));
     h.update(|r, cx| r.marker().toggle_tile_hidden(i, cx));
@@ -539,7 +655,7 @@ fn a_spread_shows_the_jpeg_that_comes_after_its_raw(cx: &mut TestAppContext) {
     let mut h = taken(cx, &[("a.jpg", at), ("b.CR2", at), ("c.jpg", at)]);
     h.update(|r, cx| {
         r.base.settings.stack_bursts = false;
-        r.browser.reshow(&mut r.base);
+        r.browser.reshow(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
         r.open(r.browser.tiles.shown()[0], cx);
     });
     let two = rosier_media::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
@@ -632,7 +748,13 @@ fn a_file_given_as_rosier_starts_stays(cx: &mut TestAppContext) {
             r.base.window.toggle_registering();
         }
         assert!(r.base.ingest.last_session().is_some());
-        r.viewer.open_given(&mut r.base, std::slice::from_ref(&file), cx);
+        r.viewer.open_given(
+            r.base.record.private(),
+            &mut r.base.input,
+            &mut r.base.ingest,
+            std::slice::from_ref(&file),
+            cx,
+        );
         r
     });
     let view = window.root(cx).unwrap();
@@ -658,7 +780,16 @@ fn a_new_file_of_a_turned_ones_name_is_upright(cx: &mut TestAppContext) {
     std::fs::remove_file(&file).unwrap();
     read_again(&mut h);
     picture(&file, 90, 40, 8);
-    h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&file), None, cx));
+    h.update(|r, cx| {
+        r.viewer.dropped(
+            r.base.record.private(),
+            &mut r.base.input,
+            &mut r.base.ingest,
+            std::slice::from_ref(&file),
+            None,
+            cx,
+        );
+    });
     h.settle();
     assert_eq!(rosier_media::turn::of(&file), 0);
     assert!(h.wait_for(|r| (r.viewer.panes[0].view.full == (90, 40)).then_some(())).is_some());
@@ -774,7 +905,7 @@ fn a_column_reads_the_jpeg_that_takes_a_raws_place(cx: &mut TestAppContext) {
     let mut h = taken(cx, &[("a.jpg", at), ("b.CR2", at), ("c.jpg", at)]);
     h.update(|r, cx| {
         r.base.settings.stack_bursts = false;
-        r.browser.reshow(&mut r.base);
+        r.browser.reshow(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
         r.open(r.browser.tiles.shown()[0], cx);
         r.viewer.reader_of(&mut r.base, 0).set_layout(column(), cx);
     });

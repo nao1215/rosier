@@ -260,7 +260,14 @@ impl Rosier {
         let search =
             cx.new(|cx| crate::search::SearchInput::new(i18n::t("search.placeholder").into(), focus.clone(), cx));
         cx.subscribe(&search, |this, _, ev, cx| {
-            this.browser.on_search(&mut this.base, ev, cx);
+            this.browser.on_search(
+                &this.base.lib,
+                &this.base.settings,
+                &mut this.base.record,
+                &mut this.base.tagging,
+                ev,
+                cx,
+            );
             if matches!(ev, crate::search::SearchEvent::Changed) {
                 this.queues().read_prompts(cx);
             }
@@ -496,7 +503,14 @@ impl Render for Rosier {
             .child(crate::boards::tile_let_go(cx))
             .child(crate::keys::loupe_follower(cx))
             .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
-                this.viewer.dropped(&mut this.base, paths.paths(), None, cx);
+                this.viewer.dropped(
+                    this.base.record.private(),
+                    &mut this.base.input,
+                    &mut this.base.ingest,
+                    paths.paths(),
+                    None,
+                    cx,
+                );
             }))
             .on_mouse_move(cx.listener(|this, ev: &gpui::MouseMoveEvent, _, cx| {
                 this.browser
@@ -565,12 +579,18 @@ impl Base {
     pub(crate) fn flash_note(&mut self, note: String, cx: &mut Context<Rosier>) {
         flash_note(&mut self.ingest, note, cx);
     }
+}
 
-    /// Puts `note` in `notes` for a few seconds, or until another one is put there.
-    fn show_a_while(&mut self, notes: Notes, note: String, cx: &mut Context<Rosier>) {
-        let said = notes.say(self, note);
-        take_back_later(notes, said, cx);
-    }
+/// Says that a save failed, in the library's status bar and over the viewer.
+pub(crate) fn save_failed(
+    record: &mut crate::record::Record,
+    ingest: &mut Ingest,
+    note: String,
+    cx: &mut Context<Rosier>,
+) {
+    let said = record.say_save_error(note.clone());
+    take_back_later(Notes::SaveError, said, cx);
+    flash_note(ingest, note, cx);
 }
 
 /// Shows `note` in the status bar for a few seconds.
@@ -599,13 +619,6 @@ enum Notes {
 }
 
 impl Notes {
-    fn say(self, base: &mut Base, text: String) -> Said {
-        match self {
-            Self::Sync => base.ingest.say_note(text),
-            Self::SaveError => base.record.say_save_error(text),
-        }
-    }
-
     fn take_back(self, base: &mut Base, said: Said) -> bool {
         match self {
             Self::Sync => base.ingest.take_back_note(said),

@@ -45,7 +45,17 @@ fn put_tag(h: &mut Harness, path: &Path, name: &str) {
     h.update(|r, cx| {
         let i = ix(r, path);
         r.browser.select(i);
-        r.browser.tag_chosen(On::test(), &mut r.base, name, true, cx);
+        r.browser.tag_chosen(
+            On::test(),
+            &mut r.base.lib,
+            &r.base.settings,
+            &mut r.base.record,
+            &mut r.base.tagging,
+            &r.base.ingest,
+            name,
+            true,
+            cx,
+        );
     });
 }
 
@@ -163,7 +173,16 @@ fn private_mode_leaves_no_word_behind(cx: &mut TestAppContext) {
     mark(&mut h, &kept_in, 2, 3);
 
     // A folder dropped, and all that is done with it.
-    h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&secret), None, cx));
+    h.update(|r, cx| {
+        r.viewer.dropped(
+            r.base.record.private(),
+            &mut r.base.input,
+            &mut r.base.ingest,
+            std::slice::from_ref(&secret),
+            None,
+            cx,
+        );
+    });
     let secret = secret.canonicalize().unwrap();
     let (photo, secret_book) = (secret.join(format!("{GONE}_a.png")), secret.join(format!("{GONE}_book.cbz")));
     listed(&mut h, &photo);

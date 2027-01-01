@@ -8,10 +8,12 @@ use gpui::Context;
 use crate::app::Rosier;
 use crate::entries::EntryIx;
 use crate::i18n;
+use crate::ingest::Ingest;
+use crate::input::Input;
 use crate::jobs;
 use crate::library::{Fresh, Library, Scope};
 use crate::pane::Compared;
-use crate::private_mode::Origin;
+use crate::private_mode::{Origin, PrivateMode};
 use crate::session::Session;
 use crate::viewer::Asked;
 
@@ -119,34 +121,46 @@ impl Dropped {
 impl crate::viewer::Viewer {
     /// Opens `paths`, given to the rosier that runs by the system (the Finder's
     /// "Open With").
-    pub(crate) fn open_given(&mut self, base: &mut crate::app::Base, paths: &[PathBuf], cx: &mut Context<Rosier>) {
-        self.look_at_dropped(base, paths, None, true, cx);
+    pub(crate) fn open_given(
+        &mut self,
+        private: &PrivateMode,
+        input: &mut Input,
+        ingest: &mut Ingest,
+        paths: &[PathBuf],
+        cx: &mut Context<Rosier>,
+    ) {
+        self.look_at_dropped(private, input, ingest, paths, None, true, cx);
     }
 
     /// Takes files or folders dropped on the window, or on pane `pane`, once the disk has said
     /// what they are. A drive that is asleep or gone takes a while to.
     pub(crate) fn dropped(
         &mut self,
-        base: &mut crate::app::Base,
+        private: &PrivateMode,
+        input: &mut Input,
+        ingest: &mut Ingest,
         paths: &[PathBuf],
         pane: Option<usize>,
         cx: &mut Context<Rosier>,
     ) {
-        self.look_at_dropped(base, paths, pane, false, cx);
+        self.look_at_dropped(private, input, ingest, paths, pane, false, cx);
     }
 
     /// `dropped`. `given` by the system, a file opens from the first screen too.
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     fn look_at_dropped(
         &mut self,
-        base: &mut crate::app::Base,
+        private: &PrivateMode,
+        input: &mut Input,
+        ingest: &mut Ingest,
         paths: &[PathBuf],
         pane: Option<usize>,
         given: bool,
         cx: &mut Context<Rosier>,
     ) {
-        let (paths, origin) = (paths.to_vec(), base.record.private().origin());
-        let id = base.input.next_drop();
-        base.ingest.opening.push(Opening::looked_at(pane.unwrap_or(self.panes.focused()), id));
+        let (paths, origin) = (paths.to_vec(), private.origin());
+        let id = input.next_drop();
+        ingest.opening.push(Opening::looked_at(pane.unwrap_or(self.panes.focused()), id));
         let gate = crate::probe::gate("drop");
         let look = async move {
             gate.pass().await;

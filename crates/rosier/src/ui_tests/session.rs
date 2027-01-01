@@ -126,7 +126,7 @@ fn files_hide_one_by_one_and_come_back_from_the_hidden_list(cx: &mut TestAppCont
     assert_eq!(h.read(|r| r.browser.tiles.shown().to_vec()), vec![i]);
     // Shown again: it stays in the hidden list until that changes.
     h.update(|r, cx| r.marker().toggle_hidden(i, cx));
-    h.update(|r, _| r.browser.recompute_shown(&mut r.base));
+    h.update(|r, _| r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging));
     assert_eq!(h.read(|r| r.browser.tiles.shown().to_vec()), vec![i]);
     assert!(!h.read(|r| r.base.lib.is_hidden(i)));
     h.update(|r, cx| r.set_scope(Scope::All, cx));
@@ -443,7 +443,7 @@ fn a_pane_opened_from_the_library_keeps_its_list_after_a_restart(cx: &mut TestAp
     // through img_3's folder in name order.
     h.update(|r, cx| {
         r.browser.set_sort(SortBy::Size);
-        r.browser.recompute_shown(&mut r.base);
+        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
         r.open(img, cx);
     });
     let list =

@@ -4,8 +4,10 @@ use gpui::{App, Context, Entity, Window, prelude::*};
 
 use crate::app::Rosier;
 use crate::i18n;
+use crate::ingest::Ingest;
 use crate::library::{KindFilter, Library, ListOf, Orientation, Scope};
 use crate::private_mode::PrivateMode;
+use crate::record::Record;
 use crate::saved::{Change, Search};
 use crate::search::{SearchEvent, SearchInput};
 use crate::window::MainWindow;
@@ -125,8 +127,22 @@ impl SearchBox {
                 return;
             }
             match ev {
-                SearchEvent::Confirm => this.browser.finish_search_name(&mut this.base, true, cx),
-                SearchEvent::Leave => this.browser.finish_search_name(&mut this.base, false, cx),
+                SearchEvent::Confirm => this.browser.finish_search_name(
+                    &mut this.base.lib,
+                    &mut this.base.record,
+                    &mut this.base.ingest,
+                    &mut this.base.window,
+                    true,
+                    cx,
+                ),
+                SearchEvent::Leave => this.browser.finish_search_name(
+                    &mut this.base.lib,
+                    &mut this.base.record,
+                    &mut this.base.ingest,
+                    &mut this.base.window,
+                    false,
+                    cx,
+                ),
                 _ => {}
             }
         })
@@ -218,9 +234,17 @@ impl Rosier {
 }
 
 impl crate::browser::Browser {
-    pub(crate) fn finish_search_name(&mut self, base: &mut crate::app::Base, keep: bool, cx: &mut Context<Rosier>) {
+    pub(crate) fn finish_search_name(
+        &mut self,
+        lib: &mut Library,
+        record: &mut Record,
+        ingest: &mut Ingest,
+        window: &mut MainWindow,
+        keep: bool,
+        cx: &mut Context<Rosier>,
+    ) {
         let Some((from, input)) = self.search.writing.take() else { return };
-        base.window.give_keys_back();
+        window.give_keys_back();
         self.search.close();
         cx.notify();
         let Some(name) = crate::tags::named(&input.read(cx).written()).filter(|_| keep) else { return };
@@ -229,31 +253,38 @@ impl crate::browser::Browser {
         }
         let low = name.to_lowercase();
         let taken = |s: &&Search| s.name.to_lowercase() == low && Some(&s.name) != from.as_ref();
-        if base.lib.kept.searches().iter().any(|s| taken(&s)) {
-            return base.flash_note(i18n::tf("keep.taken", &[("name", name)]), cx);
+        if lib.kept.searches().iter().any(|s| taken(&s)) {
+            return crate::app::flash_note(ingest, i18n::tf("keep.taken", &[("name", name)]), cx);
         }
         let change = match from {
-            Some(from) => match base.lib.kept.searches().iter().find(|s| s.name == from).cloned() {
+            Some(from) => match lib.kept.searches().iter().find(|s| s.name == from).cloned() {
                 Some(search) => Change::Rename { search, to: name },
                 None => return,
             },
             None => {
                 let (text, kind, orientation) = self.search.now(&self.listing, cx);
-                let used = base.lib.kept.search_used_at(crate::app::now_secs() * 1000);
+                let used = lib.kept.search_used_at(crate::app::now_secs() * 1000);
                 Change::New(Search { name, text, kind, orientation, used })
             }
         };
-        let marked = base.lib.change_searches(change);
-        base.keep([marked]);
+        let marked = lib.change_searches(change);
+        record.keep(lib, [marked], ingest.reads_library());
     }
 
     /// Deletes the kept search `name` once its × is clicked a second time.
-    pub(crate) fn delete_search(&mut self, base: &mut crate::app::Base, name: &str, cx: &mut Context<Rosier>) {
+    pub(crate) fn delete_search(
+        &mut self,
+        lib: &mut Library,
+        record: &mut Record,
+        ingest: &Ingest,
+        name: &str,
+        cx: &mut Context<Rosier>,
+    ) {
         if self.search.sure.as_deref() == Some(name) {
             self.search.sure = None;
-            if let Some(search) = base.lib.kept.searches().iter().find(|s| s.name == name).cloned() {
-                let marked = base.lib.change_searches(Change::Delete(search));
-                base.keep([marked]);
+            if let Some(search) = lib.kept.searches().iter().find(|s| s.name == name).cloned() {
+                let marked = lib.change_searches(Change::Delete(search));
+                record.keep(lib, [marked], ingest.reads_library());
             }
         } else {
             self.search.sure = Some(name.into());

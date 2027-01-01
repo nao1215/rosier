@@ -683,14 +683,32 @@ fn a_picture_from_elsewhere_is_copied(cx: &mut TestAppContext) {
     assert!(kept.starts_with(b.h.read(|r| r.boards.folder().unwrap())), "{kept:?}");
     b.keys("ctrl-z");
     // The same from a pane that only looks at it.
-    b.h.update(|r, cx| r.viewer.dropped(&mut r.base, &[outside.join("a.png")], None, cx));
+    b.h.update(|r, cx| {
+        r.viewer.dropped(
+            r.base.record.private(),
+            &mut r.base.input,
+            &mut r.base.ingest,
+            &[outside.join("a.png")],
+            None,
+            cx,
+        );
+    });
     assert!(b.h.wait_frame(0));
     b.h.keys("shift-g");
     assert!(b.h.wait_for(|r| (r.boards.board().items().len() == 1).then_some(())).is_some());
     assert_eq!(b.items()[0].source.as_ref().unwrap().path, kept);
     b.h.update(|r, cx| r.boards.change(&mut r.base.ingest, &r.base.record, |b| b.board_mut().empty(), cx));
     // Its folder is in the library now.
-    b.h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&outside), None, cx));
+    b.h.update(|r, cx| {
+        r.viewer.dropped(
+            r.base.record.private(),
+            &mut r.base.input,
+            &mut r.base.ingest,
+            std::slice::from_ref(&outside),
+            None,
+            cx,
+        );
+    });
     assert!(b.h.wait_for(|r| (r.base.lib.sources().len() == 2 && !r.base.ingest.is_reading()).then_some(())).is_some());
     b.h.update(|r, cx| {
         r.boards.put(
@@ -832,7 +850,16 @@ fn private_mode_has_a_board_of_its_own(cx: &mut TestAppContext) {
     picture(&secret.join("s.png"), 20, 20, 1);
     let secret = secret.canonicalize().unwrap();
     b.h.keys("ctrl-shift-n");
-    b.h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&secret), None, cx));
+    b.h.update(|r, cx| {
+        r.viewer.dropped(
+            r.base.record.private(),
+            &mut r.base.input,
+            &mut r.base.ingest,
+            std::slice::from_ref(&secret),
+            None,
+            cx,
+        );
+    });
     assert!(b.h.wait_for(|r| r.base.lib.find(&secret.join("s.png")).filter(|_| !r.base.ingest.is_reading())).is_some());
     b.h.keys("ctrl-shift-n");
     b.h.update(|r, cx| {
@@ -1072,12 +1099,19 @@ fn a_name_given_in_private_mode_is_on_no_board(cx: &mut TestAppContext) {
     assert_eq!(b.h.wait_for(of), Some(old.clone()));
     b.h.update(|r, cx| {
         let id = r.base.lib.sources().iter().find(|s| s.path == out).unwrap().id;
-        r.browser.remove_source(&mut r.base, id, cx);
+        r.browser.remove_source(&mut r.base.lib, &r.base.settings, &r.base.record, &r.base.home, id, cx);
     });
     assert!(b.h.wait_for(|r| (!r.base.ingest.is_reading() && r.base.lib.find(&old).is_none()).then_some(())).is_some());
     b.h.update(|r, cx| {
         r.toggle_private(cx);
-        r.viewer.dropped(&mut r.base, std::slice::from_ref(&out), None, cx);
+        r.viewer.dropped(
+            r.base.record.private(),
+            &mut r.base.input,
+            &mut r.base.ingest,
+            std::slice::from_ref(&out),
+            None,
+            cx,
+        );
     });
     assert!(b.h.wait_for(|r| r.base.lib.find(&old).filter(|_| !r.base.ingest.is_reading())).is_some());
     std::fs::rename(&old, &new).unwrap();
@@ -1114,12 +1148,19 @@ fn what_comes_to_a_kept_board_takes_no_private_name(cx: &mut TestAppContext) {
     assert!(b.h.wait_for(|r| (r.boards.work.came_so_far() == 1).then_some(())).is_some());
     b.h.update(|r, cx| {
         let id = r.base.lib.sources().iter().find(|s| s.path == out).unwrap().id;
-        r.browser.remove_source(&mut r.base, id, cx);
+        r.browser.remove_source(&mut r.base.lib, &r.base.settings, &r.base.record, &r.base.home, id, cx);
     });
     assert!(b.h.wait_for(|r| (!r.base.ingest.is_reading() && r.base.lib.find(&old).is_none()).then_some(())).is_some());
     b.h.update(|r, cx| {
         r.toggle_private(cx);
-        r.viewer.dropped(&mut r.base, std::slice::from_ref(&out), None, cx);
+        r.viewer.dropped(
+            r.base.record.private(),
+            &mut r.base.input,
+            &mut r.base.ingest,
+            std::slice::from_ref(&out),
+            None,
+            cx,
+        );
     });
     assert!(b.h.wait_for(|r| r.base.lib.find(&old).filter(|_| !r.base.ingest.is_reading())).is_some());
     std::fs::rename(&old, &new).unwrap();
@@ -2471,10 +2512,10 @@ fn the_tile_held_goes_under_the_pointer(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.browser.picks().files.len()), 2, "with the one dragged last, which has the frame");
     h.update(|r, _| {
         r.browser.filter_kind(crate::library::KindFilter::Videos);
-        r.browser.recompute_shown(&mut r.base);
+        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
         assert!(r.browser.picks().files.is_empty(), "one is picked that is not seen");
         r.browser.filter_kind(crate::library::KindFilter::All);
-        r.browser.recompute_shown(&mut r.base);
+        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
     });
     h.cx.simulate_click(at(tiles[0].row()), shortcut_mods());
     h.update(|r, cx| r.set_scope(crate::library::Scope::Favorites, cx));

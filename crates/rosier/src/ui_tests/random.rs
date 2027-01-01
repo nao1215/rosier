@@ -212,7 +212,17 @@ fn tag_step(h: &mut Harness, rng: &mut Rng) -> String {
                 let tiles =
                     r.browser.tiles.shown().iter().skip(from % r.browser.tiles.shown().len().max(1)).take(n + 1);
                 r.browser.picks_mut().files = tiles.filter_map(|&i| r.base.lib.path(i)).map(PathBuf::from).collect();
-                r.browser.tag_chosen(On::test(), &mut r.base, name, on, cx);
+                r.browser.tag_chosen(
+                    On::test(),
+                    &mut r.base.lib,
+                    &r.base.settings,
+                    &mut r.base.record,
+                    &mut r.base.tagging,
+                    &r.base.ingest,
+                    name,
+                    on,
+                    cx,
+                );
             });
             format!("{} {name} on {} tiles", if on { "put" } else { "took" }, n + 1)
         }
@@ -880,13 +890,22 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                     (0..=file).map(|k| h._dir.0.join(format!("Downloads/dl_{k}.png"))).collect();
                 files.extend(any_file(h, own));
                 h.update(|r, cx| {
-                    r.viewer.dropped(&mut r.base, &files, (pane < r.viewer.panes.len()).then_some(pane), cx);
+                    r.viewer.dropped(
+                        r.base.record.private(),
+                        &mut r.base.input,
+                        &mut r.base.ingest,
+                        &files,
+                        (pane < r.viewer.panes.len()).then_some(pane),
+                        cx,
+                    );
                 });
                 return format!("dropped {} files on {pane}", files.len());
             }
             h.update(|r, cx| {
                 r.viewer.dropped(
-                    &mut r.base,
+                    r.base.record.private(),
+                    &mut r.base.input,
+                    &mut r.base.ingest,
                     std::slice::from_ref(&path),
                     (pane < r.viewer.panes.len()).then_some(pane),
                     cx,
@@ -939,7 +958,9 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             let pane = rng.below(5);
             h.update(|r, cx| {
                 r.viewer.dropped(
-                    &mut r.base,
+                    r.base.record.private(),
+                    &mut r.base.input,
+                    &mut r.base.ingest,
                     std::slice::from_ref(&path),
                     (pane < r.viewer.panes.len()).then_some(pane),
                     cx,
@@ -961,7 +982,9 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             let pane = rng.below(5);
             h.update(|r, cx| {
                 r.viewer.dropped(
-                    &mut r.base,
+                    r.base.record.private(),
+                    &mut r.base.input,
+                    &mut r.base.ingest,
                     std::slice::from_ref(&file),
                     (pane < r.viewer.panes.len()).then_some(pane),
                     cx,
@@ -981,7 +1004,16 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             // One of the library's own, hidden or not.
             let i = rng.below(1000);
             let Some(file) = any_file(h, i) else { return "nothing to drop".into() };
-            h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&file), None, cx));
+            h.update(|r, cx| {
+                r.viewer.dropped(
+                    r.base.record.private(),
+                    &mut r.base.input,
+                    &mut r.base.ingest,
+                    std::slice::from_ref(&file),
+                    None,
+                    cx,
+                );
+            });
             format!("dropped {}", file.display())
         }
         9 => {
@@ -1121,7 +1153,9 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             // Out of the library, and back in it.
             let gone = h.read(|r| r.base.lib.sources().first().map(|s| s.id));
             if let Some(id) = gone {
-                h.update(|r, cx| r.browser.remove_source(&mut r.base, id, cx));
+                h.update(|r, cx| {
+                    r.browser.remove_source(&mut r.base.lib, &r.base.settings, &r.base.record, &r.base.home, id, cx);
+                });
             }
             if rng.below(2) == 0 {
                 h.settle();
@@ -1506,7 +1540,7 @@ fn the_list_is_up_to_date(h: &mut Harness) {
         // The places reached are listed as they are saved, every few seconds.
         r.browser.save_watch(&mut r.base);
         let before = names(r);
-        r.browser.recompute_shown(&mut r.base);
+        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
         (before, names(r))
     });
     let what = h.read(|r| format!("{:?} by {:?}", r.browser.listing().scope, r.browser.listing().sort));

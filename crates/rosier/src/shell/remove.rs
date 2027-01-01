@@ -58,7 +58,14 @@ impl Rosier {
         if let Some(of) = self.shell.confirm_remove.take()
             && self.base.lib.source(of.id).is_some()
         {
-            self.browser.remove_source(&mut self.base, of.id, cx);
+            self.browser.remove_source(
+                &mut self.base.lib,
+                &self.base.settings,
+                &self.base.record,
+                &self.base.home,
+                of.id,
+                cx,
+            );
         }
         cx.notify();
     }

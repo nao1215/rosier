@@ -124,14 +124,14 @@ fn tiles_stop_and_let_go_when_they_are_not_seen(cx: &mut TestAppContext) {
             Box::new(|h| {
                 h.update(|r, cx| {
                     r.browser.filter_kind(KindFilter::Photos);
-                    r.browser.recompute_shown(&mut r.base);
+                    r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
                     cx.notify();
                 });
             }),
             Box::new(|h| {
                 h.update(|r, cx| {
                     r.browser.filter_kind(KindFilter::All);
-                    r.browser.recompute_shown(&mut r.base);
+                    r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
                     cx.notify();
                 });
             }),
@@ -335,7 +335,7 @@ fn many_videos_that_move(cx: &mut TestAppContext, name: &str) -> Option<Harness>
     h.update(|r, cx| {
         r.browser.grid.size_tiles(crate::theme::TILE_MAX);
         r.browser.filter_kind(KindFilter::Videos);
-        r.browser.recompute_keeping_place(&mut r.base);
+        r.browser.recompute_keeping_place(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
         cx.notify();
     });
     Some(h)

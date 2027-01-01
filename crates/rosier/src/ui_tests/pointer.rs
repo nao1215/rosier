@@ -87,7 +87,16 @@ fn the_first_screen_is_done_with_the_mouse(cx: &mut TestAppContext) {
         (Screen::Onboarding, 0),
         "cancelled"
     );
-    h.update(|r, cx| r.viewer.dropped(&mut r.base, &[src.clone(), other.clone()], None, cx));
+    h.update(|r, cx| {
+        r.viewer.dropped(
+            r.base.record.private(),
+            &mut r.base.input,
+            &mut r.base.ingest,
+            &[src.clone(), other.clone()],
+            None,
+            cx,
+        );
+    });
     h.settle();
     h.click("onboard-remove-0");
     assert_eq!(h.read(|r| r.base.ingest.picked_folders().to_vec()), vec![other]);

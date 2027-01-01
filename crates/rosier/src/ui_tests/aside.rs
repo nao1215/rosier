@@ -364,7 +364,14 @@ fn a_file_from_outside_leaves_the_panes_away_alone(cx: &mut TestAppContext) {
         r.set_split(1, cx);
         // Nothing in the pane that is left.
         r.viewer.panes[0] = crate::pane::Pane::at_place(0);
-        r.viewer.dropped(&mut r.base, std::slice::from_ref(&outside), Some(0), cx);
+        r.viewer.dropped(
+            r.base.record.private(),
+            &mut r.base.input,
+            &mut r.base.ingest,
+            std::slice::from_ref(&outside),
+            Some(0),
+            cx,
+        );
     });
     assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
     h.keys("4");

@@ -20,7 +20,7 @@ impl Rosier {
             self.save_session();
         }
         if changes.tiles_of {
-            self.browser.reshow(&mut self.base);
+            self.browser.reshow(&self.base.lib, &self.base.settings, &mut self.base.record, &mut self.base.tagging);
         }
         if changes.tile_playing {
             self.browser
