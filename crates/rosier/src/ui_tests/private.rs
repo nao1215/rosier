@@ -45,10 +45,10 @@ fn a_picture_opened_in_private_and_turned_after_stays_out_of_the_session(cx: &mu
     assert!(h.wait_frame(0));
     h.keys("ctrl-shift-n");
     assert!(!h.read(|r| r.record.private().on()));
-    h.update(|r, cx| r.marker().turn(0, 1, cx));
+    h.update(|r, cx| marks::turn(r, 0, 1, cx));
     assert!(h.wait_frame(0));
     assert!(h.read(|r| r.session().panes[0].is_none()), "the picture opened in private is not recorded");
-    h.update(|r, cx| r.marker().turn(0, 3, cx));
+    h.update(|r, cx| marks::turn(r, 0, 3, cx));
 }
 
 /// A picture scrolled to in private mode stays out of the session once the mode
@@ -382,7 +382,7 @@ fn a_folder_added_inside_a_private_one_stays(cx: &mut TestAppContext) {
     h.settle();
     let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.is_reading())).unwrap();
     h.update(|r, cx| {
-        r.marker().set_rating(On::test(), i, 5, cx);
+        marks::set_rating(r, On::test(), i, 5, cx);
         r.record.save(&r.lib, crate::library::Mark::Bookmarks(book.clone(), vec![(1, true)]));
         r.record.save(&r.lib, crate::library::Mark::Bookmarks(secret.join("d.cbz"), vec![(1, true)]));
     });
@@ -562,7 +562,7 @@ fn a_folder_picked_in_private_mode_goes_with_it(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let photo = h.read(|r| r.lib.sources()[0].path.join("trip/img_2.jpg"));
     let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.is_reading())).unwrap();
-    h.update(|r, cx| r.marker().set_rating(On::test(), i, 5, cx));
+    h.update(|r, cx| marks::set_rating(r, On::test(), i, 5, cx));
     let library = h.read(|r| r.lib.sources()[0].path.clone());
     let (parent, secret) = (library.parent().unwrap().to_path_buf(), h._dir.0.join("secret"));
     picture(&secret.join("a.png"), 8, 8, 1);
@@ -957,7 +957,7 @@ fn a_folder_hidden_in_private_mode_is_not_named_elsewhere(cx: &mut TestAppContex
     crate::db::add_source_in(&conn, &dir, true).unwrap();
     crate::db::set_excluded(&conn, &dir.join("sub"), true).unwrap();
     // The library is read again.
-    h.update(|r, cx| r.marker().set_hidden(dir.join("none"), false, cx));
+    h.update(|r, cx| marks::set_hidden(r, dir.join("none"), false, cx));
     h.settle();
     assert!(h.wait_for(|r| (!r.is_reading()).then_some(())).is_some());
     assert_eq!(h.read(|r| (r.lib.sources().len(), r.lib.excluded().to_vec())), (1, vec![]));
@@ -1024,7 +1024,7 @@ fn a_private_drop_dropped_again_in_public_stays(cx: &mut TestAppContext) {
     h.settle();
     let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.is_reading())).unwrap();
     assert!(!h.read(|r| r.record.private().in_private_source(&r.lib, &photo)));
-    h.update(|r, cx| r.marker().set_rating(On::test(), i, 4, cx));
+    h.update(|r, cx| marks::set_rating(r, On::test(), i, 4, cx));
     let mut h = h.restart(cx);
     let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.is_reading())).expect("the folder stays");
     assert_eq!(h.read(|r| r.lib.rating(i)), 4);
@@ -1081,10 +1081,10 @@ fn a_picture_turned_in_private_is_upright_in_the_library(cx: &mut TestAppContext
     look_at_in_private(&mut h, &photo);
     h.update(|r, cx| {
         let ix = r.viewer.panes.focused();
-        r.marker().turn(ix, 1, cx);
+        marks::turn(r, ix, 1, cx);
         let i = r.lib.find(&photo).unwrap();
-        r.marker().set_rating(On::test(), i, 3, cx);
-        r.marker().toggle_favorite(On::test(), i, cx);
+        marks::set_rating(r, On::test(), i, 3, cx);
+        marks::toggle_favorite(r, On::test(), i, cx);
     });
     assert_eq!(rosier_media::turn::of(&photo), 1, "it shows turned while it is looked at");
     let i = add_folder_of(&mut h, &folder, &photo, added_in_private);
@@ -1171,8 +1171,8 @@ fn marks_of_private_mode_stay_out_after_the_picture_is_opened_again(cx: &mut Tes
     look_at_in_private(&mut h, &photo);
     h.update(|r, cx| {
         let i = r.lib.find(&photo).unwrap();
-        r.marker().set_rating(On::test(), i, 3, cx);
-        r.marker().toggle_favorite(On::test(), i, cx);
+        marks::set_rating(r, On::test(), i, 3, cx);
+        marks::toggle_favorite(r, On::test(), i, cx);
         r.toggle_private(cx);
     });
     h.update(|r, cx| {
@@ -1225,8 +1225,8 @@ fn a_picture_turned_back_before_its_folder_is_added_is_saved_upright(cx: &mut Te
     let shown = h.wait_for(|r| r.viewer.panes[0].current().filter(|&i| r.lib.path(i) == Some(photo.as_path())));
     assert!(shown.is_some());
     h.update(|r, cx| {
-        r.marker().turn(0, 1, cx);
-        r.marker().turn(0, 3, cx);
+        marks::turn(r, 0, 1, cx);
+        marks::turn(r, 0, 3, cx);
     });
     assert_eq!(rosier_media::turn::of(&photo), 0);
     // The other rosier's save.
@@ -1253,7 +1253,7 @@ fn marks_of_private_mode_stay_out_for_the_rest_of_the_folder(cx: &mut TestAppCon
     });
     let shown = h.wait_for(|r| r.lib.find(&b));
     h.update(|r, cx| {
-        r.marker().set_rating(On::test(), shown.unwrap(), 4, cx);
+        marks::set_rating(r, On::test(), shown.unwrap(), 4, cx);
         r.toggle_private(cx);
     });
     h.update(|r, cx| {
@@ -1325,7 +1325,7 @@ fn a_book_taken_off_continue_watching_in_private_mode_stays_off(cx: &mut TestApp
     let a = h.wait_for(|r| r.lib.find(&dir.join("a.cbz").canonicalize().ok()?).filter(|_| !r.is_reading())).unwrap();
     assert_eq!(h.read(|r| r.lib.continue_entries()), vec![a], "kept from before");
     h.update(|r, cx| r.toggle_private(cx));
-    h.update(|r, cx| r.marker().drop_from_continue(a, cx));
+    h.update(|r, cx| marks::drop_from_continue(r, a, cx));
     let mut h = h.restart(cx);
     assert!(h.wait_for(|r| (!r.is_reading()).then_some(())).is_some());
     assert!(h.read(|r| r.lib.continue_entries().is_empty()), "taken off for good");

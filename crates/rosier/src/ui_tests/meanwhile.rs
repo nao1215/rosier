@@ -319,7 +319,7 @@ fn a_photo_that_is_a_favorite_takes_its_raw_file_along(cx: &mut TestAppContext) 
         r.lib.toggle_favorite(nr(1));
     });
     assert_eq!(h.read(favorites), [false, true, false]);
-    h.update(|r, cx| r.marker().set_favorites(On::test(), &[nr(1), nr(2)], true, cx));
+    h.update(|r, cx| marks::set_favorites(r, On::test(), &[nr(1), nr(2)], true, cx));
     assert_eq!(h.read(favorites), [true, true, true]);
 }
 

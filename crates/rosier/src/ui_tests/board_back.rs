@@ -124,7 +124,7 @@ fn a_hidden_picture_of_the_board_is_shown_among_the_hidden(cx: &mut TestAppConte
     b.put(&["trip/img_1.jpg"]);
     let path = b.h.read(|r| r.lib.sources()[0].path.join("trip/img_1.jpg"));
     let i = b.h.read(|r| r.lib.find(&path).unwrap());
-    b.h.update(|r, cx| r.marker().toggle_tile_hidden(i, cx));
+    b.h.update(|r, cx| marks::toggle_tile_hidden(r, i, cx));
     b.h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
     b.h.update(|r, cx| r.set_scope(Scope::All, cx));
     b.h.update(|r, _| r.boards.pick(HashSet::from([1])));
@@ -152,8 +152,8 @@ fn undoing_a_hide_reaches_the_panes_the_board_has(cx: &mut TestAppContext) {
         r.open(second, cx);
     });
     assert!(b.h.wait_frame(0));
-    b.h.update(|r, cx| r.marker().hide_shown(0, cx));
-    b.h.update(|r, cx| r.marker().unhide_last(cx));
+    b.h.update(|r, cx| marks::hide_shown(r, 0, cx));
+    b.h.update(marks::unhide_last);
     b.h.update(|r, cx| r.back_from_board(cx));
     assert_eq!(b.h.read(|r| r.viewer.panes[0].items.clone()), was);
 }
@@ -207,12 +207,12 @@ fn undoing_a_hide_tells_the_lent_pane_from_the_one_in_its_place(cx: &mut TestApp
         r.open(second, cx);
     });
     assert!(b.h.wait_frame(0));
-    b.h.update(|r, cx| r.marker().hide_shown(0, cx));
+    b.h.update(|r, cx| marks::hide_shown(r, 0, cx));
     b.h.update(|r, cx| {
         r.viewer.set_focus(&mut r.tagging, &mut r.window, 1);
         r.set_split(1, cx);
     });
-    b.h.update(|r, cx| r.marker().unhide_last(cx));
+    b.h.update(marks::unhide_last);
     b.h.update(|r, cx| r.back_from_board(cx));
     assert_eq!(b.h.read(|r| r.viewer.panes[0].items.clone()), was);
 }
@@ -263,9 +263,9 @@ fn undoing_a_hide_after_the_lent_pane_is_back_goes_list_by_list(cx: &mut TestApp
         b.h.wait_for(|r| r.viewer.panes.pages(&r.lib, 0).and_then(|p| p.mark_target()).filter(|&i| i == jpeg))
             .is_some()
     );
-    b.h.update(|r, cx| r.marker().hide_shown(0, cx));
+    b.h.update(|r, cx| marks::hide_shown(r, 0, cx));
     b.h.update(|r, cx| r.back_from_board(cx));
-    b.h.update(|r, cx| r.marker().unhide_last(cx));
+    b.h.update(marks::unhide_last);
     let files = ["a.jpg", "c.cr2", "c.jpg", "d.jpg"].map(String::from).to_vec();
     assert_eq!(names(&mut b.h), (files, "a.jpg".to_string()));
 }

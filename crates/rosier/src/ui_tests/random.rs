@@ -212,12 +212,12 @@ fn tag_step(h: &mut Harness, rng: &mut Rng) -> String {
             let on = rng.below(2) == 0;
             h.update(|r, cx| {
                 let chosen = r.browser.tiles.tiles_to_mark(&r.lib);
-                r.marker().set_favorites(On::test(), &chosen, on, cx);
+                marks::set_favorites(r, On::test(), &chosen, on, cx);
             });
             format!("the chosen are favorites: {on}")
         }
         5 => {
-            h.update(|r, cx| r.marker().delete_tag(name, cx));
+            h.update(|r, cx| marks::delete_tag(r, name, cx));
             format!("deleted the tag {name}")
         }
         6 => {
@@ -228,7 +228,7 @@ fn tag_step(h: &mut Harness, rng: &mut Rng) -> String {
                         let marked = r.lib.change_tags(Change::Rename { from: name.into(), to: to.into() });
                         r.record.keep(&r.lib, marked);
                     }
-                    if r.marker().leave_gone_tag(cx) {
+                    if marks::leave_gone_tag(r, cx) {
                         r.browser.recompute_shown(&r.lib, &r.settings, &mut r.record, &mut r.tagging);
                     }
                 }
@@ -752,7 +752,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
         103 | 104 => {
             let folder = src.join(["trip", "pngs", "new", "books", "trip/day2"][rng.below(5)]);
             let hidden = rng.below(3) == 0;
-            h.update(|r, cx| r.marker().set_hidden(folder.clone(), hidden, cx));
+            h.update(|r, cx| marks::set_hidden(r, folder.clone(), hidden, cx));
             format!("{} hidden: {hidden}", folder.display())
         }
         98 => {
@@ -1044,7 +1044,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             h.update(|r, cx| {
                 if !r.lib.entries().is_empty() {
                     let i = nr(i % r.lib.entries().len());
-                    r.marker().toggle_favorite(On::test(), i, cx);
+                    marks::toggle_favorite(r, On::test(), i, cx);
                 }
             });
             format!("favorite {i}")
@@ -1119,7 +1119,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             h.update(|r, cx| {
                 if !r.lib.entries().is_empty() {
                     let i = nr(i % r.lib.entries().len());
-                    r.marker().set_rating(On::test(), i, stars, cx);
+                    marks::set_rating(r, On::test(), i, stars, cx);
                 }
             });
             format!("{stars} stars for {i}")
@@ -1128,7 +1128,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             let (pane, quarters) = (rng.below(4), 1 + rng.below(3) as u8);
             h.update(|r, cx| {
                 let ix = pane % r.viewer.panes.len();
-                r.marker().turn(ix, quarters, cx);
+                marks::turn(r, ix, quarters, cx);
             });
             format!("{pane} turned {quarters}")
         }
@@ -1137,7 +1137,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             h.update(|r, cx| {
                 // The eye that hides one or shows it again is on its tile.
                 if let Some(&i) = r.browser.tiles.shown().get(i % r.browser.tiles.shown().len().max(1)) {
-                    r.marker().toggle_hidden(i, cx);
+                    marks::toggle_hidden(r, i, cx);
                 }
             });
             format!("hide {i}")

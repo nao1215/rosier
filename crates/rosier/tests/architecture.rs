@@ -279,12 +279,11 @@ fn the_screen_shown_is_a_small_value() {
 /// What lends several owners together for one kind of work, with how many references each has at
 /// most. None grows into a new base that lends them all, and the numbers only go down. One that is
 /// not needed yet is not there, and its rule holds once it is.
-const BORROWED: [(&str, f64); 11] = [
+const BORROWED: [(&str, f64); 10] = [
     ("BoardPlace", 9.0),
     ("Drawn", 4.0),
     ("Intake", 4.0),
     ("Keeping", 2.0),
-    ("Marker", 13.0),
     ("Offers", 7.0),
     ("Overlays", 7.0),
     ("Queues", 10.0),
@@ -988,7 +987,7 @@ fn images_go_back_by_themselves() {
 
 /// How many methods `Rosier` has. They can reach everything, so this only goes down. A change to one
 /// part is a method of that part, and a change to several is a function in `flows`.
-const METHODS_OF_ROSIER: usize = 128;
+const METHODS_OF_ROSIER: usize = 127;
 
 #[test]
 fn the_main_object_only_gets_smaller() {
@@ -1182,6 +1181,7 @@ fn the_saver_does_not_ask_about_private_mode() {
 /// The files that still ask whether private mode is on, each for itself. The list only gets
 /// shorter: what private mode keeps back belongs in `PrivateMode`, and a new feature asks it there.
 const ASK_ABOUT_PRIVATE_MODE: [&str; 26] = [
+    "src/app/marks.rs",
     "src/app/restore.rs",
     "src/app.rs",
     "src/boards/list.rs",
@@ -1198,7 +1198,6 @@ const ASK_ABOUT_PRIVATE_MODE: [&str; 26] = [
     "src/viewer/clock.rs",
     "src/viewer/column.rs",
     "src/viewer/frames.rs",
-    "src/viewer/hide.rs",
     "src/viewer/load.rs",
     "src/viewer/loops.rs",
     "src/viewer/pages.rs",

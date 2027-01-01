@@ -1,5 +1,6 @@
 //! A tile of the library, with its marks and buttons.
 
+use crate::app::marks;
 use std::path::Path;
 
 use gpui::prelude::*;
@@ -82,7 +83,7 @@ fn heart(
             // The heart's tile becomes the selected one, so the keys pressed
             // next (Ctrl+5) act on it too.
             this.browser.select(i);
-            this.marker().toggle_favorite(on, i, cx);
+            marks::toggle_favorite(this, on, i, cx);
         }))
 }
 
@@ -191,7 +192,7 @@ fn star_buttons(
                 // As the heart's, its tile becomes the selected one.
                 this.browser.select(i);
                 let to = after_click(this.lib.rating(i), n);
-                this.marker().set_rating(on, i, to, cx);
+                marks::set_rating(this, on, i, to, cx);
             }))
     };
     star_row().children((1..=5).map(star))
@@ -209,7 +210,7 @@ fn hide_button(
     let mark = icon(if hidden { Icon::EyeOff } else { Icon::Eye }, 14.0, gpui::rgba(0xffffffe0));
     tile_button(("tile-hide", i.row()), At::Top(EYE_RIGHT), mark)
         .floats_as(|| format!("tile-hide-{i}"))
-        .on_click(on_file(file, view, |this, i, cx| this.marker().toggle_tile_hidden(i, cx)))
+        .on_click(on_file(file, view, marks::toggle_tile_hidden))
 }
 
 /// Says that the picture is on the board already.
@@ -232,7 +233,7 @@ fn drop_button(i: EntryIx, file: &std::rc::Rc<Path>, view: &gpui::WeakEntity<Ros
     let right = EYE_RIGHT + 2.0 * BUTTON_PAD + ICON + ICON_GAP;
     tile_button(("tile-drop", i.row()), At::Top(right), icon(Icon::Close, ICON, gpui::rgba(0xffffffe0)))
         .tooltip(crate::ui::tip(t("tip.drop-continue")))
-        .on_click(on_file(file, view, |this, i, cx| this.marker().drop_from_continue(i, cx)))
+        .on_click(on_file(file, view, marks::drop_from_continue))
 }
 
 /// The name of a tile's file, unless names are hidden, over its size.
@@ -345,7 +346,7 @@ fn finished_check(
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 if let Some(i) = this.lib.find(&file) {
-                    this.marker().unfinish(i, cx);
+                    marks::unfinish(this, i, cx);
                 }
             }))
     })

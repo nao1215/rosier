@@ -252,7 +252,7 @@ fn changes_under_a_spread_of_a_folder(cx: &mut TestAppContext) {
 fn changes_after_a_hide(cx: &mut TestAppContext) {
     check(cx, "hidden", |h, dir| {
         play(h, 0, &dir.join("b.jpg"));
-        h.update(|r, cx| r.marker().hide_shown(0, cx));
+        h.update(|r, cx| marks::hide_shown(r, 0, cx));
         assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
     });
 }
@@ -270,9 +270,9 @@ fn changes_under_a_board(cx: &mut TestAppContext) {
 fn mark(h: &mut Harness, dir: &Path) {
     h.update(|r, cx| {
         let [a, c, d] = ["a.jpg", "c.jpg", "d.jpg"].map(|n| r.lib.find(&dir.join(n)).unwrap());
-        r.marker().set_ratings(On::test(), &[a, c], 2, cx);
-        r.marker().set_rating(On::test(), d, 5, cx);
-        r.marker().set_favorites(On::test(), &[c, d], true, cx);
+        marks::set_ratings(r, On::test(), &[a, c], 2, cx);
+        marks::set_rating(r, On::test(), d, 5, cx);
+        marks::set_favorites(r, On::test(), &[c, d], true, cx);
     });
 }
 

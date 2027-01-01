@@ -195,10 +195,10 @@ fn hiding_and_removing_folders(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let pngs = h.read(|r| r.lib.sources()[0].path.join("pngs"));
     h.update(|r, cx| r.set_scope(Scope::Folder(pngs.clone()), cx));
-    h.update(|r, cx| r.marker().set_hidden(pngs.clone(), true, cx));
+    h.update(|r, cx| marks::set_hidden(r, pngs.clone(), true, cx));
     assert_eq!(h.read(|r| (r.lib.entries().len(), r.browser.listing().scope.clone())), (8, Scope::All));
     assert_eq!(h.read(|r| r.lib.excluded().to_vec()), vec![pngs.clone()]);
-    h.update(|r, cx| r.marker().set_hidden(pngs, false, cx));
+    h.update(|r, cx| marks::set_hidden(r, pngs, false, cx));
     assert_eq!(h.read(|r| r.lib.entries().len()), 11);
     let id = h.read(|r| r.lib.sources()[0].id);
     // The folder's × asks first. Esc keeps the folder, and the keys pressed
@@ -660,7 +660,7 @@ fn the_keys_leave_a_folder_that_is_hidden(cx: &mut TestAppContext) {
     h.update(|r, cx| r.set_scope(Scope::Folder(trip.clone()), cx));
     h.keys("tab");
     assert_eq!(h.read(|r| r.browser.sidebar().cursor.clone()), Some(Scope::Folder(trip.clone())));
-    h.update(|r, cx| r.marker().set_hidden(trip.clone(), true, cx));
+    h.update(|r, cx| marks::set_hidden(r, trip.clone(), true, cx));
     assert!(h.wait_for(|r| (!r.is_reading() && r.lib.excluded().contains(&trip)).then_some(())).is_some());
     h.settle();
     assert!(
@@ -727,7 +727,7 @@ fn the_lists_go_from_the_chosen_to_the_unfinished_and_the_hidden(cx: &mut TestAp
     let mut h = Harness::open(cx, true);
     h.update(|r, cx| {
         let i = r.browser.tiles.shown()[0];
-        r.marker().toggle_hidden(i, cx);
+        marks::toggle_hidden(r, i, cx);
         {
             let marked = r.lib.change_tags(crate::tags::Change::New { name: "owl".into(), private: false });
             r.record.keep(&r.lib, marked);

@@ -54,8 +54,8 @@ fn features_turned_off_leave_the_screen_and_the_keys(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let i = h.read(|r| r.browser.tiles.shown()[2]);
     h.update(|r, cx| {
-        r.marker().toggle_favorite(On::test(), i, cx);
-        r.marker().set_rating(On::test(), i, 3, cx);
+        marks::toggle_favorite(r, On::test(), i, cx);
+        marks::set_rating(r, On::test(), i, 3, cx);
         r.set_scope(Scope::Rated, cx);
     });
     h.update(|r, cx| r.set_settings(|s| (s.favorites, s.stars, s.tags, s.boards) = (false, false, false, false), cx));
@@ -252,7 +252,7 @@ fn a_pane_of_the_stars_turned_off_starts_on_its_folder(cx: &mut TestAppContext) 
     let (a, b) = two_of_a_trip(&mut h);
     h.update(|r, cx| {
         for i in [a, b] {
-            r.marker().set_rating(On::test(), i, 5, cx);
+            marks::set_rating(r, On::test(), i, 5, cx);
         }
         r.set_scope(Scope::Rated, cx);
         r.open(a, cx);
@@ -305,8 +305,8 @@ fn list_of(h: &mut Harness, feature: crate::features::Feature, (a, b): (EntryIx,
     h.update(|r, cx| {
         for i in [a, b] {
             match feature {
-                Feature::Stars => r.marker().set_rating(On::test(), i, 5, cx),
-                Feature::Favorites => r.marker().toggle_favorite(On::test(), i, cx),
+                Feature::Stars => marks::set_rating(r, On::test(), i, 5, cx),
+                Feature::Favorites => marks::toggle_favorite(r, On::test(), i, cx),
                 Feature::Tags => {
                     let id = r.lib.entries()[i].id;
                     let marked = r.lib.change_tags(crate::tags::Change::Put { id, name: "owl".into(), on: true });

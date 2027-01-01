@@ -2,8 +2,8 @@
 
 use gpui::{Context, Window, prelude::*};
 
-use crate::app::Marker;
 use crate::app::Rosier;
+use crate::app::marks::Edit;
 use crate::browser::Browser;
 use crate::entries::EntryIx;
 use crate::features::{On, Tags};
@@ -90,8 +90,8 @@ impl Rosier {
                 return;
             }
             match ev {
-                SearchEvent::Confirm => this.marker().finish_tag(true, cx),
-                SearchEvent::Leave => this.marker().finish_tag(false, cx),
+                SearchEvent::Confirm => finish_tag(this, true, cx),
+                SearchEvent::Leave => finish_tag(this, false, cx),
                 _ => {}
             }
         })
@@ -111,7 +111,7 @@ impl Rosier {
         if row == TagMenu::RENAME {
             self.write_tag(on, Writes::Rename(name), window, cx);
         } else {
-            self.marker().delete_tag(&name, cx);
+            delete_tag(self, &name, cx);
         }
     }
 
@@ -221,136 +221,134 @@ impl Browser {
     }
 }
 
-impl Marker<'_> {
-    /// Ends the writing of a tag's name. With `keep` the tag is made or renamed.
-    pub(crate) fn finish_tag(&mut self, keep: bool, cx: &mut Context<Rosier>) {
-        let Some((what, input)) = self.tagging.writing.take() else { return };
-        self.window.give_keys_back();
+/// Ends the writing of a tag's name. With `keep` the tag is made or renamed.
+pub(crate) fn finish_tag(app: &mut Rosier, keep: bool, cx: &mut Context<Rosier>) {
+    let Some((what, input)) = app.tagging.writing.take() else { return };
+    app.window.give_keys_back();
+    cx.notify();
+    // The tags turned off while it was written make nothing of it.
+    let tags = app.settings.features().tags();
+    let Some((on, name)) = tags.zip(named(&input.read(cx).written()).filter(|_| keep)) else {
+        // Nothing else is in a list without tags.
+        app.tagging.open.take_if(|_| app.lib.marks.tags().is_empty());
+        return;
+    };
+    let there = app.lib.marks.tags().like(&name);
+    match what {
+        Writes::ForChosen => {
+            let name = there.unwrap_or(name);
+            app.browser.make_tag(&mut app.lib, &mut app.record, &name);
+            let (lib, settings, record, tagging) = (&mut app.lib, &app.settings, &mut app.record, &mut app.tagging);
+            app.browser.tag_chosen(on, lib, settings, record, tagging, &name, true, cx);
+        }
+        Writes::New => {
+            if there.is_none() {
+                app.browser.make_tag(&mut app.lib, &mut app.record, &name);
+            }
+        }
+        Writes::Rename(from) if from == name => {}
+        Writes::Rename(from) => {
+            // Onto another one the two would be one for good.
+            if there.is_some_and(|there| there != from) {
+                return crate::app::flash_note(&mut app.ingest, i18n::tf("tag.taken", &[("name", name)]), cx);
+            }
+            rename_tag(app, from, name);
+        }
+    }
+    app.browser.count_tags(&app.lib, &mut app.tagging);
+}
+
+/// Gives the tag `from` the name `to`, which no other has. Its list stays open.
+pub(crate) fn rename_tag(app: &mut Rosier, from: String, to: String) {
+    let (was, now) = (Scope::Tag(Some(from.clone())), Scope::Tag(Some(to.clone())));
+    if app.browser.listing.scope == was {
+        app.browser.list(now.clone(), app.settings.features());
+    }
+    if app.browser.sidebar.cursor.as_ref() == Some(&was) {
+        app.browser.sidebar.put_cursor(now.clone());
+    }
+    let public = app.record.private_mut().public_scope_mut();
+    let of_panes = app.viewer.panes.all_mut().filter_map(|p| Some(&mut p.list_mut().opened_from_mut()?.scope));
+    public.into_iter().chain(of_panes).filter(|scope| **scope == was).for_each(|scope| *scope = now.clone());
+    app.record.private_mut().tag_renamed(&from, &to);
+    Edit { lib: &mut app.lib, record: &mut app.record }.tags(Change::Rename { from, to });
+}
+
+/// Deletes the tag `name` once its × is clicked a second time.
+pub(crate) fn delete_tag_if_sure(app: &mut Rosier, name: &str, cx: &mut Context<Rosier>) {
+    if app.tagging.sure.as_deref() == Some(name) {
+        app.tagging.sure = None;
+        delete_tag(app, name, cx);
+    } else {
+        app.tagging.sure = Some(name.into());
+    }
+    cx.notify();
+}
+
+pub(crate) fn delete_tag(app: &mut Rosier, name: &str, cx: &mut Context<Rosier>) {
+    Edit { lib: &mut app.lib, record: &mut app.record }.tags(Change::Delete(name.into()));
+    let left = leave_gone_tag(app, cx);
+    app.browser.count_tags(&app.lib, &mut app.tagging);
+    if left {
+        app.browser.recompute_shown(&app.lib, &app.settings, &mut app.record, &mut app.tagging);
         cx.notify();
-        // The tags turned off while it was written make nothing of it.
-        let tags = self.settings.features().tags();
-        let Some((on, name)) = tags.zip(named(&input.read(cx).written()).filter(|_| keep)) else {
-            // Nothing else is in a list without tags.
-            self.tagging.open.take_if(|_| self.lib.marks.tags().is_empty());
-            return;
-        };
-        let there = self.lib.marks.tags().like(&name);
-        match what {
-            Writes::ForChosen => {
-                let name = there.unwrap_or(name);
-                self.browser.make_tag(self.lib, self.record, &name);
-                self.browser.tag_chosen(on, self.lib, self.settings, self.record, self.tagging, &name, true, cx);
-            }
-            Writes::New => {
-                if there.is_none() {
-                    self.browser.make_tag(self.lib, self.record, &name);
-                }
-            }
-            Writes::Rename(from) if from == name => {}
-            Writes::Rename(from) => {
-                // Onto another one the two would be one for good.
-                if there.is_some_and(|there| there != from) {
-                    return crate::app::flash_note(self.ingest, i18n::tf("tag.taken", &[("name", name)]), cx);
-                }
-                self.rename_tag(from, name);
-            }
-        }
-        self.browser.count_tags(self.lib, self.tagging);
+    } else {
+        app.browser.tags_changed(&app.lib, &app.settings, &mut app.record, &mut app.tagging, cx);
     }
+}
 
-    /// Gives the tag `from` the name `to`, which no other has. Its list stays open.
-    pub(crate) fn rename_tag(&mut self, from: String, to: String) {
-        let (was, now) = (Scope::Tag(Some(from.clone())), Scope::Tag(Some(to.clone())));
-        if self.browser.listing.scope == was {
-            self.browser.list(now.clone(), self.settings.features());
-        }
-        if self.browser.sidebar.cursor.as_ref() == Some(&was) {
-            self.browser.sidebar.put_cursor(now.clone());
-        }
-        let public = self.record.private_mut().public_scope_mut();
-        let of_panes = self.viewer.panes.all_mut().filter_map(|p| Some(&mut p.list_mut().opened_from_mut()?.scope));
-        public.into_iter().chain(of_panes).filter(|scope| **scope == was).for_each(|scope| *scope = now.clone());
-        self.record.private_mut().tag_renamed(&from, &to);
-        let marked = self.lib.change_tags(Change::Rename { from, to });
-        self.record.keep(self.lib, marked);
+/// Leaves the list of a tag that is no more, here or by another rosier. Returns whether the
+/// library went on to another list, which the caller lists once.
+#[must_use]
+pub(crate) fn leave_gone_tag(app: &mut Rosier, cx: &mut Context<Rosier>) -> bool {
+    let tags = app.lib.marks.tags();
+    let gone = |scope: &Scope| match scope {
+        Scope::Tag(Some(name)) => !tags.has(name),
+        Scope::Tag(None) => tags.is_empty(),
+        _ => false,
+    };
+    let to = if tags.is_empty() { Scope::All } else { Scope::Tag(None) };
+    let (list, side) = (
+        app.ingest.is_loaded() && gone(&app.browser.listing.scope),
+        app.browser.sidebar.cursor.as_ref().is_some_and(gone),
+    );
+    if side {
+        app.browser.sidebar.put_cursor(to.clone());
     }
+    if list {
+        app.browser.list(to, app.settings.features());
+        app.viewer.settle_hidden(&mut app.lib, &app.settings, &app.record, &app.nav, cx);
+        app.browser.tiles.deselect();
+    }
+    list
+}
 
-    /// Deletes the tag `name` once its × is clicked a second time.
-    pub(crate) fn delete_tag_if_sure(&mut self, name: &str, cx: &mut Context<Rosier>) {
-        if self.tagging.sure.as_deref() == Some(name) {
-            self.tagging.sure = None;
-            self.delete_tag(name, cx);
-        } else {
-            self.tagging.sure = Some(name.into());
-        }
-        cx.notify();
+/// Closes what of the tags has nothing to be about any more, as a rescan or another screen can
+/// bring.
+pub(crate) fn settle_tagging(app: &mut Rosier) {
+    let browse = app.nav.in_library() && !matches!(app.browser.listing.scope, Scope::Boards | Scope::Scenes);
+    let chosen = browse && !app.browser.tiles.picks.files.is_empty();
+    if !chosen {
+        app.input.stars_mut().leave_row(crate::stars::Row::Chosen);
     }
-
-    pub(crate) fn delete_tag(&mut self, name: &str, cx: &mut Context<Rosier>) {
-        let marked = self.lib.change_tags(Change::Delete(name.into()));
-        self.record.keep(self.lib, marked);
-        let left = self.leave_gone_tag(cx);
-        self.browser.count_tags(self.lib, self.tagging);
-        if left {
-            self.browser.recompute_shown(self.lib, self.settings, self.record, self.tagging);
-            cx.notify();
-        } else {
-            self.browser.tags_changed(self.lib, self.settings, self.record, self.tagging, cx);
+    let there = match &app.tagging.open {
+        Some(TagsOf::Tiles) => chosen,
+        // Not once the pane went on to another file.
+        Some(TagsOf::Pane(ix, path)) => {
+            let shows = app.viewer.panes.get(*ix).and_then(|p| p.current()).and_then(|i| app.lib.path(i));
+            app.nav.in_player() && shows == Some(path.as_path())
         }
+        // Not once the tile left the grid.
+        Some(TagsOf::Tile(path)) => browse && app.lib.find(path).is_some_and(|i| app.browser.tiles.shows(i)),
+        None => false,
+    };
+    if !there && app.tagging.open.is_some() {
+        crate::tagging::drop_tag_list(&mut app.tagging, &mut app.window);
     }
-
-    /// Leaves the list of a tag that is no more, here or by another rosier. Returns whether the
-    /// library went on to another list, which the caller lists once.
-    #[must_use]
-    pub(crate) fn leave_gone_tag(&mut self, cx: &mut Context<Rosier>) -> bool {
-        let gone = |scope: &Scope| match scope {
-            Scope::Tag(Some(name)) => !self.lib.marks.tags().has(name),
-            Scope::Tag(None) => self.lib.marks.tags().is_empty(),
-            _ => false,
-        };
-        let to = if self.lib.marks.tags().is_empty() { Scope::All } else { Scope::Tag(None) };
-        let (list, side) = (
-            self.ingest.is_loaded() && gone(&self.browser.listing.scope),
-            self.browser.sidebar.cursor.as_ref().is_some_and(gone),
-        );
-        if side {
-            self.browser.sidebar.put_cursor(to.clone());
-        }
-        if list {
-            self.browser.list(to, self.settings.features());
-            self.viewer.settle_hidden(self.lib, self.settings, self.record, self.nav, cx);
-            self.browser.tiles.deselect();
-        }
-        list
+    let side = app.nav.in_library() && app.browser.sidebar.is_drawn();
+    if !side {
+        app.tagging.writing.take_if(|(what, _)| *what != Writes::ForChosen);
     }
-
-    /// Closes what of the tags has nothing to be about any more, as a rescan or another
-    /// screen can bring.
-    pub(crate) fn settle_tagging(&mut self) {
-        let browse = self.nav.in_library() && !matches!(self.browser.listing.scope, Scope::Boards | Scope::Scenes);
-        let chosen = browse && !self.browser.tiles.picks.files.is_empty();
-        if !chosen {
-            self.input.stars_mut().leave_row(crate::stars::Row::Chosen);
-        }
-        let there = match &self.tagging.open {
-            Some(TagsOf::Tiles) => chosen,
-            // Not once the pane went on to another file.
-            Some(TagsOf::Pane(ix, path)) => {
-                let shows = self.viewer.panes.get(*ix).and_then(|p| p.current()).and_then(|i| self.lib.path(i));
-                self.nav.in_player() && shows == Some(path.as_path())
-            }
-            // Not once the tile left the grid.
-            Some(TagsOf::Tile(path)) => browse && self.lib.find(path).is_some_and(|i| self.browser.tiles.shows(i)),
-            None => false,
-        };
-        if !there && self.tagging.open.is_some() {
-            crate::tagging::drop_tag_list(self.tagging, self.window);
-        }
-        let side = self.nav.in_library() && self.browser.sidebar.is_drawn();
-        if !side {
-            self.tagging.writing.take_if(|(what, _)| *what != Writes::ForChosen);
-        }
-        let tags = &self.lib.marks.tags();
-        self.tagging.menu.take_if(|menu| !side || !tags.has(&menu.name));
-    }
+    let tags = &app.lib.marks.tags();
+    app.tagging.menu.take_if(|menu| !side || !tags.has(&menu.name));
 }

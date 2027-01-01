@@ -56,7 +56,7 @@ fn two_paused_copies_do_not_bring_a_video_back(cx: &mut TestAppContext) {
     stand_at(&mut h, 0, 20.0);
     stand_at(&mut h, 1, 35.0);
     h.update(|r, cx| r.tick(cx));
-    h.update(|r, cx| r.marker().drop_from_continue(i, cx));
+    h.update(|r, cx| marks::drop_from_continue(r, i, cx));
     h.update(|r, cx| (0..3).for_each(|_| r.tick(cx)));
     h.update(|r, _| r.viewer.panes.note_video_places(&mut r.lib, &mut r.record));
     assert!(h.read(|r| r.lib.continue_entries().is_empty()));
@@ -120,7 +120,7 @@ fn a_pane_coming_back_does_not_bring_a_comic_back(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.viewer.set_focus(&mut r.tagging, &mut r.window, 0);
         r.set_split(1, cx);
-        r.marker().drop_from_continue(a, cx);
+        marks::drop_from_continue(r, a, cx);
         r.set_split(2, cx);
     });
     assert!(h.wait_for(|r| r.viewer.panes[1].reading.book.is_some().then_some(())).is_some());
@@ -237,23 +237,23 @@ fn favorite_pictures_take_no_video(cx: &mut TestAppContext) {
             .filter(|&i| r.lib.entries()[i].kind == rosier_media::media::Kind::Image)
             .take(2)
             .collect();
-        pictures.iter().for_each(|&i| r.marker().toggle_favorite(On::test(), i, cx));
+        pictures.iter().for_each(|&i| marks::toggle_favorite(r, On::test(), i, cx));
         r.set_scope(Scope::Favorites, cx);
         r.browser.filter_kind(KindFilter::Photos);
         r.browser.recompute_shown(&r.lib, &r.settings, &mut r.record, &mut r.tagging);
         r.open(r.browser.tiles.shown()[1], cx);
         r.set_split(2, cx);
-        r.marker().toggle_favorite(On::test(), video, cx);
+        marks::toggle_favorite(r, On::test(), video, cx);
     });
     h.settle();
     assert_eq!(h.read(|r| r.viewer.panes[0].items.len()), 2);
     assert!(h.read(|r| !r.viewer.panes[0].items.contains(&video)));
     // After a restart too.
-    h.update(|r, cx| r.marker().toggle_favorite(On::test(), video, cx));
+    h.update(|r, cx| marks::toggle_favorite(r, On::test(), video, cx));
     let mut h = h.restart(cx);
     h.settle();
     let video = h.read(|r| r.lib.find(&clip)).unwrap();
-    h.update(|r, cx| r.marker().toggle_favorite(On::test(), video, cx));
+    h.update(|r, cx| marks::toggle_favorite(r, On::test(), video, cx));
     assert_eq!(h.read(|r| r.viewer.panes[0].items.len()), 2);
 }
 
@@ -265,7 +265,7 @@ fn wide_favorites_take_no_tall_one_after_a_restart(cx: &mut TestAppContext) {
     let find = |h: &mut Harness, name: &str| h.wait_for(|r| r.lib.find(&root.join(name))).unwrap();
     let wide = find(&mut h, "img_1.jpg");
     h.update(|r, cx| {
-        r.marker().toggle_favorite(On::test(), wide, cx);
+        marks::toggle_favorite(r, On::test(), wide, cx);
         r.set_scope(Scope::Favorites, cx);
         r.browser.filter_orientation(crate::library::Orientation::Wide);
         r.browser.recompute_shown(&r.lib, &r.settings, &mut r.record, &mut r.tagging);
@@ -282,7 +282,7 @@ fn wide_favorites_take_no_tall_one_after_a_restart(cx: &mut TestAppContext) {
     let tall = find(&mut h, "day2/late.jpg");
     let wide = find(&mut h, "img_1.jpg");
     assert!(h.wait_for(|r| (r.viewer.panes[0].items == [wide]).then_some(())).is_some());
-    h.update(|r, cx| r.marker().toggle_favorite(On::test(), tall, cx));
+    h.update(|r, cx| marks::toggle_favorite(r, On::test(), tall, cx));
     assert_eq!(h.read(|r| r.viewer.panes[0].items.clone()), [wide]);
 }
 
@@ -294,7 +294,7 @@ fn a_hidden_picture_asked_for_stays_as_others_come(cx: &mut TestAppContext) {
     let file = h.read(|r| r.lib.sources()[0].path.join("trip/img_2.jpg"));
     let i = h.read(|r| r.lib.find(&file)).unwrap();
     h.update(|r, cx| {
-        r.marker().toggle_tile_hidden(i, cx);
+        marks::toggle_tile_hidden(r, i, cx);
         r.set_scope(Scope::Hidden, cx);
         r.set_scope(Scope::All, cx);
     });
@@ -567,7 +567,7 @@ fn a_picture_hidden_again_does_not_come_back(cx: &mut TestAppContext) {
     let file = h.read(|r| r.lib.sources()[0].path.join("trip/img_2.jpg"));
     let i = h.read(|r| r.lib.find(&file)).unwrap();
     h.update(|r, cx| {
-        r.marker().toggle_tile_hidden(i, cx);
+        marks::toggle_tile_hidden(r, i, cx);
         r.set_scope(Scope::Hidden, cx);
     });
     h.update(|r, cx| {
@@ -575,13 +575,13 @@ fn a_picture_hidden_again_does_not_come_back(cx: &mut TestAppContext) {
     });
     assert!(h.wait_frame(0));
     h.update(|r, cx| r.screens().browse(None, cx));
-    h.update(|r, cx| r.marker().toggle_tile_hidden(i, cx));
+    h.update(|r, cx| marks::toggle_tile_hidden(r, i, cx));
     h.update(|r, cx| {
         let unlocked = r.shell.lock.unlocked();
         r.screens().go_split(unlocked, cx);
     });
     h.settle();
-    h.update(|r, cx| r.marker().hide_shown(0, cx));
+    h.update(|r, cx| marks::hide_shown(r, 0, cx));
     h.settle();
     assert!(!names(&mut h, |r| r.viewer.panes[0].items.clone()).contains(&"img_2.jpg".to_string()));
     picture(&h._dir.0.join("Pictures/pngs/new.png"), 20, 20, 4);
@@ -757,7 +757,7 @@ fn a_picture_is_turned_in_every_pane(cx: &mut TestAppContext) {
     let before = pair(&mut h);
     assert_eq!(page(&mut h), Some((80, 30)));
     assert!(h.read(|r| r.viewer.panes[2].pages(&r.lib).pair_shown()).unwrap().contains(&file));
-    h.update(|r, cx| r.marker().turn(0, 1, cx));
+    h.update(|r, cx| marks::turn(r, 0, 1, cx));
     h.settle();
     assert_eq!(h.read(|r| r.viewer.panes[0].view.full), (30, 80));
     assert_eq!(page(&mut h), Some((30, 80)));
@@ -773,7 +773,7 @@ fn favorites_come_back_as_favorites(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         for f in files {
             let i = r.lib.find(&r.lib.sources()[0].path.join(f)).unwrap();
-            r.marker().toggle_favorite(On::test(), i, cx);
+            marks::toggle_favorite(r, On::test(), i, cx);
         }
         r.set_scope(Scope::Favorites, cx);
         r.open(r.browser.tiles.shown()[0], cx);
@@ -824,10 +824,10 @@ fn a_column_beside_fills_up_when_a_picture_is_hidden(cx: &mut TestAppContext) {
     });
     h.settle();
     assert!(column_is_whole(&mut h, 1));
-    h.update(|r, cx| r.marker().hide_shown(0, cx));
+    h.update(|r, cx| marks::hide_shown(r, 0, cx));
     h.settle();
     assert!(column_is_whole(&mut h, 1), "hidden");
-    h.update(|r, cx| r.marker().unhide_last(cx));
+    h.update(marks::unhide_last);
     h.settle();
     assert!(column_is_whole(&mut h, 1), "shown again");
 }
@@ -862,7 +862,7 @@ fn favorites_read_as_pages_follow_what_is_added(cx: &mut TestAppContext) {
     };
     let i: Vec<EntryIx> = (0..5).map(|k| find(&mut h, k)).collect();
     h.update(|r, cx| {
-        r.marker().toggle_favorite(On::test(), i[0], cx);
+        marks::toggle_favorite(r, On::test(), i[0], cx);
         r.set_scope(Scope::Favorites, cx);
         r.set_split(2, cx);
         r.play_in_pane(0, i[0], cx);
@@ -875,12 +875,12 @@ fn favorites_read_as_pages_follow_what_is_added(cx: &mut TestAppContext) {
     h.settle();
     assert!(h.read(|r| r.viewer.panes.iter().all(|p| p.source == Some(PaneSource::Favorites))));
     let alone = h.read(|r| r.viewer.panes[1].view.full);
-    h.update(|r, cx| r.marker().toggle_favorite(On::test(), i[1], cx));
+    h.update(|r, cx| marks::toggle_favorite(r, On::test(), i[1], cx));
     h.settle();
     assert!(column_is_whole(&mut h, 0), "added");
     assert_eq!(h.read(|r| r.viewer.panes[1].pages(&r.lib).pair_shown().unwrap().len()), 2);
     assert_ne!(h.read(|r| r.viewer.panes[1].view.full), alone);
-    h.update(|r, cx| r.marker().toggle_favorite(On::test(), i[1], cx));
+    h.update(|r, cx| marks::toggle_favorite(r, On::test(), i[1], cx));
     h.settle();
     assert_eq!(h.read(|r| r.viewer.panes[1].view.full), alone);
 }

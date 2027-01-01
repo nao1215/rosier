@@ -1,6 +1,7 @@
 //! What is done to the tiles chosen, in the bar under the library, with the list of tags
 //! that opens there and in the viewer, and the tags in the sidebar.
 
+use crate::app::marks;
 use crate::browser::Browser;
 use crate::entries::EntryIx;
 use crate::features::{On, Stars, Tags};
@@ -50,7 +51,7 @@ impl crate::tagging::Tagging {
                     this.input.stars_mut().leave();
                     let stars = after_click(same, n);
                     let tiles = this.browser.tiles.tiles_to_mark(&this.lib);
-                    this.marker().set_ratings(rate, &tiles, stars, cx);
+                    marks::set_ratings(this, rate, &tiles, stars, cx);
                 }))
         }))
     }
@@ -75,7 +76,7 @@ impl crate::tagging::Tagging {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
-                this.marker().delete_tag_if_sure(&name, cx);
+                marks::delete_tag_if_sure(this, &name, cx);
             }))
     }
 
@@ -151,7 +152,7 @@ fn unsure_when_left(
 fn side_tag_input(input: gpui::Entity<crate::search::SearchInput>, cx: &mut Context<Rosier>) -> Stateful<Div> {
     identified("side-tag-input").mx_2().my_0p5().child(input).on_mouse_down_out(cx.listener(|this, _, _, cx| {
         // What was written is kept, as with the name of a board.
-        this.marker().finish_tag(true, cx);
+        marks::finish_tag(this, true, cx);
     }))
 }
 
@@ -246,7 +247,7 @@ pub(crate) fn chosen_row(
         .when_some(features.favorites(), |d, on| {
             d.child(
                 action("chosen-favorite", Icon::Heart, "help.fav", loved)
-                    .on_click(cx.listener(move |this, _, _, cx| this.marker().toggle_favorites_picked(on, cx))),
+                    .on_click(cx.listener(move |this, _, _, cx| marks::toggle_favorites_picked(this, on, cx))),
             )
         })
         .when_some(features.tags(), |d, on| {
@@ -274,7 +275,7 @@ pub(crate) fn chosen_row(
             )
             .on_click(cx.listener(move |this, _, _, cx| {
                 let tiles = this.browser.tiles.tiles_to_mark(&this.lib);
-                this.marker().set_tiles_hidden(&tiles, hide, cx);
+                marks::set_tiles_hidden(this, &tiles, hide, cx);
             })),
         );
     Some(row.into_any_element())
@@ -348,7 +349,7 @@ pub(crate) fn tag_list(
         .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
             this.input.menu_closed_by(ev, "tag-list");
             // A name half written is made a tag, as one in the sidebar is.
-            this.marker().finish_tag(true, cx);
+            marks::finish_tag(this, true, cx);
             this.tagging.close_list();
             cx.notify();
             crate::app::keep_from_tiles(ev, cx);

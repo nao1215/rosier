@@ -2,6 +2,7 @@
 //! pictures on disk, sends keys and clicks in, and checks state and drawn
 //! frames.
 
+use crate::app::marks;
 use crate::entries::{EntryIx, nr};
 use crate::features::On;
 use std::collections::HashSet;

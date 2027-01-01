@@ -4,6 +4,7 @@
 //! filmstrip along its bottom. The top bar holds the layout and how the chosen
 //! pane shows pictures.
 
+use crate::app::marks;
 use crate::prefs::Settings;
 use crate::undo::Undo;
 use crate::viewer::Viewer;
@@ -455,7 +456,7 @@ pub(crate) fn hidden_note_at(bottom: f32, w: f32, cx: &mut Context<Rosier>) -> A
                         .bg(gpui::rgba(0xffffff24))
                         .cursor_pointer()
                         .hover(|s| s.bg(gpui::rgba(0xffffff3c)))
-                        .on_click(cx.listener(|this, _, _, cx| this.marker().unhide_last(cx)))
+                        .on_click(cx.listener(|this, _, _, cx| marks::unhide_last(this, cx)))
                         .child(div().mr_1().font_weight(gpui::FontWeight::MEDIUM).child(t("note.undo")))
                         .children(keys.map(crate::ui::keycap)),
                 ),

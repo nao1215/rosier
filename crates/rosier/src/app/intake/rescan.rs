@@ -33,7 +33,7 @@ impl Rosier {
         let_go_of_private(&mut self.lib, &early, &index);
         let index = Fresh::Found { index, excluded: hidden };
         self.replace_library(index, following, cx);
-        self.marker().mark_again(early, cx);
+        super::library::mark_again(self, early, cx);
         true
     }
 

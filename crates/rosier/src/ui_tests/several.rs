@@ -74,7 +74,7 @@ fn the_marks_of_all_chosen_are_kept(cx: &mut TestAppContext) {
     h.keys("ctrl-4 f");
     h.update(|r, cx| {
         let chosen = r.browser.tiles.tiles_to_mark(&r.lib);
-        r.marker().set_tiles_hidden(&chosen, true, cx);
+        marks::set_tiles_hidden(r, &chosen, true, cx);
     });
     let hidden = |r: &Rosier| r.lib.entries().numbers().filter(|&i| r.lib.is_hidden(i)).count();
     assert_eq!(h.read(hidden), 4);
@@ -240,7 +240,7 @@ fn the_sidebar_lists_the_files_of_one_tag(cx: &mut TestAppContext) {
     press(&mut h, "tag-delete", left);
     assert_eq!(tags(&mut h), of(&[("*", 1), ("bear", 1)]));
     assert_eq!(h.read(|r| r.browser.listing().scope.clone()), Scope::Tag(None));
-    h.update(|r, cx| r.marker().delete_tag("bear", cx));
+    h.update(|r, cx| marks::delete_tag(r, "bear", cx));
     assert_eq!(h.read(|r| r.browser.listing().scope.clone()), Scope::All);
 }
 
@@ -257,7 +257,7 @@ fn deleting_the_tag_on_screen_lists_the_files_once(cx: &mut TestAppContext) {
     });
     h.update(|r, cx| r.set_scope(Scope::Tag(Some("bear".into())), cx));
     let before = probe::counted(Count::Recomputed);
-    h.update(|r, cx| r.marker().delete_tag("bear", cx));
+    h.update(|r, cx| marks::delete_tag(r, "bear", cx));
     assert_eq!(h.read(|r| r.browser.listing().scope.clone()), Scope::Tag(None));
     assert_eq!(probe::counted(Count::Recomputed) - before, 1);
 }
@@ -628,9 +628,9 @@ fn a_file_just_hidden_is_not_counted(cx: &mut TestAppContext) {
             let marked = r.lib.change_tags(crate::tags::Change::Put { id, name: "print".into(), on: true });
             r.record.keep(&r.lib, marked);
         }
-        r.marker().set_favorites(On::test(), &[i], true, cx);
+        marks::set_favorites(r, On::test(), &[i], true, cx);
         r.browser.count_narrowed(&r.lib, &r.settings, r.record.private(), r.record.revisions(), &mut r.tagging);
-        r.marker().toggle_tile_hidden(i, cx);
+        marks::toggle_tile_hidden(r, i, cx);
         r.browser.count_narrowed(&r.lib, &r.settings, r.record.private(), r.record.revisions(), &mut r.tagging);
         assert!(r.browser.tiles.shown().contains(&i), "it is in the grid still");
         let n = r.lib.list_counts(r.browser.listing().kind);

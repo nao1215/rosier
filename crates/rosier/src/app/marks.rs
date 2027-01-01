@@ -2,18 +2,14 @@
 //! place in a video and the page of a book are saved in the order given.
 
 use crate::browser::Browser;
-use crate::home::Home;
-use crate::ingest::Ingest;
-use crate::input::Input;
-use crate::navigation::Navigation;
-use crate::pictures::Pictures;
-use crate::prefs::{Chosen, Settings};
+use crate::flows::hide::{Back, Hidden, Target};
+use crate::prefs::Settings;
 use crate::record::Record;
 use crate::saver::UpTo;
 use crate::tagging::Tagging;
-use crate::undo::Undo;
-use crate::viewer::Viewer;
-use crate::window::MainWindow;
+use crate::tags::Change;
+use crate::undo::JustHidden;
+use crate::viewer::Panes;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -26,80 +22,124 @@ use crate::jobs;
 use crate::library::{Library, Marked, Scope};
 use crate::{db, i18n};
 
+// What is done to the marks where the owner of it is, called by one name here.
+#[cfg(test)]
+pub(crate) use crate::browser::tags::{delete_tag, rename_tag};
+pub(crate) use crate::browser::tags::{delete_tag_if_sure, finish_tag, leave_gone_tag, settle_tagging};
+pub(crate) use crate::browser::toggle_favorites_picked;
+pub(crate) use crate::viewer::{hide_shown, show_turned, turn, unhide_last};
+
 /// How long until the saves that failed are tried again.
 const SAVE_AGAIN: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// How long the last saves may wait for a database another program holds, as rosier quits.
 const SAVE_AT_QUIT: std::time::Duration = std::time::Duration::from_millis(4500);
 
-/// The favorites, stars, tags and hidden files. It borrows what a change of them shows in: the
-/// lists of the library screen, the panes and, as a pane may be left empty, the way back to the
-/// library.
-pub(crate) struct Marker<'a> {
-    pub(crate) nav: &'a mut Navigation,
+/// A change of the marks of files: the library takes it, and the record keeps what it made at
+/// once, in the order made. Private mode and the version of the library are those of the change.
+/// What the change shows in, the lists and the panes, is left to the caller with what each method
+/// returns.
+pub(crate) struct Edit<'a> {
     pub(crate) lib: &'a mut Library,
-    pub(crate) settings: &'a Chosen,
     pub(crate) record: &'a mut Record,
-    pub(crate) ingest: &'a mut Ingest,
-    pub(crate) home: &'a Home,
-    pub(crate) pictures: &'a mut Pictures,
-    pub(crate) window: &'a mut MainWindow,
-    pub(crate) input: &'a mut Input,
-    pub(crate) tagging: &'a mut Tagging,
-    pub(crate) undo: &'a mut Undo,
-    pub(crate) browser: &'a mut Browser,
-    pub(crate) viewer: &'a mut Viewer,
 }
 
-impl Rosier {
-    pub(crate) fn marker(&mut self) -> Marker<'_> {
-        Marker {
-            nav: &mut self.nav,
-            lib: &mut self.lib,
-            settings: &self.settings,
-            record: &mut self.record,
-            ingest: &mut self.ingest,
-            home: &self.home,
-            pictures: &mut self.pictures,
-            window: &mut self.window,
-            input: &mut self.input,
-            tagging: &mut self.tagging,
-            undo: &mut self.undo,
-            browser: &mut self.browser,
-            viewer: &mut self.viewer,
+impl Edit<'_> {
+    /// Gives all of `files` `stars`, each with the RAW files that go with it (see
+    /// `Browser::raws_with`). Returns whether any changed.
+    pub(crate) fn rate(&mut self, files: &[EntryIx], stars: u8, browser: &Browser, settings: &Settings) -> bool {
+        let mut rated = false;
+        for &i in files {
+            let Some(marked) = self.lib.set_rating(i, stars) else { continue };
+            rated = true;
+            self.record.keep(self.lib, [marked]);
+            for raw in browser.raws_with(self.lib, settings, i) {
+                let marked = self.lib.set_rating(raw, stars);
+                self.record.keep(self.lib, marked);
+            }
         }
-    }
-}
-
-impl Marker<'_> {
-    pub(crate) fn screens(&mut self) -> super::Screens<'_> {
-        super::Screens {
-            nav: self.nav,
-            lib: self.lib,
-            settings: self.settings,
-            record: self.record,
-            ingest: self.ingest,
-            pictures: self.pictures,
-            window: self.window,
-            tagging: self.tagging,
-            browser: self.browser,
-            viewer: self.viewer,
-        }
+        rated
     }
 
-    pub(crate) fn queues(&mut self) -> super::Queues<'_> {
-        super::Queues {
-            nav: self.nav,
-            lib: self.lib,
-            settings: self.settings,
-            record: self.record,
-            ingest: self.ingest,
-            home: self.home,
-            tagging: self.tagging,
-            undo: self.undo,
-            browser: self.browser,
-            viewer: self.viewer,
+    /// Makes all of `files` favorites, or takes them out, each with the RAW files that go with it.
+    /// Returns what became of the favorites, its marks kept, unless none changed.
+    pub(crate) fn favorites(
+        &mut self,
+        files: &[EntryIx],
+        on: bool,
+        browser: &Browser,
+        settings: &Settings,
+    ) -> Option<crate::flows::lists::Favorites> {
+        let with = |&i: &EntryIx| (i, browser.raws_with(self.lib, settings, i));
+        let files: Vec<_> = files.iter().map(with).collect();
+        let mut changed = crate::flows::lists::favorites(self.lib, &files, on);
+        if changed.marked.is_empty() {
+            return None;
         }
+        self.record.keep(self.lib, std::mem::take(&mut changed.marked));
+        Some(changed)
+    }
+
+    /// Hides file `i` with the RAW files that go with it, or shows them again (see
+    /// `flows::hide::toggle`).
+    pub(crate) fn toggle_hidden(&mut self, i: EntryIx, browser: &Browser, settings: &Settings, panes: &mut Panes) {
+        let with = browser.raws_with(self.lib, settings, i);
+        let marked = crate::flows::hide::toggle(self.lib, panes, i, &with);
+        self.record.keep(self.lib, marked);
+    }
+
+    /// Hides `target` on screen in its pane, after keeping where the videos are, which a video
+    /// hidden keeps with it. Returns what is left to do, its marks kept.
+    pub(crate) fn hide(&mut self, target: Target, browser: &Browser, settings: &Settings, panes: &mut Panes) -> Hidden {
+        panes.note_video_places(self.lib, self.record);
+        let with = browser.raws_with(self.lib, settings, target.file);
+        let private = self.record.private().on();
+        let mut hidden = crate::flows::hide::hide(self.lib, panes, target, &with, private);
+        self.record.keep(self.lib, std::mem::take(&mut hidden.marked));
+        hidden
+    }
+
+    /// Shows what was hidden `last` again. Returns the files, its marks kept.
+    pub(crate) fn unhide(&mut self, last: &JustHidden) -> Back {
+        let mut back = crate::flows::hide::undo(self.lib, last);
+        self.record.keep(self.lib, std::mem::take(&mut back.marked));
+        back
+    }
+
+    /// Takes entry `i` off Continue watching, with the place not saved yet, and has the panes
+    /// that show it not put it back. Returns whether it was on it.
+    pub(crate) fn drop_from_continue(&mut self, i: EntryIx, panes: &mut Panes) -> bool {
+        let Some(place) = self.lib.forget_place(i, crate::app::now_secs()) else { return false };
+        let id = place.id();
+        let place = place.after(self.record.take_place(id).as_ref());
+        if let Some(at) = panes.leaves_continue(self.lib, i) {
+            self.record.dropped_at(id, at);
+        }
+        self.record.keep(self.lib, [Marked::from(place).erasing()]);
+        true
+    }
+
+    /// Takes the mark of a finished video or book off file `i`. Returns whether it had one.
+    pub(crate) fn unfinish(&mut self, i: EntryIx) -> bool {
+        let Some((unfinished, place)) = self.lib.unfinish(i) else { return false };
+        // Only a place not saved yet. Another rosier may have saved a later one.
+        if self.record.take_place(place.id()).is_some() {
+            self.record.keep(self.lib, [place.into()]);
+        }
+        self.record.keep(self.lib, [unfinished.erasing()]);
+        true
+    }
+
+    /// Turns the picture at `i` by `by`, a number of quarters or `turn::MIRROR`.
+    pub(crate) fn turn(&mut self, i: EntryIx, by: u8) {
+        let marked = self.lib.turn(i, by);
+        self.record.keep(self.lib, marked);
+    }
+
+    /// Puts a tag on a file, takes it off, or deletes or renames a tag (see `Change`).
+    pub(crate) fn tags(&mut self, change: Change) {
+        let marked = self.lib.change_tags(change);
+        self.record.keep(self.lib, marked);
     }
 }
 
@@ -202,47 +242,36 @@ impl Browser {
     }
 }
 
-impl Marker<'_> {
-    /// Hides a folder inside a source from the library, or shows it again.
-    pub(crate) fn set_hidden(&mut self, path: PathBuf, hidden: bool, cx: &mut Context<Rosier>) {
-        if hidden && matches!(&self.browser.listing().scope, Scope::Folder(p) if p.starts_with(&path)) {
-            self.browser.list(Scope::All, self.settings.features());
-            self.lib.settle_hidden();
-        }
-        change_db(self.home, self.record, move |conn| db::set_excluded(conn, &path, hidden), |_, ()| (), cx);
+/// Hides a folder inside a source from the library, or shows it again.
+pub(crate) fn set_hidden(app: &mut Rosier, path: PathBuf, hidden: bool, cx: &mut Context<Rosier>) {
+    if hidden && matches!(&app.browser.listing().scope, Scope::Folder(p) if p.starts_with(&path)) {
+        app.browser.list(Scope::All, app.settings.features());
+        app.lib.settle_hidden();
     }
+    change_db(&app.home, &app.record, move |conn| db::set_excluded(conn, &path, hidden), |_, ()| (), cx);
+}
 
-    pub(crate) fn set_rating(&mut self, on: On<Stars>, i: EntryIx, stars: u8, cx: &mut Context<Rosier>) {
-        self.set_ratings(on, &[i], stars, cx);
-    }
+pub(crate) fn set_rating(app: &mut Rosier, on: On<Stars>, i: EntryIx, stars: u8, cx: &mut Context<Rosier>) {
+    set_ratings(app, on, &[i], stars, cx);
+}
 
-    /// Gives all of `files` `stars`, and the list its order once after.
-    pub(crate) fn set_ratings(&mut self, _: On<Stars>, files: &[EntryIx], stars: u8, cx: &mut Context<Rosier>) {
-        self.rate_again(files, stars, cx);
-    }
+/// Gives all of `files` `stars`, and the list its order once after.
+pub(crate) fn set_ratings(app: &mut Rosier, _: On<Stars>, files: &[EntryIx], stars: u8, cx: &mut Context<Rosier>) {
+    rate_again(app, files, stars, cx);
+}
 
-    /// Gives `files` the `stars` they had before, as the library takes them in. Also with the
-    /// stars turned off, as what files have stays.
-    pub(crate) fn rate_again(&mut self, files: &[EntryIx], stars: u8, cx: &mut Context<Rosier>) {
-        let mut rated = false;
-        for &i in files {
-            let Some(marked) = self.lib.set_rating(i, stars) else { continue };
-            rated = true;
-            self.record.keep(self.lib, [marked]);
-            for raw in self.browser.raws_with(self.lib, self.settings, i) {
-                let marked = self.lib.set_rating(raw, stars);
-                self.record.keep(self.lib, marked);
-            }
-        }
-        if !rated {
-            return;
-        }
-        if self.browser.listing().scope == Scope::Rated {
-            self.browser.recompute_keeping_place(self.lib, self.settings, self.record, self.tagging);
-            self.browser.count_again();
-        }
-        cx.notify();
+/// Gives `files` the `stars` they had before, as the library takes them in. Also with the stars
+/// turned off, as what files have stays.
+pub(crate) fn rate_again(app: &mut Rosier, files: &[EntryIx], stars: u8, cx: &mut Context<Rosier>) {
+    let mut edit = Edit { lib: &mut app.lib, record: &mut app.record };
+    if !edit.rate(files, stars, &app.browser, &app.settings) {
+        return;
     }
+    if app.browser.listing().scope == Scope::Rated {
+        app.browser.recompute_keeping_place(&app.lib, &app.settings, &mut app.record, &mut app.tagging);
+        app.browser.count_again();
+    }
+    cx.notify();
 }
 
 /// Starts the one writer of what the user marks or sets: stars, favorites,
@@ -333,91 +362,79 @@ pub(crate) fn start_marks(
     (tx, saved)
 }
 
-impl Marker<'_> {
-    pub(crate) fn toggle_favorite(&mut self, on: On<Favorites>, i: EntryIx, cx: &mut Context<Rosier>) {
-        self.set_favorites(on, &[i], !self.lib.is_favorite(i), cx);
-    }
+pub(crate) fn toggle_favorite(app: &mut Rosier, on: On<Favorites>, i: EntryIx, cx: &mut Context<Rosier>) {
+    let favorite = app.lib.is_favorite(i);
+    set_favorites(app, on, &[i], !favorite, cx);
+}
 
-    /// Makes all of `files` favorites, or takes them out.
-    pub(crate) fn set_favorites(&mut self, _: On<Favorites>, files: &[EntryIx], on: bool, cx: &mut Context<Rosier>) {
-        self.favor_again(files, on, cx);
-    }
+/// Makes all of `files` favorites, or takes them out.
+pub(crate) fn set_favorites(app: &mut Rosier, _: On<Favorites>, files: &[EntryIx], on: bool, cx: &mut Context<Rosier>) {
+    favor_again(app, files, on, cx);
+}
 
-    /// Makes `files` favorites as they were before, as the library takes them in. Also with the
-    /// hearts turned off, as what files have stays.
-    pub(crate) fn favor_again(&mut self, files: &[EntryIx], on: bool, cx: &mut Context<Rosier>) {
-        let with = |&i: &EntryIx| (i, self.browser.raws_with(self.lib, self.settings, i));
-        let files: Vec<_> = files.iter().map(with).collect();
-        let mut changed = crate::flows::lists::favorites(self.lib, &files, on);
-        if changed.marked.is_empty() {
-            return;
-        }
-        self.record.keep(self.lib, std::mem::take(&mut changed.marked));
-        let mut just = None;
-        if self.browser.listing().scope == Scope::Favorites {
-            just = Some(self.browser.recompute_keeping_place(self.lib, self.settings, self.record, self.tagging));
-            self.browser.count_again();
-        }
-        self.queues().take_favorites(&changed, just, cx);
-        if self.nav.in_player() && self.viewer.panes.iter().all(|p| p.current().is_none()) {
-            self.screens().browse(None, cx);
-        }
-        cx.notify();
+/// Makes `files` favorites as they were before, as the library takes them in. Also with the hearts
+/// turned off, as what files have stays.
+pub(crate) fn favor_again(app: &mut Rosier, files: &[EntryIx], on: bool, cx: &mut Context<Rosier>) {
+    let mut edit = Edit { lib: &mut app.lib, record: &mut app.record };
+    let Some(changed) = edit.favorites(files, on, &app.browser, &app.settings) else { return };
+    let mut just = None;
+    if app.browser.listing().scope == Scope::Favorites {
+        just = Some(app.browser.recompute_keeping_place(&app.lib, &app.settings, &mut app.record, &mut app.tagging));
+        app.browser.count_again();
     }
+    app.queues().take_favorites(&changed, just, cx);
+    if app.nav.in_player() && app.viewer.panes.iter().all(|p| p.current().is_none()) {
+        app.screens().browse(None, cx);
+    }
+    cx.notify();
+}
 
-    /// Hides tile `i` from the library, or shows it again. The tile stays
-    /// where it is until the grid changes list.
-    pub(crate) fn toggle_hidden(&mut self, i: EntryIx, cx: &mut Context<Rosier>) {
-        let with = self.browser.raws_with(self.lib, self.settings, i);
-        let marked = crate::flows::hide::toggle(self.lib, &mut self.viewer.panes, i, &with);
-        self.record.keep(self.lib, marked);
-        cx.notify();
-    }
+/// Hides tile `i` from the library, or shows it again. The tile stays where it is until the grid
+/// changes list.
+pub(crate) fn toggle_hidden(app: &mut Rosier, i: EntryIx, cx: &mut Context<Rosier>) {
+    let mut edit = Edit { lib: &mut app.lib, record: &mut app.record };
+    edit.toggle_hidden(i, &app.browser, &app.settings, &mut app.viewer.panes);
+    cx.notify();
+}
 
-    /// Hides all that the tile of entry `i` stands for, or shows it again.
-    pub(crate) fn toggle_tile_hidden(&mut self, i: EntryIx, cx: &mut Context<Rosier>) {
-        self.set_tiles_hidden(&[i], !self.lib.is_hidden(i), cx);
-    }
+/// Hides all that the tile of entry `i` stands for, or shows it again.
+pub(crate) fn toggle_tile_hidden(app: &mut Rosier, i: EntryIx, cx: &mut Context<Rosier>) {
+    let hide = !app.lib.is_hidden(i);
+    set_tiles_hidden(app, &[i], hide, cx);
+}
 
-    /// Hides all that `tiles` stand for, or shows it again.
-    pub(crate) fn set_tiles_hidden(&mut self, tiles: &[EntryIx], hide: bool, cx: &mut Context<Rosier>) {
-        for k in self.browser.tiles.files_of(tiles) {
-            if self.lib.is_hidden(k) != hide {
-                self.toggle_hidden(k, cx);
-            }
+/// Hides all that `tiles` stand for, or shows it again.
+pub(crate) fn set_tiles_hidden(app: &mut Rosier, tiles: &[EntryIx], hide: bool, cx: &mut Context<Rosier>) {
+    for k in app.browser.tiles.files_of(tiles) {
+        if app.lib.is_hidden(k) != hide {
+            toggle_hidden(app, k, cx);
         }
     }
+}
 
-    /// Takes entry `i` off Continue watching (its button on the tile). The list
-    /// shows without it at once.
-    pub(crate) fn drop_from_continue(&mut self, i: EntryIx, cx: &mut Context<Rosier>) {
-        let Some(place) = self.lib.forget_place(i, crate::app::now_secs()) else { return };
-        let id = place.id();
-        let place = place.after(self.record.take_place(id).as_ref());
-        if let Some(at) = self.viewer.panes.leaves_continue(self.lib, i) {
-            self.record.dropped_at(id, at);
-        }
-        self.record.keep(self.lib, [Marked::from(place).erasing()]);
-        if self.browser.listing().scope == Scope::Continue {
-            self.browser.reshow(self.lib, self.settings, self.record, self.tagging);
-        }
-        cx.notify();
+/// Takes entry `i` off Continue watching (its button on the tile). The list shows without it at
+/// once.
+pub(crate) fn drop_from_continue(app: &mut Rosier, i: EntryIx, cx: &mut Context<Rosier>) {
+    let mut edit = Edit { lib: &mut app.lib, record: &mut app.record };
+    if !edit.drop_from_continue(i, &mut app.viewer.panes) {
+        return;
     }
+    if app.browser.listing().scope == Scope::Continue {
+        app.browser.reshow(&app.lib, &app.settings, &mut app.record, &mut app.tagging);
+    }
+    cx.notify();
+}
 
-    /// Takes the mark of a finished video or book off file `i`. The panes
-    /// that show it do not put it back until another part of it is seen
-    /// there, or it is opened again.
-    pub(crate) fn unfinish(&mut self, i: EntryIx, cx: &mut Context<Rosier>) {
-        let Some((unfinished, place)) = self.lib.unfinish(i) else { return };
-        // Only a place not saved yet. Another rosier may have saved a later one.
-        if self.record.take_place(place.id()).is_some() {
-            self.record.keep(self.lib, [place.into()]);
-        }
-        self.record.keep(self.lib, [unfinished.erasing()]);
-        self.viewer.panes.end_of_file_was_seen(i);
-        if self.browser.listing().scope == Scope::Unfinished {
-            self.browser.reshow(self.lib, self.settings, self.record, self.tagging);
-        }
-        cx.notify();
+/// Takes the mark of a finished video or book off file `i`. The panes that show it do not put it
+/// back until another part of it is seen there, or it is opened again.
+pub(crate) fn unfinish(app: &mut Rosier, i: EntryIx, cx: &mut Context<Rosier>) {
+    let mut edit = Edit { lib: &mut app.lib, record: &mut app.record };
+    if !edit.unfinish(i) {
+        return;
     }
+    app.viewer.panes.end_of_file_was_seen(i);
+    if app.browser.listing().scope == Scope::Unfinished {
+        app.browser.reshow(&app.lib, &app.settings, &mut app.record, &mut app.tagging);
+    }
+    cx.notify();
 }

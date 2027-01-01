@@ -63,7 +63,7 @@ impl Overlays<'_> {
     }
 
     /// Closes the menus the screen, `width` wide, has no place for, but those of the tags (see
-    /// `Marker::settle_tagging`). Left open and not drawn, a menu kept every key but Esc.
+    /// `marks::settle_tagging`). Left open and not drawn, a menu kept every key but Esc.
     pub(crate) fn close_undrawn(&mut self, width: f32) {
         let split = self.nav.in_player();
         self.viewer.close_undrawn_menus(split, split && width < crate::viewer::ui::NARROW_W);

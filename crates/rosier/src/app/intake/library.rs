@@ -2,7 +2,8 @@
 
 use std::path::Path;
 
-use crate::app::{Marker, Rosier};
+use crate::app::Rosier;
+use crate::app::marks::{self, Edit};
 use crate::browser::Browser;
 use crate::ingest::{Early, Read, index_error, let_go_of_private, marks_on_looked_at};
 use crate::ingest::{Ingest, MarksOf};
@@ -118,7 +119,7 @@ impl Rosier {
                 let just = early.is_empty().then_some(just);
                 // Another rosier may have taken the private folder out.
                 self.record.private_mut().files_mut().retain_kept(|k| self.lib.source_of(k).is_some());
-                self.marker().mark_again(early, cx);
+                mark_again(self, early, cx);
                 // The boards turned off leave the board of the last session where it is.
                 if let Some(on) = self.settings.features().boards() {
                     match board {
@@ -169,44 +170,41 @@ impl Browser {
     }
 }
 
-impl Marker<'_> {
-    /// Gives the library's own files the `marks` made before they were in it.
-    ///
-    /// Those that came in through private mode take nothing along. What was set for them by path
-    /// is forgotten, and they show as the library has them.
-    pub(crate) fn mark_again(&mut self, marks: Vec<MarksOf>, cx: &mut Context<Rosier>) {
-        for MarksOf { file, stars, favorite, tags, turn, private } in marks {
-            // Another file may have its name by now.
-            let same = |now: &Entry| crate::library::kept(now.id) && now.same_version(&file);
-            let Some(i) = self.lib.find(&file.path).filter(|&i| same(&self.lib.entries()[i])) else {
-                continue;
-            };
-            if private {
-                if turn != rosier_media::turn::of(&file.path) {
-                    self.show_turned(i, cx);
-                }
-                continue;
+/// Gives the library's own files the `marks` made before they were in it.
+///
+/// Those that came in through private mode take nothing along. What was set for them by path is
+/// forgotten, and they show as the library has them.
+pub(crate) fn mark_again(app: &mut Rosier, marks: Vec<MarksOf>, cx: &mut Context<Rosier>) {
+    for MarksOf { file, stars, favorite, tags, turn, private } in marks {
+        // Another file may have its name by now.
+        let same = |now: &Entry| crate::library::kept(now.id) && now.same_version(&file);
+        let Some(i) = app.lib.find(&file.path).filter(|&i| same(&app.lib.entries()[i])) else {
+            continue;
+        };
+        if private {
+            if turn != rosier_media::turn::of(&file.path) {
+                marks::show_turned(app, i, cx);
             }
-            // The turn it was given here, saved, upright too. One only opened has the library's.
-            if let Some(given) = self.lib.take_turned(&file) {
-                let by = rosier_media::turn::between(rosier_media::turn::of(&file.path), given);
-                let marked = self.lib.turn(i, by);
-                self.record.keep(self.lib, marked);
-                if by != 0 {
-                    self.show_turned(i, cx);
-                }
+            continue;
+        }
+        // The turn it was given here, saved, upright too. One only opened has the library's.
+        if let Some(given) = app.lib.take_turned(&file) {
+            let by = rosier_media::turn::between(rosier_media::turn::of(&file.path), given);
+            Edit { lib: &mut app.lib, record: &mut app.record }.turn(i, by);
+            if by != 0 {
+                marks::show_turned(app, i, cx);
             }
-            if stars > 0 {
-                self.rate_again(&[i], stars, cx);
-            }
-            if favorite && !self.lib.is_favorite(i) {
-                self.favor_again(&[i], true, cx);
-            }
-            let id = self.lib.entries()[i].id;
-            for name in tags {
-                let marked = self.lib.change_tags(crate::tags::Change::Put { id, name, on: true });
-                self.record.keep(self.lib, marked);
-            }
+        }
+        if stars > 0 {
+            marks::rate_again(app, &[i], stars, cx);
+        }
+        if favorite && !app.lib.is_favorite(i) {
+            marks::favor_again(app, &[i], true, cx);
+        }
+        let id = app.lib.entries()[i].id;
+        let mut edit = Edit { lib: &mut app.lib, record: &mut app.record };
+        for name in tags {
+            edit.tags(crate::tags::Change::Put { id, name, on: true });
         }
     }
 }

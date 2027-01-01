@@ -53,7 +53,7 @@ fn a_burst_is_one_tile_that_opens_to_every_photo(cx: &mut TestAppContext) {
     // The eye on the tile hides them all, and shows them all again.
     let tile = h.read(|r| r.browser.tiles.selected().unwrap());
     for hidden in [3, 0] {
-        h.update(|r, cx| r.marker().toggle_tile_hidden(tile, cx));
+        h.update(|r, cx| marks::toggle_tile_hidden(r, tile, cx));
         assert_eq!(h.read(|r| (0..6).filter(|&i| r.lib.is_hidden(nr(i))).count()), hidden);
     }
     h.update(|r, _| {
@@ -71,23 +71,23 @@ fn what_is_marked_on_a_photo_goes_to_its_raw_file(cx: &mut TestAppContext) {
     let marks = |r: &Rosier, i: EntryIx| (r.lib.is_favorite(i), r.lib.rating(i), r.lib.is_hidden(i));
     let (raw, jpeg) = (0, 1);
     h.update(|r, cx| {
-        r.marker().toggle_favorite(On::test(), nr(jpeg), cx);
-        r.marker().set_rating(On::test(), nr(jpeg), 4, cx);
-        r.marker().toggle_hidden(nr(jpeg), cx);
+        marks::toggle_favorite(r, On::test(), nr(jpeg), cx);
+        marks::set_rating(r, On::test(), nr(jpeg), 4, cx);
+        marks::toggle_hidden(r, nr(jpeg), cx);
     });
     assert_eq!(h.read(|r| (marks(r, nr(raw)), marks(r, nr(jpeg)))), ((true, 4, true), (true, 4, true)));
     // Kept for both, also after a restart.
     let mut h = h.restart(cx);
     assert!(h.wait_for(|r| (r.ingest.is_loaded() && r.lib.entries().len() == 3).then_some(())).is_some());
     assert_eq!(h.read(|r| marks(r, nr(raw))), (true, 4, true));
-    h.update(|r, cx| r.marker().toggle_hidden(nr(jpeg), cx));
+    h.update(|r, cx| marks::toggle_hidden(r, nr(jpeg), cx));
     assert!(!h.read(|r| marks(r, nr(raw)).2));
     // Its own tile, a RAW file is marked alone.
     h.update(|r, _| {
         r.settings.raw_with_jpeg = false;
         r.browser.reshow(&r.lib, &r.settings, &mut r.record, &mut r.tagging);
     });
-    h.update(|r, cx| r.marker().toggle_favorite(On::test(), nr(jpeg), cx));
+    h.update(|r, cx| marks::toggle_favorite(r, On::test(), nr(jpeg), cx));
     assert_eq!(h.read(|r| (marks(r, nr(raw)).0, marks(r, nr(jpeg)).0)), (true, false));
 }
 
@@ -158,7 +158,7 @@ fn a_hidden_photo_is_no_part_of_a_burst(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.settings.stack_bursts = false;
         r.browser.reshow(&r.lib, &r.settings, &mut r.record, &mut r.tagging);
-        r.marker().toggle_hidden(nr(0), cx);
+        marks::toggle_hidden(r, nr(0), cx);
         r.settings.stack_bursts = true;
         r.browser.reshow(&r.lib, &r.settings, &mut r.record, &mut r.tagging);
     });
@@ -180,13 +180,13 @@ fn a_jpeg_found_without_its_raw_file_is_marked_alone(cx: &mut TestAppContext) {
     let stars = |h: &mut Harness| h.read(|r| (r.lib.rating(nr(0)), r.lib.rating(nr(1))));
     look_for(&mut h, ".cr2");
     assert_eq!(names(&mut h, |r| r.browser.tiles.shown().to_vec()), ["a.CR2"]);
-    h.update(|r, cx| r.marker().set_rating(On::test(), nr(0), 5, cx));
+    h.update(|r, cx| marks::set_rating(r, On::test(), nr(0), 5, cx));
     look_for(&mut h, ".jpg");
     assert_eq!(names(&mut h, |r| r.browser.tiles.shown().to_vec()), ["a.JPG"]);
-    h.update(|r, cx| r.marker().set_rating(On::test(), nr(1), 1, cx));
+    h.update(|r, cx| marks::set_rating(r, On::test(), nr(1), 1, cx));
     assert_eq!(stars(&mut h), (5, 1));
     look_for(&mut h, "");
-    h.update(|r, cx| r.marker().set_rating(On::test(), nr(1), 3, cx));
+    h.update(|r, cx| marks::set_rating(r, On::test(), nr(1), 3, cx));
     assert_eq!(stars(&mut h), (3, 3));
 }
 
@@ -203,6 +203,6 @@ fn a_jpeg_of_a_burst_found_without_its_raw_file_is_marked_alone(cx: &mut TestApp
     h.cx.update(|_, cx| search.update(cx, |s, cx| s.set_text(".jpg", cx)));
     h.settle();
     assert_eq!(names(&mut h, |r| r.browser.tiles.shown().to_vec()), ["DSC_1.JPG"]);
-    h.update(|r, cx| r.marker().set_rating(On::test(), nr(jpeg), 1, cx));
+    h.update(|r, cx| marks::set_rating(r, On::test(), nr(jpeg), 1, cx));
     assert_eq!(h.read(|r| (r.lib.rating(nr(raw)), r.lib.rating(nr(jpeg)))), (0, 1));
 }

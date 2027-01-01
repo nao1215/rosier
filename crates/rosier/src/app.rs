@@ -4,7 +4,8 @@
 //! boards, what opens over them (`shell`) and what they share, such as the library and the record.
 //! Each is a module with its state, what is done to it and how it is drawn, and its fields are its
 //! own. A function that changes several of them borrows each it uses, alone or in a type that lends
-//! them together for one kind of work (`Screens`, `Queues`, `Marker`).
+//! them together for one kind of work (`Screens`, `Queues`). A change of marks borrows the library
+//! and the record alone (`marks::Edit`), and what it shows in after.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -35,7 +36,6 @@ pub(crate) use crate::window::MainWindow;
 
 #[cfg(feature = "devtools")]
 pub(crate) use busy::report_busy;
-pub(crate) use marks::Marker;
 pub(crate) use menus::Overlays;
 #[cfg(test)]
 pub(crate) use menus::menu_open;
@@ -441,7 +441,7 @@ impl Rosier {
         if !self.nav.in_library() {
             self.shell.menus.close_all();
         }
-        self.marker().settle_tagging();
+        marks::settle_tagging(self);
         self.overlays().close_undrawn(f32::from(window.viewport_size().width));
         self.settle_keeping(window, cx);
         // What was written just closed with what it was for.
