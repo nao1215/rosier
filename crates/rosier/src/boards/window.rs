@@ -120,7 +120,7 @@ impl crate::window::MainWindow {
 impl Stand {
     /// Whether the board is on screen. The viewer covers the one beside the library.
     pub(crate) fn is_seen(&self, base: &Base) -> bool {
-        self.window.is_some() || self.dock.is_some() && base.screen == Screen::Browse
+        self.window.is_some() || self.dock.is_some() && base.nav.in_library()
     }
 }
 
@@ -132,10 +132,10 @@ impl Rosier {
         let Some(on) = self.base.settings.features().boards() else { return };
         if self.boards.stand.apart || self.boards.stand.dock.is_none() {
             self.board_place().bring(on, cx);
-        } else if self.base.screen == Screen::Browse {
+        } else if self.base.nav.in_library() {
             return self.boards.close_dock(&mut self.base, cx);
         }
-        if self.boards.stand.dock.is_some() && self.base.screen == Screen::Split {
+        if self.boards.stand.dock.is_some() && self.base.nav.in_player() {
             self.screens().browse(None, cx);
         }
     }
@@ -148,7 +148,7 @@ impl Rosier {
             self.board_place().open(on, cx);
         }
         if !apart {
-            if self.base.screen == Screen::Split {
+            if self.base.nav.in_player() {
                 self.screens().browse(None, cx);
             }
             self.base.window.to_front(cx);
@@ -269,7 +269,7 @@ impl BoardPlace<'_> {
         }
         // On the first screen there is nothing to put on one, unless it was open
         // before.
-        let no_library = self.base.lib.sources().is_empty() && self.base.screen == Screen::Onboarding;
+        let no_library = self.base.lib.sources().is_empty() && self.base.nav.onboarding();
         if no_library && self.boards.stand.place.is_none() {
             return;
         }

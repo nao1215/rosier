@@ -5,8 +5,9 @@ use crate::library::Library;
 use crate::prefs::Settings;
 use gpui::{AnyElement, Context, div, prelude::*, px};
 
-use crate::app::{Rosier, Screen};
+use crate::app::Rosier;
 use crate::i18n::{t, tf};
+use crate::navigation::Screen;
 use crate::theme;
 use crate::ui::{glass, glass_sheen, keycap, modal_backdrop};
 
@@ -354,7 +355,7 @@ impl Rosier {
     /// In the library they are the library's. In the viewer they are those of what the
     /// focused pane shows, a picture, an animation or a video. The first screen has two keys.
     pub(crate) fn help_groups(&self) -> Vec<(Option<&'static str>, Rows)> {
-        let groups = match self.base.screen {
+        let groups = match self.base.nav.screen() {
             Screen::Onboarding => vec![(None, ONBOARDING.to_vec())],
             Screen::Browse => {
                 let mut groups = named(BROWSE);

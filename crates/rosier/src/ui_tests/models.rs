@@ -71,7 +71,7 @@ impl Replay {
         this.h.update(|r, _| r.base.ingest.unwatch());
         let first = this.folders[0].clone();
         this.h.update(|r, cx| {
-            r.base.screen = Screen::Browse;
+            r.base.nav.set(Screen::Browse);
             r.load_library(vec![first], cx);
         });
         assert!(

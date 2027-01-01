@@ -533,7 +533,7 @@ impl Base {
         // It draws the middle square of each, a little larger than its place.
         let largest = crate::viewer::ui::filmstrip::LARGEST * self.settings.filmstrip_scale() + 4.0;
         let need = if self.settings.filmstrip { largest * scale } else { 0.0 };
-        let shown = self.screen == crate::app::Screen::Split;
+        let shown = self.nav.in_player();
         self.pictures.settle_viewer(need, shown, self.settings.blur_thumbs);
     }
 }

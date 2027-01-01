@@ -252,7 +252,7 @@ fn a_slideshow_counts_from_the_return_to_the_viewer(cx: &mut TestAppContext) {
     h.keys("space escape");
     h.update(|r, _| r.viewer.panes[0].state_mut().play.shown_at = Instant::now() - Duration::from_secs(60));
     h.keys("enter");
-    assert!(h.read(|r| r.base.screen == Screen::Split && r.viewer.panes[0].play.slideshow));
+    assert!(h.read(|r| r.base.nav.in_player() && r.viewer.panes[0].play.slideshow));
     h.update(|r, cx| r.tick(cx));
     assert_eq!(h.read(|r| r.viewer.panes[0].current()), was);
     h.update(|r, _| r.viewer.panes[0].state_mut().play.shown_at = Instant::now() - Duration::from_secs(60));

@@ -16,7 +16,7 @@ fn a_file_on_the_command_line_opens_in_the_viewer_without_joining_the_library(cx
     let file = src.join("trip/img_3.jpg");
     let mut h = Harness::open_in(cx, dir, vec![file.clone()]);
     assert!(h.wait_frame(0), "the photo is shown");
-    assert_eq!(h.read(|r| r.base.screen), Screen::Split);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Split);
     let shown = h.read(|r| r.viewer.panes[0].current().and_then(|i| r.base.lib.path(i)).map(Path::to_path_buf));
     assert_eq!(shown, Some(file.canonicalize().unwrap()));
     // The pane goes through the photo's own folder, not its subfolders.
@@ -33,9 +33,9 @@ fn a_file_on_the_command_line_opens_in_the_viewer_without_joining_the_library(cx
     assert_eq!(db_rows(&mut h), (Vec::new(), 0), "nothing is written to the library");
     // Back from the viewer, the empty library asks for folders.
     h.keys("escape");
-    assert_eq!(h.read(|r| r.base.screen), Screen::Onboarding);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Onboarding);
     let mut h = h.restart(cx);
-    assert_eq!(h.read(|r| r.base.screen), Screen::Onboarding, "the next start has nothing of it");
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Onboarding, "the next start has nothing of it");
     assert_eq!(db_rows(&mut h), (Vec::new(), 0));
 }
 
@@ -77,7 +77,7 @@ fn a_file_outside_the_library_is_looked_at_without_joining_it(cx: &mut TestAppCo
     assert_eq!(h.read(|r| r.base.lib.sources().len()), 1);
     h.keys("escape");
     assert_eq!(
-        h.read(|r| (r.base.screen, r.browser.tiles.shown().len())),
+        h.read(|r| (r.base.nav.screen(), r.browser.tiles.shown().len())),
         (Screen::Browse, 11),
         "the library lists its own files"
     );
@@ -311,7 +311,7 @@ fn both_panes_are_kept_when_started_with_a_file_to_look_at(cx: &mut TestAppConte
         r.viewer.panes.iter().map(|p| p.current().and_then(|i| r.base.lib.path(i)).map(Path::to_path_buf)).collect()
     });
     assert_eq!(shown, [Some(trip.join("img_1.jpg")), Some(trip.join("img_2.jpg"))]);
-    assert_eq!(h.read(|r| r.base.screen), Screen::Browse, "as rosier was left before the file");
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Browse, "as rosier was left before the file");
 }
 
 /// Left from the library, rosier starts in it, also with a file from outside
@@ -345,7 +345,7 @@ fn the_library_comes_back_beside_a_file_looked_at(cx: &mut TestAppContext) {
         .then_some(()))
             .is_some()
     );
-    assert_eq!(h.read(|r| r.base.screen), Screen::Browse);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Browse);
 }
 
 /// A folder looked at, then added to the library and scanned, leaves no copy.
@@ -458,7 +458,7 @@ fn the_tile_left_at_opened_after_a_drop_stays(cx: &mut TestAppContext) {
     h.update(|r, cx| r.open(i, cx));
     assert!(h.wait_frame(0));
     h.keys("escape");
-    assert!(h.read(|r| r.base.screen == Screen::Browse));
+    assert!(h.read(|r| r.base.nav.in_library()));
     h.update(|r, cx| {
         r.viewer.dropped(&mut r.base, std::slice::from_ref(&outside), None, cx);
         r.open(i, cx);
@@ -539,7 +539,7 @@ fn drops_come_in_the_order_they_were_made(cx: &mut TestAppContext) {
         r.open(tile, cx);
     });
     assert!(h.wait_for(|r| r.base.lib.find(&folder.join("c.png")).filter(|_| !r.base.ingest.is_reading())).is_some());
-    assert!(h.read(|r| r.base.screen == Screen::Split && r.base.lib.is_source(&folder)));
+    assert!(h.read(|r| r.base.nav.in_player() && r.base.lib.is_source(&folder)));
 }
 
 /// A library file dropped on the same pane while a file dropped from outside is
@@ -587,25 +587,25 @@ fn folders_looked_at_and_left_are_let_go(cx: &mut TestAppContext) {
 #[gpui::test]
 fn onboarding_adds_the_picked_folders(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, false);
-    assert_eq!(h.read(|r| r.base.screen), Screen::Onboarding);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Onboarding);
     let src = library(&h._dir.0);
     h.update(|r, cx| r.folders_picked(vec![src.clone(), src.clone()], cx));
     assert_eq!(h.read(|r| r.base.ingest.picked_folders().len()), 1, "the same folder is listed once");
     // The other keys do nothing on the first screen, and the shortcut sheet
     // says so: Enter and full screen only.
     h.keys("right 2 ctrl-enter");
-    assert_eq!(h.read(|r| r.base.screen), Screen::Onboarding);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Onboarding);
     assert_eq!(h.read(|r| r.help_groups().iter().map(|(_, rows)| rows.len()).sum::<usize>()), 2);
     // Enter presses "Open" once a folder is listed.
     h.keys("enter");
-    assert_eq!(h.read(|r| r.base.screen), Screen::Browse);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Browse);
     assert_eq!(h.read(|r| r.base.lib.entries().len()), 11);
 }
 
 #[gpui::test]
 fn a_click_on_the_drop_area_opens_the_folder_picker(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, false);
-    assert_eq!(h.read(|r| r.base.screen), Screen::Onboarding);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Onboarding);
     // Down the middle of the window only the drop area takes a click. The
     // buttons sit at the sides, and the words above it are not buttons.
     // The clicks start below the title bar that rosier draws on macOS and
@@ -636,7 +636,7 @@ fn onboarding_takes_dropped_folders_and_files(cx: &mut TestAppContext) {
     // its folder, and what does not exist is ignored.
     let dropped = [src.clone(), other, h._dir.0.join("missing")];
     h.update(|r, cx| r.viewer.dropped(&mut r.base, &dropped, None, cx));
-    assert_eq!(h.read(|r| r.base.screen), Screen::Onboarding, "nothing opens before Open is pressed");
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Onboarding, "nothing opens before Open is pressed");
     assert_eq!(h.read(|r| r.base.ingest.picked_folders().to_vec()), vec![src.clone()]);
     h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&src), None, cx));
     assert_eq!(h.read(|r| r.base.ingest.picked_folders().len()), 1, "dropped again: listed once");
@@ -787,7 +787,7 @@ fn dropped_files_and_folders_open(cx: &mut TestAppContext) {
     let src = h.read(|r| r.base.lib.sources()[0].path.clone());
     // A folder already in the library is shown in the grid.
     h.update(|r, cx| r.viewer.dropped(&mut r.base, &[src.join("trip")], None, cx));
-    assert_eq!(h.read(|r| (r.base.screen, r.browser.tiles.shown().len())), (Screen::Browse, 7));
+    assert_eq!(h.read(|r| (r.base.nav.screen(), r.browser.tiles.shown().len())), (Screen::Browse, 7));
     // A picture in the library plays at once, in the pane it was dropped on.
     h.keys("2");
     h.update(|r, cx| r.viewer.dropped(&mut r.base, &[src.join("pngs/shot_2.png")], Some(1), cx));
@@ -951,7 +951,7 @@ fn a_picture_given_at_the_start_waits_for_no_list(cx: &mut TestAppContext) {
         let window = cx.add_window(|_, cx| {
             let r = Rosier::new(db_path, args, early, cx);
             at_once = Some((
-                r.base.screen,
+                r.base.nav.screen(),
                 r.viewer.panes[0].current().and_then(|i| r.base.lib.path(i)).map(Path::to_path_buf),
             ));
             r
@@ -1064,7 +1064,7 @@ fn a_file_that_is_not_there_is_named(cx: &mut TestAppContext) {
     let gone = dir.0.join("gone.jpg");
     let mut h = Harness::open_in(cx, dir, vec![gone.clone()]);
     h.settle();
-    assert_eq!(h.read(|r| r.base.screen), Screen::Browse);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Browse);
     assert!(h.read(|r| r.base.ingest.note().cloned()).is_some_and(|note| note.contains("gone.jpg")));
     // With the names of files hidden, without its name.
     h.update(|r, _| {
@@ -1137,11 +1137,11 @@ fn a_file_given_by_the_system_opens_over_the_first_screen(cx: &mut TestAppContex
     files.iter().for_each(|f| picture(f, 20, 20, 1));
     let mut h = Harness::open_in(cx, dir, vec![]);
     h.settle();
-    assert_eq!(h.read(|r| r.base.screen), Screen::Onboarding);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Onboarding);
     h.update(|r, cx| r.viewer.open_given(&mut r.base, &files[1..], cx));
     assert!(h.wait_frame(0));
     h.settle();
-    assert_eq!(h.read(|r| r.base.screen), Screen::Split);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Split);
     assert_eq!(
         h.read(|r| r.viewer.panes[0].current().and_then(|i| r.base.lib.path(i)).map(|p| p.ends_with("two.png"))),
         Some(true)

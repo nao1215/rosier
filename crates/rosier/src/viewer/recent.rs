@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use gpui::Context;
 
-use crate::app::{Base, Rosier, Screen};
+use crate::app::{Base, Rosier};
 use crate::both::Offers;
 use crate::entries::EntryIx;
 use crate::render_images::Drawable;
@@ -88,7 +88,7 @@ impl Recent {
 
     /// Whether the row has the pointer on the book `i`, for its pages.
     pub(crate) fn flips(&self, base: &Base, i: EntryIx) -> bool {
-        base.screen == Screen::Split
+        base.nav.in_player()
             && self.row.as_ref().and_then(|row| row.flips.as_deref()).is_some_and(|p| base.lib.path(i) == Some(p))
     }
 

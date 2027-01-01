@@ -365,7 +365,7 @@ fn comparing_is_one_key_and_comes_back_to_the_board(cx: &mut TestAppContext) {
     h.keys("ctrl-a");
     h.keys("p");
     h.settle();
-    assert!(h.read(|r| r.boards.lent_panes().is_some() && r.base.screen == Screen::Split));
+    assert!(h.read(|r| r.boards.lent_panes().is_some() && r.base.nav.in_player()));
     assert!(h.read(|r| r.viewer.pip.window().is_none() && !r.viewer.pip.opening()), "P opened picture in picture too");
     h.update(|r, cx| r.back_from_board(cx));
     h.settle();
@@ -852,7 +852,7 @@ impl Rough {
         if self.held.is_empty() {
             self.go(self.at);
         }
-        if self.h.read(|r| r.boards.window().is_none() && r.base.screen != Screen::Browse) {
+        if self.h.read(|r| r.boards.window().is_none() && !r.base.nav.in_library()) {
             return;
         }
         let lost = self.there(|cx| cx.update(|window, app| board.read(app).loses_keys(window)));
@@ -909,7 +909,7 @@ impl Rough {
             (
                 r.shell.lock.is_locked(),
                 r.boards.unread(),
-                r.base.screen,
+                r.base.nav.screen(),
                 r.base.lib.sources().len(),
                 r.shell.dialog_open(),
             )

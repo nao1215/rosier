@@ -5,11 +5,12 @@ use std::path::PathBuf;
 
 use gpui::Context;
 
-use crate::app::{Rosier, Screen};
+use crate::app::Rosier;
 use crate::entries::EntryIx;
 use crate::i18n;
 use crate::jobs;
 use crate::library::{Fresh, Library, Scope};
+use crate::navigation::Screen;
 use crate::pane::Compared;
 use crate::session::Session;
 use crate::viewer::Asked;
@@ -137,8 +138,8 @@ impl crate::viewer::Viewer {
             }
             // The first screen asks for folders. A file opens all the same, as one
             // given at the start does.
-            if given && this.base.screen == Screen::Onboarding && !dropped.files.is_empty() {
-                this.base.screen = Screen::Browse;
+            if given && this.base.nav.onboarding() && !dropped.files.is_empty() {
+                this.base.nav.set(Screen::Browse);
             }
             match waits {
                 Some(ix) => {
@@ -261,7 +262,7 @@ impl Rosier {
         // (the list leaves out repeats). It takes folders only. A picture
         // dropped there brought in its whole folder, more than was chosen.
         // It shows them as the user dropped them.
-        if self.base.screen == Screen::Onboarding {
+        if self.base.nav.onboarding() {
             self.folders_picked(dropped.folders_as_given, cx);
             return;
         }
@@ -321,10 +322,10 @@ impl Rosier {
                 self.base.ingest.opening.push(Opening { several, compared, ..Opening::new(files, ix) });
             }
         } else if let Some(dir) = dirs.first().filter(|_| show) {
-            if self.base.screen == Screen::Split {
+            if self.base.nav.in_player() {
                 self.screens().leave_player();
             }
-            self.base.screen = Screen::Browse;
+            self.base.nav.set(Screen::Browse);
             self.viewer.controls.leave_bar();
             self.viewer.pick_for(pane, pane.is_some());
             self.set_scope(Scope::Folder(dir.clone()), cx);

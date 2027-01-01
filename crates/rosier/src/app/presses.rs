@@ -2,7 +2,8 @@
 
 use gpui::Context;
 
-use super::{Rosier, Screen};
+use super::Rosier;
+use crate::navigation::Screen;
 use crate::shell::Open;
 
 /// What a click can take away from under the pointer, or bring there.
@@ -26,7 +27,7 @@ pub(crate) struct OnScreen {
 impl Rosier {
     fn on_screen(&self) -> OnScreen {
         OnScreen {
-            screen: self.base.screen,
+            screen: self.base.nav.screen(),
             panes: self.viewer.panes.iter().map(|p| p.source.is_none()).collect(),
             side_by_side: self.viewer.look().side_by_side,
             open: self.shell.open_now(),

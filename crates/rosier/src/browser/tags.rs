@@ -2,7 +2,7 @@
 
 use gpui::{Context, Window, prelude::*};
 
-use crate::app::{Base, Rosier, Screen};
+use crate::app::{Base, Rosier};
 use crate::both::Marker;
 use crate::browser::Browser;
 use crate::entries::EntryIx;
@@ -284,8 +284,7 @@ impl Marker<'_> {
     /// Closes what of the tags has nothing to be about any more, as a rescan or another
     /// screen can bring.
     pub(crate) fn settle_tagging(&mut self) {
-        let browse =
-            self.base.screen == Screen::Browse && !matches!(self.browser.listing.scope, Scope::Boards | Scope::Scenes);
+        let browse = self.base.nav.in_library() && !matches!(self.browser.listing.scope, Scope::Boards | Scope::Scenes);
         let chosen = browse && !self.browser.tiles.picks.files.is_empty();
         if !chosen {
             self.base.input.stars_mut().leave_row(crate::stars::Row::Chosen);
@@ -295,14 +294,14 @@ impl Marker<'_> {
             // Not once the pane went on to another file.
             Some(TagsOf::Pane(ix, path)) => {
                 let shows = self.viewer.panes.get(*ix).and_then(|p| p.current()).and_then(|i| self.base.lib.path(i));
-                self.base.screen == Screen::Split && shows == Some(path.as_path())
+                self.base.nav.in_player() && shows == Some(path.as_path())
             }
             None => false,
         };
         if !there && self.base.tagging.open.is_some() {
             self.base.drop_tag_list();
         }
-        let side = self.base.screen == Screen::Browse && self.browser.sidebar.is_drawn();
+        let side = self.base.nav.in_library() && self.browser.sidebar.is_drawn();
         if !side {
             self.base.tagging.writing.take_if(|(what, _)| *what != Writes::ForChosen);
         }

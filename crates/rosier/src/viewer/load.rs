@@ -14,7 +14,7 @@ use super::decode::decode_ready;
 use super::early::{Early, EarlyFile};
 use super::scenes;
 use super::work::{listen_for, run_for, wait_for_file};
-use crate::app::{Base, PaneMenu, Rosier, Screen};
+use crate::app::{Base, PaneMenu, Rosier};
 use crate::entries::EntryIx;
 use crate::i18n;
 use crate::jobs;
@@ -167,7 +167,7 @@ impl Viewer {
     /// the chosen pane, and its place when there is more than one. With file names
     /// hidden it is the place alone.
     pub(crate) fn title(&self, base: &Base) -> Option<(String, Option<String>)> {
-        if base.screen != Screen::Split {
+        if !base.nav.in_player() {
             return None;
         }
         let p = self.panes.get(self.panes.focused)?;
@@ -517,7 +517,7 @@ impl Opener<'_> {
         // A pane behind the library (its file went in a rescan) gets its
         // next video paused, as going to the library paused the one before;
         // going back to the player resumes it.
-        let hidden = self.base.screen != Screen::Split && self.viewer.pip.window.is_none();
+        let hidden = !self.base.nav.in_player() && self.viewer.pip.window.is_none();
         let pane = &mut self.viewer.panes[self.ix];
         let (generation, muted) = (pane.generation, pane.play.muted);
         let looping = pane.repeats_video();

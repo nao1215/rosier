@@ -123,7 +123,7 @@ fn the_only_file_comes_back_too(cx: &mut TestAppContext) {
     });
     assert!(h.wait_for(|r| r.viewer.panes.pages(&r.base.lib, 0).and_then(|p| p.mark_target())).is_some());
     h.keys("delete");
-    assert_eq!(h.read(|r| r.base.screen), Screen::Browse);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Browse);
     assert_eq!(hidden(&mut h), [one]);
     assert!(!h.read(|r| r.browser.tiles.shown().contains(&one)), "it left the library's list");
     assert!(crate::ui::floating().iter().any(|(n, _)| n == "undo-hide"));
@@ -145,11 +145,11 @@ fn the_only_file_comes_back_too(cx: &mut TestAppContext) {
     );
     h.keys("delete");
     assert_eq!(
-        h.read(|r| (r.base.screen, r.viewer.panes[0].current(), r.viewer.panes.focused())),
+        h.read(|r| (r.base.nav.screen(), r.viewer.panes[0].current(), r.viewer.panes.focused())),
         (Screen::Split, None, 0)
     );
     h.keys("secondary-z");
-    assert_eq!(h.read(|r| (r.base.screen, r.viewer.panes[0].current())), (Screen::Split, Some(one)));
+    assert_eq!(h.read(|r| (r.base.nav.screen(), r.viewer.panes[0].current())), (Screen::Split, Some(one)));
 }
 
 /// The note belongs to the pane, not to its number, and the other pane goes

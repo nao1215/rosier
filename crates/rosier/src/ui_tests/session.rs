@@ -14,10 +14,10 @@ fn the_library_shows_when_every_file_the_viewer_showed_is_gone(cx: &mut TestAppC
     picture(&pic, 32, 32, 1);
     let mut h = Harness::open_in(cx, dir, vec![outside, pic.clone()]);
     assert!(h.wait_frame(0));
-    assert_eq!(h.read(|r| r.base.screen), Screen::Split);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Split);
     std::fs::remove_file(&pic).unwrap();
     h.update(|r, cx| r.base.rescan(cx));
-    assert!(h.wait_for(|r| (r.base.screen == Screen::Browse).then_some(())).is_some(), "back in the library");
+    assert!(h.wait_for(|r| (r.base.nav.in_library()).then_some(())).is_some(), "back in the library");
 }
 
 /// When the last session showed a file that has moved since, rosier opens on
@@ -50,7 +50,7 @@ fn a_session_whose_file_moved_opens_the_library(cx: &mut TestAppContext) {
     assert!(
         h.wait_for(|r| (!r.base.ingest.is_reading() && r.base.ingest.last_session().is_none()).then_some(())).is_some()
     );
-    assert_eq!(h.read(|r| r.base.screen), Screen::Browse);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Browse);
 }
 
 /// A session that names the panes' folders but no file (written by hand, as the
@@ -80,7 +80,7 @@ fn a_session_with_no_file_reopens_the_viewer(cx: &mut TestAppContext) {
         h.wait_for(|r| (!r.base.ingest.is_reading() && r.base.ingest.last_session().is_none()).then_some(())).is_some()
     );
     h.settle();
-    assert_eq!(h.read(|r| r.base.screen), Screen::Split);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Split);
 }
 
 /// A file hidden from the grid stays (dimmed) until the grid changes list, then
@@ -361,7 +361,7 @@ fn the_last_session_comes_back(cx: &mut TestAppContext) {
     h.keys("r r > >");
     h.update(|r, _| r.save_session());
     let mut h = h.restart(cx);
-    assert_eq!(h.read(|r| r.base.screen), Screen::Split, "back in the player");
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Split, "back in the player");
     assert_eq!(
         h.read(|r| (
             r.viewer.panes.len(),
@@ -380,7 +380,7 @@ fn the_last_session_comes_back(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.viewer.panes[1].play.paused), "nothing starts playing by itself");
     // In the library nothing is lost of it.
     h.keys("escape escape");
-    assert_eq!(h.read(|r| (r.base.screen, r.viewer.panes[1].current())), (Screen::Browse, cur));
+    assert_eq!(h.read(|r| (r.base.nav.screen(), r.viewer.panes[1].current())), (Screen::Browse, cur));
 }
 
 /// A picture renamed while rosier was closed is still the one its pane comes back on. Its old
@@ -464,7 +464,7 @@ fn the_library_selects_the_file_the_viewer_showed_last(cx: &mut TestAppContext) 
     let mut h = Harness::open(cx, true);
     h.keys("enter");
     h.settle();
-    assert_eq!(h.read(|r| r.base.screen), Screen::Split);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Split);
     let opened = h.read(|r| r.browser.tiles.selected());
     h.keys("right");
     h.keys("right");
@@ -473,7 +473,7 @@ fn the_library_selects_the_file_the_viewer_showed_last(cx: &mut TestAppContext) 
     assert_ne!(now, opened);
     h.keys("escape");
     h.settle();
-    assert_eq!(h.read(|r| (r.base.screen, r.browser.tiles.selected())), (Screen::Browse, now));
+    assert_eq!(h.read(|r| (r.base.nav.screen(), r.browser.tiles.selected())), (Screen::Browse, now));
 }
 
 /// Starts rosier again with a session of an older version, which kept no list of a pane.
@@ -571,9 +571,9 @@ fn the_other_panes_load_as_a_picture_is_opened_from_the_library(cx: &mut TestApp
     });
     let mut h = h.restart(cx);
     let i = find(&mut h, "img_3.jpg");
-    assert_eq!(h.read(|r| r.base.screen), Screen::Browse);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Browse);
     h.update(|r, cx| r.open(i, cx));
-    assert_eq!(h.read(|r| (r.base.screen, r.viewer.panes.len())), (Screen::Split, 2));
+    assert_eq!(h.read(|r| (r.base.nav.screen(), r.viewer.panes.len())), (Screen::Split, 2));
     let shown = |r: &Rosier| r.viewer.panes.iter().all(|p| p.on_screen()).then_some(());
     assert!(h.wait_for(shown).is_some(), "a pane goes on loading");
 }

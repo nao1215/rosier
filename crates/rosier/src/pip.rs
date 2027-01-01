@@ -46,7 +46,7 @@ impl PipView {
                 r.update(app, |this, cx| {
                     this.viewer.pip.closed();
                     // Back to a library alone: as if the player were left.
-                    if this.base.screen != crate::app::Screen::Split {
+                    if this.base.nav.screen() != crate::navigation::Screen::Split {
                         this.screens().leave_player();
                     }
                     cx.notify();
@@ -252,7 +252,7 @@ impl Render for PipView {
         self.rosier.update(cx, |r, cx| {
             r.viewer.panes.play_frames(window);
             // The main window does it while it shows the panes too.
-            if r.base.screen != crate::app::Screen::Split {
+            if r.base.nav.screen() != crate::navigation::Screen::Split {
                 r.viewer.glide_with(&mut r.base, window, cx);
             }
         });

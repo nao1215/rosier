@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use gpui::Context;
 
-use crate::app::{Base, FULL_KEPT, Rosier, Screen};
+use crate::app::{Base, FULL_KEPT, Rosier};
 use crate::pane::Step;
 use crate::saver::noted_for;
 use crate::viewer::Viewer;
@@ -75,7 +75,7 @@ impl Viewer {
 impl crate::viewer::panes::Panes {
     /// The books the viewer shows.
     pub(crate) fn books_on_screen(&self, base: &Base) -> Vec<PathBuf> {
-        if base.screen != Screen::Split {
+        if !base.nav.in_player() {
             return Vec::new();
         }
         self.list

@@ -166,7 +166,7 @@ fn check_when(cx: &mut TestAppContext, table: &str, when: When, open: impl Fn(&m
         assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
         // What the change has read again. In the library the panes wait to be looked at.
         let is_read = |p: &crate::pane::Pane| p.current().is_none() || p.on_screen();
-        let all_read = |r: &Rosier| r.base.screen != Screen::Split || r.viewer.panes.iter().all(is_read);
+        let all_read = |r: &Rosier| !r.base.nav.in_player() || r.viewer.panes.iter().all(is_read);
         assert!(h.wait_for(|r| all_read(r).then_some(())).is_some());
         h.settle();
         h.read(is_of_its_file);

@@ -5,10 +5,11 @@ use std::path::{Path, PathBuf};
 
 use gpui::Context;
 
-use crate::app::{Base, Rosier, Screen};
+use crate::app::{Base, Rosier};
 use crate::entries::EntryIx;
 use crate::library::{ListOf, Scope};
 use crate::lists::{JustListed, opened_from};
+use crate::navigation::Screen;
 use crate::pane::{Pane, PaneSource};
 use crate::queue::Queue;
 use crate::session::{KeptList, PaneState, Session};
@@ -229,7 +230,7 @@ impl Rosier {
             }
         }
         if s.in_player && still_there && self.viewer.panes.iter().any(|p| p.source.is_some()) {
-            self.base.screen = Screen::Split;
+            self.base.nav.set(Screen::Split);
             self.viewer.load_waiting_panes(&mut self.base, cx);
         }
     }

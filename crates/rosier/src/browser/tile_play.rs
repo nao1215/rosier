@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use gpui::{Context, Window};
 
-use crate::app::{Base, Rosier, Screen};
+use crate::app::{Base, Rosier};
 use crate::entries::EntryIx;
 use crate::jobs;
 use crate::prefs::TileMotion;
@@ -476,14 +476,14 @@ impl Base {
     /// What a tile that moves is blurred to. In the viewer it is a book in the
     /// row of an empty pane, which is clear.
     fn tile_blur(&self) -> Option<u32> {
-        self.settings.blur().filter(|_| self.screen != crate::app::Screen::Split)
+        self.settings.blur().filter(|_| !self.nav.in_player())
     }
 }
 
 impl crate::shell::Shell {
     /// Whether tiles of any kind move by themselves on what shows now.
     pub(crate) fn tiles_move(&self, base: &Base) -> bool {
-        base.screen == Screen::Browse
+        base.nav.in_library()
             && base.window.visible()
             && !self.lock.is_locked()
             && !self.dialog_open()
@@ -645,7 +645,7 @@ impl TilePlayer<'_> {
             cx.notify();
         }
         let by_itself = |base: &Base, i: EntryIx| {
-            base.screen == Screen::Browse && base.lib.entries().get(i).is_some_and(|e| base.moves_by_itself(e.kind))
+            base.nav.in_library() && base.lib.entries().get(i).is_some_and(|e| base.moves_by_itself(e.kind))
         };
         let i = i.filter(|&i| {
             let kind = self.base.lib.entries().get(i).map(|e| e.kind);
@@ -667,7 +667,7 @@ impl TilePlayer<'_> {
         let path = self.base.lib.entries()[i].path.clone();
         jobs::later(cx, TILE_PLAY_DELAY, move |this, cx| {
             if this.browser.plays.pointed.seq == seq
-                && (this.base.screen == Screen::Browse || this.viewer.recent.flips(&this.base, i))
+                && (this.base.nav.in_library() || this.viewer.recent.flips(&this.base, i))
                 && this.base.pictures.viewer_thumbs().visible.contains(&i)
                 && this.base.lib.path(i) == Some(path.as_path())
             {
@@ -677,7 +677,7 @@ impl TilePlayer<'_> {
                     this.browser.tile_player(&mut this.base).turn(on, cx);
                 } else {
                     // The tiles may have been resized since.
-                    let px = if this.base.screen == Screen::Browse { this.browser.grid.tile_size_of(i).1 } else { px };
+                    let px = if this.base.nav.in_library() { this.browser.grid.tile_size_of(i).1 } else { px };
                     let play = this.browser.plays.new_play(&mut this.base, i, px);
                     let id = play.id;
                     this.browser.plays.pointed.play = Some(play);
@@ -714,7 +714,7 @@ impl TilePlayer<'_> {
     /// Has the tile under the pointer play at the size it is drawn at now. A book starts to
     /// flip again for that.
     fn fit_hovered(&mut self, cx: &mut Context<Rosier>) {
-        let Some(play) = self.plays.pointed.play.as_ref().filter(|_| self.base.screen == Screen::Browse) else {
+        let Some(play) = self.plays.pointed.play.as_ref().filter(|_| self.base.nav.in_library()) else {
             return;
         };
         let (i, now) = (play.entry, self.grid.tile_size_of(play.entry).1);

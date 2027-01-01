@@ -3,7 +3,7 @@
 
 use gpui::Context;
 
-use super::{Over, Rosier, Screen};
+use super::{Over, Rosier};
 
 impl Rosier {
     /// What lies over the screen and has the keys, the topmost of it. The settings, which have a
@@ -27,11 +27,11 @@ impl Rosier {
     pub(crate) fn close_undrawn_menus(&mut self, width: f32) {
         // The folder menu belongs to the library's sidebar, the others to the
         // viewer.
-        if self.base.screen != Screen::Browse {
+        if !self.base.nav.in_library() {
             self.shell.menus.close_all();
         }
         self.marker().settle_tagging();
-        let split = self.base.screen == Screen::Split;
+        let split = self.base.nav.in_player();
         self.viewer.close_undrawn_menus(split, split && width < crate::viewer::ui::NARROW_W);
     }
 

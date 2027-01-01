@@ -211,7 +211,7 @@ fn the_list_follows_what_is_hidden_and_the_viewer(cx: &mut TestAppContext) {
     assert!(at.is_some());
     h.update(|r, cx| r.go_split(cx));
     h.settle();
-    assert!(h.read(|r| r.base.screen == Screen::Split && r.boards.faces().is_empty()));
+    assert!(h.read(|r| r.base.nav.in_player() && r.boards.faces().is_empty()));
     h.update(|r, cx| r.screens().browse(None, cx));
     h.settle();
     wait_faces(&mut h, &[(3, 2), (1, 1)]);
@@ -225,10 +225,10 @@ fn escape_takes_back_the_choice_over_the_list(cx: &mut TestAppContext) {
     h.update(|r, cx| r.screens().browse(Some(0), cx));
     h.settle();
     h.click("side-boards");
-    assert!(h.read(|r| r.base.screen == Screen::Browse && r.viewer.picking_for().is_some() && r.viewer.pick_asked()));
+    assert!(h.read(|r| r.base.nav.in_library() && r.viewer.picking_for().is_some() && r.viewer.pick_asked()));
     h.keys("escape");
     h.settle();
-    assert!(h.read(|r| r.base.screen == Screen::Split && r.viewer.picking_for().is_none()));
+    assert!(h.read(|r| r.base.nav.in_player() && r.viewer.picking_for().is_none()));
 }
 
 /// After a start, before a board was opened, a picture of a folder that is no longer in the

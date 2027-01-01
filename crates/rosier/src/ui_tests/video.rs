@@ -170,7 +170,7 @@ fn faded_out_pip_buttons_take_no_press(cx: &mut TestAppContext) {
         });
         pip.run_until_parked();
         assert!(h.read(|r| r.viewer.pip.window().is_some()), "{at:?} closed it");
-        assert_eq!(h.read(|r| (r.viewer.panes[0].current(), r.base.screen)), (shown, Screen::Split), "{at:?}");
+        assert_eq!(h.read(|r| (r.viewer.panes[0].current(), r.base.nav.screen())), (shown, Screen::Split), "{at:?}");
     }
 }
 
@@ -372,9 +372,9 @@ fn picture_in_picture_opens_and_closes(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.viewer.pip.window().is_some()));
     // With PiP open, the library stays up and picks go to the PiP panes.
     h.update(|r, cx| r.viewer.show_library_for_pip(&mut r.base, cx));
-    assert_eq!(h.read(|r| r.base.screen), Screen::Browse);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Browse);
     h.keys("right enter");
-    assert_eq!(h.read(|r| r.base.screen), Screen::Browse);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Browse);
     assert_eq!(h.read(|r| r.viewer.panes[0].current()), h.read(|r| r.browser.tiles.selected()));
     h.keys("p");
     assert!(h.read(|r| r.viewer.pip.window().is_none()));
@@ -391,7 +391,7 @@ fn pip_opened_from_a_restored_library_shows_the_panes(cx: &mut TestAppContext) {
     h.update(|r, cx| r.screens().browse(None, cx));
     let mut h = h.restart(cx);
     assert!(h.wait_for(|r| r.viewer.panes[0].source.as_ref().map(|_| ())).is_some(), "the pane is restored");
-    assert_eq!(h.read(|r| r.base.screen), Screen::Browse);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Browse);
     h.keys("p");
     assert!(h.wait_for(|r| r.viewer.pip.window().map(|_| ())).is_some(), "picture in picture opens");
     assert!(h.wait_frame(0), "its pane shows its picture");
@@ -1579,7 +1579,7 @@ fn a_frame_step_at_the_end_does_not_play_on(cx: &mut TestAppContext) {
     for _ in 0..7 {
         h.update(|r, cx| r.tick(cx));
     }
-    assert!(h.read(|r| r.base.screen == Screen::Browse && paused(r)));
+    assert!(h.read(|r| r.base.nav.in_library() && paused(r)));
 }
 
 /// A minute-long video named `name` in the library, playing in pane 0. None

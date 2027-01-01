@@ -265,7 +265,7 @@ impl crate::boards::Boards {
     ) {
         self.put_there(on, base, sources.into_iter().map(Incoming::There).collect(), None, cx);
         // The viewer does not show the board that is beside the library.
-        if base.screen == Screen::Split && !self.stand.apart && self.shelf.unread.is_none() {
+        if base.nav.in_player() && !self.stand.apart && self.shelf.unread.is_none() {
             self.say(base, "board.put", cx);
         }
     }

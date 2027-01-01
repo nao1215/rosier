@@ -5,11 +5,12 @@ use std::sync::Arc;
 
 use gpui::Context;
 
-use crate::app::{Base, Order, Rosier, Screen};
+use crate::app::{Base, Order, Rosier};
 use crate::both::Marker;
 use crate::browser::Browser;
 use crate::jobs;
 use crate::library::{Fresh, Index, Library, Looked, Scope, Snapshot, Subfolders};
+use crate::navigation::Screen;
 use crate::saver::{Moment, UpTo};
 use crate::viewer::Viewer;
 use crate::{db, i18n, watch};
@@ -405,8 +406,8 @@ impl Rosier {
                 }
                 // With nothing in the library and no file opened, the
                 // first screen shows.
-                if first && snapshot.sources.is_empty() && self.base.screen != Screen::Split {
-                    self.base.screen = Screen::Onboarding;
+                if first && snapshot.sources.is_empty() && !self.base.nav.in_player() {
+                    self.base.nav.set(Screen::Onboarding);
                     self.base.ingest.restore = None;
                 }
                 let early = self.base.marks_on_looked_at();

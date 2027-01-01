@@ -158,7 +158,7 @@ fn the_sidebar_keeps_its_scroll_after_the_viewer(cx: &mut TestAppContext) {
     assert!(before < px(0.0));
     h.keys("enter");
     h.settle();
-    assert_eq!(h.read(|r| r.base.screen), Screen::Split);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Split);
     h.update(|r, cx| r.screens().browse(None, cx));
     h.settle();
     assert_eq!(h.read(|r| r.browser.sidebar().scroll.offset().y), before);
@@ -174,9 +174,9 @@ fn help_and_the_sidebar_keys(cx: &mut TestAppContext) {
     let shown = h.read(titles);
     assert!(shown.contains(&"help.choosing") && !shown.contains(&"help.panes"), "{shown:?}");
     // The sheet keeps the keys: nothing behind it moves or gets stars.
-    let before = h.read(|r| (r.browser.tiles.selected(), r.base.screen, r.browser.sidebar().visible));
+    let before = h.read(|r| (r.browser.tiles.selected(), r.base.nav.screen(), r.browser.sidebar().visible));
     h.keys("pagedown end right down ctrl-3 ctrl-b enter");
-    assert_eq!(h.read(|r| (r.browser.tiles.selected(), r.base.screen, r.browser.sidebar().visible)), before);
+    assert_eq!(h.read(|r| (r.browser.tiles.selected(), r.base.nav.screen(), r.browser.sidebar().visible)), before);
     assert!(h.read(|r| r.base.lib.ratings().is_empty()));
     h.keys("escape");
     assert!(h.read(|r| !r.shell.help_open()));
@@ -210,7 +210,7 @@ fn hiding_and_removing_folders(cx: &mut TestAppContext) {
     h.keys("enter");
     assert!(!h.read(|r| r.shell.asks_to_remove()));
     assert!(h.wait_for(|r| r.base.lib.sources().is_empty().then_some(())).is_some());
-    assert_eq!(h.read(|r| (r.base.lib.entries().len(), r.base.screen)), (0, Screen::Browse));
+    assert_eq!(h.read(|r| (r.base.lib.entries().len(), r.base.nav.screen())), (0, Screen::Browse));
 }
 
 /// A folder that goes away (a drive taken out) is marked in the sidebar and
@@ -238,7 +238,7 @@ fn a_missing_folder_is_marked_until_it_is_back(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_first_screen_does_not_hide_the_sidebar(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, false);
-    assert!(h.read(|r| r.base.screen == Screen::Onboarding && r.browser.sidebar().visible));
+    assert!(h.read(|r| r.base.nav.onboarding() && r.browser.sidebar().visible));
     h.keys(if cfg!(target_os = "macos") { "cmd-b" } else { "ctrl-b" });
     assert!(h.read(|r| r.browser.sidebar().visible));
 }
@@ -426,7 +426,7 @@ fn the_keys_open_and_move_through_the_colors_menu(cx: &mut TestAppContext) {
     h.keys("c escape");
     assert_eq!(cursor(&mut h), None);
     assert_eq!(
-        h.read(|r| (r.base.screen, r.browser.sidebar().cursor.clone())),
+        h.read(|r| (r.base.nav.screen(), r.browser.sidebar().cursor.clone())),
         (Screen::Browse, Some(Scope::Folder(src.clone())))
     );
     h.keys("c down down down down down down down down down");

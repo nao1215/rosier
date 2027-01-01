@@ -40,12 +40,12 @@ fn split_layouts_and_picking_panes(cx: &mut TestAppContext) {
     h.keys("escape");
     assert_eq!(h.read(|r| r.viewer.picking_for()), Some(1));
     h.keys("right enter");
-    assert_eq!(h.read(|r| (r.base.screen, r.viewer.panes[1].source.is_some())), (Screen::Split, true));
+    assert_eq!(h.read(|r| (r.base.nav.screen(), r.viewer.panes[1].source.is_some())), (Screen::Split, true));
     h.keys("tab");
     assert_eq!(h.read(|r| r.viewer.panes.focused()), 2);
     h.update(|r, cx| r.screens().browse(Some(3), cx));
     h.keys("escape");
-    assert_eq!(h.read(|r| (r.base.screen, r.viewer.picking_for())), (Screen::Split, None));
+    assert_eq!(h.read(|r| (r.base.nav.screen(), r.viewer.picking_for())), (Screen::Split, None));
     h.keys("2");
     assert_eq!(h.read(|r| (r.viewer.panes.len(), r.viewer.panes.split_side())), (2, false));
     h.keys("2");
@@ -570,11 +570,11 @@ fn the_fit_menu_sets_how_the_picture_fills_the_pane(cx: &mut TestAppContext) {
     // Esc with the menu open closes the menu and stays in the viewer.
     h.update(|r, _| r.viewer.controls.open_menu(0, PaneMenu::Fit));
     h.keys("escape");
-    assert_eq!(h.read(|r| (r.viewer.controls.menu(), r.base.screen)), (None, Screen::Split));
+    assert_eq!(h.read(|r| (r.viewer.controls.menu(), r.base.nav.screen())), (None, Screen::Split));
     // The layout menu too.
     h.update(|r, _| r.viewer.controls.layouts = true);
     h.keys("escape");
-    assert_eq!(h.read(|r| (r.viewer.controls.layouts, r.base.screen)), (false, Screen::Split));
+    assert_eq!(h.read(|r| (r.viewer.controls.layouts, r.base.nav.screen())), (false, Screen::Split));
     // A speed menu left set from a video that ended (a picture shows now) is
     // not open: the keys still work.
     h.update(|r, _| r.viewer.controls.open_menu(0, PaneMenu::Speed));
