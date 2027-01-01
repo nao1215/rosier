@@ -42,6 +42,7 @@ use crate::jobs;
 use crate::search::{SearchEvent, SearchInput};
 use crate::ui::{DrawnAs as _, icon, tip};
 use crate::ui_note::{NoteEvent, NoteInput};
+use crate::undo::DeletedBoard;
 use crate::{pip, theme};
 
 const TITLE: &str = "Rosier Board";
@@ -558,7 +559,7 @@ impl BoardView {
             .or(stays)
             .map(|key| t(key).to_string())
             .or_else(|| r.base.record.saver().save_error().cloned());
-        let deleted = b.shelf.deleted.as_ref().map(|(_, name, _)| {
+        let deleted = r.base.undo.board().map(|DeletedBoard { name, .. }| {
             div().flex().flex_row().items_center().gap_2().child(tf("board.deleted", &[("name", name.clone())])).child(
                 crate::ui::button("board-undelete")
                     .h(px(26.0))

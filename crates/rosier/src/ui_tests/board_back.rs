@@ -250,3 +250,23 @@ fn undoing_a_hide_after_the_lent_pane_is_back_goes_list_by_list(cx: &mut TestApp
     let files = ["a.jpg", "c.cr2", "c.jpg", "d.jpg"].map(String::from).to_vec();
     assert_eq!(names(&mut b.h), (files, "a.jpg".to_string()));
 }
+
+/// A board deleted right after a file was hidden leaves the file to be brought back, and the board
+/// can be brought back too. Neither takes the place of the other.
+#[gpui::test]
+fn a_board_deleted_after_hiding_a_file_leaves_both_to_undo(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    b.put(&["trip/img_0.jpg"]);
+    let (was, id) = (b.items(), b.h.read(|r| r.boards.desk.id()));
+    b.h.keys("enter");
+    assert!(b.h.wait_for(|r| r.viewer.panes.pages(&r.base.lib, 0).and_then(|p| p.mark_target())).is_some());
+    let file = b.h.read(|r| r.viewer.panes[0].current().unwrap());
+    b.h.keys("delete");
+    assert!(b.h.read(|r| r.base.lib.is_hidden(file)));
+    b.h.update(|r, cx| r.boards.delete_board(&mut r.base, cx));
+    b.h.keys("secondary-z");
+    assert!(!b.h.read(|r| r.base.lib.is_hidden(file)), "the file comes back");
+    b.h.update(|r, cx| r.boards.bring_board_back(&mut r.base, cx));
+    b.settle();
+    assert_eq!((b.h.read(|r| r.boards.desk.id()), b.items()), (id, was));
+}

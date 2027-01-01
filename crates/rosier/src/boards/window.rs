@@ -373,7 +373,13 @@ impl BoardPlace<'_> {
             || b.shelf.aside.is_some()
             || b.shelf.saving.owes();
         let locked = self.lock.board_is_behind();
-        if b.shelf.held.is_none() || busy || locked || b.desk.view_unsaved || b.shelf.deleted.is_some() || b.private() {
+        if b.shelf.held.is_none()
+            || busy
+            || locked
+            || b.desk.view_unsaved
+            || self.base.undo.board().is_some()
+            || b.private()
+        {
             return;
         }
         b.put_by();

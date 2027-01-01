@@ -70,6 +70,7 @@ impl Rosier {
             })
             .collect();
         self.viewer.follow(&to, pairs_raw);
+        self.base.undo.follow(&to);
         self.base.pictures.follow(&to);
         self.browser.follow(&to, old_top, old_scroll);
         let found = self.base.ingest.some_ready(&self.base.lib);
@@ -310,7 +311,7 @@ impl Queues<'_> {
         self.browser.rename_scope(|scope| scope_renamed(scope, renamed));
         self.base.record.private_mut().public_scope_mut().into_iter().for_each(|scope| scope_renamed(scope, renamed));
         self.viewer.panes.follow_folders(renamed);
-        if let Some(hidden) = &mut self.viewer.just_hidden {
+        if let Some(hidden) = self.base.undo.hidden_mut() {
             hidden.folders_renamed(|dir| folder_now(dir, renamed));
         }
     }

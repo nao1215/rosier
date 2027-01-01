@@ -35,12 +35,8 @@ pub(crate) struct Shelf {
     pub(in crate::boards) list: Vec<Listed>,
     /// The others shown since rosier started, with what can be undone on each.
     pub(in crate::boards) kept: HashMap<i64, Put>,
-    /// The board that was deleted last, while it can be brought back.
-    pub(in crate::boards) deleted: Option<(i64, String, Board)>,
     /// Those deleted since rosier started. The database may still have them.
     pub(in crate::boards) gone: HashSet<i64>,
-    /// Counts the boards deleted, for each to be let go of at its own time.
-    pub(in crate::boards) deletions: u64,
     /// The board of the usual mode while private mode has one of its own.
     pub(in crate::boards) aside: Option<(i64, Put)>,
     /// While this rosier has the boards, which no other works on then.

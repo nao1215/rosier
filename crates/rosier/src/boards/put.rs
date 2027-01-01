@@ -420,8 +420,8 @@ impl crate::boards::Boards {
         }
         let Some(id) = id else { return };
         // It may be brought back.
-        if let Some((_, _, board)) = self.shelf.deleted.as_mut().filter(|(k, ..)| *k == id) {
-            board.add(new, None, at);
+        if let Some(deleted) = base.undo.board_mut().filter(|deleted| deleted.id == id) {
+            deleted.board.add(new, None, at);
             return;
         }
         let aside = self.shelf.aside.as_mut().filter(|(k, _)| *k == id).map(|(_, put)| put);

@@ -69,7 +69,7 @@ impl Boards {
         self.shelf.order(base, |saving| Order::BoardGone(id, saving));
         self.shelf.gone.insert(id);
         self.shelf.list.retain(|b| b.id != id);
-        self.shelf.keep_deleted((id, name, board), cx);
+        base.keep_undo(Undoable::BoardDeleted(DeletedBoard { id, name, board }), cx);
         // The next one that can be read. A new one when there is none.
         let next: Vec<i64> = self.shelf.list.iter().map(|b| b.id).collect();
         let shown = match next.into_iter().find_map(|id| Some((id, self.shelf.find(base, id).ok()?))) {
@@ -90,7 +90,10 @@ impl Boards {
         if self.private() || self.shelf.unread.is_some() {
             return;
         }
-        let Some((id, name, board)) = self.shelf.deleted.take() else { return };
+        let Some(Undoable::BoardDeleted(DeletedBoard { id, name, board })) = base.undo.take(undo::Kind::BoardDeleted)
+        else {
+            return;
+        };
         self.flush(base, cx);
         self.put_by();
         // It has its number again, which its folder is called after. The database takes it
@@ -183,13 +186,12 @@ use crate::library::Scope;
 use crate::pane::Compared;
 use crate::render_images::Drawable;
 use crate::saver::{Order, Saving};
+use crate::undo::{self, DeletedBoard, Undoable};
 use crate::{db, i18n, thumb};
 use rosier_media::media::{self, Entry, Kind};
 pub(crate) use ui::{BoardView, TileDrag, TileGhost, dock, tile_let_go};
 pub(crate) use window::Stand;
 
-/// How long a deleted board can be brought back.
-pub(crate) const REGRET: Duration = Duration::from_secs(8);
 /// How long a change may take to be saved before the board says that it is not.
 const SAVED_IN: Duration = Duration::from_secs(3);
 /// What is said when another rosier has the boards.
@@ -365,9 +367,9 @@ impl Boards {
 
     /// The texts of the notes on all boards known here, for the tests.
     #[cfg(test)]
-    pub(crate) fn all_notes(&self) -> Vec<String> {
+    pub(crate) fn all_notes(&self, undo: &undo::Undo) -> Vec<String> {
         let put = self.shelf.kept.values().chain(self.shelf.aside.as_ref().map(|(_, put)| put)).map(|put| &put.board);
-        let boards = put.chain(self.shelf.deleted.as_ref().map(|(_, _, board)| board)).chain([&self.desk.board]);
+        let boards = put.chain(undo.board().map(|deleted| &deleted.board)).chain([&self.desk.board]);
         boards.flat_map(Board::notes_known).collect()
     }
 
@@ -556,21 +558,6 @@ impl crate::boards::Desk {
     }
 }
 
-impl crate::boards::list::Shelf {
-    fn keep_deleted(&mut self, gone: (i64, String, Board), cx: &mut Context<Rosier>) {
-        self.deleted = Some(gone);
-        self.deletions += 1;
-        let this_one = self.deletions;
-        jobs::later(cx, REGRET, move |this, cx| {
-            // Unless another was deleted since.
-            if this.boards.shelf.deletions == this_one {
-                this.boards.shelf.deleted = None;
-                cx.notify();
-            }
-        });
-    }
-}
-
 impl Boards {
     /// Why `source` leaves its place on the board blank, if it does. It is hidden, or no
     /// folder of the library has it any more.
@@ -681,7 +668,7 @@ impl Boards {
         let ours = b.shelf.held.is_some();
         let kept = b.shelf.kept.iter_mut().map(|(id, put)| (Some(*id), &mut put.board));
         let aside = b.shelf.aside.as_mut().map(|(id, put)| (Some(*id), &mut put.board));
-        let deleted = b.shelf.deleted.as_mut().map(|(_, _, board)| (None, board));
+        let deleted = base.undo.board_mut().map(|deleted| (None, &mut deleted.board));
         let others = kept.chain(aside).chain(deleted).filter_map(|(id, board)| {
             let again = board.renamed(&renamed) && ours;
             Some((id.filter(|_| again)?, Boards::to_keep(board)))
@@ -769,7 +756,6 @@ impl Rosier {
                 self.back_from_board(cx);
             }
         }
-        self.boards.shelf.deleted = None;
         self.boards.board_changed(cx);
     }
 }

@@ -1,32 +1,20 @@
 //! Delete in the viewer hides the file on screen, and Ctrl+Z brings it back.
 
 use std::path::PathBuf;
-use std::time::Duration;
 
 use gpui::Context;
 
 use crate::app::{Base, Rosier};
 use crate::both::Marker;
 use crate::flows::hide::{self, Back, Hidden};
-use crate::jobs;
+use crate::undo::{Again, Kind, Undo, Undoable};
 use crate::viewer::jobs_on_a_pane::Opener;
-use crate::viewer::{Again, Check, Viewer};
-
-/// How long the note about a hidden file stays, and Ctrl+Z brings it back. In a
-/// devtools build it is ROSIER_UNDO_MS, for a screenshot test to find it there
-/// on a slow runner.
-fn undo_time() -> Duration {
-    #[cfg(feature = "devtools")]
-    if let Some(ms) = std::env::var("ROSIER_UNDO_MS").ok().and_then(|v| v.parse().ok()) {
-        return Duration::from_millis(ms);
-    }
-    Duration::from_secs(5)
-}
+use crate::viewer::{Check, Viewer};
 
 impl Viewer {
     /// The pane the file hidden last was on screen in.
-    pub(crate) fn hidden_from(&self) -> Option<usize> {
-        self.panes.hidden_from(self.just_hidden.as_ref()?)
+    pub(crate) fn hidden_from(&self, undo: &Undo) -> Option<usize> {
+        self.panes.hidden_from(undo.hidden()?)
     }
 }
 
@@ -87,14 +75,7 @@ impl Marker<'_> {
         }
         // Gone while the note shows.
         self.viewer.strip.let_go();
-        let at = undo.at();
-        self.viewer.just_hidden = Some(undo);
-        jobs::later(cx, undo_time(), move |this, cx| {
-            if this.viewer.just_hidden.as_ref().is_some_and(|h| h.at() == at) {
-                this.viewer.just_hidden = None;
-                cx.notify();
-            }
-        });
+        self.base.keep_undo(Undoable::Hidden(undo), cx);
         if self.base.nav.in_player() && self.viewer.panes.iter().all(|p| p.current().is_none()) {
             self.screens().browse(None, cx);
         }
@@ -104,7 +85,7 @@ impl Marker<'_> {
     /// Shows what was hidden last again, in the lists and places it had. In the
     /// library it is selected.
     pub(crate) fn unhide_last(&mut self, cx: &mut Context<Rosier>) {
-        let Some(last) = self.viewer.just_hidden.take() else { return };
+        let Some(Undoable::Hidden(last)) = self.base.undo.take(Kind::Hidden) else { return };
         let Back { marked, files } = hide::undo(&mut self.base.lib, &last);
         self.base.keep(marked);
         self.browser.reshow(self.base);

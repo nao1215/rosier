@@ -170,11 +170,6 @@ impl Viewer {
     pub(crate) fn early(&self) -> Option<&Early> {
         self.early.as_ref()
     }
-
-    /// Whether a file was hidden here that can be brought back.
-    pub(crate) fn can_unhide(&self) -> bool {
-        self.just_hidden.is_some()
-    }
 }
 
 impl crate::viewer::panes::Panes {
