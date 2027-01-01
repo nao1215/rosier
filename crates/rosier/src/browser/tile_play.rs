@@ -485,7 +485,7 @@ impl crate::shell::Shell {
     pub(crate) fn tiles_move(&self, base: &Base) -> bool {
         base.nav.in_library()
             && base.window.visible()
-            && !self.lock.is_locked()
+            && !self.lock.covers()
             && !self.dialog_open()
             && (base.moves_by_itself(Kind::Video) || base.moves_by_itself(Kind::Book))
     }

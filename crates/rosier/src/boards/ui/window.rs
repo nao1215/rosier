@@ -37,12 +37,13 @@ fn place(
 }
 
 /// Opens the window, at `at` when it was open there before, and `pinned` above others
-/// or not. The first time it goes beside the main window (`beside`).
+/// or not. The first time it goes beside the main window (`beside`). Never over the lock.
 pub fn open(
     rosier: Entity<Rosier>,
     at: Option<Bounds<Pixels>>,
     beside: Option<Bounds<Pixels>>,
     pinned: bool,
+    _: crate::shell::Unlocked,
     cx: &mut App,
 ) -> Task<Option<WindowHandle<BoardView>>> {
     let displays = cx.displays();

@@ -257,7 +257,7 @@ impl Render for PipView {
             }
         });
         let r = self.rosier.read(cx);
-        if r.shell.lock.is_locked() {
+        if r.shell.lock.covers() {
             // It opened as the window was locked, and closes in a moment.
             return div().id("pip").size_full().bg(gpui::black());
         }

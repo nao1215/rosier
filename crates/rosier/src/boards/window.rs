@@ -258,9 +258,7 @@ impl Rosier {
 impl BoardPlace<'_> {
     /// Opens the board's window, or brings it to the front (G).
     pub(crate) fn open(&mut self, _: On<features::Boards>, cx: &mut Context<Rosier>) {
-        if self.lock.is_locked() || self.boards.stand.opening {
-            return;
-        }
+        let Some(unlocked) = self.lock.unlocked().filter(|_| !self.boards.stand.opening) else { return };
         if let Some(window) = self.boards.stand.window {
             cx.defer(move |app| {
                 let _ = window.update(app, |_, window, _| window.activate_window());
@@ -291,7 +289,7 @@ impl BoardPlace<'_> {
         let main = self.base.window.main();
         cx.defer(move |app| {
             let beside = main.and_then(|main| main.update(app, |_, window, _| window.bounds()).ok());
-            let opening = ui::open(me.clone(), at, beside, above, app);
+            let opening = ui::open(me.clone(), at, beside, above, unlocked, app);
             app.spawn(async move |cx| {
                 let opened = opening.await;
                 me.update(cx, |this, cx| {
@@ -302,7 +300,7 @@ impl BoardPlace<'_> {
                     {
                         cx.defer(move |app| _ = window.update(app, |_, window, _| window.activate_window()));
                     }
-                    if this.shell.lock.is_locked() {
+                    if this.shell.lock.covers() {
                         this.board_place().hide(cx);
                     }
                     // Turned off while it opened.
@@ -320,7 +318,7 @@ impl BoardPlace<'_> {
     /// was last closed in a window of its own. That window comes back with a start of
     /// rosier and the end of the lock alone.
     pub(crate) fn bring(&mut self, on: On<features::Boards>, cx: &mut Context<Rosier>) {
-        if self.boards.stand.window.is_none() && !self.boards.stand.opening && !self.lock.is_locked() {
+        if self.boards.stand.window.is_none() && !self.boards.stand.opening && !self.lock.covers() {
             self.boards.stand.apart = false;
         }
         self.open(on, cx);

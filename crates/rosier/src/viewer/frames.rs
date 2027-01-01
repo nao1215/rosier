@@ -29,10 +29,11 @@ impl crate::viewer::panes::Panes {
 
 impl Viewer {
     /// Has the videos go on that the user did not pause, unless rosier is `locked`.
-    pub(crate) fn resume_videos(&self, locked: bool) {
+    /// Lets the videos play that are not paused, and only while `unlocked`.
+    pub(crate) fn resume_videos(&self, unlocked: Option<crate::shell::Unlocked>) {
         for p in self.panes.iter() {
             if let Some(v) = &p.play.video {
-                v.set_paused(p.play.paused || locked);
+                v.set_paused(p.play.paused || unlocked.is_none());
             }
         }
     }

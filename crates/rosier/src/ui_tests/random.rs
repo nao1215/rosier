@@ -1215,14 +1215,14 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             assert!(still, "a video plays on behind the lock");
             h.read(|r| {
                 // The first screen has nothing to lock.
-                assert!(r.shell.lock.is_locked() || r.base.nav.onboarding(), "a key opened the lock");
+                assert!(r.shell.lock.covers() || r.base.nav.onboarding(), "a key opened the lock");
                 assert_eq!(r.base.nav.screen(), screen, "a key got through the lock");
                 if films == 0 {
                     assert_eq!(on(r), before, "a key got through the lock");
                 }
             });
             h.keys("q");
-            assert!(h.read(|r| !r.shell.lock.is_locked()), "Q did not open the lock");
+            assert!(h.read(|r| !r.shell.lock.covers()), "Q did not open the lock");
             "locked".into()
         }
         37 | 38 => {

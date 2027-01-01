@@ -78,7 +78,7 @@ impl Rosier {
 
     pub(crate) fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let ev = &KeyDownEvent { is_held: self.base.input.repeats_now(), ..ev.clone() };
-        if self.shell.lock.is_locked() {
+        if self.shell.lock.covers() {
             return self.locked_key(ev, window, cx);
         }
         let press = press_of(ev);

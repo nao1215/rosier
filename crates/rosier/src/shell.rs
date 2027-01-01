@@ -15,7 +15,7 @@ mod remove;
 pub(crate) mod settings;
 
 pub(crate) use folder_menu::FolderMenu;
-pub(crate) use lock_screen::Lock;
+pub(crate) use lock_screen::{Lock, Unlocked};
 pub(crate) use menus::{Filter, Menus, Open, Over};
 
 pub(crate) struct Shell {

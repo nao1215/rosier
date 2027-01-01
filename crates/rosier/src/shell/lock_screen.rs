@@ -40,6 +40,12 @@ pub(crate) struct Lock {
     password: Option<Password>,
 }
 
+/// Proof that the lock screen is not up, for what must not happen under it: a
+/// video that sounds, a window that opens. Only `Lock::unlocked` makes one, and
+/// it is not kept: work that ends later asks the lock again.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Unlocked(());
+
 /// The lock screen while it is there.
 pub(crate) struct Locked {
     picture: Option<Drawable>,
@@ -118,8 +124,14 @@ fn note_use(rosier: &WeakEntity<Rosier>, app: &mut App) {
 }
 
 impl Lock {
-    pub(crate) fn is_locked(&self) -> bool {
+    /// Whether the lock screen covers the window, for what draws and what takes keys.
+    pub(crate) fn covers(&self) -> bool {
         self.screen.is_some()
+    }
+
+    /// The proof that the lock screen is not up, if it is not.
+    pub(crate) fn unlocked(&self) -> Option<Unlocked> {
+        self.screen.is_none().then_some(Unlocked(()))
     }
 
     pub(crate) fn has_password(&self) -> bool {
@@ -389,7 +401,7 @@ impl Rosier {
         let after = Duration::from_secs(60 * u64::from(self.base.settings.lock_after));
         // None is a clock that was put back.
         let left = self.base.input.unused_for();
-        if after.is_zero() || self.shell.lock.is_locked() || left.is_none() {
+        if after.is_zero() || self.shell.lock.covers() || left.is_none() {
             self.base.input.used();
             return false;
         }
@@ -397,7 +409,7 @@ impl Rosier {
             return false;
         }
         self.lock(cx);
-        self.shell.lock.is_locked()
+        self.shell.lock.covers()
     }
 
     /// Locks the window (Q), from the library, the player or picture in
@@ -406,7 +418,7 @@ impl Rosier {
         // The first screen has nothing to hide, unless picture in picture or the
         // board is open over it.
         let bare = self.base.nav.onboarding() && !self.viewer.pip.is_open() && !self.boards.stand.is_open();
-        if self.shell.lock.is_locked() || bare {
+        if self.shell.lock.covers() || bare {
             return;
         }
         self.shell.lock.read_password_again(&self.base.home);
@@ -443,10 +455,11 @@ impl Rosier {
 
     fn unlock(&mut self, cx: &mut Context<Self>) {
         let Some(locked) = self.shell.lock.screen.take() else { return };
+        let Some(unlocked) = self.shell.lock.unlocked() else { return };
         self.viewer.count_slides_anew(&mut self.base);
         self.base.window.give_keys_back();
         if let Some(at) = locked.pip {
-            self.viewer.pip.open(&self.viewer.panes, at, cx);
+            self.viewer.pip.open(&self.viewer.panes, at, unlocked, cx);
         }
         if let Some(on) = self.base.settings.features().boards().filter(|_| locked.board) {
             self.board_place().open(on, cx);
