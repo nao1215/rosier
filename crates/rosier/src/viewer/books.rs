@@ -71,9 +71,8 @@ impl Books {
             return;
         }
         // In private mode the picture stays in memory.
-        let keep = !base.record.private().on()
-            && !panes[ix].opened_private
-            && !base.record.private().in_private_source(&base.lib, &entry.path);
+        let private = base.record.private();
+        let keep = private.leaves(private.origin(), panes[ix].opened_private, &base.lib, &entry.path);
         jobs::steps(cx, async move |this, cx| Pictures::make_menu_page(&this, entry, keep, cx).await);
     }
 
@@ -107,7 +106,7 @@ impl Books {
                     _ => return,
                 };
                 // Not kept on disk: there can be hundreds.
-                Pictures::make_menu_page(&this, page, false, cx).await;
+                Pictures::make_menu_page(&this, page, None, cx).await;
             }
         });
     }
