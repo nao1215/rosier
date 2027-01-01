@@ -65,7 +65,15 @@ python3 -m unittest discover -s scripts -p test_ci_changes.py
 
 The Rust and Screenshots workflows compare a pull request's merge commit with its base. Cargo identifies the packages that own the changed files and the packages that depend on them. For changes to workspace dependencies or the lockfile, the classifier compares the resolved inputs offline. If Cargo lacks a package or a path has no known owner, all checks run. A pull request that changes only the shared release version leaves the builds to Release Smoke. Pass `--push` to see the checks on main after the merge.
 
-Only the desktop jobs exist today. The server, Web and Android flags follow [the dependency rules](decisions/0001-client-server-boundaries.md) for future jobs. Add fixtures in `scripts/test_ci_changes.py` when adding a package or sharing an input outside Cargo.
+The required **rust ok** check waits for every selected job. The `rust` flag runs desktop tests, Clippy and formatting. The other three flags select independent Linux jobs.
+
+| Flag | What the job checks |
+|:--|:--|
+| `server` | Builds the headless server and checks its version and exit status. |
+| `web` | Builds the WebAssembly module and checks how the page loads it. When Chrome or Chromium is installed, it also checks the page reports a successful start. |
+| `android` | Builds the debug APK, checks both native libraries and runs Android Lint with `scripts/build-android.sh :app:lintDebug`. |
+
+Changes to a client host select just that client. Changes to the API or server handlers select all three jobs. Changes to `rust.yml` exercise all jobs in that workflow. See [the dependency rules](decisions/0001-client-server-boundaries.md) and add fixtures in `scripts/test_ci_changes.py` when adding a package or sharing an input outside Cargo.
 
 ## Models
 

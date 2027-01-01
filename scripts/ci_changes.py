@@ -228,8 +228,10 @@ def other_jobs(path):
         ".github/workflows/screens.yml", ".github/workflows/screens-run.yml",
     } or (path.startswith("tests/screens/") and path.endswith((".kago.yaml", ".kago-vars.yaml"))):
         return {"screens"}
+    if path == ".github/workflows/rust.yml":
+        return {"rust"} | CONTRACT
     if path.startswith(("tests/models/", "tests/proofs/")) or path in {
-        ".github/workflows/rust.yml", "scripts/stuck-tests.sh", "scripts/test-apart.sh",
+        "scripts/stuck-tests.sh", "scripts/test-apart.sh",
         "scripts/models.py", "scripts/proofs.py", "clippy.toml", "rustfmt.toml",
     }:
         return {"rust"}
