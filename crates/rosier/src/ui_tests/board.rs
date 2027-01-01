@@ -965,7 +965,7 @@ fn a_name_given_in_private_mode_is_on_no_board(cx: &mut TestAppContext) {
     let out = b.root().canonicalize().unwrap().join("Elsewhere");
     let (old, new) = (out.join("a.png"), out.join("secret.png"));
     picture(&old, 40, 30, 1);
-    b.h.update(|r, cx| r.folders_picked(vec![out.clone()], cx));
+    b.h.update(|r, cx| r.folders_picked(vec![out.clone()], r.base.record.private().origin(), cx));
     assert!(b.h.wait_for(|r| r.base.lib.find(&old).filter(|_| !r.base.ingest.is_reading())).is_some());
     b.h.update(|r, cx| r.boards.put(On::test(), &mut r.base, vec![Source { path: old.clone(), page: None }], cx));
     let of = |r: &Rosier| r.boards.board().item(1).and_then(|i| i.source.as_ref()).map(|s| s.path.clone());
@@ -995,7 +995,7 @@ fn what_comes_to_a_kept_board_takes_no_private_name(cx: &mut TestAppContext) {
     let out = b.root().canonicalize().unwrap().join("Elsewhere");
     let (old, new) = (out.join("a.png"), out.join("secret.png"));
     picture(&old, 40, 30, 1);
-    b.h.update(|r, cx| r.folders_picked(vec![out.clone()], cx));
+    b.h.update(|r, cx| r.folders_picked(vec![out.clone()], r.base.record.private().origin(), cx));
     assert!(b.h.wait_for(|r| r.base.lib.find(&old).filter(|_| !r.base.ingest.is_reading())).is_some());
     let (shut, gate) = async_channel::bounded::<()>(1);
     b.h.update(|r, cx| {

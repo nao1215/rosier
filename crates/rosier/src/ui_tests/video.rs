@@ -515,7 +515,7 @@ fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext
     std::fs::create_dir_all(&clips).unwrap();
     let clips = clips.canonicalize().unwrap();
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), clips.join("a.webm")).unwrap();
-    h.update(|r, cx| r.folders_picked(Vec::new(), cx));
+    h.update(|r, cx| r.folders_picked(Vec::new(), r.base.record.private().origin(), cx));
     h.update(|r, cx| r.set_scope(Scope::Folder(clips.clone()), cx));
     h.keys("enter");
     let dur = h.wait_for(|r| Some(r.viewer.panes[0].play.video.as_ref()?.status().1).filter(|&d| d > 0.0)).unwrap();
@@ -707,7 +707,7 @@ fn b_dropped_before_the_playhead_takes_it_back_into_the_loop(cx: &mut TestAppCon
     std::fs::create_dir_all(&clips).unwrap();
     let clips = clips.canonicalize().unwrap();
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), clips.join("a.webm")).unwrap();
-    h.update(|r, cx| r.folders_picked(Vec::new(), cx));
+    h.update(|r, cx| r.folders_picked(Vec::new(), r.base.record.private().origin(), cx));
     h.update(|r, cx| r.set_scope(Scope::Folder(clips.clone()), cx));
     h.keys("enter");
     let dur = h.wait_for(|r| Some(r.viewer.panes[0].play.video.as_ref()?.status().1).filter(|&d| d > 0.0)).unwrap();
@@ -767,7 +767,7 @@ fn video_plays_seeks_and_moves_on(cx: &mut TestAppContext) {
         std::fs::copy(&fixture, clips.join(n)).unwrap();
     }
     // Rescan picks up the clips; their tiles get a frame as thumbnail.
-    h.update(|r, cx| r.folders_picked(Vec::new(), cx));
+    h.update(|r, cx| r.folders_picked(Vec::new(), r.base.record.private().origin(), cx));
     h.update(|r, cx| r.set_scope(Scope::Folder(clips.clone()), cx));
     assert_eq!(h.read(|r| r.browser.tiles.shown().len()), 2);
     for _ in 0..200 {

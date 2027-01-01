@@ -589,7 +589,7 @@ fn onboarding_adds_the_picked_folders(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, false);
     assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Onboarding);
     let src = library(&h._dir.0);
-    h.update(|r, cx| r.folders_picked(vec![src.clone(), src.clone()], cx));
+    h.update(|r, cx| r.folders_picked(vec![src.clone(), src.clone()], r.base.record.private().origin(), cx));
     assert_eq!(h.read(|r| r.base.ingest.picked_folders().len()), 1, "the same folder is listed once");
     // The other keys do nothing on the first screen, and the shortcut sheet
     // says so: Enter and full screen only.

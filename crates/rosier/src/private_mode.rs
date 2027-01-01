@@ -20,7 +20,7 @@ pub(crate) struct Cleared<T>(T);
 
 /// The time in private mode a piece of work was asked for in, or none. What it
 /// finds later goes by this, not by the mode at the time it comes back.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Origin(Option<u64>);
 
 impl Origin {
@@ -120,6 +120,8 @@ impl PrivateMode {
         }
         let private_source = || marked.path_in(lib).is_some_and(|p| self.in_private_source(lib, p));
         let saved = match marked.mark().trace() {
+            // What takes a trace away leaves none (decided 2027-01-01).
+            Trace::History if marked.erases() => true,
             Trace::History => !self.on && !private_source(),
             Trace::Name => !self.on,
             Trace::Edit => true,

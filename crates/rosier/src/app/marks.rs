@@ -370,7 +370,7 @@ impl Marker<'_> {
         if let Some(at) = self.viewer.panes.leaves_continue(&self.base.lib, i) {
             self.base.record.dropped_at(id, at);
         }
-        self.base.keep([place.into()]);
+        self.base.keep([Marked::from(place).erasing()]);
         if self.browser.listing().scope == Scope::Continue {
             self.browser.reshow(self.base);
         }
@@ -386,7 +386,7 @@ impl Marker<'_> {
         if self.base.record.take_place(place.id()).is_some() {
             self.base.keep([place.into()]);
         }
-        self.base.keep([unfinished]);
+        self.base.keep([unfinished.erasing()]);
         self.viewer.panes.end_of_file_was_seen(i);
         if self.browser.listing().scope == Scope::Unfinished {
             self.browser.reshow(self.base);

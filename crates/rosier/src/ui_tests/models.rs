@@ -164,7 +164,7 @@ impl Replay {
             }
             "add folder" => {
                 let folder = self.folders[1].clone();
-                self.act(|r, cx| r.folders_picked(vec![folder], cx));
+                self.act(|r, cx| r.folders_picked(vec![folder], r.base.record.private().origin(), cx));
             }
             "remove folder" => {
                 let folder = self.folders[1].clone();

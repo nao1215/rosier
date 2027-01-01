@@ -1113,7 +1113,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             if rng.below(2) == 0 {
                 h.settle();
             }
-            h.update(|r, cx| r.folders_picked(vec![src.clone()], cx));
+            h.update(|r, cx| r.folders_picked(vec![src.clone()], r.base.record.private().origin(), cx));
             h.settle();
             // Taken out, it forgets the marks of the files not there.
             away.clear();
