@@ -184,3 +184,27 @@ impl Saver {
         told
     }
 }
+
+/// Reads what `Saver::saved` told: done only when all given until then is in the
+/// database. When the writer is gone, nothing told it was saved.
+pub(crate) fn all_saved(told: Result<bool, async_channel::RecvError>) -> anyhow::Result<()> {
+    match told {
+        Ok(true) => Ok(()),
+        Ok(false) => anyhow::bail!("earlier changes wait to be saved"),
+        Err(_) => anyhow::bail!("earlier changes were not saved"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_writer_that_said_saved_lets_the_next_change_go() {
+        assert!(all_saved(Ok(true)).is_ok());
+        assert!(all_saved(Ok(false)).is_err());
+        let (tell, told) = async_channel::bounded::<bool>(1);
+        drop(tell);
+        assert!(all_saved(told.recv_blocking()).is_err(), "a writer gone before it told");
+    }
+}
