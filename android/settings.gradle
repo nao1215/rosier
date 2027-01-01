@@ -14,3 +14,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "rosier"
 include(":app")
+
+// Only the screenshot harness installs the test keyboard and UiAutomation driver.
+if (providers.gradleProperty("screens").isPresent()) include(":driver")

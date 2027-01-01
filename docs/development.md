@@ -113,6 +113,24 @@ python3 scripts/proofs.py check
 
 ## Screenshot tests
 
+### Web and Android
+
+Use Linux x86_64, the [client build tools](#server-web-and-android-builds), kago v0.17.1 and the desktop X11 compositor packages below. Run from the repository root.
+
+```sh
+scripts/screens/hosts.sh web
+scripts/screens/hosts.sh android
+```
+
+* Web needs Node 22 or later, Chrome 158.0.8127.88 (`CHROME` can name a Chrome for Testing binary) and Noto Sans CJK Regular 2.004. Each scenario gets a clean profile. Chrome loads the release Wasm from a temporary loopback server and uses SwiftShader at scale 1. The wide scenario also resizes the compositor. Since kago requires the launch size at each shot, it clicks at phone width and restores the wide view to check the selected ID. A separate scenario compares the phone frames.
+* Android needs KVM, emulator 37.3.10, `system-images;android-36;google_apis;x86_64` revision 7 and a free emulator port 5584. The run creates a 540×900 Pixel 2 AVD at 240 dpi in kago's temporary home. It installs the real debug APK and a separate test keyboard and instrumentation APK. Only the system bars are masked. The AVD goes away with the scenario.
+
+Both suites wait for the rendered grid, compose Japanese in stages and check the results, preview and return to the grid. Chrome DevTools and Android's InputConnection supply composition. The fixture uses generated data and needs no library server.
+
+A failed shot leaves actual, approved and diff images under `.kago/web` or `.kago/android`. Append `--update` to explicitly replace the images under `tests/screens/<target>/__screens__`. Review every changed frame before committing. On CI the `web` and `android` flags select the corresponding jobs for **screens ok**. To collect a set for review, use `gh workflow run screens.yml --ref <branch> -f spec=web -f approve=true` or substitute `android`.
+
+### Desktop
+
 The specs in `tests/screens` drive rosier with real keyboard and mouse input and compare each shot with the approved image in `tests/screens/__screens__`. They run with [kago](https://github.com/nao1215/kago). When selected, the **Screenshots** workflow runs them on X11, Wayland and Windows. Outside pull requests it also runs them on macOS. X11 and Wayland run on a headless Linux compositor with software rendering (`linux-x11-*`, `linux-wayland-*`), and Windows and macOS on the desktop of a runner (`windows-*`, `macos-*`). `tests/screens/displays.kago-vars.yaml` holds the one coordinate that differs between them, where rosier's content starts below its title bar. `titlebar.kago.yaml` clicks the buttons rosier draws in its title bar, which only X11 has, and runs there only.
 
 To run them locally, install kago and its compositor:
@@ -125,7 +143,7 @@ go install github.com/nao1215/kago/cmd/kago@v0.16.2
 sudo apt-get install labwc xwayland wlr-randr mesa-vulkan-drivers fonts-noto-cjk
 ```
 
-Build with devtools and point `ROSIER_BIN` at the binary. The approved images are of the dark scheme, so `ROSIER_APPEARANCE=dark` keeps rosier dark on a light desktop. Run one spec, or the whole directory:
+Build with devtools and point `ROSIER_BIN` at the binary. The approved images are of the dark scheme, so `ROSIER_APPEARANCE=dark` keeps rosier dark on a light desktop. Run one spec, or use `tests/screens/*.kago.yaml` for the desktop specs only:
 
 ```sh
 cargo build --release --locked --features devtools

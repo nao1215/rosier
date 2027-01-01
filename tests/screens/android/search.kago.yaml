@@ -1,0 +1,67 @@
+version: '1'
+vars_from: display.kago-vars.yaml
+# The same sunset is reused for every ID. A single changed digit must fail.
+threshold: {channel: 12, percent: 0.002}
+app:
+  command: 'bash "${specdir}/../../../scripts/android/emulator.sh"'
+  window_title: '^Android Emulator - rosier-'
+  size: [540, 900]
+  timeout: 90s
+  quit: {file: quit, timeout: 20s}
+settling: {stable_for: 600ms, timeout: 45s}
+scenarios:
+  - name: phone
+    steps:
+      - exec: {command: 'bash "${specdir}/../../../scripts/android/device.sh" boot', timeout: 180s}
+      - wait: {screen: grid, stable_for: 2s, timeout: 30s}
+      - shot: {name: grid, masks: [[0, 0, 540, 36], [0, 864, 540, 36]]}
+      - click: [120, "${search}"]
+        stable_for: 1500ms
+      - shot: {name: focused, masks: [[0, 0, 540, 36], [0, 864, 540, 36]]}
+      - exec: 'bash "${specdir}/../../../scripts/android/device.sh" first'
+      - wait: {screen: first, stable_for: 1s}
+      - shot: {name: first, masks: [[0, 0, 540, 36], [0, 864, 540, 36]]}
+      - exec: 'bash "${specdir}/../../../scripts/android/device.sh" compose'
+      - wait: {screen: composing, stable_for: 1s}
+      - shot: {name: composing, masks: [[0, 0, 540, 36], [0, 864, 540, 36]]}
+      - exec: 'bash "${specdir}/../../../scripts/android/device.sh" commit'
+      - wait: {screen: matches, stable_for: 1s}
+      - shot: {name: matches, masks: [[0, 0, 540, 36], [0, 864, 540, 36]]}
+      - click: [130, "${tile}"]
+        stable_for: 1500ms
+      - shot: {name: preview, masks: [[0, 0, 540, 36], [0, 864, 540, 36]]}
+      - click: ["${close}", 92]
+        stable_for: 1500ms
+      - shot: {name: closed, masks: [[0, 0, 540, 36], [0, 864, 540, 36]]}
+      # Repeat via accessibility actions. The picture has no zoom handler.
+      - exec: 'bash "${specdir}/../../../scripts/android/device.sh" open'
+      - wait: {screen: preview}
+      - exec: 'bash "${specdir}/../../../scripts/android/device.sh" pinch'
+      - wait: {screen: preview}
+      - exec: 'bash "${specdir}/../../../scripts/android/device.sh" close'
+      - wait: {screen: closed}
+      - click: [130, "${tile}"]
+        stable_for: 1500ms
+      - wait: {screen: preview}
+      # The launcher can force portrait. Check resume before rotating.
+      - exec: 'bash "${specdir}/../../../scripts/android/device.sh" home'
+      - wait: {screen: preview, stable_for: 1s, timeout: 20s}
+      # The emulator stays upright. Rotation puts the status bar on the right.
+      - exec: 'bash "${specdir}/../../../scripts/android/device.sh" rotate'
+      - wait: {screen: landscape, stable_for: 1s}
+      - shot: {name: landscape, masks: [[504, 0, 36, 900], [0, 0, 36, 900]]}
+      - click: [450, 810]
+        stable_for: 1500ms
+      - wait: {screen: landscape-grid, stable_for: 1500ms}
+      - shot: {name: landscape-grid, masks: [[504, 0, 36, 900], [0, 0, 36, 900]]}
+      - click: [320, 80]
+      - wait: {screen: landscape, stable_for: 1s}
+      - click: [450, 810]
+      - wait: {screen: landscape-grid, stable_for: 2s}
+      - exec: 'bash "${specdir}/../../../scripts/android/device.sh" portrait'
+      - wait: {screen: closed}
+      # Compare the post-fling rows with the same screen after a round trip.
+      - drag: [130, 695, 130, 280]
+        stable_for: 1500ms
+      - exec: {command: 'bash "${specdir}/../../../scripts/android/device.sh" scrolled', timeout: 20s}
+      - exec: 'bash "${specdir}/../../../scripts/android/device.sh" back'

@@ -224,9 +224,16 @@ def other_jobs(path):
         "README.md", "CHANGELOG.md", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "SECURITY.md",
     }:
         return set()
-    if path.startswith(("tests/screens/__screens__/", "scripts/screens/")) or path in {
-        ".github/workflows/screens.yml", ".github/workflows/screens-run.yml",
-    } or (path.startswith("tests/screens/") and path.endswith((".kago.yaml", ".kago-vars.yaml"))):
+    for target in CLIENTS:
+        if path.startswith(f"tests/screens/{target}/"):
+            return {target}
+    if path in {"scripts/screens/hosts.sh", ".github/workflows/screens-host.yml"}:
+        return CLIENTS
+    if path == ".github/workflows/screens.yml":
+        return {"screens"} | CLIENTS
+    if (path.startswith(("tests/screens/__screens__/", "scripts/screens/"))
+            or path == ".github/workflows/screens-run.yml"
+            or (path.startswith("tests/screens/") and path.endswith((".kago.yaml", ".kago-vars.yaml")))):
         return {"screens"}
     if path == ".github/workflows/rust.yml":
         return {"rust"} | CONTRACT
