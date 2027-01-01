@@ -44,9 +44,13 @@ impl Rosier {
         if self.base.window.ticks().is_multiple_of(150) {
             self.base.ingest.look_for_missed_source(cx);
         }
-        self.browser.tile_player(&mut self.base).note_scroll();
-        let on = self.shell.tiles_move(&self.base);
-        self.browser.tile_player(&mut self.base).turn(on, cx);
+        self.browser
+            .tile_player(&self.base.lib, &self.base.settings, &self.base.nav, &self.base.window, &self.base.pictures)
+            .note_scroll();
+        let on = self.shell.tiles_move(&self.base.settings, &self.base.nav, &self.base.window);
+        self.browser
+            .tile_player(&self.base.lib, &self.base.settings, &self.base.nav, &self.base.window, &self.base.pictures)
+            .turn(on, cx);
         let away = !self.viewer.panes_show(&self.base.nav);
         self.viewer.panes.keep_videos_paused(away);
         if self.boards.plays.any() {
@@ -65,7 +69,15 @@ impl Rosier {
         // A tile preview stops once the library is left.
         let on_row = self.viewer.recent.flipping();
         if !self.base.nav.in_library() && self.browser.plays.pointed_plays() && !on_row {
-            self.browser.tile_player(&mut self.base).hover(None, (0, 0), cx);
+            self.browser
+                .tile_player(
+                    &self.base.lib,
+                    &self.base.settings,
+                    &self.base.nav,
+                    &self.base.window,
+                    &self.base.pictures,
+                )
+                .hover(None, (0, 0), cx);
         }
         let now = now_secs();
         let (runs, mut changed) = self.viewer.panes.follow_videos(&mut self.base, now);

@@ -128,7 +128,7 @@ impl Rosier {
         let Some(menu) = self.shell.menus.folder_menu.take() else { return };
         let Some(on) = self.base.settings.features().folder_colors() else { return };
         let change = FolderMenu::picked(row);
-        self.browser.colors.change(on, &mut self.base, menu.dir, change, cx);
+        self.browser.colors.change(on, &self.base.home, menu.dir, change, cx);
         cx.notify();
     }
 }

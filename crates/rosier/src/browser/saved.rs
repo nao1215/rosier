@@ -2,11 +2,13 @@
 
 use gpui::{App, Context, Entity, Window, prelude::*};
 
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::i18n;
 use crate::library::{KindFilter, Library, ListOf, Orientation, Scope};
+use crate::private_mode::PrivateMode;
 use crate::saved::{Change, Search};
 use crate::search::{SearchEvent, SearchInput};
+use crate::window::MainWindow;
 
 /// The search box over the sidebar, and what of the kept searches is open under it.
 pub(crate) struct SearchBox {
@@ -97,21 +99,21 @@ impl SearchBox {
 
     /// Whether what is searched for now is kept, or None when there is nothing to keep. In
     /// private mode nothing is.
-    fn kept(&self, base: &Base, listing: &ListOf, cx: &Context<Rosier>) -> Option<bool> {
+    fn kept(&self, lib: &Library, private: &PrivateMode, listing: &ListOf, cx: &Context<Rosier>) -> Option<bool> {
         let (text, kind, orientation) = self.now(listing, cx);
         let any = !text.is_empty() || kind != KindFilter::All || orientation != Orientation::All;
-        any.then(|| self.kept_now(&base.lib, listing, cx).is_some()).filter(|kept| *kept || !base.record.private().on())
+        any.then(|| self.kept_now(lib, listing, cx).is_some()).filter(|kept| *kept || !private.on())
     }
 
     /// Has the name of what is searched for be written, or that of the kept one be changed.
     pub(crate) fn write_name(
         &mut self,
-        base: &mut crate::app::Base,
+        main: &MainWindow,
         from: Option<String>,
         window: &mut Window,
         cx: &mut Context<Rosier>,
     ) {
-        let back = base.window.focus().clone();
+        let back = main.focus().clone();
         let input = cx.new(|cx| {
             let mut input = SearchInput::new(i18n::t("keep.name").into(), back, cx).in_dialog();
             input.start_with(from.as_deref().unwrap_or_default());
@@ -135,9 +137,16 @@ impl SearchBox {
     }
 
     /// The bookmark in the search box was clicked.
-    fn keep(&mut self, base: &mut crate::app::Base, listing: &ListOf, window: &mut Window, cx: &mut Context<Rosier>) {
-        let from = self.kept_now(&base.lib, listing, cx).map(|s| s.name.clone());
-        self.write_name(base, from, window, cx);
+    fn keep(
+        &mut self,
+        lib: &Library,
+        main: &MainWindow,
+        listing: &ListOf,
+        window: &mut Window,
+        cx: &mut Context<Rosier>,
+    ) {
+        let from = self.kept_now(lib, listing, cx).map(|s| s.name.clone());
+        self.write_name(main, from, window, cx);
     }
 
     pub(crate) fn input(&self) -> &Entity<SearchInput> {
@@ -166,7 +175,9 @@ impl Rosier {
     pub(crate) fn settle_keeping(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.browser.search.next.take() {
             Some(Next::Run(name)) => self.run_search(&name, window, cx),
-            Some(Next::Keep) => self.browser.search.keep(&mut self.base, &self.browser.listing, window, cx),
+            Some(Next::Keep) => {
+                self.browser.search.keep(&self.base.lib, &self.base.window, &self.browser.listing, window, cx);
+            }
             None => {}
         }
         if !self.base.nav.in_library() {
@@ -179,7 +190,7 @@ impl Rosier {
         let lists = self.browser.search.open
             && self.browser.search.input.read(cx).text().is_empty()
             && !self.base.lib.kept.searches().is_empty();
-        let kept = self.browser.search.kept(&self.base, &self.browser.listing, cx);
+        let kept = self.browser.search.kept(&self.base.lib, self.base.record.private(), &self.browser.listing, cx);
         self.browser.search.input.update(cx, |s, _| s.keeps(kept, lists));
     }
 

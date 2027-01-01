@@ -334,12 +334,15 @@ fn tiles_move_under_the_pointer_unless_turned_off(cx: &mut TestAppContext) {
     let mut h = Harness::open_in(cx, dir, vec![src]);
     let find = |h: &mut Harness, name: &str| h.read(|r| r.base.lib.entries().named(name));
     let (video, book) = (find(&mut h, "clip.webm").unwrap(), find(&mut h, "a.cbz").unwrap());
-    let hovered = |h: &mut Harness, i| {
-        h.update(|r, cx| {
-            r.browser.tile_player(&mut r.base).hover(Some(i), (96, 96), cx);
-            r.browser.pointed().tile
-        })
-    };
+    let hovered =
+        |h: &mut Harness, i| {
+            h.update(|r, cx| {
+                r.browser
+                    .tile_player(&r.base.lib, &r.base.settings, &r.base.nav, &r.base.window, &r.base.pictures)
+                    .hover(Some(i), (96, 96), cx);
+                r.browser.pointed().tile
+            })
+        };
     assert_eq!(hovered(&mut h, video), Some(video));
     let set = |h: &mut Harness| h.read(|r| (r.base.settings.video_tiles, r.base.settings.book_tiles));
     open_page(&mut h, Page::Library);
@@ -793,8 +796,22 @@ fn hidden_names_are_nowhere(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let root = h.read(|r| r.base.lib.sources()[0].path.clone());
     let trip = root.join("trip");
-    let words =
-        |h: &mut Harness| h.read(|r| (r.browser.status_meta(&r.base).join(" "), r.base.names().folder_title(&trip)));
+    let words = |h: &mut Harness| {
+        h.read(|r| {
+            (
+                r.browser
+                    .status_meta(
+                        &r.base.lib,
+                        &r.base.settings,
+                        r.base.record.private(),
+                        &r.base.ingest,
+                        &r.base.pictures,
+                    )
+                    .join(" "),
+                r.base.names().folder_title(&trip),
+            )
+        })
+    };
     h.keys("home right");
     let before = words(&mut h);
     assert!(before.0.contains(".jpg") || before.0.contains(".png"), "{before:?}");

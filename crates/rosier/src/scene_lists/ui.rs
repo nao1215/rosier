@@ -92,8 +92,14 @@ fn scene_tile(
 impl Browser {
     pub(crate) fn render_scene_list(&mut self, base: &mut Base, cx: &mut Context<Rosier>) -> AnyElement {
         // The sidebar, which does it otherwise, may be hidden.
-        if self.counts_are_old(base) {
-            self.count_narrowed(base);
+        if self.counts_are_old(base.record.revisions()) {
+            self.count_narrowed(
+                &base.lib,
+                &base.settings,
+                base.record.private(),
+                base.record.revisions(),
+                &mut base.tagging,
+            );
         }
         if self.scenes.lists().is_empty() {
             return div()
@@ -140,7 +146,7 @@ impl Browser {
             };
             rows.push(line.children(row.iter().enumerate().map(tile)));
         }
-        base.flush_wanted();
+        base.pictures.flush_wanted(&base.lib, base.record.private());
         div()
             .id("scene-list")
             .flex_grow_1()

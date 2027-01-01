@@ -288,7 +288,7 @@ pub(crate) fn glass_controls(
         // The "…" menu its button is in gives way to it.
         let open = pane.current().filter(|_| base.tagging.open_for_pane(ix));
         if let Some((on, i)) = base.settings.features().tags().zip(open) {
-            row_items.push(div().relative().child(tag_list(on, base, &[i], cx)).into_any_element());
+            row_items.push(div().relative().child(tag_list(on, &base.lib, &base.tagging, &[i], cx)).into_any_element());
         }
     }
     if keep_slides {
@@ -574,7 +574,7 @@ fn mark_buttons(viewer: &Viewer, base: &Base, ix: usize, with_list: bool, cx: &m
                             }
                         }),
                     ))
-                    .children((open && with_list).then(|| tag_list(tags, base, &[i], cx)))
+                    .children((open && with_list).then(|| tag_list(tags, &base.lib, &base.tagging, &[i], cx)))
                     .into_any_element(),
             );
         }

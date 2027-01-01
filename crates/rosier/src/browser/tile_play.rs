@@ -12,13 +12,16 @@ use std::time::Duration;
 
 use gpui::{Context, Window};
 
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::entries::EntryIx;
 use crate::jobs;
-use crate::prefs::TileMotion;
+use crate::navigation::Navigation;
+use crate::pictures::Pictures;
+use crate::prefs::{Settings, TileMotion};
 use crate::render_images::{Drawable, to_render_image};
 use crate::thumb;
 use crate::turns::{self, Moving, Room, Waiting};
+use crate::window::MainWindow;
 use rosier_media::media::Kind;
 use rosier_media::pixels::Bgra;
 use rosier_media::video::{Msg, Video};
@@ -175,7 +178,17 @@ impl Plays {
             let picks = flip_pages(names.len());
             // One page alone shows whole under the pointer, but does not move.
             if picks.len() < if alone { 1 } else { 2 } {
-                let _ = this.update(cx, |this, cx| this.browser.tile_player(&mut this.base).give_up_on(id, cx));
+                let _ = this.update(cx, |this, cx| {
+                    this.browser
+                        .tile_player(
+                            &this.base.lib,
+                            &this.base.settings,
+                            &this.base.nav,
+                            &this.base.window,
+                            &this.base.pictures,
+                        )
+                        .give_up_on(id, cx);
+                });
                 return;
             }
             let mut unreadable = vec![false; picks.len()];
@@ -217,7 +230,17 @@ impl Plays {
                     return;
                 }
                 if unreadable.iter().all(|&u| u) {
-                    let _ = this.update(cx, |this, cx| this.browser.tile_player(&mut this.base).give_up_on(id, cx));
+                    let _ = this.update(cx, |this, cx| {
+                        this.browser
+                            .tile_player(
+                                &this.base.lib,
+                                &this.base.settings,
+                                &this.base.nav,
+                                &this.base.window,
+                                &this.base.pictures,
+                            )
+                            .give_up_on(id, cx);
+                    });
                     return;
                 }
                 if unreadable[k] {
@@ -244,7 +267,10 @@ impl Plays {
                         made
                     }
                 };
-                if !this.update(cx, |this, cx| this.browser.plays.show(&mut this.base, id, page, cx)).unwrap_or(false) {
+                if !this
+                    .update(cx, |this, cx| this.browser.plays.show(&this.base.window, id, page, cx))
+                    .unwrap_or(false)
+                {
                     return;
                 }
                 k = (k + 1) % picks.len();
@@ -254,26 +280,33 @@ impl Plays {
     }
 
     /// The picture tile `i` shows now while it plays or flips.
-    pub(crate) fn frame(&self, base: &Base, i: EntryIx) -> Option<&Drawable> {
+    pub(crate) fn frame(&self, settings: &Settings, nav: &Navigation, i: EntryIx) -> Option<&Drawable> {
         // One started before the thumbnails were blurred shows what they hide.
-        let blur = base.tile_blur();
+        let blur = tile_blur(settings, nav);
         self.all().find(|p| p.entry == i && p.blur == blur)?.frame.as_ref()
     }
 
     /// Whether the grid has not moved for a while.
-    fn rest(&self, base: &Base) -> bool {
-        base.window.ticks().wrapping_sub(self.moving.scroll.1) >= TILES_REST
+    fn rest(&self, window: &MainWindow) -> bool {
+        window.ticks().wrapping_sub(self.moving.scroll.1) >= TILES_REST
     }
 
-    fn new_play(&mut self, base: &mut Base, entry: EntryIx, px: (u32, u32)) -> TilePlay {
+    fn new_play(
+        &mut self,
+        settings: &Settings,
+        nav: &Navigation,
+        window: &MainWindow,
+        entry: EntryIx,
+        px: (u32, u32),
+    ) -> TilePlay {
         self.moving.ids += 1;
-        let (id, since) = (self.moving.ids, base.window.ticks());
+        let (id, since) = (self.moving.ids, window.ticks());
         TilePlay {
             entry,
             id,
             since,
             px,
-            blur: base.tile_blur(),
+            blur: tile_blur(settings, nav),
             video: None,
             frames: (0, 0),
             frame: None,
@@ -282,8 +315,8 @@ impl Plays {
     }
 
     /// Puts `image` on the tile of the play `id`. False when it has stopped.
-    fn show(&mut self, base: &mut Base, id: u64, image: Bgra, cx: &mut Context<Rosier>) -> bool {
-        let now = base.window.ticks();
+    fn show(&mut self, window: &MainWindow, id: u64, image: Bgra, cx: &mut Context<Rosier>) -> bool {
+        let now = window.ticks();
         let Some(p) = self.of(id) else { return false };
         let first = p.frame.is_none();
         if let Some(image) = to_render_image(image) {
@@ -459,48 +492,57 @@ fn tile_flip_page() -> Duration {
     TILE_FLIP_PAGE
 }
 
-impl Base {
-    /// Whether `kind`'s tiles in the library are to move without the pointer.
-    fn moves_by_itself(&self, kind: Kind) -> bool {
-        self.tile_motion(kind) == TileMotion::All
-    }
+/// Whether `kind`'s tiles in the library are to move without the pointer.
+fn moves_by_itself(settings: &Settings, kind: Kind) -> bool {
+    tile_motion(settings, kind) == TileMotion::All
+}
 
-    fn tile_motion(&self, kind: Kind) -> TileMotion {
-        match kind {
-            Kind::Video => self.settings.video_tiles,
-            Kind::Book => self.settings.book_tiles,
-            Kind::Image => TileMotion::Never,
-        }
+fn tile_motion(settings: &Settings, kind: Kind) -> TileMotion {
+    match kind {
+        Kind::Video => settings.video_tiles,
+        Kind::Book => settings.book_tiles,
+        Kind::Image => TileMotion::Never,
     }
+}
 
-    /// What a tile that moves is blurred to. In the viewer it is a book in the
-    /// row of an empty pane, which is clear.
-    fn tile_blur(&self) -> Option<u32> {
-        self.settings.blur().filter(|_| !self.nav.in_player())
-    }
+/// What a tile that moves is blurred to. In the viewer it is a book in the
+/// row of an empty pane, which is clear.
+fn tile_blur(settings: &Settings, nav: &Navigation) -> Option<u32> {
+    settings.blur().filter(|_| !nav.in_player())
 }
 
 impl crate::shell::Shell {
     /// Whether tiles of any kind move by themselves on what shows now.
-    pub(crate) fn tiles_move(&self, base: &Base) -> bool {
-        base.nav.in_library()
-            && base.window.visible()
+    pub(crate) fn tiles_move(&self, settings: &Settings, nav: &Navigation, window: &MainWindow) -> bool {
+        nav.in_library()
+            && window.visible()
             && !self.lock.covers()
             && !self.dialog_open()
-            && (base.moves_by_itself(Kind::Video) || base.moves_by_itself(Kind::Book))
+            && (moves_by_itself(settings, Kind::Video) || moves_by_itself(settings, Kind::Book))
     }
 }
 
 /// Plays the videos and flips the books in the tiles, on the grid as it lies now.
 pub(crate) struct TilePlayer<'a> {
-    base: &'a mut Base,
+    lib: &'a Library,
+    settings: &'a Settings,
+    nav: &'a Navigation,
+    window: &'a MainWindow,
+    pictures: &'a Pictures,
     grid: &'a mut Grid,
     plays: &'a mut Plays,
 }
 
 impl Browser {
-    pub(crate) fn tile_player<'a>(&'a mut self, base: &'a mut Base) -> TilePlayer<'a> {
-        TilePlayer { base, grid: &mut self.grid, plays: &mut self.plays }
+    pub(crate) fn tile_player<'a>(
+        &'a mut self,
+        lib: &'a Library,
+        settings: &'a Settings,
+        nav: &'a Navigation,
+        window: &'a MainWindow,
+        pictures: &'a Pictures,
+    ) -> TilePlayer<'a> {
+        TilePlayer { lib, settings, nav, window, pictures, grid: &mut self.grid, plays: &mut self.plays }
     }
 }
 
@@ -514,7 +556,7 @@ impl TilePlayer<'_> {
             self.plays.moving.still.clear();
         }
         let wanted = |me: &Self, p: &TilePlay| {
-            on && me.base.lib.entries().get(p.entry).is_some_and(|e| me.base.moves_by_itself(e.kind))
+            on && me.lib.entries().get(p.entry).is_some_and(|e| moves_by_itself(me.settings, e.kind))
         };
         self.keep(wanted, cx);
     }
@@ -524,12 +566,12 @@ impl TilePlayer<'_> {
     /// the other looked slow.
     pub(crate) fn turn(&mut self, on: bool, cx: &mut Context<Rosier>) {
         self.stop_unwanted(on, cx);
-        let (rest, slow) = (self.plays.rest(self.base), self.plays.moving.slow);
+        let (rest, slow) = (self.plays.rest(self.window), self.plays.moving.slow);
         // Rows still to be built have other files in their tiles.
         if !on || self.grid.packing.dirty || !(rest || slow) {
             return;
         }
-        let now = self.base.window.ticks();
+        let now = self.window.ticks();
         let age = |p: &TilePlay| now.wrapping_sub(p.since);
         // Nothing to show for so long: the next one has its place.
         for p in self.plays.moving.plays.iter().filter(|p| p.frame.is_none() && age(p) > 2 * turns::TURN) {
@@ -537,7 +579,7 @@ impl TilePlayer<'_> {
         }
         self.resize();
         // A book drawn at another size by now starts again.
-        let blur = self.base.tile_blur();
+        let blur = tile_blur(self.settings, self.nav);
         self.keep(
             |me, p| {
                 let as_drawn = p.px == me.grid.tile_size_of(p.entry).1 && p.blur == blur;
@@ -552,19 +594,19 @@ impl TilePlayer<'_> {
         // A book is read before it flips, so that waits until the grid rests.
         let kinds: &[Kind] = if rest { &[Kind::Video, Kind::Book] } else { &[Kind::Video] };
         for &kind in kinds {
-            while self.base.moves_by_itself(kind) && self.turn_kind(kind, &shown, false, cx) {}
+            while moves_by_itself(self.settings, kind) && self.turn_kind(kind, &shown, false, cx) {}
         }
         // Those out of sight take what room is left.
-        while self.base.moves_by_itself(Kind::Video) && self.turn_kind(Kind::Video, &ahead, true, cx) {}
+        while moves_by_itself(self.settings, Kind::Video) && self.turn_kind(Kind::Video, &ahead, true, cx) {}
     }
 
     /// Has the videos in tiles of another size now make their frames for it. They
     /// play on, as all of them started again while the tiles were being resized.
     fn resize(&mut self) {
-        let blur = self.base.tile_blur();
+        let blur = tile_blur(self.settings, self.nav);
         let videos = self.plays.all().filter(|p| p.blur == blur && p.video.is_some());
         let sizes =
-            videos.map(|p| (p.id, self.grid.tile_size_of(p.entry).1, self.grid.tile_pixels(self.base, p.entry)));
+            videos.map(|p| (p.id, self.grid.tile_size_of(p.entry).1, self.grid.tile_pixels(self.window, p.entry)));
         for (id, px, size) in sizes.collect::<Vec<_>>() {
             let Some(play) = self.plays.of(id) else { continue };
             play.px = px;
@@ -580,8 +622,8 @@ impl TilePlayer<'_> {
 
     fn start(&mut self, id: u64, cx: &mut Context<Rosier>) {
         let Some(entry) = self.plays.of(id).map(|p| p.entry) else { return };
-        if self.base.lib.entries()[entry].kind == Kind::Book {
-            self.plays.start_flip(&self.base.lib, id, cx);
+        if self.lib.entries()[entry].kind == Kind::Book {
+            self.plays.start_flip(self.lib, id, cx);
         } else {
             self.start_video(id, cx);
         }
@@ -591,13 +633,23 @@ impl TilePlayer<'_> {
         let Some((i, made_at, soft)) = self.plays.of(id).map(|p| (p.entry, p.made_at(), p.blur.is_some())) else {
             return;
         };
-        let size = if soft { made_at } else { self.grid.tile_pixels(self.base, i) };
-        let path = self.base.lib.entries()[i].path.clone();
+        let size = if soft { made_at } else { self.grid.tile_pixels(self.window, i) };
+        let path = self.lib.entries()[i].path.clone();
         jobs::steps(cx, async move |this, cx| {
             // libmpv takes a while to start, which held up the window.
             let started = cx.background_executor().spawn(async move { Video::start_silent(&path, size, soft) }).await;
             let Ok((video, rx)) = started else {
-                let _ = this.update(cx, |this, cx| this.browser.tile_player(&mut this.base).give_up_on(id, cx));
+                let _ = this.update(cx, |this, cx| {
+                    this.browser
+                        .tile_player(
+                            &this.base.lib,
+                            &this.base.settings,
+                            &this.base.nav,
+                            &this.base.window,
+                            &this.base.pictures,
+                        )
+                        .give_up_on(id, cx);
+                });
                 return;
             };
             video.want_glass(false);
@@ -609,10 +661,18 @@ impl TilePlayer<'_> {
             }
             while let Ok(msg) = rx.recv().await {
                 let keep = this.update(cx, |this, cx| match msg {
-                    Msg::Frame { image, .. } => this.browser.plays.show(&mut this.base, id, image, cx),
+                    Msg::Frame { image, .. } => this.browser.plays.show(&this.base.window, id, image, cx),
                     Msg::Ended | Msg::Failed => {
                         if this.browser.plays.moving.plays.iter().any(|p| p.id == id) {
-                            this.browser.tile_player(&mut this.base).give_up_on(id, cx);
+                            this.browser
+                                .tile_player(
+                                    &this.base.lib,
+                                    &this.base.settings,
+                                    &this.base.nav,
+                                    &this.base.window,
+                                    &this.base.pictures,
+                                )
+                                .give_up_on(id, cx);
                         }
                         false
                     }
@@ -644,13 +704,13 @@ impl TilePlayer<'_> {
         if self.plays.pointed.play.take().is_some_and(|old| old.frame.is_some()) {
             cx.notify();
         }
-        let by_itself = |base: &Base, i: EntryIx| {
-            base.nav.in_library() && base.lib.entries().get(i).is_some_and(|e| base.moves_by_itself(e.kind))
+        let by_itself = |lib: &Library, settings: &Settings, nav: &Navigation, i: EntryIx| {
+            nav.in_library() && lib.entries().get(i).is_some_and(|e| moves_by_itself(settings, e.kind))
         };
         let i = i.filter(|&i| {
-            let kind = self.base.lib.entries().get(i).map(|e| e.kind);
-            kind.is_some_and(|kind| self.base.tile_motion(kind) != TileMotion::Never)
-                && !(by_itself(self.base, i) && self.plays.moving.still.contains(&i))
+            let kind = self.lib.entries().get(i).map(|e| e.kind);
+            kind.is_some_and(|kind| tile_motion(self.settings, kind) != TileMotion::Never)
+                && !(by_itself(self.lib, self.settings, self.nav, i) && self.plays.moving.still.contains(&i))
         });
         self.plays.pointed.tile = i;
         // One that moves already is not stopped for another from now on.
@@ -664,24 +724,41 @@ impl TilePlayer<'_> {
             return;
         }
         let seq = self.plays.pointed.seq;
-        let path = self.base.lib.entries()[i].path.clone();
+        let path = self.lib.entries()[i].path.clone();
         jobs::later(cx, TILE_PLAY_DELAY, move |this, cx| {
             if this.browser.plays.pointed.seq == seq
                 && (this.base.nav.in_library() || this.viewer.recent.flips(&this.base, i))
                 && this.base.pictures.viewer_thumbs().visible.contains(&i)
                 && this.base.lib.path(i) == Some(path.as_path())
             {
-                if by_itself(&this.base, i) {
+                if by_itself(&this.base.lib, &this.base.settings, &this.base.nav, i) {
                     this.browser.plays.moving.pointed = Some(i);
-                    let on = this.shell.tiles_move(&this.base);
-                    this.browser.tile_player(&mut this.base).turn(on, cx);
+                    let on = this.shell.tiles_move(&this.base.settings, &this.base.nav, &this.base.window);
+                    this.browser
+                        .tile_player(
+                            &this.base.lib,
+                            &this.base.settings,
+                            &this.base.nav,
+                            &this.base.window,
+                            &this.base.pictures,
+                        )
+                        .turn(on, cx);
                 } else {
                     // The tiles may have been resized since.
                     let px = if this.base.nav.in_library() { this.browser.grid.tile_size_of(i).1 } else { px };
-                    let play = this.browser.plays.new_play(&mut this.base, i, px);
+                    let play =
+                        this.browser.plays.new_play(&this.base.settings, &this.base.nav, &this.base.window, i, px);
                     let id = play.id;
                     this.browser.plays.pointed.play = Some(play);
-                    this.browser.tile_player(&mut this.base).start(id, cx);
+                    this.browser
+                        .tile_player(
+                            &this.base.lib,
+                            &this.base.settings,
+                            &this.base.nav,
+                            &this.base.window,
+                            &this.base.pictures,
+                        )
+                        .start(id, cx);
                 }
             }
         });
@@ -714,7 +791,7 @@ impl TilePlayer<'_> {
     /// Has the tile under the pointer play at the size it is drawn at now. A book starts to
     /// flip again for that.
     fn fit_hovered(&mut self, cx: &mut Context<Rosier>) {
-        let Some(play) = self.plays.pointed.play.as_ref().filter(|_| self.base.nav.in_library()) else {
+        let Some(play) = self.plays.pointed.play.as_ref().filter(|_| self.nav.in_library()) else {
             return;
         };
         let (i, now) = (play.entry, self.grid.tile_size_of(play.entry).1);
@@ -734,7 +811,7 @@ impl TilePlayer<'_> {
         self.fit_hovered(cx);
         let top = self.grid.scroll_top();
         if top != self.plays.moving.scroll.0 {
-            self.plays.moving.scroll = (top, self.base.window.ticks());
+            self.plays.moving.scroll = (top, self.window.ticks());
         }
         if !self.plays.moving.plays.is_empty() {
             let mut shown = self.grid.tiles_on_screen(0.0);
@@ -750,18 +827,18 @@ impl TilePlayer<'_> {
     /// `beside`, none is stopped for it. Returns whether one started.
     fn turn_kind(&mut self, kind: Kind, shown: &[EntryIx], beside: bool, cx: &mut Context<Rosier>) -> bool {
         let tiles = &self.plays.moving;
-        let (now, pointed) = (self.base.window.ticks(), tiles.pointed);
-        let of_kind = |i: EntryIx| self.base.lib.entries().get(i).is_some_and(|e| e.kind == kind);
-        let room = if self.base.settings.save_memory { tiles.room.small() } else { tiles.room };
+        let (now, pointed) = (self.window.ticks(), tiles.pointed);
+        let of_kind = |i: EntryIx| self.lib.entries().get(i).is_some_and(|e| e.kind == kind);
+        let room = if self.settings.save_memory { tiles.room.small() } else { tiles.room };
         let room = if kind == Kind::Book { room.books } else { room.pixels };
         let takes = |i: EntryIx| {
             tiles.takes.get(&i).copied().unwrap_or_else(|| match kind {
                 Kind::Book => 1,
-                _ => turns::pixels_until_known(self.base.lib.entries()[i].size, self.base.lib.duration(i)),
+                _ => turns::pixels_until_known(self.lib.entries()[i].size, self.lib.duration(i)),
             })
         };
         // Thumbnails still being made come first.
-        let making = self.base.pictures.grid().pending > 0;
+        let making = self.pictures.grid().pending > 0;
         let waiting: Vec<Waiting> = shown
             .iter()
             .copied()
@@ -784,7 +861,7 @@ impl TilePlayer<'_> {
             self.keep(|_, p| !next.stop.contains(&p.entry), cx);
         }
         if let Some(i) = next.start {
-            let play = self.plays.new_play(self.base, i, self.grid.tile_size_of(i).1);
+            let play = self.plays.new_play(self.settings, self.nav, self.window, i, self.grid.tile_size_of(i).1);
             let id = play.id;
             self.plays.moving.plays.push(play);
             self.start(id, cx);
@@ -823,7 +900,9 @@ impl Rosier {
 
     pub(crate) fn window_seen(&mut self, visible: bool, cx: &mut Context<Self>) {
         self.base.window.seen(visible);
-        let on = self.shell.tiles_move(&self.base);
-        self.browser.tile_player(&mut self.base).stop_unwanted(on, cx);
+        let on = self.shell.tiles_move(&self.base.settings, &self.base.nav, &self.base.window);
+        self.browser
+            .tile_player(&self.base.lib, &self.base.settings, &self.base.nav, &self.base.window, &self.base.pictures)
+            .stop_unwanted(on, cx);
     }
 }

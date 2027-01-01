@@ -1,9 +1,9 @@
 //! What the rest of rosier asks of the library screen, and has it do.
 
 use super::Browser;
-use crate::app::Base;
-use crate::library::Scope;
+use crate::library::{Revisions, Scope};
 use crate::lists::{JustListed, Tiled};
+use crate::tagging::Tagging;
 use gpui::{App, Window};
 
 /// What is listed.
@@ -25,8 +25,8 @@ impl Browser {
     }
 
     /// Whether the counts of the sidebar are from before a file was marked.
-    pub(crate) fn counts_are_old(&self, base: &Base) -> bool {
-        self.counted_at != Some(base.record.revisions().lists())
+    pub(crate) fn counts_are_old(&self, revisions: &Revisions) -> bool {
+        self.counted_at != Some(revisions.lists())
     }
 
     /// Has the sidebar count its lists again as it is drawn.
@@ -57,20 +57,20 @@ impl Browser {
 /// The sidebar, the search box and what opens over the library.
 impl Browser {
     /// Whether the name of a tag or of a kept search is being written.
-    pub(crate) fn name_has_keys(&self, base: &Base, window: &Window, cx: &App) -> bool {
-        let tag = base.tagging.writing.as_ref().map(|(_, input)| input);
+    pub(crate) fn name_has_keys(&self, tagging: &Tagging, window: &Window, cx: &App) -> bool {
+        let tag = tagging.writing.as_ref().map(|(_, input)| input);
         let search = self.search.writing.as_ref().map(|(_, input)| input);
         tag.into_iter().chain(search).any(|input| input.read(cx).is_focused(window))
     }
 
     /// Which of the tags and the kept searches are open, to tell whether that changed.
-    pub(crate) fn open_now(&self, base: &Base) -> [bool; 3] {
-        [base.tagging.open.is_some(), base.tagging.menu.is_some(), self.search.is_open()]
+    pub(crate) fn open_now(&self, tagging: &Tagging) -> [bool; 3] {
+        [tagging.open.is_some(), tagging.menu.is_some(), self.search.is_open()]
     }
 
     /// Closes the tags and the kept searches.
-    pub(crate) fn close_lists(&mut self, base: &mut Base) {
-        base.tagging.close();
+    pub(crate) fn close_lists(&mut self, tagging: &mut Tagging) {
+        tagging.close();
         self.search.close();
     }
 }

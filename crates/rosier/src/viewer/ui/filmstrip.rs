@@ -585,7 +585,7 @@ impl Viewer {
                 let i = self.panes[ix].items[reel.flip(k)];
                 base.pictures.viewer_saw(i);
             }
-            base.flush_wanted();
+            base.pictures.flush_wanted(&base.lib, base.record.private());
         }
         // Faded out it is not there at all: the thumbnails took clicks meant
         // for the pane, the second one of a double click on a tile too.

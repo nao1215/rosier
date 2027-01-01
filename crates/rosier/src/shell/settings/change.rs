@@ -23,7 +23,15 @@ impl Rosier {
             self.browser.reshow(&mut self.base);
         }
         if changes.tile_playing {
-            self.browser.tile_player(&mut self.base).hover(None, (0, 0), cx);
+            self.browser
+                .tile_player(
+                    &self.base.lib,
+                    &self.base.settings,
+                    &self.base.nav,
+                    &self.base.window,
+                    &self.base.pictures,
+                )
+                .hover(None, (0, 0), cx);
         }
         if changes.scenes {
             // The sidebar goes by the setting.
@@ -31,7 +39,13 @@ impl Rosier {
             if none && self.browser.listing().scope == crate::library::Scope::Scenes {
                 self.set_scope(crate::library::Scope::All, cx);
             }
-            self.browser.count_narrowed(&mut self.base);
+            self.browser.count_narrowed(
+                &self.base.lib,
+                &self.base.settings,
+                self.base.record.private(),
+                self.base.record.revisions(),
+                &mut self.base.tagging,
+            );
         }
         if changes.first_book {
             self.viewer.first_book_changed(&mut self.base, cx);
@@ -84,7 +98,13 @@ fn turned_on(r: &mut Rosier, feature: Feature, cx: &mut Context<Rosier>) {
     match feature {
         Feature::Favorites | Feature::Stars | Feature::Tags | Feature::SeekFrames => {}
         // They are read anew: a folder's may have changed meanwhile.
-        Feature::FolderColors => r.browser.colors.attributes_changed(&mut r.base, crate::watch::Changed::Unknown, cx),
+        Feature::FolderColors => r.browser.colors.attributes_changed(
+            &r.base.settings,
+            &r.base.lib,
+            &r.base.home,
+            crate::watch::Changed::Unknown,
+            cx,
+        ),
         Feature::Boards => {
             if let Some(on) = features.boards() {
                 r.boards.list_boards(on, &r.base.record, &r.base.home, cx);

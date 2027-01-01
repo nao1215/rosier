@@ -169,7 +169,7 @@ fn check(r: &Rosier) {
     assert!(r.browser.tiles.shown().iter().all(|&i| i < nr(files)), "the grid lists a file past the library's");
     // What is kept for the sidebar is what it would be now, or is known not to be. Each of
     // them stood still once when a file was hidden, tagged or written over elsewhere.
-    if !r.browser.counts_are_old(&r.base) {
+    if !r.browser.counts_are_old(r.base.record.revisions()) {
         assert_eq!(
             r.browser.scenes.lists(),
             crate::scene_lists::lists_of(

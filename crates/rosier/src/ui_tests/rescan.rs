@@ -440,7 +440,11 @@ fn regression_library_replacement_cancels_tile_hover(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.base.nav.set(Screen::Browse);
         r.base.lib.hold(vec![crate::library::tests::entry(1, "/missing.webm", rosier_media::media::Kind::Video, 1, 1)]);
-        r.browser.tile_player(&mut r.base).hover(Some(nr(0)), (96, 96), cx);
+        r.browser.tile_player(&r.base.lib, &r.base.settings, &r.base.nav, &r.base.window, &r.base.pictures).hover(
+            Some(nr(0)),
+            (96, 96),
+            cx,
+        );
         remove_from_library(r, Path::new("/missing.webm"), cx);
         assert!(r.browser.pointed().tile.is_none());
     });

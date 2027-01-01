@@ -1269,12 +1269,24 @@ fn video_tiles_play_while_the_pointer_rests_on_them(cx: &mut TestAppContext) {
     let i = i.unwrap();
     // A picture tile does nothing.
     let pic = h.read(|r| r.base.lib.entries().iter().position(|e| e.kind == rosier_media::media::Kind::Image)).unwrap();
-    h.update(|r, cx| r.browser.tile_player(&mut r.base).hover(Some(nr(pic)), (96, 96), cx));
+    h.update(|r, cx| {
+        r.browser.tile_player(&r.base.lib, &r.base.settings, &r.base.nav, &r.base.window, &r.base.pictures).hover(
+            Some(nr(pic)),
+            (96, 96),
+            cx,
+        );
+    });
     h.cx.executor().advance_clock(crate::browser::tile_play::TILE_PLAY_DELAY * 2);
     h.settle();
     assert!(h.read(|r| r.browser.pointed().play.is_none()));
     // A video starts only after the pointer rested on it.
-    h.update(|r, cx| r.browser.tile_player(&mut r.base).hover(Some(i), (96, 96), cx));
+    h.update(|r, cx| {
+        r.browser.tile_player(&r.base.lib, &r.base.settings, &r.base.nav, &r.base.window, &r.base.pictures).hover(
+            Some(i),
+            (96, 96),
+            cx,
+        );
+    });
     assert!(h.read(|r| r.browser.pointed().play.is_none()), "not at once");
     h.cx.executor().advance_clock(crate::browser::tile_play::TILE_PLAY_DELAY * 2);
     let mut frame = false;
@@ -1287,7 +1299,13 @@ fn video_tiles_play_while_the_pointer_rests_on_them(cx: &mut TestAppContext) {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(frame, "the tile shows the playing video");
-    h.update(|r, cx| r.browser.tile_player(&mut r.base).hover(None, (0, 0), cx));
+    h.update(|r, cx| {
+        r.browser.tile_player(&r.base.lib, &r.base.settings, &r.base.nav, &r.base.window, &r.base.pictures).hover(
+            None,
+            (0, 0),
+            cx,
+        );
+    });
     assert!(h.read(|r| r.browser.pointed().play.is_none()), "stops when the pointer leaves");
 }
 

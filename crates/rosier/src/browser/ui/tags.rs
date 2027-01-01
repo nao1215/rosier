@@ -7,10 +7,12 @@ use crate::features::{On, Stars, Tags};
 use crate::library::Library;
 use gpui::{AnyElement, Context, Div, MouseButton, SharedString, Stateful, div, prelude::*, px};
 
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::i18n::{t, thousands, tn};
-use crate::tagging::{TagMenu, TagsOf, Writes};
+use crate::input::Input;
+use crate::prefs::Settings;
+use crate::tagging::{TagMenu, Tagging, TagsOf, Writes};
 use crate::theme;
 use crate::ui::{DrawnAs as _, FloatsOver as _, icon, identified};
 
@@ -155,17 +157,25 @@ fn side_tag_input(input: gpui::Entity<crate::search::SearchInput>, cx: &mut Cont
 
 /// What is done to the tiles chosen, for the bar under the library, `w` wide. None with no
 /// tile chosen.
-pub(crate) fn chosen_row(browser: &Browser, base: &Base, w: f32, cx: &mut Context<Rosier>) -> Option<AnyElement> {
-    let chosen = browser.tiles.tiles_to_mark(&base.lib);
+pub(crate) fn chosen_row(
+    browser: &Browser,
+    lib: &Library,
+    settings: &Settings,
+    tagging: &Tagging,
+    input: &Input,
+    w: f32,
+    cx: &mut Context<Rosier>,
+) -> Option<AnyElement> {
+    let chosen = browser.tiles.tiles_to_mark(lib);
     if browser.tiles.picks.files.is_empty() || chosen.is_empty() {
         return None;
     }
     let (names, stars) = (w >= WITH_NAMES, w >= WITH_STARS);
-    let features = base.settings.features();
+    let features = settings.features();
     let n = chosen.len();
     let count = if names { tn("chosen.count", n, &[("n", thousands(n))]) } else { thousands(n) };
     let all = |is: &dyn Fn(EntryIx) -> bool| chosen.iter().all(|&i| is(i));
-    let (loved, hidden) = (all(&|i| base.lib.is_favorite(i)), all(&|i| base.lib.is_hidden(i)));
+    let (loved, hidden) = (all(&|i| lib.is_favorite(i)), all(&|i| lib.is_hidden(i)));
     let line = || div().flex_none().w(px(1.0)).h(px(18.0)).bg(theme::glass_edge());
     let action = |id: &'static str, ic: Icon, name: &'static str, on: bool| {
         let color = match on {
@@ -193,7 +203,7 @@ pub(crate) fn chosen_row(browser: &Browser, base: &Base, w: f32, cx: &mut Contex
             .when(names, |d| d.child(div().whitespace_nowrap().child(t(name))))
     };
     let hide = !hidden;
-    let open = base.tagging.open == Some(TagsOf::Tiles);
+    let open = tagging.open == Some(TagsOf::Tiles);
     let row = div()
         .drawn_as(|| "chosen".into())
         .flex_none()
@@ -226,9 +236,9 @@ pub(crate) fn chosen_row(browser: &Browser, base: &Base, w: f32, cx: &mut Contex
         .when_some(features.stars().filter(|_| stars), |d, on| {
             d.child(crate::tagging::Tagging::chosen_stars(
                 on,
-                &base.lib,
+                lib,
                 &chosen,
-                base.input.stars().at(crate::stars::Row::Chosen),
+                input.stars().at(crate::stars::Row::Chosen),
                 cx,
             ))
             .child(line())
@@ -252,7 +262,7 @@ pub(crate) fn chosen_row(browser: &Browser, base: &Base, w: f32, cx: &mut Contex
                                 }
                             })),
                     )
-                    .children(open.then(|| tag_list(on, base, &chosen, cx))),
+                    .children(open.then(|| tag_list(on, lib, tagging, &chosen, cx))),
             )
         })
         .child(
@@ -272,16 +282,22 @@ pub(crate) fn chosen_row(browser: &Browser, base: &Base, w: f32, cx: &mut Contex
 
 /// The tags to put on the files `chosen`, each with a box that is checked when all have it
 /// and has a line when some do.
-pub(crate) fn tag_list(tags: On<Tags>, base: &Base, chosen: &[EntryIx], cx: &mut Context<Rosier>) -> AnyElement {
-    let names = base.lib.marks.tags().names();
+pub(crate) fn tag_list(
+    tags: On<Tags>,
+    lib: &Library,
+    tagging: &Tagging,
+    chosen: &[EntryIx],
+    cx: &mut Context<Rosier>,
+) -> AnyElement {
+    let names = lib.marks.tags().names();
     let last = names.len();
-    let keyed = |k: usize| base.tagging.cursor == Some(k);
+    let keyed = |k: usize| tagging.cursor == Some(k);
     let rows: Vec<_> = names
         .into_iter()
         .enumerate()
         .map(|(k, name)| {
-            let (on, picked) = (base.tag_on_chosen(chosen, &name), name.clone());
-            let delete = base.tagging.delete_button(format!("tag-drop-{k}"), &name, TAG_ROW, cx);
+            let (on, picked) = (crate::browser::tags::tag_on_chosen(lib, chosen, &name), name.clone());
+            let delete = tagging.delete_button(format!("tag-drop-{k}"), &name, TAG_ROW, cx);
             let left = unsure_when_left(&name, cx);
             crate::ui::menu_item(SharedString::from(format!("tag-pick-{k}")))
                 .group(TAG_ROW)
@@ -297,10 +313,12 @@ pub(crate) fn tag_list(tags: On<Tags>, base: &Base, chosen: &[EntryIx], cx: &mut
                         .child(name),
                 )
                 .child(delete)
-                .on_click(cx.listener(move |this, _, _, cx| this.browser.pick_tag(tags, &mut this.base, &picked, cx)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.browser.pick_tag(tags, &mut this.base, &picked, cx);
+                }))
         })
         .collect();
-    let new = match base.tagging.writing.as_ref().filter(|(what, _)| *what == Writes::ForChosen) {
+    let new = match tagging.writing.as_ref().filter(|(what, _)| *what == Writes::ForChosen) {
         Some((_, input)) => div().p_1().child(input.clone()).into_any_element(),
         None => crate::ui::menu_item("tag-new")
             .when(keyed(last), |d| d.bg(theme::raised_hover()))
@@ -328,7 +346,7 @@ pub(crate) fn tag_list(tags: On<Tags>, base: &Base, chosen: &[EntryIx], cx: &mut
             crate::app::keep_from_tiles(ev, cx);
         }))
         .when(last > 0, |d| {
-            let list = div().id("tag-rows").max_h(px(320.0)).overflow_y_scroll().track_scroll(&base.tagging.scroll);
+            let list = div().id("tag-rows").max_h(px(320.0)).overflow_y_scroll().track_scroll(&tagging.scroll);
             let list = list.flex().flex_col().children(rows);
             d.child(list).child(div().flex_none().h(px(1.0)).my_1().bg(theme::line()))
         })
@@ -343,16 +361,15 @@ pub(crate) fn tag_list(tags: On<Tags>, base: &Base, chosen: &[EntryIx], cx: &mut
 pub(crate) fn side_tags(
     on: On<Tags>,
     browser: &Browser,
-    base: &Base,
+    tagging: &Tagging,
     cx: &mut Context<Rosier>,
 ) -> Vec<(Stateful<Div>, bool)> {
     use crate::library::Scope;
     let mut rows = Vec::new();
-    for (k, (name, count)) in base.tagging.counts.iter().enumerate() {
+    for (k, (name, count)) in tagging.counts.iter().enumerate() {
         let scope = Scope::Tag(name.clone());
         let on_it = browser.sidebar.cursor.as_ref() == Some(&scope);
-        let renamed = base
-            .tagging
+        let renamed = tagging
             .writing
             .as_ref()
             .filter(|(what, _)| matches!(what, Writes::Rename(from) if Some(from) == name.as_ref()));
@@ -363,7 +380,7 @@ pub(crate) fn side_tags(
         let label = name.clone().unwrap_or_else(|| t("tag.all").into());
         let id = SharedString::from(format!("side-tag-{k}"));
         // Not while its × asks, which takes the place of the number.
-        let count = if name.is_some() && base.tagging.sure == *name { None } else { Some(*count) };
+        let count = if name.is_some() && tagging.sure == *name { None } else { Some(*count) };
         let group = name.is_some().then_some(SIDE_TAG);
         let row = super::sidebar::list_row(id, Icon::Tag, label, count, browser.listing.scope == scope, group);
         let row = row.on_click(cx.listener(move |this, _, _, cx| this.set_scope(scope.clone(), cx)));
@@ -380,19 +397,19 @@ pub(crate) fn side_tags(
                     }),
                 )
                 .on_hover(unsure_when_left(name, cx))
-                .child(div().absolute().right(px(6.0)).child(base.tagging.delete_button(
+                .child(div().absolute().right(px(6.0)).child(tagging.delete_button(
                     format!("side-tag-x-{k}"),
                     name,
                     SIDE_TAG,
                     cx,
                 )))
-                .children(base.tagging.menu_of(name, cx))
+                .children(tagging.menu_of(name, cx))
             }
             None => row,
         };
         rows.push((row, on_it));
     }
-    let new = match base.tagging.writing.as_ref().filter(|(what, _)| *what == Writes::New) {
+    let new = match tagging.writing.as_ref().filter(|(what, _)| *what == Writes::New) {
         Some((_, input)) => side_tag_input(input.clone(), cx),
         None => identified("side-tag-new")
             .flex()

@@ -26,7 +26,13 @@ fn with_scenes(cx: &mut TestAppContext) -> Option<(Harness, Vec<PathBuf>)> {
         let _ = r.base.lib.set_loop(at[0], Some((0.2, 1.7)));
         let _ = r.base.lib.set_loop(at[1], Some((0.5, 2.0)));
         r.base.settings.scenes = crate::prefs::ScenesOf::Both;
-        r.browser.count_narrowed(&mut r.base);
+        r.browser.count_narrowed(
+            &r.base.lib,
+            &r.base.settings,
+            r.base.record.private(),
+            r.base.record.revisions(),
+            &mut r.base.tagging,
+        );
         cx.notify();
     });
     Some((h, videos))
@@ -66,14 +72,26 @@ fn scenes_are_listed_once_the_settings_say_so(cx: &mut TestAppContext) {
         r.apply_view(&s);
         assert_eq!(r.browser.listing().scope, Scope::All);
         r.base.settings.scenes = crate::prefs::ScenesOf::Both;
-        r.browser.count_narrowed(&mut r.base);
+        r.browser.count_narrowed(
+            &r.base.lib,
+            &r.base.settings,
+            r.base.record.private(),
+            r.base.record.revisions(),
+            &mut r.base.tagging,
+        );
     });
     // The loops alone, or what was watched often alone.
     use crate::prefs::ScenesOf;
     for (of, n) in [(ScenesOf::Loops, 2), (ScenesOf::Watched, 0), (ScenesOf::Both, 2)] {
         h.update(|r, _| {
             r.base.settings.scenes = of;
-            r.browser.count_narrowed(&mut r.base);
+            r.browser.count_narrowed(
+                &r.base.lib,
+                &r.base.settings,
+                r.base.record.private(),
+                r.base.record.revisions(),
+                &mut r.base.tagging,
+            );
         });
         assert_eq!(h.read(|r| r.browser.scenes.scene_count()), n, "{of:?}");
     }
@@ -219,7 +237,13 @@ fn a_scene_past_the_end_of_its_video_is_left_out(cx: &mut TestAppContext) {
             let id = r.base.lib.entries()[i].id;
             r.base.lib.watch_mut().remove(&id);
         }
-        r.browser.count_narrowed(&mut r.base);
+        r.browser.count_narrowed(
+            &r.base.lib,
+            &r.base.settings,
+            r.base.record.private(),
+            r.base.record.revisions(),
+            &mut r.base.tagging,
+        );
         r.open_scenes(0, cx);
     });
     assert!(h.wait_for(|r| r.viewer.panes[0].notes.error.as_ref().map(|_| ())).is_some());
@@ -233,7 +257,13 @@ fn a_scene_past_the_end_of_its_video_is_left_out(cx: &mut TestAppContext) {
             let id = r.base.lib.entries()[r.base.lib.find(video).unwrap()].id;
             r.base.lib.set_duration(id, 30.0);
         }
-        r.browser.count_narrowed(&mut r.base);
+        r.browser.count_narrowed(
+            &r.base.lib,
+            &r.base.settings,
+            r.base.record.private(),
+            r.base.record.revisions(),
+            &mut r.base.tagging,
+        );
         assert_eq!(r.browser.scenes.scene_count(), 0);
     });
 }
@@ -375,7 +405,13 @@ fn end_goes_to_the_last_scene(cx: &mut TestAppContext) {
         let mut watched = vec![0.3; 100];
         watched[60..70].fill(3.0);
         r.base.lib.heat_mut().insert(id, watched);
-        r.browser.count_narrowed(&mut r.base);
+        r.browser.count_narrowed(
+            &r.base.lib,
+            &r.base.settings,
+            r.base.record.private(),
+            r.base.record.revisions(),
+            &mut r.base.tagging,
+        );
     });
     paused_in_the_first(&mut h);
     let recent = h.read(|r| format!("{:?}", r.base.lib.recent_kept()));
@@ -415,7 +451,13 @@ fn a_loop_just_set_is_listed(cx: &mut TestAppContext) {
         for &i in &at {
             let _ = r.base.lib.set_loop(i, None);
         }
-        r.browser.count_narrowed(&mut r.base);
+        r.browser.count_narrowed(
+            &r.base.lib,
+            &r.base.settings,
+            r.base.record.private(),
+            r.base.record.revisions(),
+            &mut r.base.tagging,
+        );
         r.play_in_pane(0, at[0], cx);
         r.viewer.panes[0].play_pause();
     });
@@ -464,7 +506,13 @@ fn places_follow_their_scene_when_another_goes(cx: &mut TestAppContext) {
     let i = h.wait_for(|r| r.base.lib.find(&first).filter(|_| !r.base.ingest.is_reading())).unwrap();
     h.update(|r, cx| {
         let _ = r.base.lib.set_loop(i, Some((1.0, 2.0)));
-        r.browser.count_narrowed(&mut r.base);
+        r.browser.count_narrowed(
+            &r.base.lib,
+            &r.base.settings,
+            r.base.record.private(),
+            r.base.record.revisions(),
+            &mut r.base.tagging,
+        );
         r.browser.scenes.put_at(Some(3));
         r.open_scenes(0, cx);
         r.viewer.panes[0].play_pause();
@@ -484,7 +532,15 @@ fn places_follow_their_scene_when_another_goes(cx: &mut TestAppContext) {
         assert!((r.viewer.panes[0].play.bar_time().0 - 2.25).abs() < 1e-6, "{}", r.viewer.panes[0].play.bar_time().0);
     });
     let on = |r: &Rosier| r.browser.scenes.at().and_then(|k| r.browser.scenes.lists()[k].folder.clone());
-    h.update(|r, _| r.browser.count_narrowed(&mut r.base));
+    h.update(|r, _| {
+        r.browser.count_narrowed(
+            &r.base.lib,
+            &r.base.settings,
+            r.base.record.private(),
+            r.base.record.revisions(),
+            &mut r.base.tagging,
+        );
+    });
     assert_eq!(h.read(on).as_deref(), videos[1].parent());
 }
 

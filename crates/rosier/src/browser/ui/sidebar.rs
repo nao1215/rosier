@@ -9,12 +9,13 @@ use gpui::{
 };
 
 use super::tags::side_tags;
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::folder_colors::Color;
 use crate::i18n::{t, thousands};
 use crate::jobs;
 use crate::library::{Library, Scope};
+use crate::prefs::Settings;
 use crate::shell::FolderMenu;
 use crate::theme;
 use crate::ui::{DrawnAs, button, glass, glass_sheen, icon};
@@ -442,65 +443,67 @@ impl crate::shell::Shell {
     }
 }
 
-impl Base {
-    /// What is wrong with library folder `si`, if it is not there or partly
-    /// unreadable. It is said under the folder, where the count would otherwise
-    /// just look wrong.
-    fn source_issue(&self, si: usize, id: i64) -> Option<Stateful<Div>> {
-        let issue = self.lib.source_issues().get(&id)?;
-        Some(
-            div()
-                .id(("side-issue", si))
-                .flex()
-                .flex_row()
-                .items_start()
-                .gap_1()
-                .mx_2()
-                .mb(px(4.0))
-                .pl(px(8.0))
-                .pr_2()
-                .text_xs()
-                .text_color(theme::danger())
-                .child(div().flex_none().pt(px(1.0)).child(icon(Icon::Info, 12.0, theme::danger())))
-                .child(div().flex_grow_1().min_w_0().child(issue.text())),
-        )
-    }
-
-    /// The row of the hidden folder `x`, the `k`th.
-    fn hidden_row(&self, k: usize, x: &Path, cx: &mut Context<Rosier>) -> Stateful<Div> {
-        let path = x.to_path_buf();
-        let name = crate::library::folder_title(x, self.lib.sources());
+/// What is wrong with library folder `si`, if it is not there or partly
+/// unreadable. It is said under the folder, where the count would otherwise
+/// just look wrong.
+fn source_issue(lib: &Library, si: usize, id: i64) -> Option<Stateful<Div>> {
+    let issue = lib.source_issues().get(&id)?;
+    Some(
         div()
-            .id(("side-hidden", k))
-            .group("side-hidden")
+            .id(("side-issue", si))
             .flex()
             .flex_row()
-            .items_center()
-            .gap_2()
-            .h(px(28.0))
-            .pl_2()
-            .pr_2()
+            .items_start()
+            .gap_1()
             .mx_2()
-            .rounded(px(theme::RADIUS))
+            .mb(px(4.0))
+            .pl(px(8.0))
+            .pr_2()
             .text_xs()
-            .text_color(theme::text_faint())
-            .child(icon(Icon::Folder, 14.0, theme::text_faint()))
-            .child(named(Some("side-hidden"), name, self.names().folder_alias(x)).flex_grow_1().line_through())
-            .child(
-                crate::ui::identified(("side-show", k))
-                    .flex_none()
-                    .px_2()
-                    .rounded(px(theme::R_BADGE))
-                    .text_color(theme::text_dim())
-                    .opacity(0.0)
-                    .group_hover("side-hidden", |s| s.opacity(1.0))
-                    .hover(|s| s.bg(theme::raised_hover()).text_color(theme::text()))
-                    .child(t("side.show"))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.browser.set_hidden(&mut this.base, path.clone(), false, cx);
-                    })),
-            )
-    }
+            .text_color(theme::danger())
+            .child(div().flex_none().pt(px(1.0)).child(icon(Icon::Info, 12.0, theme::danger())))
+            .child(div().flex_grow_1().min_w_0().child(issue.text())),
+    )
+}
+
+/// The row of the hidden folder `x`, the `k`th.
+fn hidden_row(lib: &Library, settings: &Settings, k: usize, x: &Path, cx: &mut Context<Rosier>) -> Stateful<Div> {
+    let path = x.to_path_buf();
+    let name = crate::library::folder_title(x, lib.sources());
+    div()
+        .id(("side-hidden", k))
+        .group("side-hidden")
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .h(px(28.0))
+        .pl_2()
+        .pr_2()
+        .mx_2()
+        .rounded(px(theme::RADIUS))
+        .text_xs()
+        .text_color(theme::text_faint())
+        .child(icon(Icon::Folder, 14.0, theme::text_faint()))
+        .child(
+            named(Some("side-hidden"), name, crate::names::Names { lib, settings }.folder_alias(x))
+                .flex_grow_1()
+                .line_through(),
+        )
+        .child(
+            crate::ui::identified(("side-show", k))
+                .flex_none()
+                .px_2()
+                .rounded(px(theme::R_BADGE))
+                .text_color(theme::text_dim())
+                .opacity(0.0)
+                .group_hover("side-hidden", |s| s.opacity(1.0))
+                .hover(|s| s.bg(theme::raised_hover()).text_color(theme::text()))
+                .child(t("side.show"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.browser.set_hidden(&mut this.base, path.clone(), false, cx);
+                })),
+        )
 }
 
 impl Rosier {
@@ -552,7 +555,7 @@ impl Rosier {
             tips: self.shell.menus.folder_menu().is_none(),
         }
         .draw()
-        .when(self.base.source_has_folders(si), |row| {
+        .when(crate::browser::sidebar::source_has_folders(&self.base.lib, si), |row| {
             let open = self.browser.sidebar.source_open(&src.path);
             // In the margin left of the icon. It shows while the pointer is on the row, and always
             // while the folder is closed, so the rows of an open library look as they did before
@@ -645,8 +648,14 @@ impl Rosier {
         {
             self.shell.menus.close_folder_menu();
         }
-        if self.browser.counts_are_old(&self.base) {
-            self.browser.count_narrowed(&mut self.base);
+        if self.browser.counts_are_old(self.base.record.revisions()) {
+            self.browser.count_narrowed(
+                &self.base.lib,
+                &self.base.settings,
+                self.base.record.private(),
+                self.base.record.revisions(),
+                &mut self.base.tagging,
+            );
         }
         let mut rows: Vec<AnyElement> = vec![self.sidebar_header(cx).into_any_element()];
         let mut cursor_row = None;
@@ -667,12 +676,12 @@ impl Rosier {
         let on_folder = |dir: &Path| matches!(&self.browser.sidebar.cursor, Some(Scope::Folder(d)) if d == dir);
         for (si, src) in self.base.lib.sources().iter().enumerate() {
             push(&mut rows, self.source_row(si, cx), on_folder(&src.path));
-            rows.extend(self.base.source_issue(si, src.id).map(IntoElement::into_any_element));
+            rows.extend(source_issue(&self.base.lib, si, src.id).map(IntoElement::into_any_element));
             rows.extend(self.browser.sidebar.folder_rows(&self.base.lib, si, cx));
         }
         if let Some(on) = self.base.settings.features().tags() {
             rows.push(section(t("side.tags")).into_any_element());
-            for (row, cursor) in side_tags(on, &self.browser, &self.base, cx) {
+            for (row, cursor) in side_tags(on, &self.browser, &self.base.tagging, cx) {
                 push(&mut rows, row, cursor);
             }
         }
@@ -680,7 +689,7 @@ impl Rosier {
         if !self.base.lib.excluded().is_empty() || files.is_some() {
             rows.push(section(t("side.hidden")).into_any_element());
             for (k, x) in self.base.lib.excluded().iter().enumerate() {
-                push(&mut rows, self.base.hidden_row(k, x, cx), false);
+                push(&mut rows, hidden_row(&self.base.lib, &self.base.settings, k, x, cx), false);
             }
         }
         if let Some(n) = files {

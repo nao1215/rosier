@@ -11,8 +11,12 @@ use super::tile_play::TILE_FRAME_MAX;
 use crate::app::{Base, Rosier};
 use crate::entries::EntryIx;
 use crate::jobs;
-use crate::library::{Library, Replaced, Scope, Subfolders};
+use crate::library::{Library, Replaced, Revisions, Scope, Subfolders};
 use crate::lists::{JustListed, Tiling};
+use crate::navigation::Navigation;
+use crate::private_mode::PrivateMode;
+use crate::tagging::Tagging;
+use crate::window::MainWindow;
 use crate::{grid, lists, theme, thumbpool};
 
 /// When the rows of the grid are packed again, and which tile stays in place.
@@ -292,10 +296,10 @@ impl Grid {
     ///
     /// Made to fit a square twice the tile's height, those of a tall video had
     /// four times the pixels it shows, and a very wide one was drawn enlarged.
-    pub(crate) fn tile_pixels(&self, base: &Base, i: EntryIx) -> (u32, u32) {
+    pub(crate) fn tile_pixels(&self, window: &MainWindow, i: EntryIx) -> (u32, u32) {
         let side = self.cell_w - theme::TILE_GAP;
         let w = self.tile_size_of(i).0;
-        let k = base.window.scale().min(TILE_FRAME_MAX / w.max(side).max(1.0));
+        let k = window.scale().min(TILE_FRAME_MAX / w.max(side).max(1.0));
         (((w * k).ceil() as u32).max(2), ((side * k).ceil() as u32).max(2))
     }
 
@@ -516,11 +520,11 @@ impl Browser {
     }
 }
 
-impl Base {
+impl crate::pictures::Pictures {
     /// Hands this frame's wanted tiles to the workers (see `Pictures::ask`).
-    pub(crate) fn flush_wanted(&mut self) {
-        let (lib, private) = (&self.lib, self.record.private().files());
-        self.pictures.ask(lib.entries(), |path| !private.has(path, || lib.holds(path)));
+    pub(crate) fn flush_wanted(&mut self, lib: &Library, private: &PrivateMode) {
+        let private = private.files();
+        self.ask(lib.entries(), |path| !private.has(path, || lib.holds(path)));
     }
 
     /// Settles for this frame which thumbnails the viewer shows, in the
@@ -529,12 +533,12 @@ impl Base {
     /// They are the library's, unless those are blurred or smaller than the
     /// filmstrip draws them. Then the viewer has its own. A file is open there,
     /// and the next is picked by them.
-    pub(crate) fn settle_viewer_thumbs(&mut self, scale: f32) {
+    pub(crate) fn settle_viewer_thumbs(&mut self, settings: &Settings, nav: &Navigation, scale: f32) {
         // It draws the middle square of each, a little larger than its place.
-        let largest = crate::viewer::ui::filmstrip::LARGEST * self.settings.filmstrip_scale() + 4.0;
-        let need = if self.settings.filmstrip { largest * scale } else { 0.0 };
-        let shown = self.nav.in_player();
-        self.pictures.settle_viewer(need, shown, self.settings.blur_thumbs);
+        let largest = crate::viewer::ui::filmstrip::LARGEST * settings.filmstrip_scale() + 4.0;
+        let need = if settings.filmstrip { largest * scale } else { 0.0 };
+        let shown = nav.in_player();
+        self.settle_viewer(need, shown, settings.blur_thumbs);
     }
 }
 
@@ -549,11 +553,18 @@ impl Browser {
     }
 
     /// Counts the sidebar's files under the orientation filter anew.
-    pub(crate) fn count_narrowed(&mut self, base: &mut Base) {
-        self.narrowed = base.lib.narrowed(self.listing.kind, self.listing.orientation);
-        self.count_tags(base);
-        self.scenes.list(&base.lib, base.settings.scenes, base.record.private(), self.listing.kind);
-        self.counted_at = Some(base.record.revisions().lists());
+    pub(crate) fn count_narrowed(
+        &mut self,
+        lib: &Library,
+        settings: &Settings,
+        private: &PrivateMode,
+        revisions: &Revisions,
+        tagging: &mut Tagging,
+    ) {
+        self.narrowed = lib.narrowed(self.listing.kind, self.listing.orientation);
+        self.count_tags(lib, tagging);
+        self.scenes.list(lib, settings.scenes, private, self.listing.kind);
+        self.counted_at = Some(revisions.lists());
     }
 }
 
@@ -565,7 +576,13 @@ impl super::Browser {
         crate::probe::count(crate::probe::Count::Recomputed);
         let Tiling { shown, stacks, just } = lists::tiling(&base.lib, &base.settings, &self.listing);
         (self.tiles.of, self.tiles.shown, self.tiles.stacks) = (Some(self.listing.clone()), shown, stacks);
-        self.count_narrowed(base);
+        self.count_narrowed(
+            &base.lib,
+            &base.settings,
+            base.record.private(),
+            base.record.revisions(),
+            &mut base.tagging,
+        );
         self.tiles.picks_follow(&base.lib);
         // One that went under another's tile, as dates taken came in.
         self.follow_stacks();

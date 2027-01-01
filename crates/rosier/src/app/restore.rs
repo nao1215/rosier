@@ -79,7 +79,13 @@ impl Rosier {
         // compile until it is said what becomes of it.
         let left = !turned.into_private();
         // Their lists are not for private mode.
-        self.browser.count_narrowed(&mut self.base);
+        self.browser.count_narrowed(
+            &self.base.lib,
+            &self.base.settings,
+            self.base.record.private(),
+            self.base.record.revisions(),
+            &mut self.base.tagging,
+        );
         let Self { base, boards: _, browser, viewer, shell: _ } = self;
         // A video sought in private mode stands where nobody is to know. It is
         // noted again once it has played on from there.

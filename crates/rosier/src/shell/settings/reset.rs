@@ -82,7 +82,9 @@ impl Rosier {
             self.viewer.toggle_split_wide(&mut self.base, cx);
         }
         self.set_settings(|s| *s = to.settings, cx);
-        self.browser.tile_player(&mut self.base).hover(None, (0, 0), cx);
+        self.browser
+            .tile_player(&self.base.lib, &self.base.settings, &self.base.nav, &self.base.window, &self.base.pictures)
+            .hover(None, (0, 0), cx);
         cx.notify();
     }
 }

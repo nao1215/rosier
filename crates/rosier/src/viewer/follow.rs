@@ -39,7 +39,9 @@ impl Rosier {
         cx: &mut Context<Self>,
     ) -> JustListed {
         let following = following.unwrap_or_else(|| self.queues().following());
-        self.browser.tile_player(&mut self.base).hover(None, (0, 0), cx);
+        self.browser
+            .tile_player(&self.base.lib, &self.base.settings, &self.base.nav, &self.base.window, &self.base.pictures)
+            .hover(None, (0, 0), cx);
         // The pages under the pointer stop, and its next move starts them again.
         self.viewer.recent.row.iter_mut().for_each(|row| row.flips = None);
         // The file each pane is on, as it was, to tell one written over.
@@ -102,7 +104,13 @@ impl Rosier {
             self.base.read_taken(cx);
             self.queues().read_prompts(cx);
             self.queues().read_shapes(cx);
-            self.browser.colors.read_new(&mut self.base, cx);
+            self.browser.colors.read_new(
+                &self.base.ingest,
+                &self.base.settings,
+                &mut self.base.lib,
+                &self.base.home,
+                cx,
+            );
         }
         self.open_ready(cx);
         cx.notify();

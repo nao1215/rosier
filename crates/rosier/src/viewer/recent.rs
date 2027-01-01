@@ -230,7 +230,15 @@ impl Offers<'_> {
         self.viewer.recent.menu = None;
         let Some(row) = self.viewer.recent.row.take() else { return };
         if row.flips.is_some() {
-            self.browser.tile_player(self.base).hover(None, (0, 0), cx);
+            self.browser
+                .tile_player(
+                    &self.base.lib,
+                    &self.base.settings,
+                    &self.base.nav,
+                    &self.base.window,
+                    &self.base.pictures,
+                )
+                .hover(None, (0, 0), cx);
         }
     }
 
@@ -265,7 +273,9 @@ impl Offers<'_> {
         if let Some(row) = &mut self.viewer.recent.row {
             row.flips = book.map(|(_, p)| p);
         }
-        self.browser.tile_player(self.base).hover(i, ((COVER_W * scale) as u32, (SIDE * scale) as u32), cx);
+        self.browser
+            .tile_player(&self.base.lib, &self.base.settings, &self.base.nav, &self.base.window, &self.base.pictures)
+            .hover(i, ((COVER_W * scale) as u32, (SIDE * scale) as u32), cx);
     }
 
     /// Slides the row while the pointer rests on one of its ends, as the

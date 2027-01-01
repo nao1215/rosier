@@ -4,11 +4,18 @@ use gpui::prelude::*;
 use gpui::{AnyElement, Context, SharedString, div, px};
 
 use super::tags::chosen_row;
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::browser::Browser;
 use crate::i18n::{human_size, t, tf, thousands};
-use crate::library::{ListOf, Scope, SortBy, Subfolders};
+use crate::ingest::Ingest;
+use crate::input::Input;
+use crate::library::{Library, ListOf, Scope, SortBy, Subfolders};
+use crate::names::Names;
+use crate::pictures::Pictures;
+use crate::prefs::Settings;
+use crate::private_mode::PrivateMode;
+use crate::tagging::Tagging;
 use crate::theme;
 use crate::ui::{icon, segment, segmented};
 use crate::viewer::Slider;
@@ -111,7 +118,8 @@ fn subfolders_control(listing: &ListOf, cx: &mut Context<Rosier>) -> Option<gpui
 
 /// Where we are, as a quiet breadcrumb: source / folder / subfolder.
 /// A folder above the one shown opens on a click.
-fn status_crumbs(scope: &Scope, base: &Base, cx: &mut Context<Rosier>) -> gpui::Div {
+fn status_crumbs(scope: &Scope, lib: &Library, settings: &Settings, cx: &mut Context<Rosier>) -> gpui::Div {
+    let names = Names { lib, settings };
     let crumbs: Vec<(String, Option<std::path::PathBuf>)> = match scope {
         Scope::All => vec![(t("side.all").into(), None)],
         Scope::Favorites => vec![(t("side.favorites").into(), None)],
@@ -126,10 +134,9 @@ fn status_crumbs(scope: &Scope, base: &Base, cx: &mut Context<Rosier>) -> gpui::
         Scope::Folder(p) => {
             // By number, only those the sidebar numbers: one it leaves out,
             // as it holds nothing but the next, has none.
-            let crumbs = crate::library::folder_crumbs(p, base.lib.sources()).into_iter();
-            let crumbs =
-                crumbs.filter(|(_, path)| path == p || !base.settings.hide_folder_names || base.names().numbered(path));
-            crumbs.map(|(name, path)| (base.names().folder_alias(&path).unwrap_or(name), Some(path))).collect()
+            let crumbs = crate::library::folder_crumbs(p, lib.sources()).into_iter();
+            let crumbs = crumbs.filter(|(_, path)| path == p || !settings.hide_folder_names || names.numbered(path));
+            crumbs.map(|(name, path)| (names.folder_alias(&path).unwrap_or(name), Some(path))).collect()
         }
     };
     let last = crumbs.len().saturating_sub(1);
@@ -184,41 +191,47 @@ impl crate::browser::tiles::Grid {
 impl Browser {
     /// The status bar's words after the list's name, with how many files there
     /// are, the selected one, and what is still going on.
-    pub(crate) fn status_meta(&self, base: &Base) -> Vec<String> {
+    pub(crate) fn status_meta(
+        &self,
+        lib: &Library,
+        settings: &Settings,
+        private: &PrivateMode,
+        ingest: &Ingest,
+        pictures: &Pictures,
+    ) -> Vec<String> {
         let mut meta =
             vec![crate::i18n::tn("grid.items", self.tiles.shown.len(), &[("n", thousands(self.tiles.shown.len()))])];
-        if base.record.private().on() {
+        if private.on() {
             meta.insert(0, t("status.private").into());
         }
         // The selected file, so the keys need no pointer to say what is
         // selected (the tile shows its name only on hover).
-        if let Some(e) =
-            self.tiles.selected.filter(|i| self.tiles.shown.contains(i)).and_then(|i| base.lib.entries().get(i))
+        if let Some(e) = self.tiles.selected.filter(|i| self.tiles.shown.contains(i)).and_then(|i| lib.entries().get(i))
         {
             let size = human_size(e.size);
-            meta.push(base.names().file_name(e).map_or_else(|| size.clone(), |name| format!("{name} ({size})")));
+            meta.push(
+                Names { lib, settings }.file_name(e).map_or_else(|| size.clone(), |name| format!("{name} ({size})")),
+            );
         }
         // Folders being read: added ones show up as they are found.
-        if base.ingest.is_reading() && base.ingest.is_loaded() {
+        if ingest.is_reading() && ingest.is_loaded() {
             meta.push(t("status.scanning").into());
         }
-        if let Some(n) = base.ingest.prompts_left().filter(|&n| n > 0) {
+        if let Some(n) = ingest.prompts_left().filter(|&n| n > 0) {
             meta.push(tf("status.prompts", &[("n", crate::i18n::thousands(n))]));
         }
-        if let Some(n) =
-            base.ingest.sizes_left().filter(|_| self.listing.orientation != crate::library::Orientation::All)
-        {
+        if let Some(n) = ingest.sizes_left().filter(|_| self.listing.orientation != crate::library::Orientation::All) {
             meta.push(tf("status.shapes", &[("n", crate::i18n::thousands(n))]));
         }
-        if base.pictures.grid().pending > 0 {
-            meta.push(tf("status.thumbs", &[("n", base.pictures.grid().pending.to_string())]));
+        if pictures.grid().pending > 0 {
+            meta.push(tf("status.thumbs", &[("n", pictures.grid().pending.to_string())]));
         }
-        if !base.ingest.is_loaded() {
+        if !ingest.is_loaded() {
             meta.push(t("grid.loading").into());
         }
         // What the last rescan found (files added or gone while running),
         // or why reading the library failed.
-        if let Some(note) = base.ingest.note() {
+        if let Some(note) = ingest.note() {
             meta.push(note.clone());
         }
         meta
@@ -250,7 +263,18 @@ impl Browser {
     /// The bottom bar. The sidebar toggle and where we are sit on the left,
     /// and the sort order and tile size on the right. While tiles are chosen it has what is
     /// done to them instead, so nothing above it moves.
-    pub(super) fn render_status(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) -> AnyElement {
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
+    pub(super) fn render_status(
+        &mut self,
+        lib: &Library,
+        settings: &Settings,
+        private: &PrivateMode,
+        tagging: &Tagging,
+        ingest: &Ingest,
+        input: &Input,
+        pictures: &Pictures,
+        cx: &mut Context<Rosier>,
+    ) -> AnyElement {
         let bar = div()
             .h(px(theme::STATUS_H + 4.0))
             .flex_none()
@@ -265,10 +289,10 @@ impl Browser {
             .border_color(theme::line())
             .text_xs()
             .text_color(theme::text_dim());
-        if let Some(chosen) = chosen_row(self, base, self.grid.width, cx) {
+        if let Some(chosen) = chosen_row(self, lib, settings, tagging, input, self.grid.width, cx) {
             // As much on each side of it keeps it in the middle.
             let side = || div().flex_1().min_w_0().flex().flex_row();
-            let note = div().min_w_0().truncate().text_color(theme::text_faint()).children(base.ingest.note().cloned());
+            let note = div().min_w_0().truncate().text_color(theme::text_faint()).children(ingest.note().cloned());
             let size = (self.grid.width >= CHOSEN_WITH_SIZE).then(|| self.tile_size_control(cx));
             return bar
                 .child(side().child(note))
@@ -277,8 +301,8 @@ impl Browser {
                 .into_any_element();
         }
         let files = !matches!(self.listing.scope, Scope::Boards | Scope::Scenes);
-        let meta = if !files { Vec::new() } else { self.status_meta(base) };
-        bar.child(status_crumbs(&self.listing.scope, base, cx))
+        let meta = if !files { Vec::new() } else { self.status_meta(lib, settings, private, ingest, pictures) };
+        bar.child(status_crumbs(&self.listing.scope, lib, settings, cx))
             // A long file name gives way (cut with "…"), not the controls.
             .child(div().flex_shrink_1().min_w_0().truncate().text_color(theme::text_faint()).child(meta.join(" · ")))
             .child(div().flex_grow_1())

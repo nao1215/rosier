@@ -69,14 +69,29 @@ fn the_grid_moves_with_the_keyboard(cx: &mut TestAppContext) {
     // The status bar names the selected file, so the keys need no pointer.
     h.keys("right");
     assert!(
-        h.read(|r| r.browser.status_meta(&r.base).iter().any(|m| m.starts_with("shot_0.png ("))),
+        h.read(|r| r
+            .browser
+            .status_meta(&r.base.lib, &r.base.settings, r.base.record.private(), &r.base.ingest, &r.base.pictures)
+            .iter()
+            .any(|m| m.starts_with("shot_0.png ("))),
         "{:?}",
-        h.read(|r| r.browser.status_meta(&r.base))
+        h.read(|r| r.browser.status_meta(
+            &r.base.lib,
+            &r.base.settings,
+            r.base.record.private(),
+            &r.base.ingest,
+            &r.base.pictures
+        ))
     );
     h.keys("left");
     // While folders are read it says so.
     h.update(|r, _| r.base.ingest.begin_read());
-    assert!(h.read(|r| r.browser.status_meta(&r.base).iter().any(|m| m == "Checking folders…")));
+    assert!(h.read(|r| {
+        r.browser
+            .status_meta(&r.base.lib, &r.base.settings, r.base.record.private(), &r.base.ingest, &r.base.pictures)
+            .iter()
+            .any(|m| m == "Checking folders…")
+    }));
     h.update(|r, _| r.base.ingest.end_read());
     // Thumbnails were made for every readable tile on screen.
     let (made, failed) = h.read(|r| {
@@ -346,7 +361,7 @@ fn the_rows_past_the_screen_are_asked_for_ahead(cx: &mut TestAppContext) {
         // Nothing made yet, nothing drawn: only what lies ahead is asked for.
         r.base.pictures.grid_mut().clear();
         r.base.pictures.grid_mut().begin_frame();
-        r.browser.grid.want_rows_ahead(&mut r.base);
+        r.browser.grid.want_rows_ahead(&mut r.base.pictures);
         r.base.pictures.grid().wanted.iter().copied().collect::<Vec<_>>()
     });
     let (first, last, page) = h.read(|r| {
@@ -381,7 +396,7 @@ fn the_rows_ahead_wait_for_the_screen(cx: &mut TestAppContext) {
         let first =
             r.browser.rows().rows[(r.browser.grid.scroll_top() / r.browser.cell_w().max(1.0)).floor() as usize][0];
         r.base.pictures.saw(first);
-        r.browser.grid.want_rows_ahead(&mut r.base);
+        r.browser.grid.want_rows_ahead(&mut r.base.pictures);
         (first, r.base.pictures.grid().wanted.iter().copied().collect::<Vec<_>>())
     });
     assert_eq!(wanted, vec![on_screen], "only the tile on screen is asked for");
@@ -402,13 +417,13 @@ fn a_moving_grid_asks_for_the_rows_on_its_way(cx: &mut TestAppContext) {
             r.base.pictures.grid_mut().clear();
             for row in [from.midpoint(from * 2 - to), from] {
                 r.browser.grid().scroll_to(ListOffset { item_ix: row, offset_in_item: px(0.0) });
-                r.browser.grid.want_rows_ahead(&mut r.base);
+                r.browser.grid.want_rows_ahead(&mut r.base.pictures);
             }
             // The frame drawn is of the rows before the key.
             r.base.pictures.grid_mut().begin_frame();
             r.base.pictures.saw(r.browser.rows().rows[from][0]);
             r.browser.grid().scroll_to(ListOffset { item_ix: to, offset_in_item: px(0.0) });
-            r.browser.grid.want_rows_ahead(&mut r.base);
+            r.browser.grid.want_rows_ahead(&mut r.base.pictures);
             let mut rows: Vec<usize> =
                 r.base.pictures.grid().wanted.iter().map(|&i| r.browser.rows().row_of(i).unwrap()).collect();
             rows.dedup();
@@ -1017,12 +1032,20 @@ fn a_tile_under_a_pointer_that_never_moved_waits_for_it_to_move(cx: &mut TestApp
     let i = h.wait_for(|r| r.base.lib.find(&book)).unwrap();
     h.update(|r, cx| {
         r.browser.pointed_mut().moved = false;
-        r.browser.tile_player(&mut r.base).hover(Some(i), (96, 96), cx);
+        r.browser.tile_player(&r.base.lib, &r.base.settings, &r.base.nav, &r.base.window, &r.base.pictures).hover(
+            Some(i),
+            (96, 96),
+            cx,
+        );
     });
     h.cx.executor().advance_clock(crate::browser::tile_play::TILE_PLAY_DELAY * 2);
     h.settle();
     assert!(h.read(|r| r.browser.pointed().play.is_none()), "nothing starts under a still pointer");
-    h.update(|r, cx| r.browser.tile_player(&mut r.base).pointer_seen(cx));
+    h.update(|r, cx| {
+        r.browser
+            .tile_player(&r.base.lib, &r.base.settings, &r.base.nav, &r.base.window, &r.base.pictures)
+            .pointer_seen(cx);
+    });
     h.cx.executor().advance_clock(crate::browser::tile_play::TILE_PLAY_DELAY * 2);
     let mut started = false;
     for _ in 0..200 {
