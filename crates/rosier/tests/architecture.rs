@@ -351,6 +351,9 @@ const OWNERS_OF_WHAT_KEEPS: [&str; 6] = [
 
 /// Which job builds which other one in its methods, whether at once or in a callback. It only
 /// shrinks: what one job does for another goes to a function that borrows what that work needs.
+/// What is left goes one way, from a job to one that borrows less (see
+/// `a_job_on_a_pane_builds_no_more_jobs`). The column does not open what it went on to: it says so
+/// (`AfterLeft`) to whoever moved it.
 const JOBS_BUILT_BY_JOBS: [(&str, &[&str]); 4] =
     [("Follower", &["Opener"]), ("Opener", &["Strip"]), ("Reader", &["Opener"]), ("Stepper", &["Opener", "Strip"])];
 
@@ -431,7 +434,27 @@ fn a_job_on_a_pane_builds_no_more_jobs() {
             }
         }
     }
-    assert!(built.len() > 1, "no job was found: the rule reads the files wrongly");
+    // The rule would read nothing if it no longer found the jobs' methods.
+    let read = source_files().iter().any(|f| {
+        let text = std::fs::read_to_string(f).unwrap();
+        jobs.iter().any(|job| text.contains(&format!("impl {job}<'_> {{")))
+    });
+    assert!(read, "no job's methods were found: the rule reads the files wrongly");
+    // What a job builds borrows less than it: the jobs are layers, one on another, and none goes
+    // back to one that builds it. A job that builds another lends it owners it has, and none more
+    // mutably than it has them.
+    let owners = |job: &str| JOB_OWNERS.iter().find(|(name, _)| *name == job).unwrap().1;
+    for (owner, other) in &built {
+        let (has, lends) = (owners(owner), owners(other));
+        for field in lends {
+            let shared = field.replacen("&mut ", "&", 1);
+            let lendable =
+                has.iter().any(|h| h == field || (h.replacen("&mut ", "&", 1) == shared && !field.contains("&mut ")));
+            assert!(lendable, "{owner} builds {other}, which borrows {field} that {owner} does not have");
+        }
+        let back = built.iter().any(|(o, t)| o == other && t == owner);
+        assert!(!back, "{owner} and {other} build each other: have one return what the other is to do");
+    }
     for (owner, other) in &built {
         let allowed = JOBS_BUILT_BY_JOBS.iter().find(|(name, _)| name == owner).map_or(&[][..], |(_, others)| others);
         assert!(allowed.contains(&other.as_str()), "{owner} builds {other}: give it what that work needs instead");
