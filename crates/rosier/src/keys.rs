@@ -159,7 +159,7 @@ impl Rosier {
             self.browser.focus_search(window, cx);
             return true;
         }
-        if ev.is_held && press.acts_once() {
+        if ev.is_held && press.acts_once(self.base.screen == Screen::Browse) {
             return true;
         }
         if over == Over::Remove {

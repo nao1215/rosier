@@ -442,7 +442,7 @@ Press `?` in rosier for the keys that work on the screen you are on. On macOS, C
 | F | Favorite | Favorite |
 | T | Tags | Tags of the file on screen |
 | Ctrl + click, Shift + click | Choose one more, or all up to there (Esc clears the choice) | |
-| Space | | Play or pause; on a still picture, start a slideshow |
+| Space | Page down, and up with Shift + Space, as in a web browser | Play or pause; on a still picture, start a slideshow |
 | Wheel | Scroll | Previous, next; over the seek bar ±5 s, over the speaker ±5 volume |
 | Ctrl + wheel, or a pinch on a touchpad | Tile size | Zoom; column width in vertical scroll (also Ctrl + −, +) |
 | Ctrl + 1 to 5, Ctrl + 0 | Stars, none | Stars, none |
