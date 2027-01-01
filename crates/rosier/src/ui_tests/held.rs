@@ -273,3 +273,29 @@ fn the_wheel_over_the_tile_size_moves_it(cx: &mut TestAppContext) {
     super::wheel(&mut h, at, -1.0, Modifiers::none());
     assert!(h.read(|r| r.browser.grid.tile_size()) < was);
 }
+
+/// Space pages down through the library and Shift+Space back up, as PgDn and PgUp do and as in
+/// a web browser. Held, it goes on.
+#[gpui::test]
+fn space_pages_through_the_library(cx: &mut TestAppContext) {
+    let dir = TempDir::new("space");
+    let src = dir.0.join("Pictures");
+    for i in 0..150u8 {
+        picture(&src.join(format!("p{i:03}.png")), 16, 16, i);
+    }
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    h.settle();
+    let row = |h: &mut Harness| h.read(|r| r.browser.rows().row_of(r.browser.tiles.selected().unwrap()));
+    h.keys("pagedown");
+    let page = row(&mut h);
+    h.keys("pageup");
+    let top = row(&mut h);
+    h.keys("space");
+    assert_eq!(row(&mut h), page, "a page down");
+    h.keys("shift-space");
+    assert_eq!(row(&mut h), top, "and back up");
+    down(&mut h, "space");
+    again(&mut h, "space");
+    assert!(row(&mut h) > page, "held, it goes on: {:?}", row(&mut h));
+    up(&mut h, "space");
+}

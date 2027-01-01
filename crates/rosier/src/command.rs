@@ -26,14 +26,16 @@ impl Press<'_> {
     ///
     /// These turn something on and off, and flipped it back and forth. Delete held would
     /// hide one file after another, and stars go to the file that took the place of one gone
-    /// from the list. Escape goes one step back.
-    pub fn acts_once(self) -> bool {
+    /// from the list. Escape goes one step back. Space pages through the library as it does
+    /// through a web page, held or not, and plays or pauses everywhere else.
+    pub fn acts_once(self, in_library: bool) -> bool {
         const KEYS: [&str; 26] = [
             "f11", "?", "space", "p", "f", "m", "2", "i", "o", "y", "v", "s", "r", "z", "b", "d", "n", "c", "a", "x",
             "e", "delete", "escape", "0", "g", "t",
         ];
         let digit = self.shortcut && self.key.parse::<u8>().is_ok();
-        digit || KEYS.contains(&self.key) || self.key == "h" && self.shift
+        let pages = in_library && self.key == "space";
+        !pages && (digit || KEYS.contains(&self.key) || self.key == "h" && self.shift)
     }
 }
 
@@ -239,6 +241,8 @@ pub fn of_library(press: Press, picked: bool) -> Option<Command> {
         "up" | "k" => Command::MoveRow(-1),
         "pagedown" => Command::MovePage(1),
         "pageup" => Command::MovePage(-1),
+        // As in a web browser.
+        "space" if !press.held_with => Command::MovePage(if press.shift { -1 } else { 1 }),
         "home" => Command::MoveEnd(false),
         "end" => Command::MoveEnd(true),
         "enter" => Command::Open,

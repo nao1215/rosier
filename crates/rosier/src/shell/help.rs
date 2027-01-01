@@ -41,7 +41,7 @@ const BROWSE: &[Group] = &[
         "help.moving",
         &[
             (&["←", "↑", "↓", "→"], "help.move"),
-            (&["PgUp", "PgDn"], "help.page"),
+            (&["PgUp", "PgDn", "Space"], "help.page"),
             (&["Home", "End"], "help.firstlast"),
             (&["Enter"], "help.open"),
             (&["Tab"], "help.sidebarfocus"),
