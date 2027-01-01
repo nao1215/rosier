@@ -54,29 +54,25 @@ jobs:
             echo "sha=${BEFORE}" >> "${GITHUB_OUTPUT}"
           fi
 
-      # Two shallow, sparse checkouts avoid downloading the screenshot history.
-      # A force push can make the old revision unavailable.
-      # Only for a pull request or a push, whose base is main's own history. A manual run has none.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.base.outputs.sha != '' && (github.event_name == 'pull_request' || github.event_name == 'push')
+      # Only the base's objects, not a checkout of it: the classifier reads the two
+      # revisions with git. Without blobs, it fetches only the few files it reads,
+      # not the screenshots. A force push can make the old revision unavailable.
+      - name: Fetch the base revision
+        if: steps.base.outputs.sha != ''
         id: before
         continue-on-error: true
-        with:
-          persist-credentials: false
-          ref: ${{ steps.base.outputs.sha }}
-          path: .base
-          sparse-checkout: crates
+        env:
+          SHA: ${{ steps.base.outputs.sha }}
+        run: git fetch --no-tags --depth=1 --filter=blob:none origin "${SHA}"
 
       - name: Select checks
         id: diff
         shell: bash
         env:
           BASE: ${{ steps.before.outcome == 'success' && steps.base.outputs.sha || '' }}
-          GIT_NO_LAZY_FETCH: "1"
         run: |
           args=()
           if [ -n "${BASE}" ]; then
-            export GIT_ALTERNATE_OBJECT_DIRECTORIES="${GITHUB_WORKSPACE}/.base/.git/objects"
             args=("${BASE}" "${GITHUB_SHA}")
             if [ "${GITHUB_EVENT_NAME}" = push ]; then args+=(--push); fi
           fi

@@ -63,7 +63,7 @@ const HTTP_SERVERS: Packages = &[
     "warp",
 ];
 
-fn forbidden(root: &str, package: &Value, kind: &str, direct: bool) -> bool {
+fn forbidden(root: &str, package: &Value, kind: &str) -> bool {
     let name = package["name"].as_str().unwrap();
     let categories = package["categories"].as_array().unwrap();
     let leaf = matches!(root, "rosier-core" | "rosier-api");
@@ -180,7 +180,7 @@ impl<'a> Graph<'a> {
                 };
                 let to = self.name(edge.to);
                 if (self.members.contains(&edge.to) && !allowed.contains(&to))
-                    || forbidden(name, self.packages[edge.to], edge.kind, true)
+                    || forbidden(name, self.packages[edge.to], edge.kind)
                 {
                     let target = edge.target.map_or(String::new(), |t| format!(" for {t}"));
                     errors.push(format!("forbidden {} dependency{target}: {name} -> {to}", edge.kind));
@@ -226,7 +226,7 @@ impl<'a> Graph<'a> {
             if edge.kind == "dev" {
                 continue;
             }
-            if forbidden(self.name(path[0]), self.packages[edge.to], edge.kind, false) {
+            if forbidden(self.name(path[0]), self.packages[edge.to], edge.kind) {
                 errors.push(format!("forbidden transitive dependency: {}", self.path(path, edge.to)));
                 continue;
             }
