@@ -59,7 +59,7 @@ scenarios:
       - move: [640, "${middle} + 90"]
       - shot: off
       # "Both", the last of the four.
-      - click: [1008, "${middle} + 442"]
+      - click: [1008, "${middle} + 497"]
       - move: [640, "${middle} + 90"]
       - shot: on
       - key: esc

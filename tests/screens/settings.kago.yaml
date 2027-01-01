@@ -45,10 +45,10 @@ scenarios:
       - move: [700, 772]
       - shot: general
       # Less memory, then back to how it was.
-      - click: [917, "${middle} + 508"]
+      - click: [917, "${middle} + 563"]
       - move: [700, 772]
       - shot: memory
-      - click: [552, "${middle} + 508"]
+      - click: [552, "${middle} + 563"]
       - move: [700, 772]
       # Down goes to the next page.
       - key: down
