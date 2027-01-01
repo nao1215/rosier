@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A folder added in private mode goes with private mode, also when you pick it in the folder dialog. It used to stay in the library after private mode ended.
+- Erasing history in private mode, such as taking a file off the list to continue, stays erased after a restart.
+- A change of the library counts as saved only when it was written. A failed write used to count as saved unless the database refused it.
+- A note shown again stays for its full time. The timer of the note before used to take it away early.
 - A tag made in private mode is no longer the list the next start opens, as the tag is gone by then.
 - A kept search renamed in private mode keeps its name. Private mode kept the new one.
 - A pane on the list of stars, favorites or a tag goes to the folder of its file when you turn that off, also after a restart and when panes come back from the board. It stayed on the list.
