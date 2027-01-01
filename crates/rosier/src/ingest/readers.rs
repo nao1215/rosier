@@ -13,9 +13,15 @@ use std::time::{Duration, Instant};
 
 use gpui::Context;
 
+use super::sources::name_in_log;
 use crate::app::Rosier;
 use crate::filters::Kinds;
+use crate::home::Home;
 use crate::library::{Library, ListOf, SortBy};
+use crate::pictures::Pictures;
+use crate::prefs::Settings;
+use crate::private_mode::PrivateMode;
+use crate::record::Record;
 use crate::{db, thumb};
 use rosier_media::media::{Entry, Kind, Version};
 
@@ -326,26 +332,25 @@ impl crate::ingest::Ingest {
     }
 }
 
-impl crate::app::Base {
+impl crate::ingest::Ingest {
     /// Reads, in the background, the length of every video that does not
     /// have one yet, for the tiles.
-    pub(crate) fn probe_durations(&mut self, cx: &mut Context<Rosier>) {
-        if self.ingest.reading.lengths {
+    pub(crate) fn probe_durations(&mut self, lib: &Library, home: &Home, cx: &mut Context<Rosier>) {
+        if self.reading.lengths {
             log::info!("lengths: a read is under way, the rest wait for it");
             return;
         }
-        let todo: Vec<Entry> = self
-            .lib
+        let todo: Vec<Entry> = lib
             .unread(crate::library::Unread::Length)
             .into_iter()
-            .filter(|e| self.ingest.reading.failed.to_read(Part::Length, e))
+            .filter(|e| self.reading.failed.to_read(Part::Length, e))
             .collect();
         if todo.is_empty() {
             return;
         }
         log::info!("lengths: reading {} video(s)", todo.len());
-        self.ingest.reading.lengths = true;
-        let path = self.home.db().to_path_buf();
+        self.reading.lengths = true;
+        let path = home.db().to_path_buf();
         let queue = Arc::new(std::sync::Mutex::new(todo.into_iter().collect::<std::collections::VecDeque<_>>()));
         let (one_tx, one_rx) = async_channel::unbounded::<(Entry, Result<f64, bool>)>();
         // A few at a time: each waits mostly on its helper process. Fewer
@@ -422,7 +427,11 @@ impl crate::app::Base {
             .detach();
         jobs::steps(cx, async move |this, cx| {
             while let Ok(batch) = rx.recv().await {
-                let alive = this.update(cx, |this, cx| this.base.apply_probes(batch, cx)).is_ok();
+                let alive = this
+                    .update(cx, |this, cx| {
+                        this.base.ingest.apply_probes(&mut this.base.lib, this.base.record.private(), batch, cx);
+                    })
+                    .is_ok();
                 if !alive {
                     return;
                 }
@@ -432,7 +441,7 @@ impl crate::app::Base {
                 // Files that arrived while reading get their turn (libmpv
                 // is loaded by now, or known to be missing).
                 if rosier_media::mpv::can_load() {
-                    this.base.probe_durations(cx);
+                    this.base.ingest.probe_durations(&this.base.lib, &this.base.home, cx);
                 }
             });
         });
@@ -440,18 +449,24 @@ impl crate::app::Base {
 
     /// Takes in the lengths read for `batch` (each video as it was when its
     /// read began), or where reading failed, whether it is away.
-    pub(crate) fn apply_probes(&mut self, batch: Vec<(Entry, Result<f64, bool>)>, cx: &mut Context<Rosier>) {
+    pub(crate) fn apply_probes(
+        &mut self,
+        lib: &mut Library,
+        private: &PrivateMode,
+        batch: Vec<(Entry, Result<f64, bool>)>,
+        cx: &mut Context<Rosier>,
+    ) {
         for (e, d) in batch {
             // Replaced while it was read (a copy heard of half written):
             // the answer is for the old file. The new one is read in turn.
-            if self.lib.unchanged_with_id(&e).is_none() {
-                log::info!("lengths: {} changed while read, answer {d:?} left out", self.name_in_log(&e.path));
+            if lib.unchanged_with_id(&e).is_none() {
+                log::info!("lengths: {} changed while read, answer {d:?} left out", name_in_log(private, lib, &e.path));
                 continue;
             }
-            log::info!("lengths: {} is {d:?}", self.name_in_log(&e.path));
+            log::info!("lengths: {} is {d:?}", name_in_log(private, lib, &e.path));
             match d {
-                Ok(d) => self.lib.set_duration(e.id, d),
-                Err(away) => self.ingest.reading.failed.note(Part::Length, &e, away),
+                Ok(d) => lib.set_duration(e.id, d),
+                Err(away) => self.reading.failed.note(Part::Length, &e, away),
             }
         }
         cx.notify();
@@ -460,17 +475,17 @@ impl crate::app::Base {
     /// Reads, in the background, when each picture not seen before was
     /// taken, a batch at a time, and keeps it in the database. Sorting by
     /// date taken picks the dates up as they come.
-    pub(crate) fn read_taken(&mut self, cx: &mut Context<Rosier>) {
-        if self.ingest.reading.taken {
+    pub(crate) fn read_taken(&mut self, lib: &Library, home: &Home, cx: &mut Context<Rosier>) {
+        if self.reading.taken {
             return;
         }
-        let mut todo = self.lib.unread(crate::library::Unread::Taken);
-        todo.retain(|e| !self.ingest.reading.failed.is_away(e));
+        let mut todo = lib.unread(crate::library::Unread::Taken);
+        todo.retain(|e| !self.reading.failed.is_away(e));
         if todo.is_empty() {
             return;
         }
-        self.ingest.reading.taken = true;
-        let path = self.home.db().to_path_buf();
+        self.reading.taken = true;
+        let path = home.db().to_path_buf();
         jobs::steps(cx, async move |this, cx| {
             let mut relist = Relist::default();
             for batch in todo.chunks(256).map(<[Entry]>::to_vec) {
@@ -516,17 +531,17 @@ impl crate::app::Base {
                     cx.notify();
                 }
                 // Files that arrived while reading get their turn.
-                this.base.read_taken(cx);
+                this.base.ingest.read_taken(&this.base.lib, &this.base.home, cx);
             });
         });
     }
 
     /// Deletes the prompts kept, then goes on with what `read_prompts` has to
     /// do.
-    fn forget_prompts(&mut self, cx: &mut Context<Rosier>) {
-        self.ingest.reading.prompts = Some(0);
-        self.ingest.reading.prompts_to_forget = false;
-        let path = self.home.db().to_path_buf();
+    fn forget_prompts(&mut self, home: &Home, cx: &mut Context<Rosier>) {
+        self.reading.prompts = Some(0);
+        self.reading.prompts_to_forget = false;
+        let path = home.db().to_path_buf();
         jobs::run(cx, async move { db::forget_prompts(&db::open(&path)?) }, move |this, gone, cx| {
             this.base.ingest.reading.prompts = None;
             match gone {
@@ -543,11 +558,10 @@ impl crate::app::Base {
 
     /// Has the writer that quitting waits for delete the prompts, in case the
     /// background did not get to it.
-    pub(crate) fn forget_prompts_at_quit(&mut self) {
-        let turned_off = self.ingest.reading.prompts_turn.load(Relaxed) > 0;
-        if (turned_off || self.ingest.reading.prompts_to_forget) && self.ingest.loaded && !self.settings.search_prompts
-        {
-            self.record.forget_prompts();
+    pub(crate) fn forget_prompts_at_quit(&self, settings: &Settings, record: &Record) {
+        let turned_off = self.reading.prompts_turn.load(Relaxed) > 0;
+        if (turned_off || self.reading.prompts_to_forget) && self.loaded && !settings.search_prompts {
+            record.forget_prompts();
         }
     }
 
@@ -557,26 +571,33 @@ impl crate::app::Base {
     ///
     /// The archive's directory says it, except for a book inside a book, which
     /// may have to be read whole.
-    pub(crate) fn count_pages(&mut self, cx: &mut Context<Rosier>) {
-        if self.ingest.reading.pages {
+    pub(crate) fn count_pages(
+        &mut self,
+        lib: &Library,
+        private: &PrivateMode,
+        pictures: &Pictures,
+        home: &Home,
+        cx: &mut Context<Rosier>,
+    ) {
+        if self.reading.pages {
             return;
         }
-        let mut on_screen: Vec<EntryIx> = self.pictures.grid().visible.iter().copied().collect();
+        let mut on_screen: Vec<EntryIx> = pictures.grid().visible.iter().copied().collect();
         on_screen.sort_unstable();
         let todo: Vec<Entry> = on_screen
             .into_iter()
-            .filter(|&i| self.lib.watch_of(i).duration.is_none())
-            .filter_map(|i| self.lib.entries().get(i))
-            .filter(|e| e.kind == Kind::Book && self.ingest.reading.failed.to_read(Part::Pages, e))
+            .filter(|&i| lib.watch_of(i).duration.is_none())
+            .filter_map(|i| lib.entries().get(i))
+            .filter(|e| e.kind == Kind::Book && self.reading.failed.to_read(Part::Pages, e))
             .take(PAGES_BATCH)
             .cloned()
             .collect();
         if todo.is_empty() {
             return;
         }
-        self.ingest.reading.pages = true;
-        let path = self.home.db().to_path_buf();
-        let keep = !self.record.private().on();
+        self.reading.pages = true;
+        let path = home.db().to_path_buf();
+        let keep = !private.on();
         jobs::steps(cx, async move |this, cx| {
             let counted = read_and_keep_off(
                 cx,
@@ -609,7 +630,7 @@ impl crate::app::Base {
     }
 }
 
-impl crate::app::Base {
+impl crate::ingest::Ingest {
     /// Reads the prompts for the search, once something is searched for with
     /// the setting on. A start of rosier waits for none of it.
     ///
@@ -617,30 +638,38 @@ impl crate::app::Base {
     /// in yet, a batch at a time. The matches show as they come. With the
     /// setting off it deletes those kept, if that is still to be done. Only one
     /// of these runs at a time, and it calls this again at its end.
-    pub(crate) fn read_prompts(&mut self, wanted: Wanted, cx: &mut Context<Rosier>) {
-        if self.ingest.reading.prompts.is_some() || !self.ingest.loaded {
+    pub(crate) fn read_prompts(
+        &mut self,
+        lib: &Library,
+        settings: &Settings,
+        private: &PrivateMode,
+        home: &Home,
+        wanted: Wanted,
+        cx: &mut Context<Rosier>,
+    ) {
+        if self.reading.prompts.is_some() || !self.loaded {
             return;
         }
-        let on = self.settings.search_prompts;
+        let on = settings.search_prompts;
         // Turned off and on again, those kept from before go first.
-        if self.ingest.reading.prompts_to_forget && (!on || self.ingest.reading.prompts_turn.load(Relaxed) > 0) {
-            return self.forget_prompts(cx);
+        if self.reading.prompts_to_forget && (!on || self.reading.prompts_turn.load(Relaxed) > 0) {
+            return self.forget_prompts(home, cx);
         }
         if !on || !wanted.prompts {
             return;
         }
-        let load = !std::mem::replace(&mut self.ingest.reading.prompts_loaded, true);
+        let load = !std::mem::replace(&mut self.reading.prompts_loaded, true);
         // Those kept are taken first, and leave fewer to look in.
-        let mut todo = if load { Vec::new() } else { self.ingest.prompts_to_read(&self.lib) };
+        let mut todo = if load { Vec::new() } else { self.prompts_to_read(lib) };
         if !load && todo.is_empty() {
             return;
         }
-        self.ingest.reading.prompts = Some(0);
+        self.reading.prompts = Some(0);
         // What was searched for in private mode is kept nowhere, nor after it.
-        let origin = self.record.private().origin();
-        let turn = self.ingest.reading.prompts_turn.load(Relaxed);
-        let turns = self.ingest.reading.prompts_turn.clone();
-        let path = self.home.db().to_path_buf();
+        let origin = private.origin();
+        let turn = self.reading.prompts_turn.load(Relaxed);
+        let turns = self.reading.prompts_turn.clone();
+        let path = home.db().to_path_buf();
         jobs::steps(cx, async move |this, cx| {
             if load {
                 let path = path.clone();
@@ -713,18 +742,18 @@ impl crate::app::Base {
     ///
     /// It does so only while the grid is justified, so the square grid's index
     /// never waits on it. Each batch packs the rows again.
-    pub(crate) fn read_shapes(&mut self, wanted: Wanted, cx: &mut Context<Rosier>) {
-        if self.ingest.reading.shapes || !wanted.shapes() {
+    pub(crate) fn read_shapes(&mut self, lib: &Library, home: &Home, wanted: Wanted, cx: &mut Context<Rosier>) {
+        if self.reading.shapes || !wanted.shapes() {
             return;
         }
-        let mut todo = self.lib.unread(crate::library::Unread::Shape);
-        todo.retain(|e| !self.ingest.reading.failed.is_away(e));
+        let mut todo = lib.unread(crate::library::Unread::Shape);
+        todo.retain(|e| !self.reading.failed.is_away(e));
         if todo.is_empty() {
-            self.read_sizes(wanted, cx);
+            self.read_sizes(lib, home, wanted, cx);
             return;
         }
-        self.ingest.reading.shapes = true;
-        let path = self.home.db().to_path_buf();
+        self.reading.shapes = true;
+        let path = home.db().to_path_buf();
         jobs::steps(cx, async move |this, cx| {
             // Packing 200,000 tiles again after every batch kept the UI
             // thread busy enough to double the time to the first screen:
@@ -792,26 +821,26 @@ impl crate::app::Base {
     ///
     /// Threads of its own do it. Opening a file can take seconds, and what is
     /// saved as rosier quits waits for the shared ones.
-    pub(crate) fn read_sizes(&mut self, wanted: Wanted, cx: &mut Context<Rosier>) {
+    pub(crate) fn read_sizes(&mut self, lib: &Library, home: &Home, wanted: Wanted, cx: &mut Context<Rosier>) {
         // Another filter asks for other files.
-        if let Some((kinds, stop)) = &self.ingest.reading.size_reader {
+        if let Some((kinds, stop)) = &self.reading.size_reader {
             if wanted.sizes_of == Some(*kinds) {
                 return;
             }
             stop.store(true, Relaxed);
-            self.ingest.reading.size_reader = None;
-            self.ingest.reading.sizes = None;
+            self.reading.size_reader = None;
+            self.reading.sizes = None;
         }
         let Some(kinds) = wanted.sizes_of else { return };
-        let mut todo = self.lib.unread(crate::library::Unread::Size(kinds));
-        todo.retain(|e| self.ingest.reading.failed.to_read(Part::Size, e));
+        let mut todo = lib.unread(crate::library::Unread::Size(kinds));
+        todo.retain(|e| self.reading.failed.to_read(Part::Size, e));
         if todo.is_empty() {
             return;
         }
         let stop = Arc::new(AtomicBool::new(false));
-        self.ingest.reading.size_reader = Some((kinds, stop.clone()));
+        self.reading.size_reader = Some((kinds, stop.clone()));
         let mut left = todo.len();
-        self.ingest.reading.sizes = Some(left);
+        self.reading.sizes = Some(left);
         let queue = Arc::new(std::sync::Mutex::new(std::collections::VecDeque::from(todo)));
         // What could not be read says whether the file is away.
         let (tx, rx) = async_channel::unbounded::<(Entry, Result<(u32, u32), bool>)>();
@@ -829,7 +858,7 @@ impl crate::app::Base {
             });
         }
         drop(tx);
-        let path = self.home.db().to_path_buf();
+        let path = home.db().to_path_buf();
         jobs::steps(cx, async move |this, cx| {
             while let Ok(first) = rx.recv().await {
                 let mut values = vec![first];
@@ -929,23 +958,30 @@ impl Queues<'_> {
         Wanted::by(std::iter::once(self.browser.listing()).chain(opened), self.browser.grid.is_justified())
     }
 
-    /// Reads the prompts that the searches need (see `Base::read_prompts`).
+    /// Reads the prompts that the searches need (see `Ingest::read_prompts`).
     pub(crate) fn read_prompts(&mut self, cx: &mut Context<Rosier>) {
         let wanted = self.wanted();
-        self.base.read_prompts(wanted, cx);
+        self.base.ingest.read_prompts(
+            &self.base.lib,
+            &self.base.settings,
+            self.base.record.private(),
+            &self.base.home,
+            wanted,
+            cx,
+        );
     }
 
-    /// Reads the shapes that the grid and the filters need (see `Base::read_shapes`).
+    /// Reads the shapes that the grid and the filters need (see `Ingest::read_shapes`).
     pub(crate) fn read_shapes(&mut self, cx: &mut Context<Rosier>) {
         let wanted = self.wanted();
-        self.base.read_shapes(wanted, cx);
+        self.base.ingest.read_shapes(&self.base.lib, &self.base.home, wanted, cx);
         self.list_sizes_left(cx);
     }
 
-    /// The same once the filters changed (see `Base::read_sizes`).
+    /// The same once the filters changed (see `Ingest::read_sizes`).
     pub(crate) fn read_sizes(&mut self, cx: &mut Context<Rosier>) {
         let wanted = self.wanted();
-        self.base.read_sizes(wanted, cx);
+        self.base.ingest.read_sizes(&self.base.lib, &self.base.home, wanted, cx);
         self.list_sizes_left(cx);
     }
 

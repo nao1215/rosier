@@ -81,7 +81,7 @@ fn d_marks_no_page_of_a_column_before_it_shows(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let path = h.read(|r| r.base.lib.sources()[0].path.join("long.cbz"));
     comic(&path, std::iter::repeat_n(png(60, 90, 90), 60));
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).is_some());
     open_file(&mut h, 0, &path);
     h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).set_layout(Some(COLUMN), cx));
@@ -125,7 +125,7 @@ fn pages_not_seen_yet_do_not_go_on_the_board(cx: &mut TestAppContext) {
         let mut h = Harness::open(cx, true);
         let path = h.read(|r| r.base.lib.sources()[0].path.join("long.cbz"));
         comic(&path, std::iter::repeat_n(png(60, 90, 90), 60));
-        h.update(|r, cx| r.base.rescan(cx));
+        h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
         assert!(h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).is_some());
         open_file(&mut h, 0, &path);
         h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).set_layout(Some(layout), cx));
@@ -218,7 +218,7 @@ fn a_column_after_a_video_comes_back_where_it_was(cx: &mut TestAppContext) {
     for k in 0..4u8 {
         picture(&dir.join(format!("p{k}.png")), 60, 900, k * 40);
     }
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let second = dir.join("p1.png");
     assert!(h.wait_for(|r| r.base.lib.find(&second).filter(|_| !r.base.ingest.is_reading())).is_some());
     open_file(&mut h, 0, &second);
@@ -294,11 +294,11 @@ fn the_row_keeps_what_the_keys_are_on(cx: &mut TestAppContext) {
     let count = h.read(|r| r.base.lib.entries().len());
     let away = h._dir.0.join("away");
     std::fs::rename(&dir, &away).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| (r.base.lib.entries().len() < count).then_some(())).is_some());
     assert_eq!(h.read(on).as_deref(), Some("f7"));
     std::fs::rename(&away, &dir).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| (r.base.lib.entries().len() == count).then_some(())).is_some());
     assert_eq!(h.read(on).as_deref(), Some("f7"));
 }
@@ -418,7 +418,7 @@ fn a_board_put_aside_keeps_the_new_name_of_a_picture(cx: &mut TestAppContext) {
     assert!(b.h.wait_for(|r| (!r.boards.owes()).then_some(())).is_some());
     let open = hold("folders");
     std::fs::rename(&old, &new).unwrap();
-    b.h.update(|r, cx| r.base.rescan(cx));
+    b.h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(b.h.wait_for(|_| (probe::at_gate("folders").0 == 1).then_some(())).is_some());
     b.put(&["trip/img_1.jpg"]);
     b.h.update(|r, cx| r.boards.new_board(&mut r.base.ingest, &r.base.record, &r.base.home, cx));
@@ -449,7 +449,7 @@ fn a_video_copied_to_its_end_plays_though_it_failed_before(cx: &mut TestAppConte
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_for(|_| (probe::at_gate("failure").0 == 1).then_some(())).is_some());
     std::fs::write(&film, &whole).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let size = whole.len() as u64;
     assert!(h.wait_for(|r| r.base.lib.find(&film).filter(|&i| r.base.lib.entries()[i].size == size)).is_some());
     drop(open);
@@ -480,7 +480,7 @@ fn a_rename_shown_late_takes_no_bookmark_of_the_next_book(cx: &mut TestAppContex
         h.cx.update(|_, cx| h.view.update(cx, |r, cx| f(r, cx)));
         h.cx.run_until_parked();
     };
-    act(&mut h, &|r, cx| r.base.rescan(cx));
+    act(&mut h, &|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let deadline = Instant::now() + Duration::from_secs(20);
     while crate::db::bookmarks(conn).unwrap().contains_key(&a) {
         assert!(Instant::now() < deadline, "not scanned");
@@ -518,7 +518,7 @@ fn a_rename_shown_late_still_moves_the_picture_on_the_board(cx: &mut TestAppCont
         h.cx.update(|_, cx| h.view.update(cx, |r, cx| f(r, cx)));
         h.cx.run_until_parked();
     };
-    act(&mut b.h, &|r, cx| r.base.rescan(cx));
+    act(&mut b.h, &|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let deadline = Instant::now() + Duration::from_secs(20);
     while !crate::db::present_items(conn).unwrap().iter().any(|e| e.path == new) {
         assert!(Instant::now() < deadline, "not scanned");
@@ -550,7 +550,9 @@ fn a_file_made_under_an_old_name_keeps_it_on_the_board(cx: &mut TestAppContext) 
     let conn = &mut crate::db::open(&b.h.read(|r| r.base.home.db().to_path_buf())).unwrap();
     let shown = hold("folders");
     std::fs::rename(&old, &new).unwrap();
-    b.h.cx.update(|_, cx| b.h.view.update(cx, |r, cx| r.base.rescan(cx)));
+    b.h.cx.update(|_, cx| {
+        b.h.view.update(cx, |r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
+    });
     let deadline = Instant::now() + Duration::from_secs(20);
     while !crate::db::present_items(conn).unwrap().iter().any(|e| e.path == new) {
         assert!(Instant::now() < deadline, "not scanned");

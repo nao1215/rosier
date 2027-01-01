@@ -41,7 +41,7 @@ fn a_picture_opened_half_copied_shows_once_it_is_whole(cx: &mut TestAppContext) 
     h.update(|r, cx| r.open(i, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].notes.error.is_some().then_some(())).is_some());
     picture(&path, 77, 55, 200);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let shown = h.wait_for(|r| {
         let p = &r.viewer.panes[0];
         (p.view.full == (77, 55) && p.screen.frame.is_some() && p.notes.error.is_none()).then_some(())
@@ -134,7 +134,7 @@ fn ctrl_r_turns_a_picture_and_keeps_the_turn(cx: &mut TestAppContext) {
     image::RgbImage::from_pixel(80, 40, image::Rgb([200, 30, 30])).save(&path).unwrap();
     let bytes = std::fs::read(&path).unwrap();
     let path = path.canonicalize().unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     let full = |h: &mut Harness, want: (u32, u32)| {
@@ -358,7 +358,7 @@ fn a_move_late_from_a_drag_leaves_the_volume_open(cx: &mut TestAppContext) {
     std::fs::create_dir_all(&films).unwrap();
     let movie = films.canonicalize().unwrap().join("movie.mkv");
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/tracks.mkv"), &movie).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&movie)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
@@ -584,7 +584,7 @@ fn a_name_ending_in_360_is_vr_only_in_the_shape_of_one(cx: &mut TestAppContext) 
         std::fs::copy(from, dir.join(name)).unwrap();
     }
     let dir = dir.canonicalize().unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     use rosier_media::sphere::Cover;
     for paused in [false, true] {
         for (name, cover) in [
@@ -740,7 +740,7 @@ fn marks_of_a_removed_folder_do_not_go_to_a_new_picture(cx: &mut TestAppContext)
     h.settle();
     // One of them is gone from the list before the folder is.
     std::fs::remove_file(h._dir.0.join("Other/other_3.png")).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(
         h.wait_for(|r| (r.base.lib.entries().len() == n + 3 && !r.base.ingest.is_reading()).then_some(())).is_some()
     );
@@ -750,7 +750,7 @@ fn marks_of_a_removed_folder_do_not_go_to_a_new_picture(cx: &mut TestAppContext)
     for i in 0..4 {
         picture(&src.join(format!("trip/new_{i}.png")), 30, 30, 9);
     }
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(
         h.wait_for(|r| (r.base.lib.entries().len() == n + 4 && !r.base.ingest.is_reading()).then_some(())).is_some()
     );
@@ -863,7 +863,7 @@ fn clipping_shows_over_the_picture_and_in_the_histogram(cx: &mut TestAppContext)
     });
     img.save(dir.join("half.png")).unwrap();
     let path = dir.join("half.png").canonicalize().unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
@@ -911,7 +911,7 @@ fn a_zoomed_animation_gets_no_still_cut_out(cx: &mut TestAppContext) {
     let path = h._dir.0.join("Pictures/anim/big.gif");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, rosier_media::anim::tests::gif(4, 40, 20, 8)).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&path.canonicalize().unwrap())).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     let frames = h.wait_for(|r| r.viewer.panes[0].screen.frame.as_ref().map(|f| f.frame_count()).filter(|n| *n > 1));
@@ -931,7 +931,7 @@ fn animated_gifs_play_in_the_player(cx: &mut TestAppContext) {
     let path = h._dir.0.join("Pictures/anim/loop.gif");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, rosier_media::anim::tests::gif(4, 40, 20, 8)).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     // The library keeps canonical paths (/private/var on macOS), and the
     // rescan runs in the background.
     let path = path.canonicalize().unwrap();
@@ -1031,7 +1031,7 @@ fn enlarged_pictures_are_scaled_up_without_smoothing(cx: &mut TestAppContext) {
     .save(&path)
     .unwrap();
     let path = path.canonicalize().unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
@@ -1065,7 +1065,7 @@ fn zooming_past_8k_shows_the_pictures_own_pixels(cx: &mut TestAppContext) {
     .save(&path)
     .unwrap();
     let path = path.canonicalize().unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&path));
     h.update(|r, cx| r.play_in_pane(0, i.unwrap(), cx));
     assert!(h.wait_frame(0));
@@ -1284,7 +1284,7 @@ fn open_gif(h: &mut Harness, frames: u8, cs: u16) {
     let path = h._dir.0.join("Pictures/anim/loop.gif");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, rosier_media::anim::tests::gif(frames, 40, 20, cs)).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&path.canonicalize().unwrap())).expect("the rescan finds the GIF");
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].animation().map(|_| ())).is_some());
@@ -1830,7 +1830,7 @@ fn gray_stays_with_its_picture(cx: &mut TestAppContext) {
     image::RgbImage::from_pixel(80, 40, image::Rgb([200, 30, 30])).save(dir.join("b.png")).unwrap();
     std::fs::write(dir.join("a.png"), b"no picture").unwrap();
     let dir = dir.canonicalize().unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let (a, b) =
         h.wait_for(|r| Some((r.base.lib.find(&dir.join("b.png"))?, r.base.lib.find(&dir.join("a.png"))?))).unwrap();
     h.update(|r, cx| r.play_in_pane(0, a, cx));
@@ -1879,7 +1879,7 @@ fn the_magnifier_shows_a_picture_written_over(cx: &mut TestAppContext) {
     let before = h.loupe_line();
     let full = h.read(|r| r.viewer.panes[0].view.full);
     picture(&path, full.0, full.1, 251);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let changed = (0..300).any(|_| {
         std::thread::sleep(Duration::from_millis(10));
         h.update(|r, cx| r.tick(cx));
@@ -1896,7 +1896,7 @@ fn a_full_size_picture_goes_when_it_is_not_needed(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let path = h.read(|r| r.base.lib.sources()[0].path.join("zoomed.png"));
     image::RgbImage::from_pixel(9000, 100, image::Rgb([9, 90, 200])).save(&path).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
@@ -1959,7 +1959,7 @@ fn a_panorama_stepped_back_to_is_looked_around_in(cx: &mut TestAppContext) {
     let len = u16::try_from(told.len() + 2).unwrap().to_be_bytes();
     bytes.splice(2..2, [&[0xff, 0xe1][..], &len, told].concat());
     std::fs::write(&wide, bytes).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&wide).filter(|_| !r.base.ingest.is_reading())).unwrap();
     h.update(|r, cx| r.open(i, cx));
     let round = |r: &Rosier| r.viewer.panes[0].around.mode.is_some().then_some(());

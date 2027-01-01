@@ -361,11 +361,11 @@ fn a_folder_looked_at_and_added_leaves_no_copy(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&trip), None, cx));
     assert!(h.wait_for(|r| (r.base.lib.sources().len() == 2 && !r.base.ingest.is_reading()).then_some(())).is_some());
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| (!r.base.ingest.is_reading() && !r.base.ingest.looks_at_drops()).then_some(())).is_some());
     let canon = file.canonicalize().unwrap();
     std::fs::remove_file(&file).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let gone = h.wait_for(|r| {
         (!r.base.ingest.is_reading() && !r.base.ingest.looks_at_drops() && r.base.lib.find(&canon).is_none())
             .then_some(())
@@ -665,7 +665,7 @@ fn a_file_in_a_hidden_folder_of_the_library_is_looked_at(cx: &mut TestAppContext
     let mut h = Harness::open_in(cx, dir, vec![src, hidden.clone()]);
     assert!(h.wait_frame(0));
     assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
     h.settle();
     let shown = h.read(|r| r.viewer.panes[0].current().and_then(|i| r.base.lib.path(i)).map(Path::to_path_buf));
@@ -891,7 +891,7 @@ fn ambient_backdrop_tracks_resize_without_a_new_selection(cx: &mut TestAppContex
     );
     // Written over in its place, it has the backdrop of what it is now.
     picture(&entry.path, 77, 55, 200);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let of_now = |r: &Rosier| r.base.window.backdrop_image().as_ref().map(|a| a.id).filter(|&id| id != stable);
     assert!(h.wait_for(of_now).is_some(), "the backdrop of the picture before");
     assert_eq!(h.read(|r| r.browser.tiles.selected()), selected);
@@ -1026,7 +1026,7 @@ fn a_file_in_a_folder_the_user_hid_opens_when_dropped(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     let shown = |r: &Rosier| r.viewer.panes[0].current().and_then(|i| r.base.lib.path(i)).map(Path::to_path_buf);
     assert_eq!(h.read(shown), Some(file.clone()));
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| (!r.base.ingest.is_reading() && !r.base.ingest.looks_at_drops()).then_some(())).is_some());
     h.settle();
     assert_eq!(h.read(shown), Some(file.clone()), "still shown after the scan");
@@ -1104,7 +1104,7 @@ fn several_files_given_are_a_list_of_their_own(cx: &mut TestAppContext) {
     assert_eq!(way_of(&mut h), expected);
     assert_eq!(h.read(|r| r.viewer.panes[0].pos), 0, "from the first");
     // They stay as the library is read again.
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| (!r.base.ingest.is_reading() && !r.base.ingest.looks_at_drops()).then_some(())).is_some());
     h.update(|r, cx| r.browser.set_hidden(&mut r.base, h_none(), false, cx));
     assert!(h.wait_for(|r| (!r.base.ingest.is_reading() && !r.base.ingest.looks_at_drops()).then_some(())).is_some());
@@ -1162,7 +1162,7 @@ fn four_pictures(cx: &mut TestAppContext, name: &str) -> (Harness, PathBuf) {
 }
 
 pub(super) fn read_again(h: &mut Harness) {
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
     h.settle();
 }
@@ -1313,7 +1313,7 @@ fn a_dot_file_opened_with_another_stays_after_a_rescan(cx: &mut TestAppContext) 
     assert!(h.wait_for(|r| (names(r) == both).then_some(())).is_some(), "{:?}", h.read(names));
     for (name, k) in [("c.jpg", 3), ("d.jpg", 4)] {
         picture(&dir.join(name), 40, 40, k);
-        h.update(|r, cx| r.base.rescan(cx));
+        h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
         assert!(h.wait_for(|r| r.base.lib.find(&dir.join(name))).is_some());
         h.settle();
         assert_eq!(h.read(names), both);

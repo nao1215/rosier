@@ -145,7 +145,7 @@ impl Replay {
             }
             "write" | "delete" => {
                 self.write(arg, numbers(&state["disk"])[arg as usize]);
-                self.act(|r, cx| r.base.rescan(cx));
+                self.act(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
             }
             "read" => self.act(|r, cx| r.load_library(Vec::new(), cx)),
             "read later" => {

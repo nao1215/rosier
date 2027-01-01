@@ -158,7 +158,7 @@ fn a_click_copies_the_whole_prompt(cx: &mut TestAppContext) {
     }
     let path = path.canonicalize().unwrap();
     h.cx.simulate_resize(gpui::size(px(1600.0), px(1200.0)));
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));

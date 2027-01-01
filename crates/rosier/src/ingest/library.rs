@@ -10,6 +10,7 @@ use crate::both::Marker;
 use crate::browser::Browser;
 use crate::jobs;
 use crate::library::{Fresh, Index, Library, Looked, Scope, Snapshot, Subfolders};
+use crate::private_mode::PrivateMode;
 use crate::saver::{Moment, UpTo};
 use crate::viewer::Viewer;
 use crate::{db, i18n, watch};
@@ -203,7 +204,7 @@ impl crate::ingest::Ingest {
         let (watch, changed, attributes) = watch::Watch::start(dirs, away);
         self.watch = Some(watch);
         jobs::listen(cx, changed, |this: &mut Rosier, (), cx| {
-            this.base.rescan(cx);
+            this.base.ingest.rescan(&this.base.lib, &mut this.base.record, &this.base.home, cx);
             true
         });
         jobs::listen(cx, attributes, move |this, changed, cx| {
@@ -213,32 +214,30 @@ impl crate::ingest::Ingest {
     }
 }
 
-impl Base {
-    /// The stars, favorites and tags of files only looked at, or shown before the library
-    /// said which it has.
-    /// Lets go of what private mode set for the files only looked at among `early` that the
-    /// library takes in now, with `incoming`. What it reads for them then is what the database
-    /// has: another rosier may have saved some of it meanwhile.
-    pub(crate) fn let_go_of_private(&mut self, early: &[MarksOf], incoming: &crate::library::Index) {
-        let taken = |m: &&MarksOf| m.private && incoming.holds(&m.file.path);
-        let private: Vec<PathBuf> = early.iter().filter(taken).map(|m| m.file.path.clone()).collect();
-        self.lib.forget_looked_at(&private);
-    }
+/// The stars, favorites and tags of files only looked at, or shown before the library
+/// said which it has.
+/// Lets go of what private mode set for the files only looked at among `early` that the
+/// library takes in now, with `incoming`. What it reads for them then is what the database
+/// has: another rosier may have saved some of it meanwhile.
+pub(crate) fn let_go_of_private(lib: &mut Library, early: &[MarksOf], incoming: &crate::library::Index) {
+    let taken = |m: &&MarksOf| m.private && incoming.holds(&m.file.path);
+    let private: Vec<PathBuf> = early.iter().filter(taken).map(|m| m.file.path.clone()).collect();
+    lib.forget_looked_at(&private);
+}
 
-    pub(crate) fn marks_on_looked_at(&self) -> Vec<MarksOf> {
-        let looked_at = self.lib.entries().numbered().filter(|(_, e)| !crate::library::kept(e.id));
-        looked_at
-            .map(|(i, e)| MarksOf {
-                file: e.clone(),
-                stars: self.lib.rating(i),
-                favorite: self.lib.is_favorite(i),
-                tags: self.lib.marks.tags().of(e.id),
-                turn: rosier_media::turn::of(&e.path),
-                // Whether the library holds it by now does not count.
-                private: self.record.private().files().has(&e.path, || false),
-            })
-            .collect()
-    }
+pub(crate) fn marks_on_looked_at(lib: &Library, private: &PrivateMode) -> Vec<MarksOf> {
+    let looked_at = lib.entries().numbered().filter(|(_, e)| !crate::library::kept(e.id));
+    looked_at
+        .map(|(i, e)| MarksOf {
+            file: e.clone(),
+            stars: lib.rating(i),
+            favorite: lib.is_favorite(i),
+            tags: lib.marks.tags().of(e.id),
+            turn: rosier_media::turn::of(&e.path),
+            // Whether the library holds it by now does not count.
+            private: private.files().has(&e.path, || false),
+        })
+        .collect()
 }
 
 impl Viewer {
@@ -409,8 +408,8 @@ impl Rosier {
                     self.screens().go(crate::navigation::To::FirstRun, cx);
                     self.base.ingest.restore = None;
                 }
-                let early = self.base.marks_on_looked_at();
-                self.base.let_go_of_private(&early, &snapshot.index);
+                let early = marks_on_looked_at(&self.base.lib, self.base.record.private());
+                let_go_of_private(&mut self.base.lib, &early, &snapshot.index);
                 let just = self.replace_library(Fresh::Read(Box::new(snapshot)), None, cx);
                 // They may bring a file into the list or move it.
                 let just = early.is_empty().then_some(just);
@@ -431,11 +430,11 @@ impl Rosier {
                 self.queues().read_prompts(cx);
                 self.queues().read_shapes(cx);
                 self.base.ingest.watch_sources(&self.base.lib, cx);
-                self.base.rescan(cx);
+                self.base.ingest.rescan(&self.base.lib, &mut self.base.record, &self.base.home, cx);
             }
             Err(e) => {
                 self.base.ingest.say(index_error(&e));
-                self.base.rescan_if_asked(cx);
+                self.base.ingest.rescan_if_asked(&self.base.lib, &mut self.base.record, &self.base.home, cx);
                 cx.notify();
             }
         }

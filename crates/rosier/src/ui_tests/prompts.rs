@@ -64,7 +64,7 @@ fn prompts_are_searched_once_turned_on(cx: &mut TestAppContext) {
     let src = h.read(|r| r.base.lib.sources()[0].path.clone());
     prompted(&src.join("004.png"), "another fox");
     prompted(&src.join("001.png"), "a whale under the sea");
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert_eq!(h.wait_for(|r| (r.base.lib.entries().len() == 4).then_some(())), Some(()));
     assert_eq!(found(&mut h, "fox"), ["004.png"]);
     assert_eq!(found(&mut h, "whale"), ["001.png"]);
@@ -121,7 +121,7 @@ fn no_prompt_outlasts_the_setting(cx: &mut TestAppContext) {
     turn(&mut h, false);
     assert!(h.wait_for(gone).is_some());
     left();
-    h.update(|r, _| r.base.forget_prompts_at_quit());
+    h.update(|r, _| r.base.ingest.forget_prompts_at_quit(&r.base.settings, &r.base.record));
     assert!(h.wait_for(gone).is_some(), "by the writer that quitting waits for");
     h.update(|r, _| r.save_session());
     let dir = h.close();
@@ -160,7 +160,7 @@ fn a_word_with_a_name_looks_in_one_setting(cx: &mut TestAppContext) {
     picture(&src.join("steps 15.png"), 8, 8, 5);
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/generated/comfyui.webm"), src.join("clip.webm"))
         .unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| (r.base.lib.entries().len() == 5).then_some(())).is_some());
     assert_eq!(found(&mut h, "steps:15"), ["steps 15.png"], "off at first");
     turn(&mut h, true);
@@ -232,7 +232,7 @@ fn a_picture_that_could_not_be_opened_is_looked_in_again(cx: &mut TestAppContext
     // The search stays as it is, and nothing else changes in the library.
     assert!(found(&mut h, "fox").is_empty());
     may_read(0o644);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(
         h.wait_for(|r| (r.browser.tiles.shown().len() == 1 && r.base.ingest.prompts_left().is_none()).then_some(()))
             .is_some()

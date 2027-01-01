@@ -280,7 +280,7 @@ fn keys_on_a_book(cx: &mut TestAppContext) {
         let mut h = library_open(cx);
         let path = h.read(|r| r.base.lib.sources()[0].path.join("comics/vol.cbz"));
         comic(&path, (0..9).map(|k| png(60, 90, k * 20)));
-        h.update(|r, cx| r.base.rescan(cx));
+        h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
         let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
         h.update(|r, cx| r.play_in_pane(0, i, cx));
         assert!(

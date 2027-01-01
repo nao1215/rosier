@@ -22,7 +22,7 @@ fn shown_name(h: &mut Harness, ix: usize) -> String {
 fn open_comic(h: &mut Harness, pages: Vec<Vec<u8>>, layout: Layout) -> EntryIx {
     let path = h.read(|r| r.base.lib.sources()[0].path.join("comics/vol.cbz"));
     comic(&path, pages.into_iter());
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].reading.book.is_some().then_some(())).is_some());
@@ -83,7 +83,7 @@ fn a_video_replaced_while_closed_starts_over(cx: &mut TestAppContext) {
     assert!(ticked(&mut h, |r| at(r).is_some_and(|at| at > 8.0)), "it goes on where the other was: {:?}", h.read(at));
     h.update(|r, cx| {
         probe::hold_rescans(false);
-        r.base.rescan(cx);
+        r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx);
     });
     assert!(ticked(&mut h, |r| !r.base.ingest.is_reading() && at(r).is_some_and(|at| at < 2.0)), "{:?}", h.read(at));
     stand_at(&mut h, 1, 20.0);
@@ -145,7 +145,7 @@ fn a_pane_of_photos_takes_in_no_video(cx: &mut TestAppContext) {
     });
     let clip = folder.join("a.webm");
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), &clip).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let clip = h.wait_for(|r| r.base.lib.find(&clip).filter(|_| !r.base.ingest.is_reading())).unwrap();
     assert!(h.read(|r| r.browser.tiles.shown().contains(&clip)));
     assert!(h.read(|r| !r.viewer.panes[0].items.contains(&clip)), "a video among the photos");
@@ -161,7 +161,7 @@ fn the_info_panel_follows_a_spread(cx: &mut TestAppContext) {
         let jpeg = rosier_media::camera::tests::jpeg_taken_at(&format!("2016:02:0{} 10:33:36", k + 1));
         std::fs::write(dir.join(format!("{k}.jpg")), jpeg).unwrap();
     }
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let [first, second] = [0, 1].map(|k| h.wait_for(|r| r.base.lib.find(&dir.join(format!("{k}.jpg")))).unwrap());
     h.update(|r, cx| r.play_in_pane(0, second, cx));
     assert!(h.wait_frame(0));
@@ -218,7 +218,7 @@ fn page_up_to_the_start_is_kept(cx: &mut TestAppContext) {
 fn b_on_a_video_leaves_its_loop(cx: &mut TestAppContext) {
     let Some((mut h, film)) = beside_a_film(cx) else { return };
     picture(&film.with_file_name("a.jpg"), 40, 40, 5);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&film.with_file_name("a.jpg"))).is_some());
     h.update(|r, _| {
         r.viewer.set_focus(&mut r.base, 1);
@@ -237,7 +237,7 @@ fn b_on_a_video_leaves_its_loop(cx: &mut TestAppContext) {
 fn a_hide_after_private_mode_tells_no_place(cx: &mut TestAppContext) {
     let Some((mut h, film)) = beside_a_film(cx) else { return };
     picture(&film.with_file_name("next.jpg"), 40, 40, 5);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&film.with_file_name("next.jpg"))).is_some());
     stand_at(&mut h, 1, 10.0);
     assert!(ticked(&mut h, |r| r.base.lib.resume_at(r.base.lib.find(&film).unwrap()).is_some()));
@@ -353,7 +353,7 @@ fn a_pane_of_rated_files_takes_in_no_other(cx: &mut TestAppContext) {
     h.update(|r, cx| r.set_scope(Scope::All, cx));
     let new = src.join("b.jpg");
     picture(&new, 40, 30, 9);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let new = h.wait_for(|r| r.base.lib.find(&new).filter(|_| !r.base.ingest.is_reading())).unwrap();
     assert!(h.read(|r| r.browser.tiles.shown().contains(&new) && !r.viewer.panes[0].items.contains(&new)));
 }
@@ -398,7 +398,7 @@ fn shuffle_remembers_while_a_pane_is_away(cx: &mut TestAppContext) {
         r.set_split(1, cx);
     });
     picture(&root.join("pngs/new.png"), 30, 30, 7);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&root.join("pngs/new.png"))).is_some());
     h.update(|r, cx| r.set_split(2, cx));
     h.update(|r, cx| r.viewer.stepper_of(&mut r.base, 1).advance(Step::by_hand(-1), cx));
@@ -472,7 +472,7 @@ fn each_pane_keeps_its_kind_of_file_after_a_restart(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let folder = h.read(|r| r.base.lib.sources()[0].path.join("trip"));
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), folder.join("img_2a.webm")).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&folder.join("img_2a.webm"))).is_some());
     let [a, c] = trip(&mut h, [1, 3]);
     h.update(|r, cx| {
@@ -526,7 +526,7 @@ fn a_motion_is_turned_as_its_photo(cx: &mut TestAppContext) {
     let path = h.read(|r| r.base.lib.sources()[0].path.join("PXL_20240101_120000.MP.jpg"));
     let mp4 = std::fs::read(rosier_media::test_dir::from_root("tests/fixtures/motion.mp4")).unwrap();
     std::fs::write(&path, rosier_media::motion::tests::pixel_motion_photo(&mp4)).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).unwrap();
     let size = |h: &mut Harness| {
         let of = |r: &Rosier| r.viewer.panes[0].motion.frame.as_ref().map(|f| f.size(0));
@@ -552,7 +552,7 @@ fn a_pane_of_raw_files_keeps_them(cx: &mut TestAppContext) {
         picture(&dir.join(format!("{k}.jpg")), 40, 30, 3);
         std::fs::rename(dir.join(format!("{k}.jpg")), dir.join(format!("{k}.CR2"))).unwrap();
     }
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let raw = h.wait_for(|r| r.base.lib.find(&dir.join("a.CR2")).filter(|_| !r.base.ingest.is_reading())).unwrap();
     h.update(|r, cx| {
         r.set_scope(Scope::Folder(dir.clone()), cx);
@@ -566,7 +566,7 @@ fn a_pane_of_raw_files_keeps_them(cx: &mut TestAppContext) {
         r.browser.recompute_shown(&mut r.base);
     });
     picture(&dir.join("a.jpg"), 40, 30, 5);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&dir.join("a.jpg")).filter(|_| !r.base.ingest.is_reading())).is_some());
     assert_eq!(shown_name(&mut h, 0), "a.CR2");
 }
@@ -693,7 +693,7 @@ fn live_shows_the_motion_of_a_zoomed_picture(cx: &mut TestAppContext) {
     let path = h.read(|r| r.base.lib.sources()[0].path.join("PXL_20240101_120000.MP.jpg"));
     let mp4 = std::fs::read(rosier_media::test_dir::from_root("tests/fixtures/motion.mp4")).unwrap();
     std::fs::write(&path, rosier_media::motion::tests::pixel_motion_photo(&mp4)).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     let ended = |r: &Rosier| (r.viewer.panes[0].motion.has && r.viewer.panes[0].motion.video.is_none()).then_some(());
@@ -719,7 +719,7 @@ fn the_speed_menu_does_not_come_back(cx: &mut TestAppContext) {
         std::fs::write(dir.join(name), rosier_media::anim::tests::gif(5, 40, 30, 4)).unwrap();
     }
     picture(&dir.join("b.jpg"), 40, 30, 3);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let a = h.wait_for(|r| r.base.lib.find(&dir.join("a.gif")).filter(|_| !r.base.ingest.is_reading())).unwrap();
     h.update(|r, cx| r.play_in_pane(0, a, cx));
     let moves = |r: &Rosier| r.viewer.panes[0].is_animation().then_some(());

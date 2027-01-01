@@ -106,7 +106,7 @@ impl Replay {
     /// Scans the library, which finds the picture by the name `name`.
     fn scan(&mut self, name: usize) {
         let to = self.names[name].clone();
-        self.b().h.update(|r, cx| r.base.rescan(cx));
+        self.b().h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
         assert!(self.b().h.wait_for(|r| r.base.lib.find(&to)).is_some(), "the library has {to:?}");
     }
 

@@ -403,7 +403,7 @@ impl Opener<'_> {
         crate::optrace::decoded(self.viewer, &self.base.lib, self.ix, &r);
         // For packaging/macos/check-open.sh.
         if let Some(path) = r.entry.and_then(|i| self.base.lib.path(i)) {
-            log::info!("shows {}", self.base.name_in_log(path));
+            log::info!("shows {}", crate::ingest::name_in_log(self.base.record.private(), &self.base.lib, path));
         }
         let pane = &mut self.viewer.panes[self.ix];
         // A picture new on screen that says it is a 360° one (a sharper
@@ -566,7 +566,7 @@ impl Opener<'_> {
         let place = self.viewer.panes[self.ix].place;
         if self.viewer.came_back.files.remove(&place).is_some_and(|file| file == path) {
             self.pane().notes_mut().fail(error);
-            self.base.rescan(cx);
+            self.base.ingest.rescan(&self.base.lib, &mut self.base.record, &self.base.home, cx);
             return false;
         }
         let lib = &self.base.lib;
@@ -574,7 +574,7 @@ impl Opener<'_> {
         let keep = |k: EntryIx| lib.path(k).is_some_and(|p| p != path && !(folder_gone && p.parent() == path.parent()));
         let kept_before = pane.list_mut().queue_mut().retain(keep);
         // The library catches up in the background.
-        self.base.rescan(cx);
+        self.base.ingest.rescan(&self.base.lib, &mut self.base.record, &self.base.home, cx);
         if self.viewer.panes[self.ix].items.is_empty() {
             self.pane().notes_mut().fail(error);
             // After the caller is done, which may still set up what it opened.

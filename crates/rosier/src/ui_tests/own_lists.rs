@@ -934,7 +934,7 @@ fn a_new_picture_joins_a_renamed_folder_that_shows_later(cx: &mut TestAppContext
     let (library, read) = async_channel::bounded(1);
     h.update(|r, cx| {
         probe::close_gate("folders", scanned);
-        r.base.rescan(cx);
+        r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx);
     });
     assert!(h.wait_for(|_| (probe::at_gate("folders").0 > 0).then_some(())).is_some());
     // The folder is looked at from now on, which the scan that waits does not know.

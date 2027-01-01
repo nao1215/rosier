@@ -10,7 +10,7 @@ fn comic_of(h: &mut Harness, widths: &[u32], layout: Layout, halves: bool) {
     comic(&path, widths.iter().map(|&w| png(w, 90, 90)));
     h.update(|r, cx| {
         r.viewer.books.set_split_wide(halves);
-        r.base.rescan(cx);
+        r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx);
     });
     let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
@@ -68,7 +68,7 @@ fn a_row_of_a_column_is_all_that_goes_on_the_board(cx: &mut TestAppContext) {
     // Pictures as tall as the pane, so that the column can stand at any row.
     let long = h.read(|r| r.base.lib.sources()[0].path.join("long"));
     (0..8).for_each(|k| picture(&long.join(format!("{k}.jpg")), 40, 400, k));
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&long.join("7.jpg"))).is_some());
     h.update(|r, cx| r.set_scope(crate::library::Scope::Folder(long.clone()), cx));
     open_named(&mut h, "2.jpg");
@@ -96,7 +96,7 @@ fn a_renamed_picture_has_its_new_place_as_the_folder_is_opened_again(cx: &mut Te
     h.update(|r, cx| r.set_scope(crate::library::Scope::Folder(trip.clone()), cx));
     open_named(&mut h, "img_1.jpg");
     std::fs::rename(trip.join("img_2.jpg"), trip.join("z.jpg")).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&trip.join("z.jpg"))).is_some());
     h.update(|r, cx| r.screens().browse(None, cx));
     let i = h.read(|r| r.base.lib.find(&trip.join("img_1.jpg"))).unwrap();
@@ -125,7 +125,7 @@ fn a_video_written_over_shows_no_frame_of_the_other(cx: &mut TestAppContext) {
     let Some((mut h, film)) = beside_a_film(cx) else { return };
     write_over(&film);
     let size = std::fs::metadata(&film).unwrap().len();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&film).filter(|&i| r.base.lib.entries()[i].size == size)).is_some());
     let asked = probe::counted(Count::SeekRequests);
     h.update(|r, cx| r.viewer.film_of(&mut r.base, 1).hover_seek(Some(0.8), cx));
@@ -140,7 +140,7 @@ fn a_video_written_over_shows_no_frame_of_the_other(cx: &mut TestAppContext) {
 fn undoing_a_hide_tells_no_private_place(cx: &mut TestAppContext) {
     let Some((mut h, film)) = beside_a_film(cx) else { return };
     picture(&film.with_file_name("next.jpg"), 40, 40, 5);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&film.with_file_name("next.jpg"))).is_some());
     h.update(|r, _| r.viewer.film_of(&mut r.base, 1).seek_by(2.0));
     let resume = |r: &Rosier| {

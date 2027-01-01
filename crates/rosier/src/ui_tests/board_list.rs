@@ -272,7 +272,7 @@ fn the_boards_are_blurred_with_the_thumbnails(cx: &mut TestAppContext) {
     image::RgbImage::from_fn(256, 256, |x, _| image::Rgb([if x / 8 % 2 == 0 { 0 } else { 255 }; 3]))
         .save(&bars)
         .unwrap();
-    b.h.update(|r, cx| r.base.rescan(cx));
+    b.h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(b.h.wait_for(|r| r.base.lib.find(&bars).filter(|_| !r.base.ingest.is_reading())).is_some());
     b.put(&["trip/bars.png"]);
     let face = |r: &Rosier| {

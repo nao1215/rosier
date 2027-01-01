@@ -401,7 +401,13 @@ impl Rosier {
                 .drawn(cx);
             this.browser.grid.want_rows_ahead(&mut this.base.pictures);
             this.base.pictures.flush_wanted(&this.base.lib, this.base.record.private());
-            this.base.count_pages(cx);
+            this.base.ingest.count_pages(
+                &this.base.lib,
+                this.base.record.private(),
+                &this.base.pictures,
+                &this.base.home,
+                cx,
+            );
             this.browser.update_backdrop(&mut this.base, backdrop_size, cx);
         });
     }

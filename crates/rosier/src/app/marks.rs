@@ -292,8 +292,8 @@ pub(crate) fn start_marks(
         // made just before quitting (the file shown, the split) was lost.
         this.save_session();
         this.base.record.saver().finish_session();
-        this.base.forget_private_sources();
-        this.base.forget_prompts_at_quit();
+        this.base.record.forget_private_sources();
+        this.base.ingest.forget_prompts_at_quit(&this.base.settings, &this.base.record);
         rosier_media::loose_page::forget_ours();
         async {}
     })

@@ -241,7 +241,7 @@ fn a_book_that_cannot_flip_takes_no_place(cx: &mut TestAppContext) {
     let src = h.read(|r| r.base.lib.sources()[0].path.clone());
     comic(&src.join("0one.cbz"), std::iter::once(png(60, 90, 9)));
     rosier_media::book::tests::zip_of(&src.join("0bad.cbz"), &[("0.jpg", b"not a picture"), ("1.jpg", b"nor this")]);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let named = |r: &Rosier, name: &str| r.base.lib.entries().named(name);
     let one = h.wait_for(|r| named(r, "0one.cbz")).unwrap();
     ticks_until(&mut h, "the two others flip", |r| {
@@ -271,7 +271,7 @@ fn tiles_flip_on_through_a_rescan(cx: &mut TestAppContext) {
     let src = h.read(|r| r.base.lib.sources()[0].path.clone());
     picture(&src.join("0first.png"), 16, 16, 1);
     std::fs::remove_file(&before[1]).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&src.join("0first.png"))).is_some());
     assert_eq!(h.read(names), before[..1], "the one deleted stops");
     assert_ne!(h.read(moving)[0].row(), at[0].row(), "at its new place");
@@ -411,7 +411,7 @@ fn books_take_nothing_of_the_videos_room(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.browser.moving_tiles_mut().room.books = 3;
         r.base.settings.book_tiles = TileMotion::All;
-        r.base.rescan(cx);
+        r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx);
     });
     ticks_until(&mut h, "all six move", |r| {
         r.browser.moving_tiles().plays.iter().filter(|p| p.frame.is_some()).count() == 6
@@ -460,7 +460,7 @@ fn a_solid_book_takes_more_of_the_room(cx: &mut TestAppContext) {
     std::fs::copy(book, src.join("0solid.cb7")).unwrap();
     h.update(|r, cx| {
         r.browser.moving_tiles_mut().room.books = 4;
-        r.base.rescan(cx);
+        r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx);
     });
     let solid = h.wait_for(|r| r.base.lib.find(&src.join("0solid.cb7"))).unwrap();
     // All four start, taken for ordinary ones. It has its turn once it is known
@@ -499,7 +499,7 @@ fn blurred_tiles_move_and_stay_blurred(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.browser.moving_tiles_mut().room.books = 3;
         r.base.settings.book_tiles = TileMotion::All;
-        r.base.rescan(cx);
+        r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx);
     });
     let frames = |r: &Rosier| r.browser.moving_tiles().plays.iter().filter(|p| p.frame.is_some()).count();
     ticks_until(&mut h, "all four move", |r| frames(r) == 4);

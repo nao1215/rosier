@@ -150,7 +150,7 @@ fn vertical_scroll_puts_halves_together_in_every_pane(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let path = h._dir.0.join("Pictures/wide.cbz");
     comic(&path, (0..4).map(|k| png(if k == 1 { 120 } else { 60 }, 90, k * 20)));
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&path.canonicalize().ok()?)).unwrap();
     h.update(|r, cx| {
         r.set_split(2, cx);

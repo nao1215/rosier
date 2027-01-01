@@ -54,7 +54,7 @@ fn renamed_while_hidden(cx: &mut TestAppContext, scan: bool) {
     h.update(|r, cx| {
         probe::hold_rescans(false);
         if scan {
-            r.base.rescan(cx);
+            r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx);
         } else {
             r.load_library(Vec::new(), cx);
         }
@@ -175,10 +175,10 @@ fn undo_leaves_the_next_file_of_the_name_hidden(cx: &mut TestAppContext) {
     h.keys("delete");
     assert!(h.read(|r| r.base.lib.is_hidden(first)));
     std::fs::remove_file(&a).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&a).is_none().then_some(())).is_some());
     std::fs::rename(&b, &a).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let now = h.wait_for(|r| r.base.lib.find(&a)).unwrap();
     assert!(h.read(|r| r.base.lib.is_hidden(now)));
     h.keys("ctrl-z");

@@ -383,8 +383,8 @@ impl Drop for Rosier {
         self.save_video_places();
         self.save_session();
         self.base.record.saver().finish_session();
-        self.base.forget_private_sources();
-        self.base.forget_prompts_at_quit();
+        self.base.record.forget_private_sources();
+        self.base.ingest.forget_prompts_at_quit(&self.base.settings, &self.base.record);
     }
 }
 

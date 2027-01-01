@@ -132,7 +132,7 @@ fn a_place_is_not_kept_for_a_film_written_over(cx: &mut TestAppContext) {
     h.keys("1");
     write_over(&film);
     let size = std::fs::metadata(&film).unwrap().len();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let read = |r: &Rosier| r.base.lib.find(&film).filter(|&i| r.base.lib.entries()[i].size == size).map(|_| ());
     assert!(h.wait_for(read).is_some());
     h.keys("2");
@@ -155,7 +155,7 @@ fn a_film_another_rosier_found_written_over_starts_anew(cx: &mut TestAppContext)
     crate::db::sync_source(&mut crate::db::open(&db).unwrap(), &source).unwrap();
     h.update(|r, cx| {
         probe::hold_rescans(false);
-        r.base.rescan(cx);
+        r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx);
     });
     let forgotten = h.wait_for(|r| r.base.lib.resume_at(r.base.lib.find(&film)?).is_none().then_some(()));
     assert!(forgotten.is_some(), "it would start where the old one was");
@@ -186,7 +186,7 @@ fn marks_go_with_a_file_another_rosier_saw_replaced(cx: &mut TestAppContext) {
         crate::db::sync_source(&mut conn, &source).unwrap();
         h.update(|r, cx| {
             probe::hold_rescans(false);
-            r.base.rescan(cx);
+            r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx);
         });
         let size = std::fs::metadata(&path).unwrap().len();
         let read = |r: &Rosier| r.base.lib.find(&path).filter(|&i| r.base.lib.entries()[i].size == size);
@@ -222,7 +222,7 @@ fn a_next_file_shown_in_private_mode_is_private(cx: &mut TestAppContext) {
     h.keys("1");
     h.update(|r, cx| r.toggle_private(cx));
     std::fs::remove_file(&gone).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&gone).is_none().then_some(())).is_some());
     h.keys("4");
     assert!(h.read(|r| r.viewer.panes[1].opened_private));
@@ -241,7 +241,7 @@ fn a_book_comes_back_on_the_same_half_of_a_page(cx: &mut TestAppContext) {
     let path = dir.join("w.cbz");
     rosier_media::book::tests::zip_of(&path, &[("1.png", &tall), ("2.png", &wide), ("3.png", &tall)]);
     let path = path.canonicalize().unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
     h.update(|r, cx| {
         r.set_split(2, cx);
@@ -328,7 +328,7 @@ fn the_next_favorite_opens_at_its_own_page(cx: &mut TestAppContext) {
     let one = h.read(|r| r.base.lib.path(r.viewer.panes[0].current().unwrap()).unwrap().to_path_buf());
     let two = one.with_file_name("two.cbz");
     std::fs::copy(&one, &two).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let b = h.wait_for(|r| r.base.lib.find(&two)).unwrap();
     let a = h.read(|r| r.base.lib.find(&one)).unwrap();
     h.update(|r, cx| {
@@ -400,7 +400,7 @@ fn a_mark_let_go_before_the_length_is_known_keeps_the_loop(cx: &mut TestAppConte
     std::fs::create_dir_all(&clips).unwrap();
     let clip = clips.join("a.webm");
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), &clip).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&clip)).unwrap();
     let kept = h.update(|r, cx| {
         let _ = r.base.lib.set_loop(i, Some((0.0, 0.7)));
@@ -505,7 +505,7 @@ fn pages_skipped_in_two_windows_are_all_kept(cx: &mut TestAppContext) {
         &path,
         &["1.png", "2.png", "3.png", "4.png", "5.png", "6.png"].map(|n| (n, &page[..])),
     );
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&path.canonicalize().ok()?)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].reading.book.is_some().then_some(())).is_some());
@@ -606,7 +606,7 @@ fn a_film_copied_while_the_library_shows_keeps_its_place(cx: &mut TestAppContext
         r.screens().browse(None, cx);
     });
     std::fs::write(&film, &whole).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let read = |r: &Rosier| r.base.lib.find(&film).filter(|&i| r.base.lib.entries()[i].size == whole.len() as u64);
     let i = h.wait_for(read).unwrap();
     h.settle();
@@ -664,7 +664,7 @@ fn a_look_at_a_growing_film_that_ends_late_changes_nothing(cx: &mut TestAppConte
     assert!(h.wait_for(|r| r.viewer.panes[0].play.video_tail.map(|_| ())).is_some());
     let grown = |h: &mut Harness, less: usize| {
         written(less);
-        h.update(|r, cx| r.base.rescan(cx));
+        h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
         let size = (whole.len() - less) as u64;
         let read = |r: &Rosier| r.base.lib.find(&path).filter(|&i| r.base.lib.entries()[i].size == size);
         assert!(h.wait_for(read).is_some());
@@ -709,11 +709,11 @@ fn a_growing_film_renamed_meanwhile_plays_on_by_its_new_name(cx: &mut TestAppCon
     let (late, gate) = async_channel::bounded::<()>(1);
     probe::close_gate("growing", gate);
     std::fs::write(&path, &whole).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let size = whole.len() as u64;
     assert!(h.wait_for(|r| r.base.lib.find(&path).filter(|&i| r.base.lib.entries()[i].size == size)).is_some());
     std::fs::rename(&path, &new).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&new)).is_some());
     drop(late);
     let plays = |r: &Rosier| r.viewer.panes[0].play.video_of.as_ref().map(|e| (e.path.clone(), e.size));
@@ -754,7 +754,7 @@ fn a_film_opened_while_it_was_copied_keeps_its_place(cx: &mut TestAppContext) {
             now.iter_mut().for_each(|b| *b ^= 1);
         }
         std::fs::write(&film, &now).unwrap();
-        h.update(|r, cx| r.base.rescan(cx));
+        h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
         let read = |r: &Rosier| r.base.lib.find(&film).filter(|&i| r.base.lib.entries()[i].size == whole.len() as u64);
         let i = h.wait_for(read).unwrap();
         h.settle();
@@ -776,7 +776,7 @@ fn the_finished_mark_goes_alone(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let path = h._dir.0.join("Pictures/book.cbz");
     rosier_media::book::tests::zip_of(&path, &[("1.png", &png(60, 90, 90)[..])]);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     // Read to the end, as what that finds takes the place of the marks here.
     let i =
         h.wait_for(|r| r.base.lib.find(&path.canonicalize().ok()?).filter(|_| !r.base.ingest.is_reading())).unwrap();
@@ -799,7 +799,7 @@ fn a_page_shown_again_elsewhere_is_in_the_open_book(cx: &mut TestAppContext) {
     let path = h._dir.0.join("Pictures/ads.cbz");
     let page = png(60, 90, 90);
     rosier_media::book::tests::zip_of(&path, &["1.png", "2.png", "3.png", "4.png"].map(|n| (n, &page[..])));
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&path.canonicalize().ok()?)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     let pages = |r: &Rosier| r.viewer.panes[0].reading.book.as_ref().map(|b| b.len());

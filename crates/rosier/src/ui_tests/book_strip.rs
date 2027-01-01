@@ -18,7 +18,7 @@ pub(super) fn open_archive(h: &mut Harness, name: &str, layout: Option<Layout>, 
     std::fs::create_dir_all(&dir).unwrap();
     write(&dir.join(name));
     let path = dir.join(name).canonicalize().unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
     h.update(|r, cx| {
         r.base.lib.layouts_mut().extend(layout.map(|l| (path.clone(), l)));
@@ -177,7 +177,7 @@ fn end_reaches_the_bottom_of_a_tall_last_page(cx: &mut TestAppContext) {
         let path = h._dir.0.join("Pictures/long.cbz");
         comic(&path, (0..9).map(|k| png(60, if k == 8 { 600 } else { 90 }, k * 20)));
         let path = path.canonicalize().unwrap();
-        h.update(|r, cx| r.base.rescan(cx));
+        h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
         let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
         h.update(|r, cx| r.play_in_pane(0, i, cx));
         assert!(h.wait_frame(0));
@@ -296,7 +296,7 @@ fn end_stays_public_when_the_page_is_read_in_private(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let path = h._dir.0.join("Pictures/long.cbz");
     comic(&path, (0..9).map(|k| png(60, if k == 8 { 600 } else { 90 }, k * 20)));
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&path.canonicalize().ok()?)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
@@ -331,7 +331,7 @@ fn the_table_of_contents_goes_to_a_chapter(cx: &mut TestAppContext) {
     std::fs::create_dir_all(&dir).unwrap();
     rosier_media::book::tests::pdf_with_contents(&dir.join("a.pdf"));
     comic(&dir.join("b.cbz"), (1..=4).map(|k| png(60, 90, k * 30)));
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let [a, b] =
         ["a.pdf", "b.cbz"].map(|name| h.wait_for(|r| r.base.lib.find(&dir.join(name).canonicalize().ok()?)).unwrap());
     h.update(|r, cx| r.play_in_pane(0, a, cx));
@@ -399,7 +399,7 @@ fn a_page_skipped_in_the_filmstrip_is_passed_over(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let path = h._dir.0.join("Pictures/ads.cbz");
     comic(&path, (0..7).map(|k| png(60, 90, k * 30)));
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&path.canonicalize().ok()?)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
@@ -474,7 +474,7 @@ fn skipping_the_page_on_screen_or_the_last_one(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let path = h._dir.0.join("Pictures/ads.cbz");
     comic(&path, (0..4).map(|k| png(60, 90, k * 30)));
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&path.canonicalize().ok()?)).unwrap();
     for vertical in [false, true] {
         h.update(|r, cx| r.play_in_pane(0, i, cx));
@@ -557,7 +557,7 @@ fn the_page_menu_goes_with_its_book(cx: &mut TestAppContext) {
     std::fs::create_dir_all(&dir).unwrap();
     comic(&dir.join("a.cbz"), [(60, 90), (120, 90), (60, 90), (60, 90)].map(|(w, h)| png(w, h, 90)).into_iter());
     comic(&dir.join("b.cbz"), (0..4).map(|k| png(60, 90, k * 30)));
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let [a, b] =
         ["a.cbz", "b.cbz"].map(|n| h.wait_for(|r| r.base.lib.find(&dir.join(n).canonicalize().ok()?)).unwrap());
     let open = |h: &mut Harness, i: EntryIx| {
@@ -628,7 +628,7 @@ fn skipping_a_page_leaves_another_pane_where_it_was(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let path = h.read(|r| r.base.lib.sources()[0].path.join("tall.cbz"));
     comic(&path, (1..=5).map(|k| png(60, 900, k * 30)));
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).unwrap();
     h.keys("2");
     h.update(|r, cx| {

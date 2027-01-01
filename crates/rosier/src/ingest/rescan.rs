@@ -10,8 +10,10 @@ use gpui::Context;
 use super::Ingest;
 use crate::app::Rosier;
 use crate::entries::{Entries, EntryIx};
+use crate::home::Home;
 use crate::jobs;
 use crate::library::{Fresh, Index, Library, ListOf, Looked, Scope, SourceIssue};
+use crate::record::Record;
 use crate::saver::{Moment, UpTo};
 use crate::viewer::routes::{Following, scope_renamed};
 use crate::{db, i18n, watch};
@@ -196,55 +198,58 @@ impl crate::viewer::Viewer {
     }
 }
 
-impl crate::app::Base {
+impl Ingest {
     /// Begins the rescan that was asked for while something was read, once nothing is.
-    pub(super) fn rescan_if_asked(&mut self, cx: &mut Context<Rosier>) {
-        if !self.ingest.is_reading() && std::mem::take(&mut self.ingest.index.again) {
-            self.rescan(cx);
+    pub(super) fn rescan_if_asked(
+        &mut self,
+        lib: &Library,
+        record: &mut Record,
+        home: &Home,
+        cx: &mut Context<Rosier>,
+    ) {
+        if !self.is_reading() && std::mem::take(&mut self.index.again) {
+            self.rescan(lib, record, home, cx);
         }
     }
 
     /// Rescans every source in the background and refreshes the library if
     /// anything changed on disk. A request while a scan runs queues one more.
-    pub(crate) fn rescan(&mut self, cx: &mut Context<Rosier>) {
+    pub(crate) fn rescan(&mut self, lib: &Library, record: &mut Record, home: &Home, cx: &mut Context<Rosier>) {
         if crate::probe::holds_rescans() {
             return;
         }
-        if self.ingest.is_reading() {
-            self.ingest.index.again = true;
+        if self.is_reading() {
+            self.index.again = true;
             return;
         }
-        self.ingest.scanning = true;
+        self.scanning = true;
         // The status bar says folders are being checked (it may be a while).
         cx.notify();
-        let before = Before {
-            sources: self.lib.sources().to_vec(),
-            looked: self.ingest.looked.clone(),
-            excluded: self.lib.excluded().to_vec(),
-        };
+        let before =
+            Before { sources: lib.sources().to_vec(), looked: self.looked.clone(), excluded: lib.excluded().to_vec() };
         let sources = &before.sources;
         // Folders just added show before the others are read again, which may be long
         // or on a drive that sleeps.
-        let added = std::mem::take(&mut self.ingest.index.added);
+        let added = std::mem::take(&mut self.index.added);
         let new: HashSet<i64> = sources.iter().filter(|s| added.contains(&s.path)).map(|s| s.id).collect();
         let only = (!new.is_empty() && new.len() < sources.len()).then_some(new);
-        self.ingest.index.again = only.is_some();
+        self.index.again = only.is_some();
         let gate = crate::probe::gate(if only.is_some() { "new folders" } else { "folders" });
         let again = ReadAgain {
-            db_path: self.home.db().to_path_buf(),
+            db_path: home.db().to_path_buf(),
             sources: sources.clone(),
             only: only.clone(),
-            stale: self.ingest.index.stale,
-            shown: self.ingest.index.stamp,
+            stale: self.index.stale,
+            shown: self.index.stamp,
             looked: before.looked.clone(),
-            entries: self.lib.entries().clone(),
-            hidden: self.lib.excluded().to_vec(),
-            own: self.record.private_mut().files_mut().added().to_vec(),
-            away: self.ingest.watch.as_ref().map(watch::Watch::away),
-            saved: self.record.given().saved(),
+            entries: lib.entries().clone(),
+            hidden: lib.excluded().to_vec(),
+            own: record.private_mut().files_mut().added().to_vec(),
+            away: self.watch.as_ref().map(watch::Watch::away),
+            saved: record.given().saved(),
         };
         // The read of all that follows finds what changes meanwhile.
-        let watch_ready = self.ingest.watch.as_ref().filter(|_| only.is_none()).map(watch::Watch::ready);
+        let watch_ready = self.watch.as_ref().filter(|_| only.is_none()).map(watch::Watch::ready);
         let read = async move {
             // A change made while the folders were still being registered
             // would be missed if the scan had already passed it.
@@ -261,7 +266,7 @@ impl crate::app::Base {
                     // that may have stopped.
                     if back.total.overtaken {
                         jobs::repeat(cx, OVERTAKEN_AGAIN, |this: &mut Rosier, cx| {
-                            this.base.rescan(cx);
+                            this.base.ingest.rescan(&this.base.lib, &mut this.base.record, &this.base.home, cx);
                             None
                         });
                     }
@@ -280,7 +285,7 @@ impl crate::app::Base {
                     this.base.ingest.say(rescan_error(&e));
                 }
             }
-            this.base.rescan_if_asked(cx);
+            this.base.ingest.rescan_if_asked(&this.base.lib, &mut this.base.record, &this.base.home, cx);
             cx.notify();
         });
     }
@@ -317,8 +322,8 @@ impl Rosier {
                 self.base.ingest.looked = self.base.ingest.looked.without_held(sources, &hidden);
                 // One renamed in case only has another path now.
                 // Those of a folder added since that were looked at before.
-                let early = self.base.marks_on_looked_at();
-                self.base.let_go_of_private(&early, &index);
+                let early = super::library::marks_on_looked_at(&self.base.lib, self.base.record.private());
+                super::library::let_go_of_private(&mut self.base.lib, &early, &index);
                 let index = Fresh::Found { index, excluded: hidden };
                 self.replace_library(index, following, cx);
                 self.marker().mark_again(early, cx);
@@ -401,8 +406,8 @@ impl Rosier {
         self.base.lib.found_issues(issues);
         // Readable since, with nothing else about it changed.
         if self.base.ingest.reading.failed.try_away_again() {
-            self.base.probe_durations(cx);
-            self.base.read_taken(cx);
+            self.base.ingest.probe_durations(&self.base.lib, &self.base.home, cx);
+            self.base.ingest.read_taken(&self.base.lib, &self.base.home, cx);
             self.queues().read_shapes(cx);
             self.queues().read_prompts(cx);
         }

@@ -305,11 +305,11 @@ fn one_that_was_away_comes_back_to_its_place(cx: &mut TestAppContext) {
     let away = h._dir.0.join("away");
     let count = h.read(|r| r.base.lib.entries().len());
     std::fs::rename(&dir, &away).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| (r.base.lib.entries().len() < count).then_some(())).is_some());
     assert!(!row(&mut h).contains(&"f8".to_string()));
     std::fs::rename(&away, &dir).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| (r.base.lib.entries().len() == count).then_some(())).is_some());
     assert_eq!(row(&mut h), before);
 }
@@ -388,7 +388,7 @@ fn the_pages_flip_again_after_a_new_file(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| r.browser.pointed().play.is_some().then_some(())).is_some());
     let src = h.read(|r| r.base.lib.sources()[0].path.clone());
     picture(&src.join("f1/new.png"), 32, 32, 9);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&src.join("f1/new.png"))).is_some());
     h.settle();
     let at = item(0);
