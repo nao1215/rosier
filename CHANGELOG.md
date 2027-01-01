@@ -17,12 +17,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A tile's marks go stars, heart, tag, as on the bar. The tag opens the tag list over that tile and tags only its file. A file with a tag keeps its tag in sight, filled, as a favorite keeps its heart.
+- The viewer's bar has the same order, with an eye after the tag that hides the file on screen.
 - On a tile the heart is at the bottom right, under the eye, and the name and size are over the stars, or at the bottom when the stars are off. Under the pointer the heart shows what a click does, filled on a file that is not a favorite and an outline on one that is.
 - The settings show each choice as a card with a drawing of how it looks, on every page as on General, in muted colors so that the words read easily. The settings window is larger.
 - With the filmstrip turned off, an empty pane stays empty, without the row of what you opened last (#521).
 
 ### Fixed
 
+- A video opened from the library no longer shows the picture you saw before it while its first frame loads.
+- After Page Down, the tile that comes under the pointer shows its name, size, heart and tag, not its stars alone.
 - A folder added in private mode goes with private mode, also when you pick it in the folder dialog. It used to stay in the library after private mode ended.
 - Erasing history in private mode, such as taking a file off the list to continue, stays erased after a restart.
 - A change of the library counts as saved only when it was written. A failed write used to count as saved unless the database refused it.
