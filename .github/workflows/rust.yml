@@ -213,6 +213,8 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before || 'refs/heads/main' }}
         run: |
+          # A push that creates a branch has an all-zero "before".
+          if [[ ${BASE} =~ ^0+$ ]]; then BASE=refs/heads/main; fi
           git fetch --no-tags --depth=1 --filter=blob:none origin "${BASE}"
           rustup toolchain install --no-self-update
           rustup target add wasm32-unknown-unknown aarch64-linux-android x86_64-linux-android

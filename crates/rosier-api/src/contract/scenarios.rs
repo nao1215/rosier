@@ -11,7 +11,11 @@ fn current_session(server: &Value, requested: u16) -> (u16, Value) {
     if server["api_version"] == requested {
         (200, server.clone())
     } else {
-        let retired = examples("errors.json").into_iter().find(|e| e.status == 410).unwrap();
+        let retired = examples("errors.json")
+            .into_iter()
+            .find(|e| e.operation == "GET /session" && e.status == 410)
+            .expect("an example of GET /session answering 410");
+        assert!(!super::openapi()["paths"]["/session"]["get"]["responses"]["410"].is_null());
         (retired.status, retired.response)
     }
 }
