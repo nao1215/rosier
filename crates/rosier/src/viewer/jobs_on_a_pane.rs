@@ -4,14 +4,12 @@
 
 use super::Viewer;
 use crate::ingest::Ingest;
-use crate::input::Input;
 use crate::library::Library;
 use crate::navigation::Navigation;
 use crate::pane::{Pages, Pane};
 use crate::prefs::Settings;
 use crate::record::Record;
 use crate::tagging::Tagging;
-use crate::window::MainWindow;
 
 macro_rules! job {
     ($(#[$doc:meta])* $name:ident<$a:lifetime>, $(#[$wide:meta])? $of:ident, { $($field:ident: $ty:ty,)* }) => {
@@ -121,23 +119,6 @@ job!(
         nav: &'a Navigation,
         ingest: &'a Ingest,
         tagging: &'a mut Tagging,
-    }
-);
-
-job!(
-    /// What the wheel and the keys do to it.
-    Hand<'a>,
-    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
-    hand_of,
-    {
-        lib: &'a mut Library,
-        settings: &'a Settings,
-        record: &'a mut Record,
-        nav: &'a Navigation,
-        ingest: &'a Ingest,
-        window: &'a mut MainWindow,
-        tagging: &'a mut Tagging,
-        input: &'a mut Input,
     }
 );
 

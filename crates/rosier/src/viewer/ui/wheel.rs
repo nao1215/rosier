@@ -3,7 +3,8 @@
 use crate::library::Library;
 use crate::prefs::Settings;
 use crate::viewer::Viewer;
-use crate::viewer::jobs_on_a_pane::{Hand, Sight};
+use crate::viewer::drive;
+use crate::viewer::jobs_on_a_pane::Sight;
 use gpui::Context;
 
 use crate::app::{Rosier, WheelOver};
@@ -79,95 +80,52 @@ impl Sight<'_> {
     }
 }
 
-impl Hand<'_> {
-    /// Makes what the pane shows `factor` times as large around `at` in the window: its picture,
-    /// or the column of its pages.
-    fn zoom_under(&mut self, factor: f32, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Rosier>) {
-        let titlebar_h = self.window.titlebar_h();
-        if !self.viewer.sight_of(self.lib, self.settings, self.ix).zoom_under(factor, at, titlebar_h, cx) {
-            self.viewer.strip_of(self.lib, self.settings, self.record, self.nav, self.ix).zoom(factor, cx);
-        }
+/// Handles the wheel turned over pane `ix`, or over its filmstrip, where it steps whatever the
+/// settings say. It zooms, scrolls a column or steps, as the settings and the keys held say.
+pub(crate) fn wheel(ix: usize, app: &mut Rosier, over_strip: bool, ev: &gpui::ScrollEvent, cx: &mut Context<Rosier>) {
+    // Drawn before the panes were made fewer.
+    if ix >= app.viewer.panes.len() {
+        return;
     }
-}
-
-impl Hand<'_> {
-    /// Handles a key pressed in the picture in picture window. Returns whether
-    /// the key did something.
-    ///
-    /// Space plays or pauses the focused pane, Left and Right step it (the
-    /// other way in a book read right to left).
-    pub(crate) fn key(&mut self, key: &str, cx: &mut Context<Rosier>) -> bool {
-        if self.ix >= self.viewer.panes.len() {
-            return false;
-        }
-        match key {
-            // An empty pane plays nothing, nor what is chosen for it next.
-            "space" if self.pane().current().is_none() => return false,
-            "space" => self.pane().play_pause(),
-            "right" => {
-                self.viewer
-                    .stepper_of(self.lib, self.settings, self.record, self.nav, self.ingest, self.ix)
-                    .sideways(true, cx);
-            }
-            "left" => {
-                self.viewer
-                    .stepper_of(self.lib, self.settings, self.record, self.nav, self.ingest, self.ix)
-                    .sideways(false, cx);
-            }
-            _ => return false,
-        }
+    let b = &mut app.base;
+    if app.viewer.loupe_wheel(&b.lib, &b.settings, &b.nav, &mut b.input, &ev.delta, cx) {
+        return;
+    }
+    if app.viewer.panes.focused != ix {
+        app.viewer.set_focus(&mut b.tagging, &mut b.window, ix);
         cx.notify();
-        true
     }
-
-    /// Handles the wheel turned over the pane, or over its filmstrip, where it
-    /// steps whatever the settings say.
-    pub(crate) fn wheel(&mut self, over_strip: bool, ev: &gpui::ScrollEvent, cx: &mut Context<Rosier>) {
-        // Drawn before the panes were made fewer.
-        if self.ix >= self.viewer.panes.len() {
-            return;
-        }
-        if self.viewer.loupe_wheel(self.lib, self.settings, self.nav, self.input, &ev.delta, cx) {
-            return;
-        }
-        if self.viewer.panes.focused != self.ix {
-            self.viewer.set_focus(self.tagging, self.window, self.ix);
-            cx.notify();
-        }
-        let swapped = !over_strip && self.viewer.wheel_zooms(self.lib, self.settings, self.ix);
-        let held = crate::keys::shortcut(&ev.modifiers);
-        if swapped && !held {
-            // By whole notches, as it steps: a light swipe on a touchpad
-            // reports many small moves.
-            let n = self.input.notches(WheelOver::Picture(self.ix), &ev.delta);
-            if n != 0 {
-                self.zoom_under(1.15_f32.powi(n), ev.position, cx);
-            }
-            return;
-        }
-        if held && !swapped {
-            if let Some(factor) = wheel_factor(1.15, &ev.delta) {
-                self.zoom_under(factor, ev.position, cx);
-            }
-            return;
-        }
-        // A column of pages scrolls with the wheel.
-        if self.viewer.panes.in_column(self.lib, self.ix) {
-            let dy = match ev.delta {
-                gpui::ScrollDelta::Lines(l) => -l.y * STRIP_LINE_PX,
-                gpui::ScrollDelta::Pixels(d) => -f32::from(d.y),
-            };
-            // Scrolled back from the end, a slideshow glides on.
-            self.pane().reading_mut().column_mut().stopped = false;
-            self.viewer.strip_of(self.lib, self.settings, self.record, self.nav, self.ix).scroll(dy, cx);
-            return;
-        }
-        let n = self.input.notches(WheelOver::Picture(self.ix), &ev.delta);
+    let swapped = !over_strip && app.viewer.wheel_zooms(&b.lib, &b.settings, ix);
+    let held = crate::keys::shortcut(&ev.modifiers);
+    if swapped && !held {
+        // By whole notches, as it steps: a light swipe on a touchpad
+        // reports many small moves.
+        let n = b.input.notches(WheelOver::Picture(ix), &ev.delta);
         if n != 0 {
-            // Wheel up (away from the user) goes back.
-            self.viewer
-                .stepper_of(self.lib, self.settings, self.record, self.nav, self.ingest, self.ix)
-                .by_hand(-n as isize, cx);
+            drive::zoom_under(ix, app, 1.15_f32.powi(n), ev.position, cx);
         }
+        return;
+    }
+    if held && !swapped {
+        if let Some(factor) = wheel_factor(1.15, &ev.delta) {
+            drive::zoom_under(ix, app, factor, ev.position, cx);
+        }
+        return;
+    }
+    // A column of pages scrolls with the wheel.
+    if app.viewer.panes.in_column(&app.base.lib, ix) {
+        let dy = match ev.delta {
+            gpui::ScrollDelta::Lines(l) => -l.y * STRIP_LINE_PX,
+            gpui::ScrollDelta::Pixels(d) => -f32::from(d.y),
+        };
+        // Scrolled back from the end, a slideshow glides on.
+        app.viewer.panes[ix].reading_mut().column_mut().stopped = false;
+        drive::strip(ix, app).scroll(dy, cx);
+        return;
+    }
+    let n = app.base.input.notches(WheelOver::Picture(ix), &ev.delta);
+    if n != 0 {
+        // Wheel up (away from the user) goes back.
+        drive::stepper(ix, app).by_hand(-n as isize, cx);
     }
 }

@@ -202,7 +202,7 @@ fn space_in_picture_in_picture_leaves_an_empty_pane(cx: &mut TestAppContext) {
     open_named(&mut h, "img_0.jpg");
     h.keys("2");
     h.update(|r, cx| {
-        assert!(!job::hand(r.viewer.panes.focused(), r).key("space", cx));
+        assert!(!job::pip_key(r.viewer.panes.focused(), r, "space", cx));
     });
     assert!(!h.read(|r| r.viewer.panes[1].play.slideshow));
 }

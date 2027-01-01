@@ -531,7 +531,7 @@ fn pane_frame(viewer: &Viewer, ix: usize, w: f32, h: f32, cx: &mut Context<Rosie
         // pane under the wheel becomes the focused one, as with a click,
         // so the keys pressed next act on the pane just moved.
         .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| {
-            drive::hand(ix, this).wheel(false, ev, cx);
+            wheel::wheel(ix, this, false, ev, cx);
         }))
         // Two fingers on a touchpad zoom as Ctrl + wheel does.
         .on_pinch(cx.listener(move |this, ev: &gpui::PinchEvent, _, cx| {

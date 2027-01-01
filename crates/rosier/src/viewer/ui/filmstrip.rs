@@ -216,7 +216,7 @@ fn hears_pointer(
         .occlude()
         // The wheel steps here as on the picture.
         .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| {
-            drive::hand(ix, this).wheel(true, ev, cx);
+            super::wheel::wheel(ix, this, true, ev, cx);
         }))
         .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
             // In the area's own x (it starts at origin_x).

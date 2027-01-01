@@ -241,7 +241,7 @@ impl PipView {
             window.remove_window();
             return;
         }
-        self.rosier.update(cx, |r, cx| drive::hand(r.viewer.panes.focused(), r).key(&key, cx));
+        self.rosier.update(cx, |r, cx| pip_key(r.viewer.panes.focused(), r, &key, cx));
     }
 }
 
@@ -643,6 +643,27 @@ fn pin_on_kde(title: &'static str, on: bool) {
             let _ = call(&format!("/Scripting/Script{id}"), "org.kde.kwin.Script.run", &[]);
         }
     });
+}
+
+/// Handles a key pressed in the picture in picture window for pane `ix`. Returns whether the key
+/// did something.
+///
+/// Space plays or pauses the pane, Left and Right step it (the other way in a book read right to
+/// left).
+pub(crate) fn pip_key(ix: usize, app: &mut Rosier, key: &str, cx: &mut gpui::Context<Rosier>) -> bool {
+    if ix >= app.viewer.panes.len() {
+        return false;
+    }
+    match key {
+        // An empty pane plays nothing, nor what is chosen for it next.
+        "space" if app.viewer.panes[ix].current().is_none() => return false,
+        "space" => app.viewer.panes[ix].play_pause(),
+        "right" => drive::stepper(ix, app).sideways(true, cx),
+        "left" => drive::stepper(ix, app).sideways(false, cx),
+        _ => return false,
+    }
+    cx.notify();
+    true
 }
 
 #[cfg(test)]

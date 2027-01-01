@@ -11,14 +11,14 @@ fn picture_in_picture_takes_space_and_the_arrows(cx: &mut TestAppContext) {
     h.keys("right enter");
     assert!(h.wait_frame(0));
     let at = h.read(|r| r.viewer.panes[0].pos);
-    assert!(h.update(|r, cx| { job::hand(r.viewer.panes.focused(), r).key("right", cx) }));
+    assert!(h.update(|r, cx| { job::pip_key(r.viewer.panes.focused(), r, "right", cx) }));
     assert_eq!(h.read(|r| r.viewer.panes[0].pos), at + 1);
-    assert!(h.update(|r, cx| { job::hand(r.viewer.panes.focused(), r).key("left", cx) }));
+    assert!(h.update(|r, cx| { job::pip_key(r.viewer.panes.focused(), r, "left", cx) }));
     assert_eq!(h.read(|r| r.viewer.panes[0].pos), at);
     let playing = h.read(|r| r.viewer.panes[0].playing());
-    assert!(h.update(|r, cx| { job::hand(r.viewer.panes.focused(), r).key("space", cx) }));
+    assert!(h.update(|r, cx| { job::pip_key(r.viewer.panes.focused(), r, "space", cx) }));
     assert_ne!(h.read(|r| r.viewer.panes[0].playing()), playing);
-    assert!(!h.update(|r, cx| { job::hand(r.viewer.panes.focused(), r).key("x", cx) }));
+    assert!(!h.update(|r, cx| { job::pip_key(r.viewer.panes.focused(), r, "x", cx) }));
 }
 
 /// When a video stops playing with an error, the slideshow says so for its
