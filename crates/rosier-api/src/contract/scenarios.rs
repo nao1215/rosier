@@ -132,12 +132,12 @@ fn video_seeks_return_exactly_the_requested_bytes_or_the_current_length() {
     let videos: Vec<_> = media.iter().filter(|e| e.operation.ends_with("/video")).collect();
     let length = videos[0].headers["Content-Length"].as_u64().unwrap();
     for response in videos {
-        assert_eq!(response.headers["Accept-Ranges"], "bytes");
         let Some(range) = response.parameters.get("Range") else {
             assert_eq!(response.status, 200);
             assert!(!response.headers.contains_key("Content-Range"));
             continue;
         };
+        assert_eq!(response.headers["Accept-Ranges"], "bytes");
         let (left, right) = range.as_str().unwrap().strip_prefix("bytes=").unwrap().split_once('-').unwrap();
         let (start, end) = match (left, right) {
             ("", suffix) => (length.saturating_sub(suffix.parse().unwrap()), length - 1),

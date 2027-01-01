@@ -1,0 +1,32 @@
+[
+  {
+    "operation": "GET /sessions/current",
+    "status": 200,
+    "response": {
+      "api_version": 1,
+      "capability_version": 1,
+      "library_id": "LqF8",
+      "session_id": "Sv48",
+      "allowed_operations": ["currentSession", "logout", "getItem", "video"],
+      "max_page_size": 100,
+      "max_search_chars": 256,
+      "media": {
+        "thumbnail_sizes": [],
+        "image_types": [],
+        "video_types": ["video/mp4"],
+        "byte_ranges": false
+      }
+    }
+  },
+  {
+    "operation": "GET /items/{item_id}/video",
+    "parameters": {"item_id": "Iy28", "item_version": "m3"},
+    "status": 200,
+    "headers": {
+      "Content-Type": "video/mp4",
+      "Content-Length": 8000000,
+      "Cache-Control": "private, max-age=300, immutable",
+      "Vary": "Cookie"
+    }
+  }
+]
