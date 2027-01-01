@@ -109,8 +109,6 @@ pub(crate) struct Controls {
     pub(super) on_bar: Option<usize>,
     /// The pane whose star row is open (the pointer is over it).
     pub(super) stars: Option<usize>,
-    /// The star under the pointer in the open row. A click gives that rating.
-    pub(super) star: Option<u8>,
     /// The pane whose volume column is up over its speaker button (the
     /// pointer is over them).
     pub(super) volume: Option<usize>,
@@ -135,21 +133,12 @@ impl Controls {
 
     /// Opens the row of stars of pane `ix`, with the pointer on none yet.
     pub(crate) fn open_stars(&mut self, ix: usize) {
-        (self.stars, self.star) = (Some(ix), None);
+        self.stars = Some(ix);
     }
 
     /// Closes the row of stars, whichever pane has it open.
     pub(crate) fn close_stars(&mut self) {
-        (self.stars, self.star) = (None, None);
-    }
-
-    /// Takes note that the pointer came on star `n` or left it.
-    pub(crate) fn over_star(&mut self, n: u8, on: bool) {
-        if on {
-            self.star = Some(n);
-        } else {
-            self.star.take_if(|at| *at == n);
-        }
+        self.stars = None;
     }
 
     /// Takes note that the pointer came on the bar of pane `ix` or left it.
@@ -176,7 +165,7 @@ impl Controls {
 
     /// Closes the stars and the volume, which opened under the pointer.
     fn close_over_pane(&mut self) {
-        (self.stars, self.volume, self.star) = (None, None, None);
+        (self.stars, self.volume) = (None, None);
     }
 
     /// Forgets where the pointer is over the panes and what it holds there.
@@ -264,7 +253,6 @@ impl Default for Controls {
             shown: false,
             on_bar: None,
             stars: None,
-            star: None,
             volume: None,
             slider: None,
             let_go_at: None,

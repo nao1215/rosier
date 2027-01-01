@@ -774,3 +774,33 @@ pub(crate) fn app_icon(size: u32) -> Option<std::sync::Arc<gpui::RenderImage>> {
     icons.push((size, made.clone()));
     made
 }
+
+// The stars of the rows of five (see `stars`): the tiles, the bar of the files chosen and the
+// player's bar draw theirs with these alone.
+
+/// What a row of stars is drawn over.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Backdrop {
+    /// A picture, light or dark: a star that is not lit is a white outline filled dark.
+    Picture,
+    /// The library's own panels.
+    Panel,
+}
+
+/// How large a star is.
+pub(crate) const STAR: f32 = 15.0;
+
+/// One star, lit yellow or not, `size` large.
+pub(crate) fn star(lit: bool, size: f32, over: Backdrop) -> Div {
+    let at = |shape: gpui::Svg| shape.absolute().top_0().left_0();
+    let (fill, line) = match (lit, over) {
+        (true, _) => (theme::star(), theme::star()),
+        (false, Backdrop::Picture) => (gpui::rgba(0x00000070), gpui::rgba(0xffffffe0)),
+        (false, Backdrop::Panel) => (gpui::rgba(0x00000000), theme::text_dim()),
+    };
+    div().relative().flex_none().size(px(size)).child(at(icon(Icon::StarFill, size, fill))).child(at(icon(
+        Icon::Star,
+        size,
+        line,
+    )))
+}

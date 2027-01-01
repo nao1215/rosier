@@ -33,9 +33,20 @@ pub(crate) struct Input {
     /// A press on the menu's own button closes it that way first, and its click
     /// must not open it again.
     menu_closed_at: Option<(Point<Pixels>, &'static str)>,
+    /// The star under the pointer, of any row of them.
+    stars: crate::stars::Over,
 }
 
 impl Input {
+    /// The star under the pointer, of any row of them.
+    pub(crate) fn stars(&self) -> &crate::stars::Over {
+        &self.stars
+    }
+
+    pub(crate) fn stars_mut(&mut self) -> &mut crate::stars::Over {
+        &mut self.stars
+    }
+
     pub(crate) fn new() -> Self {
         Self {
             wheel_rest: (WheelOver::Picture(0), 0.0),
@@ -47,6 +58,7 @@ impl Input {
             tile_pressed_at: Default::default(),
             drops: 0,
             menu_closed_at: None,
+            stars: Default::default(),
         }
     }
 
