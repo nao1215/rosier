@@ -1849,6 +1849,10 @@ fn a_video_opened_from_the_library_shows_nothing_of_the_picture_before(cx: &mut 
 /// go. Let go of elsewhere, it is closed.
 #[gpui::test]
 fn a_video_starts_opening_as_the_button_goes_down(cx: &mut TestAppContext) {
+    if !rosier_media::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
     let mut h = Harness::open(cx, true);
     let clip = h.read(|r| r.lib.sources()[0].path.join("trip/a_clip.mp4"));
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/motion.mp4"), &clip).unwrap();
@@ -1957,6 +1961,10 @@ fn a_video_stepped_to_starts_from_its_beginning(cx: &mut TestAppContext) {
 /// over the tile's picture.
 #[gpui::test]
 fn a_video_grows_out_of_its_tile_until_its_first_frame(cx: &mut TestAppContext) {
+    if !rosier_media::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
     let mut h = Harness::open(cx, true);
     let clip = h.read(|r| r.lib.sources()[0].path.join("trip/a_clip.mp4"));
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/motion.mp4"), &clip).unwrap();
@@ -1993,6 +2001,10 @@ fn a_video_grows_out_of_its_tile_until_its_first_frame(cx: &mut TestAppContext) 
 /// tile: its first frame, sharp, grows out of the tile.
 #[gpui::test]
 fn a_video_grows_from_a_blurred_tile_with_its_own_frame(cx: &mut TestAppContext) {
+    if !rosier_media::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
     let mut h = Harness::open(cx, true);
     let clip = h.read(|r| r.lib.sources()[0].path.join("trip/a_clip.mp4"));
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/motion.mp4"), &clip).unwrap();
