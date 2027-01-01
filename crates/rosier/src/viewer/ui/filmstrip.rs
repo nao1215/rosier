@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use gpui::{AnyElement, Context, HoverListenerMode, MouseMoveEvent, div, img, prelude::*, px};
 
-use crate::app::{Base, PaneMenu, Rosier};
+use crate::app::{PaneMenu, Rosier};
 use crate::assets::Icon;
 use crate::entries::EntryIx;
 use crate::theme;
@@ -215,13 +215,26 @@ fn hears_pointer(
         .occlude()
         // The wheel steps here as on the picture.
         .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| {
-            this.viewer.hand_of(&mut this.base, ix).wheel(true, ev, cx);
+            this.viewer
+                .hand_of(
+                    &mut this.base.lib,
+                    &this.base.settings,
+                    &mut this.base.record,
+                    &this.base.nav,
+                    &mut this.base.ingest,
+                    &this.base.home,
+                    &mut this.base.window,
+                    &mut this.base.tagging,
+                    &mut this.base.input,
+                    ix,
+                )
+                .wheel(true, ev, cx);
         }))
         .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
             // In the area's own x (it starts at origin_x).
             let x = f32::from(ev.position.x) - origin_x;
             this.viewer.strip.x = Some(x);
-            this.viewer.pointer_moved(&mut this.base, Some(ix), cx);
+            this.viewer.pointer_moved(&this.base.tagging, Some(ix), cx);
             // At the very ends of the strip: slide that way.
             // Only the outer edge, so moving over the end
             // thumbnails to compare them does not slide.
@@ -361,9 +374,11 @@ impl Viewer {
 
 impl Viewer {
     /// `place` with a page of the book `book` in it, which goes there at a click.
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     fn strip_page(
         &self,
-        base: &Base,
+        lib: &Library,
+        pictures: &crate::pictures::Pictures,
         place: gpui::Stateful<gpui::Div>,
         ix: usize,
         (slot, origin_x): (&Slot, f32),
@@ -372,13 +387,13 @@ impl Viewer {
     ) -> gpui::Stateful<gpui::Div> {
         let (k, zoom) = (slot.k, slot.zoom);
         let z = move |v: f32| px(v * zoom);
-        let image = base.pictures.page_thumbs().get(&base.lib.entries()[book], &pages[k]);
+        let image = pictures.page_thumbs().get(&lib.entries()[book], &pages[k]);
         let shape = image.map_or(PAGE_GUESS, |image| crate::render_images::size_of(image));
         let (pw, ph) = whole_in(slot.side, shape);
         let own = self.panes[ix].reading.book.as_ref().map_or(k, |b| b.own_of_all(k));
         // As the counter says it, where the halves of a wide page are two.
         let number = k + 1;
-        let skipped = self.panes[ix].pages(&base.lib).skips(own);
+        let skipped = self.panes[ix].pages(lib).skips(own);
         let pages = pages.clone();
         place
             .items_end()
@@ -437,7 +452,19 @@ impl Viewer {
                 let Some(reel) = this.viewer.reel(&this.base.lib, ix) else { return };
                 let same = reel.book.as_ref().is_some_and(|(_, now)| Arc::ptr_eq(now, &pages));
                 if same && !reel.on_screen.contains(&reel.flip(k)) {
-                    this.viewer.reader_of(&mut this.base, ix).go_to_place(k, cx);
+                    this.viewer
+                        .reader_of(
+                            &mut this.base.lib,
+                            &this.base.settings,
+                            &mut this.base.record,
+                            &this.base.nav,
+                            &mut this.base.ingest,
+                            &this.base.home,
+                            &mut this.base.window,
+                            &mut this.base.tagging,
+                            ix,
+                        )
+                        .go_to_place(k, cx);
                 }
             }))
             .on_mouse_down(
@@ -454,7 +481,8 @@ impl Viewer {
     /// `place` with a file of the pane's list in it, which opens at a click.
     fn strip_picture(
         &self,
-        base: &Base,
+        lib: &Library,
+        pictures: &crate::pictures::Pictures,
         place: gpui::Stateful<gpui::Div>,
         ix: usize,
         slot: &Slot,
@@ -465,8 +493,8 @@ impl Viewer {
         let i = self.panes[ix].items[k];
         // By file, as on the grid's tiles: a rescan can land between
         // the drawing and the click.
-        let file: std::rc::Rc<std::path::Path> = base.lib.entries()[i].path.as_path().into();
-        let thumb = base.pictures.viewer_thumbs().get(i).map(|image| {
+        let file: std::rc::Rc<std::path::Path> = lib.entries()[i].path.as_path().into();
+        let thumb = pictures.viewer_thumbs().get(i).map(|image| {
             let (iw, ih) = crate::render_images::size_of(image);
             let fill = slot.side + 4.0 / slot.zoom;
             let scale = (fill / iw).max(fill / ih);
@@ -484,7 +512,19 @@ impl Viewer {
                 let Some(items) = this.viewer.panes.get(ix).map(|p| &p.items) else { return };
                 let at = if items.get(k) == Some(&i) { Some(k) } else { items.iter().position(|&n| n == i) };
                 let Some(k) = at else { return };
-                this.viewer.stepper_of(&mut this.base, ix).pick_in_filmstrip(k, cx);
+                this.viewer
+                    .stepper_of(
+                        &mut this.base.lib,
+                        &this.base.settings,
+                        &mut this.base.record,
+                        &this.base.nav,
+                        &mut this.base.ingest,
+                        &this.base.home,
+                        &mut this.base.window,
+                        &mut this.base.tagging,
+                        ix,
+                    )
+                    .pick_in_filmstrip(k, cx);
             }))
     }
 }
@@ -497,8 +537,20 @@ impl Stepper<'_> {
         if self.viewer.panes[self.ix].pos != k {
             // A jump by the user, like a key: shown at once, no fade.
             self.pane().jump_by_hand(k);
-            self.viewer.opener_of(self.base, self.ix).load(cx);
-            self.viewer.note_opened(self.base, self.ix);
+            self.viewer
+                .opener_of(
+                    self.lib,
+                    self.settings,
+                    self.record,
+                    self.nav,
+                    self.ingest,
+                    self.home,
+                    self.window,
+                    self.tagging,
+                    self.ix,
+                )
+                .load(cx);
+            self.viewer.note_opened(self.lib, self.record, self.ingest, self.ix);
         }
     }
 }
@@ -510,21 +562,27 @@ impl Viewer {
     /// It shows the pictures around the current one, or the pages of a book,
     /// the largest under the pointer (see `STRIP_STEPS`). Resting on either end
     /// slides it that way (see `tick_strip`).
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     pub(crate) fn filmstrip(
         &mut self,
-        base: &mut Base,
+        lib: &Library,
+        settings: &crate::prefs::Settings,
+        record: &crate::record::Record,
+        tagging: &crate::tagging::Tagging,
+        undo: &crate::undo::Undo,
+        pictures: &mut crate::pictures::Pictures,
         ix: usize,
         w: f32,
         origin_x: f32,
         cx: &mut Context<Rosier>,
     ) -> Option<AnyElement> {
-        if !base.settings.filmstrip {
+        if !settings.filmstrip {
             return None;
         }
         let pane = self.panes.get(ix)?;
-        let reel = self.reel(&base.lib, ix)?;
+        let reel = self.reel(lib, ix)?;
         // Not in a small pane: it would cover most of the picture.
-        let zoom = base.settings.filmstrip_scale();
+        let zoom = settings.filmstrip_scale();
         if pane.view.rect.2 < STRIP_MIN_W * zoom.max(1.0) || pane.view.rect.3 < STRIP_MIN_H * zoom.max(1.0) {
             return None;
         }
@@ -534,12 +592,12 @@ impl Viewer {
         let pitch = theme::STRIP_SIDE + STRIP_GAP;
         let n = reel.n;
         let slots = strip_slots(w, n);
-        let (centre, first, last) = strip_window(reel.at, n, slots, self.strip_shift(&base.lib, ix));
+        let (centre, first, last) = strip_window(reel.at, n, slots, self.strip_shift(lib, ix));
         let density = pane.view.px_size.0 as f32 / pane.view.rect.2.max(1.0);
         let blur = pane.blur_under_bars();
         self.strip.slots = slots;
         // The note about a hidden file has its place meanwhile.
-        let visible = self.bar_visible(base, ix) && base.undo.hidden().is_none();
+        let visible = self.bar_visible(tagging, ix) && undo.hidden().is_none();
 
         let glass_w = slots as f32 * pitch - STRIP_GAP + 20.0;
         let glass_left = (w - glass_w) / 2.0;
@@ -568,24 +626,24 @@ impl Viewer {
         if let Some((b, pages)) = &reel.book {
             // Only once the strip is seen: reading on needs none of them.
             if visible {
-                let book = base.lib.entries()[*b].clone();
+                let book = lib.entries()[*b].clone();
                 let near = |k: usize| if lens.is_some() { dist(k) } else { reel.at.abs_diff(k) as f32 };
                 let mut nearest = order.clone();
                 nearest.sort_by(|&a, &b| near(a).total_cmp(&near(b)));
                 let names: Vec<&str> = nearest.iter().map(|&k| pages[reel.flip(k)].as_str()).collect();
-                base.pictures.want_page_thumbs(&book, &names, (STRIP_STEPS[0] * zoom * density).ceil() as u32, cx);
+                pictures.want_page_thumbs(&book, &names, (STRIP_STEPS[0] * zoom * density).ceil() as u32, cx);
             }
         } else {
             // The strip is what shows thumbnails now: only its own are kept
             // from eviction and asked for (the grid starts its frames the same
             // way). Without it, every thumbnail slid past stayed "on screen"
             // for good.
-            base.pictures.begin_viewer_frame();
+            pictures.begin_viewer_frame();
             for k in first..=last {
                 let i = self.panes[ix].items[reel.flip(k)];
-                base.pictures.viewer_saw(i);
+                pictures.viewer_saw(i);
             }
-            base.pictures.flush_wanted(&base.lib, base.record.private());
+            pictures.flush_wanted(lib, record.private());
         }
         // Faded out it is not there at all: the thumbnails took clicks meant
         // for the pane, the second one of a double click on a tile too.
@@ -614,8 +672,8 @@ impl Viewer {
                     .justify_center()
                     .cursor_pointer();
                 match &reel.book {
-                    Some((b, pages)) => self.strip_page(base, place, ix, (&slot, origin_x), (*b, pages), cx),
-                    None => self.strip_picture(base, place, ix, &slot, cx),
+                    Some((b, pages)) => self.strip_page(lib, pictures, place, ix, (&slot, origin_x), (*b, pages), cx),
+                    None => self.strip_picture(lib, pictures, place, ix, &slot, cx),
                 }
             })
             .collect();
@@ -664,7 +722,7 @@ impl Viewer {
                 // Above the page as large as it gets.
                 let left = self.books.menu_page.1 - glass_left * zoom - PAGE_MENU_W / 2.0;
                 let left = left.clamp(0.0, (glass_w * zoom - PAGE_MENU_W).max(0.0));
-                let menu = page_menu_el(self, base, ix, cx).left(px(left)).bottom(z(height) + px(6.0));
+                let menu = page_menu_el(self, lib, ix, cx).left(px(left)).bottom(z(height) + px(6.0));
                 gpui::deferred(menu)
             }));
         Some(strip.into_any_element())

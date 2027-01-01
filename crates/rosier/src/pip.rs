@@ -84,7 +84,7 @@ fn pane_media(r: &Rosier, ix: usize, (pw, ph): (f32, f32)) -> Vec<AnyElement> {
             let (rw, rh) = (p.view.rect.2, p.view.rect.3);
             let s = (pw / rw).min(ph / rh);
             let at = ((pw - rw * s) / 2.0, (ph - rh * s) / 2.0);
-            r.viewer.pane_layers(&r.base, ix, rw, rh).0.iter().map(|l| l.element(s, at)).collect()
+            r.viewer.pane_layers(&r.base.lib, &r.base.settings, ix, rw, rh).0.iter().map(|l| l.element(s, at)).collect()
         }
         Some(p) => p
             .screen
@@ -170,7 +170,7 @@ impl PipView {
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(move |_, _, app| {
                         rosier.update(app, |this, cx| {
-                            this.viewer.aim_pip(&mut this.base, k, cx);
+                            this.viewer.aim_pip(&mut this.base.tagging, &mut this.base.window, k, cx);
                         });
                     })
                     .child((k + 1).to_string())
@@ -194,7 +194,19 @@ impl PipView {
             .px_2()
             .child(crate::ui::glass_sheen(20.0))
             .child(round("pip-prev", Icon::Prev).on_click(act(|this, ix, cx| {
-                this.viewer.stepper_of(&mut this.base, ix).sideways(false, cx);
+                this.viewer
+                    .stepper_of(
+                        &mut this.base.lib,
+                        &this.base.settings,
+                        &mut this.base.record,
+                        &this.base.nav,
+                        &mut this.base.ingest,
+                        &this.base.home,
+                        &mut this.base.window,
+                        &mut this.base.tagging,
+                        ix,
+                    )
+                    .sideways(false, cx);
             })))
             .child(round("pip-play", if playing { Icon::Pause } else { Icon::Play }).on_click(act(|this, ix, _| {
                 if let Some(p) = this.viewer.panes.get_mut(ix).filter(|p| p.current().is_some()) {
@@ -202,7 +214,19 @@ impl PipView {
                 }
             })))
             .child(round("pip-next", Icon::Next).on_click(act(|this, ix, cx| {
-                this.viewer.stepper_of(&mut this.base, ix).sideways(true, cx);
+                this.viewer
+                    .stepper_of(
+                        &mut this.base.lib,
+                        &this.base.settings,
+                        &mut this.base.record,
+                        &this.base.nav,
+                        &mut this.base.ingest,
+                        &this.base.home,
+                        &mut this.base.window,
+                        &mut this.base.tagging,
+                        ix,
+                    )
+                    .sideways(true, cx);
             })))
             .children(pane_buttons.map(|b| {
                 div()
@@ -240,7 +264,22 @@ impl PipView {
             window.remove_window();
             return;
         }
-        self.rosier.update(cx, |r, cx| r.viewer.hand_of(&mut r.base, r.viewer.panes.focused()).key(&key, cx));
+        self.rosier.update(cx, |r, cx| {
+            r.viewer
+                .hand_of(
+                    &mut r.base.lib,
+                    &r.base.settings,
+                    &mut r.base.record,
+                    &r.base.nav,
+                    &mut r.base.ingest,
+                    &r.base.home,
+                    &mut r.base.window,
+                    &mut r.base.tagging,
+                    &mut r.base.input,
+                    r.viewer.panes.focused(),
+                )
+                .key(&key, cx)
+        });
     }
 }
 
@@ -253,7 +292,7 @@ impl Render for PipView {
             r.viewer.panes.play_frames(window);
             // The main window does it while it shows the panes too.
             if r.base.nav.screen() != crate::navigation::Screen::Split {
-                r.viewer.glide_with(&mut r.base, window, cx);
+                r.viewer.glide_with(&r.base.lib, &r.base.tagging, window, cx);
             }
         });
         let r = self.rosier.read(cx);

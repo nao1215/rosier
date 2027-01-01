@@ -562,7 +562,21 @@ fn opening_from_the_library_goes_through_its_tiles(cx: &mut TestAppContext) {
     });
     assert!(h.wait_frame(0));
     // Zoom in and back to fit.
-    h.update(|r, cx| r.viewer.sight_of(&mut r.base, 0).zoom(2.0, (10.0, 10.0), cx));
+    h.update(|r, cx| {
+        r.viewer
+            .sight_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                0,
+            )
+            .zoom(2.0, (10.0, 10.0), cx);
+    });
     assert_eq!(h.read(|r| r.viewer.panes[0].view.zoom), 2.0);
     h.keys("0");
     assert_eq!(h.read(|r| r.viewer.panes[0].view.zoom), 1.0);
@@ -599,12 +613,12 @@ fn enter_goes_back_to_the_panes_as_they_were(cx: &mut TestAppContext) {
     assert_eq!(h.read(was), before);
     // Also with an empty pane beside them, and not once the pane went on by itself.
     h.update(|r, cx| r.set_split(4, cx));
-    h.update(|r, _| r.viewer.set_focus(&mut r.base, 0));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0));
     let before = h.read(was);
     h.keys("escape enter");
     assert_eq!(h.read(was), before);
     h.update(|r, cx| r.set_split(2, cx));
-    h.update(|r, _| r.viewer.set_focus(&mut r.base, 0));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0));
     h.keys("escape");
     let left = h.read(|r| r.browser.tiles.selected());
     h.update(|r, _| r.viewer.panes[0].jump(0));
@@ -911,7 +925,7 @@ fn a_narrow_window_moves_controls_into_more_menus(cx: &mut TestAppContext) {
         });
         h.settle();
         assert!(h.read(|r| r.menu_open()), "{name}");
-        assert!(h.read(|r| r.viewer.controls_visible(&r.base, 0)), "{name}: the controls stay up");
+        assert!(h.read(|r| r.viewer.controls_visible(&r.base.tagging, 0)), "{name}: the controls stay up");
         let at = h.read(|r| r.viewer.panes[0].current());
         h.keys("right");
         assert_eq!(h.read(|r| r.viewer.panes[0].current()), at, "{name}: the keys stay with the menu");

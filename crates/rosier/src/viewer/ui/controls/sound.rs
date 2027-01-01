@@ -40,7 +40,22 @@ fn volume_column(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) -> AnyEle
         .py(px(12.0))
         .flex()
         .justify_center()
-        .on_scroll(cx.listener(move |this, ev, _, cx| this.viewer.film_of(&mut this.base, ix).wheel_volume(ev, cx)))
+        .on_scroll(cx.listener(move |this, ev, _, cx| {
+            this.viewer
+                .film_of(
+                    &mut this.base.lib,
+                    &this.base.settings,
+                    &mut this.base.record,
+                    &this.base.nav,
+                    &mut this.base.ingest,
+                    &this.base.home,
+                    &mut this.base.window,
+                    &mut this.base.tagging,
+                    &mut this.base.input,
+                    ix,
+                )
+                .wheel_volume(ev, cx);
+        }))
         .child(slider_along(
             Slider::Volume(ix),
             viewer.panes[ix].play.volume / MAX_VOLUME,
@@ -80,7 +95,22 @@ pub(super) fn speaker(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) -> A
                 cx.notify();
             }
         }))
-        .on_scroll(cx.listener(move |this, ev, _, cx| this.viewer.film_of(&mut this.base, ix).wheel_volume(ev, cx)))
+        .on_scroll(cx.listener(move |this, ev, _, cx| {
+            this.viewer
+                .film_of(
+                    &mut this.base.lib,
+                    &this.base.settings,
+                    &mut this.base.record,
+                    &this.base.nav,
+                    &mut this.base.ingest,
+                    &this.base.home,
+                    &mut this.base.window,
+                    &mut this.base.tagging,
+                    &mut this.base.input,
+                    ix,
+                )
+                .wheel_volume(ev, cx);
+        }))
         .child(
             bar_toggle(
                 format!("mute-{ix}").into(),
@@ -106,7 +136,7 @@ impl Film<'_> {
     /// the speaker or its volume.
     fn wheel_volume(&mut self, ev: &gpui::ScrollEvent, cx: &mut Context<Rosier>) {
         cx.stop_propagation();
-        let n = self.base.input.notches(WheelOver::Volume(self.ix), &ev.delta);
+        let n = self.input.notches(WheelOver::Volume(self.ix), &ev.delta);
         if n != 0 {
             let Some(p) = self.viewer.panes.get_mut(self.ix) else { return };
             let volume = p.play.volume + 5.0 * f64::from(n);

@@ -10,7 +10,7 @@ use gpui::Context;
 
 use super::cannot_open;
 use super::work::run_for;
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::pane::{Pane, PaneError, StripPage, strip_base, strip_max};
 use crate::render_images::to_render_image;
 use crate::viewer::jobs_on_a_pane::Strip;
@@ -43,12 +43,11 @@ impl Strip<'_> {
     /// column, lets go of the others, and puts the top page under the glass
     /// controls.
     pub(crate) fn fill(&mut self, cx: &mut Context<Rosier>) {
-        let Some(want) =
-            self.viewer.panes.pages(&self.base.lib, self.ix).and_then(|p| p.column().wanted(&self.base.settings))
+        let Some(want) = self.viewer.panes.pages(self.lib, self.ix).and_then(|p| p.column().wanted(self.settings))
         else {
             return;
         };
-        self.viewer.trim_strip(&self.base.settings, self.ix, &want, cx);
+        self.viewer.trim_strip(self.settings, self.ix, &want, cx);
         // Pages known to be broken and nothing else around here: said again,
         // as reading a page elsewhere took the error away.
         let p = self.pane();
@@ -107,10 +106,34 @@ impl Strip<'_> {
                 // Turned while it was read, it is read again as it is now.
                 if turn != rosier_media::turn::of(&read.path) {
                     this.viewer.panes[ix].reading_mut().column_mut().loading.retain(|q| *q != read.path);
-                    this.viewer.strip_of(&mut this.base, ix).fill(cx);
+                    this.viewer
+                        .strip_of(
+                            &mut this.base.lib,
+                            &this.base.settings,
+                            &mut this.base.record,
+                            &this.base.nav,
+                            &mut this.base.ingest,
+                            &this.base.home,
+                            &mut this.base.window,
+                            &mut this.base.tagging,
+                            ix,
+                        )
+                        .fill(cx);
                     return;
                 }
-                this.viewer.strip_of(&mut this.base, ix).take_page(&read, page, cx);
+                this.viewer
+                    .strip_of(
+                        &mut this.base.lib,
+                        &this.base.settings,
+                        &mut this.base.record,
+                        &this.base.nav,
+                        &mut this.base.ingest,
+                        &this.base.home,
+                        &mut this.base.window,
+                        &mut this.base.tagging,
+                        ix,
+                    )
+                    .take_page(&read, page, cx);
             },
         );
     }
@@ -122,7 +145,7 @@ impl Strip<'_> {
     /// open. The page in the middle of the pane stays there.
     pub(crate) fn zoom(&mut self, factor: f32, cx: &mut Context<Rosier>) {
         let p = &self.viewer.panes[self.ix];
-        let column = p.pages(&self.base.lib).column();
+        let column = p.pages(self.lib).column();
         let (Some(laid), Some(layout)) = (column.laid_out(), p.reading.layout) else { return };
         let (_, _, w, h) = p.view.rect;
         let (cw, pw) = strip_base(layout, w, h);
@@ -130,7 +153,7 @@ impl Strip<'_> {
         let now = column.scale().clamp(crate::strip::MIN_SCALE, max);
         let to = (now * factor).clamp(crate::strip::MIN_SCALE, max);
         let (top, offset) = laid.resized(pw * to);
-        let key = p.reading.book.as_ref().and_then(|b| self.base.lib.path(b.entry)).map(PathBuf::from);
+        let key = p.reading.book.as_ref().and_then(|b| self.lib.path(b.entry)).map(PathBuf::from);
         self.pane().reading_mut().column_mut().scale = Some((key, to));
         if (to - now).abs() < 1e-4 {
             return;
@@ -157,21 +180,33 @@ impl Strip<'_> {
         let another = p.current() != before;
         // So is another page of a book, or more of a tall one.
         if another || (p.reading.book.is_some() && (p.reading.page, p.reading.column.scroll) != (page, scroll)) {
-            p.seen_in(self.base.record.private().on());
+            p.seen_in(self.record.private().on());
         }
         // A video or a book among a folder's pictures: shown as itself.
-        if !self.viewer.panes.in_column(&self.base.lib, self.ix) {
+        if !self.viewer.panes.in_column(self.lib, self.ix) {
             // A book is entered from its first page, or going up from its last.
             let p = self.pane();
             let page = if p.pos < from { usize::MAX } else { 0 };
             p.reading_mut().turn_to(page);
-            self.viewer.opener_of(self.base, self.ix).load(cx);
+            self.viewer
+                .opener_of(
+                    self.lib,
+                    self.settings,
+                    self.record,
+                    self.nav,
+                    self.ingest,
+                    self.home,
+                    self.window,
+                    self.tagging,
+                    self.ix,
+                )
+                .load(cx);
             return;
         }
         // A folder's column moved on to another picture at the top: the info
         // panel reads its camera details (a book's pages share the book's).
         if self.viewer.details.show_info && another {
-            self.viewer.details.read_info(&self.viewer.panes[self.ix], &self.base.lib, cx);
+            self.viewer.details.read_info(&self.viewer.panes[self.ix], self.lib, cx);
         }
         self.fill(cx);
         cx.notify();
@@ -215,11 +250,23 @@ impl Strip<'_> {
             && self
                 .viewer
                 .panes
-                .pages(&self.base.lib, self.ix)
+                .pages(self.lib, self.ix)
                 .and_then(|p| p.column().pages())
                 .is_some_and(|(_, shown)| shown.iter().all(|(_, k)| book.own_page(*k) != page))
         {
-            self.viewer.reader_of(self.base, self.ix).peek(None);
+            self.viewer
+                .reader_of(
+                    self.lib,
+                    self.settings,
+                    self.record,
+                    self.nav,
+                    self.ingest,
+                    self.home,
+                    self.window,
+                    self.tagging,
+                    self.ix,
+                )
+                .peek(None);
         }
         stopped
     }
@@ -229,7 +276,7 @@ impl Strip<'_> {
     fn take_page(&mut self, read: &Entry, page: Result<StripPage, PaneError>, cx: &mut Context<Rosier>) {
         self.pane().reading_mut().column_mut().loading.retain(|q| *q != read.path);
         // Written over meanwhile: read again as it is now.
-        if self.base.lib.rewritten(read) {
+        if self.lib.rewritten(read) {
             self.fill(cx);
             return;
         }
@@ -250,7 +297,7 @@ impl Strip<'_> {
         p.notes_mut().clear_error();
         let end = p.at_end_since();
         p.reading_mut().column_mut().aspects.insert(read.path.clone(), page.full.1 as f32 / page.full.0.max(1) as f32);
-        if !self.viewer.panes.in_column(&self.base.lib, self.ix) {
+        if !self.viewer.panes.in_column(self.lib, self.ix) {
             return;
         }
         self.pane().reading_mut().column_mut().take_page(page);
@@ -267,7 +314,7 @@ impl Strip<'_> {
 impl Viewer {
     /// Whether pane `ix` runs a slideshow in vertical scroll that still
     /// glides (has not reached the end of its column).
-    pub(crate) fn gliding(&self, base: &Base, ix: usize) -> bool {
+    pub(crate) fn gliding(&self, lib: &crate::library::Library, tagging: &crate::tagging::Tagging, ix: usize) -> bool {
         let p = &self.panes[ix];
         p.play.slideshow
             && !p.play.paused
@@ -275,21 +322,39 @@ impl Viewer {
             && !p.reading.column.stopped
             && self.magnifier.pane() != Some(ix)
             // Moved on, the list of tags would close with what is written in it.
-            && !base.tagging.open_for_pane(ix)
-            && self.panes.in_column(&base.lib, ix)
+            && !tagging.open_for_pane(ix)
+            && self.panes.in_column(lib, ix)
     }
 
     /// Has the columns that glide move on with the next frame of `window`, which
     /// draws the panes.
-    pub(crate) fn glide_with(&mut self, base: &mut Base, window: &mut gpui::Window, cx: &mut Context<Rosier>) {
+    pub(crate) fn glide_with(
+        &mut self,
+        lib: &crate::library::Library,
+        tagging: &crate::tagging::Tagging,
+        window: &mut gpui::Window,
+        cx: &mut Context<Rosier>,
+    ) {
         for ix in 0..self.panes.len() {
             if crate::probe::holds_glides() {
                 break;
             }
-            if self.gliding(base, ix) {
+            if self.gliding(lib, tagging, ix) {
                 window.request_animation_frame();
                 cx.defer_in(window, move |this, _, cx| {
-                    this.viewer.strip_of(&mut this.base, ix).glide(cx);
+                    this.viewer
+                        .strip_of(
+                            &mut this.base.lib,
+                            &this.base.settings,
+                            &mut this.base.record,
+                            &this.base.nav,
+                            &mut this.base.ingest,
+                            &this.base.home,
+                            &mut this.base.window,
+                            &mut this.base.tagging,
+                            ix,
+                        )
+                        .glide(cx);
                 });
             } else {
                 self.panes[ix].reading_mut().column_mut().glided_at = None;
@@ -306,7 +371,7 @@ impl Strip<'_> {
     /// a screen each beat. At the end it stops, and the beat after that goes on
     /// to the next item, as a slideshow does.
     pub(crate) fn glide(&mut self, cx: &mut Context<Rosier>) -> bool {
-        if !self.viewer.gliding(self.base, self.ix) {
+        if !self.viewer.gliding(self.lib, self.tagging, self.ix) {
             self.viewer.panes[self.ix].reading_mut().column_mut().glided_at = None;
             return false;
         }

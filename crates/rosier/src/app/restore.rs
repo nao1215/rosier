@@ -59,7 +59,7 @@ impl Rosier {
             board,
             board_side,
             focused: self.viewer.panes.focused(),
-            panes: self.viewer.panes.to_keep(&self.base),
+            panes: self.viewer.panes.to_keep(&self.base.lib, &self.base.record, &self.base.ingest),
         }
     }
 
@@ -70,7 +70,7 @@ impl Rosier {
     /// `Pane::opened_private`).
     pub(crate) fn toggle_private(&mut self, cx: &mut Context<Self>) {
         if !self.base.record.private().on() {
-            self.viewer.panes.note_video_places(&mut self.base);
+            self.viewer.panes.note_video_places(&mut self.base.lib, &mut self.base.record);
             self.browser.save_watch(&mut self.base);
             self.save_session();
         }
@@ -196,8 +196,11 @@ impl Rosier {
             this.base.ingest.miss_session_files();
             // Only while the viewer still shows what was restored: not
             // once the user has opened something else.
-            let restored =
-                this.viewer.panes.iter().all(|p| this.base.current_path(p).is_none_or(|f| files.contains(&f)));
+            let restored = this
+                .viewer
+                .panes
+                .iter()
+                .all(|p| crate::viewer::current_path(&this.base.lib, p).is_none_or(|f| files.contains(&f)));
             if !this.base.ingest.holds_last_session() && this.base.nav.in_player() && restored {
                 this.screens().browse(None, cx);
             }

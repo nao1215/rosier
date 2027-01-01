@@ -152,12 +152,45 @@ fn the_seek_bar_and_the_keys_go_to_another_scene(cx: &mut TestAppContext) {
     h.wait_for(|r| playing(r).map(|_| ())).unwrap();
     h.update(|r, cx| {
         r.viewer.controls.set_slider(Some(crate::viewer::Slider::Seek(0)));
-        r.viewer.film_of(&mut r.base, 0).seek(0.75);
-        r.viewer.settle_scenes(&mut r.base, cx);
+        r.viewer
+            .film_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                &mut r.base.input,
+                0,
+            )
+            .seek(0.75);
+        r.viewer.settle_scenes(
+            &mut r.base.lib,
+            &r.base.settings,
+            &mut r.base.record,
+            &r.base.nav,
+            &mut r.base.ingest,
+            &r.base.home,
+            &mut r.base.window,
+            &mut r.base.tagging,
+            cx,
+        );
         assert_eq!(r.viewer.panes[0].play.reel.as_ref().unwrap().reel.at(), 0, "still held");
         assert!((r.viewer.panes[0].play.bar_time().0 - 2.25).abs() < 1e-6);
         r.viewer.controls.let_go_of_slider();
-        r.viewer.settle_scenes(&mut r.base, cx);
+        r.viewer.settle_scenes(
+            &mut r.base.lib,
+            &r.base.settings,
+            &mut r.base.record,
+            &r.base.nav,
+            &mut r.base.ingest,
+            &r.base.home,
+            &mut r.base.window,
+            &mut r.base.tagging,
+            cx,
+        );
         assert_eq!(r.viewer.panes[0].play.reel.as_ref().unwrap().reel.at(), 1);
     });
     h.wait_for(|r| playing(r).filter(|now| now.0 == 1)).unwrap();
@@ -219,7 +252,19 @@ fn scenes_go_on_while_one_video_repeats(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.open_scenes(0, cx);
         while r.viewer.panes[0].order != crate::prefs::PlayOrder::RepeatOne {
-            r.viewer.stepper_of(&mut r.base, 0).cycle_play_order(cx);
+            r.viewer
+                .stepper_of(
+                    &mut r.base.lib,
+                    &r.base.settings,
+                    &mut r.base.record,
+                    &r.base.nav,
+                    &mut r.base.ingest,
+                    &r.base.home,
+                    &mut r.base.window,
+                    &mut r.base.tagging,
+                    0,
+                )
+                .cycle_play_order(cx);
         }
     });
     assert!(h.wait_for(|r| playing(r).filter(|now| now.0 == 1)).is_some(), "{:?}", h.read(playing));
@@ -274,19 +319,42 @@ fn a_pane_set_aside_comes_back_to_its_scene(cx: &mut TestAppContext) {
     let Some((mut h, _)) = with_scenes(cx) else { return };
     h.update(|r, cx| {
         r.set_split(2, cx);
-        r.viewer.set_focus(&mut r.base, 1);
+        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 1);
         r.open_scenes(0, cx);
         r.viewer.panes[1].play_pause();
     });
     h.wait_for(|r| r.viewer.panes[1].on_screen().then_some(())).unwrap();
     h.update(|r, cx| {
-        r.viewer.film_of(&mut r.base, 1).seek(0.9);
-        r.viewer.settle_scenes(&mut r.base, cx);
+        r.viewer
+            .film_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                &mut r.base.input,
+                1,
+            )
+            .seek(0.9);
+        r.viewer.settle_scenes(
+            &mut r.base.lib,
+            &r.base.settings,
+            &mut r.base.record,
+            &r.base.nav,
+            &mut r.base.ingest,
+            &r.base.home,
+            &mut r.base.window,
+            &mut r.base.tagging,
+            cx,
+        );
     });
     ticked(&mut h, |r| r.viewer.panes[1].play.reel.as_ref()?.from.is_none().then_some(())).unwrap();
     let before = h.read(|r| r.viewer.panes[1].play.bar_time().0);
     h.update(|r, cx| {
-        r.viewer.set_focus(&mut r.base, 0);
+        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
         r.set_split(1, cx);
         r.set_split(2, cx);
     });
@@ -352,12 +420,12 @@ fn undoing_a_hide_brings_the_scenes_back(cx: &mut TestAppContext) {
     for list in [0, 1] {
         h.update(|r, cx| {
             r.set_split(2, cx);
-            r.viewer.set_focus(&mut r.base, 0);
+            r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
             r.open_scenes(list, cx);
             r.viewer.panes[0].play_pause();
             // So that the player stays up without it.
             r.play_in_pane(1, nr(0), cx);
-            r.viewer.set_focus(&mut r.base, 0);
+            r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
         });
         h.wait_for(|r| playing(r).map(|_| ())).unwrap();
         let before = h.read(reel);
@@ -377,17 +445,89 @@ fn the_seek_bar_goes_before_the_next_scene(cx: &mut TestAppContext) {
     paused_in_the_first(&mut h);
     h.update(|r, cx| {
         r.viewer.controls.set_slider(Some(crate::viewer::Slider::Seek(0)));
-        r.viewer.film_of(&mut r.base, 0).seek(0.9);
+        r.viewer
+            .film_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                &mut r.base.input,
+                0,
+            )
+            .seek(0.9);
         let playing = r.viewer.panes[0].generation;
-        r.viewer.on_video(&mut r.base, playing, rosier_media::video::Msg::Ended, cx);
+        r.viewer.on_video(
+            &mut r.base.lib,
+            &r.base.settings,
+            &mut r.base.record,
+            &r.base.nav,
+            &mut r.base.ingest,
+            &r.base.home,
+            &mut r.base.window,
+            &mut r.base.tagging,
+            &mut r.base.input,
+            playing,
+            rosier_media::video::Msg::Ended,
+            cx,
+        );
     });
     let place = |r: &Rosier| r.viewer.panes[0].play.bar_time().0;
     assert!((h.read(place) - 2.7).abs() < 0.01, "{}", h.read(place));
     h.update(|r, cx| {
-        r.viewer.film_of(&mut r.base, 0).seek(0.0);
-        r.viewer.settle_scenes(&mut r.base, cx);
-        r.viewer.film_of(&mut r.base, 0).seek(1.0);
-        r.viewer.settle_scenes(&mut r.base, cx);
+        r.viewer
+            .film_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                &mut r.base.input,
+                0,
+            )
+            .seek(0.0);
+        r.viewer.settle_scenes(
+            &mut r.base.lib,
+            &r.base.settings,
+            &mut r.base.record,
+            &r.base.nav,
+            &mut r.base.ingest,
+            &r.base.home,
+            &mut r.base.window,
+            &mut r.base.tagging,
+            cx,
+        );
+        r.viewer
+            .film_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                &mut r.base.input,
+                0,
+            )
+            .seek(1.0);
+        r.viewer.settle_scenes(
+            &mut r.base.lib,
+            &r.base.settings,
+            &mut r.base.record,
+            &r.base.nav,
+            &mut r.base.ingest,
+            &r.base.home,
+            &mut r.base.window,
+            &mut r.base.tagging,
+            cx,
+        );
     });
     assert_eq!(h.read(reel), Some((1, 2)));
     assert!(h.read(place) > 2.8, "{}", h.read(place));
@@ -415,9 +555,37 @@ fn end_goes_to_the_last_scene(cx: &mut TestAppContext) {
     });
     paused_in_the_first(&mut h);
     let recent = h.read(|r| format!("{:?}", r.base.lib.recent_kept()));
-    h.update(|r, cx| r.viewer.stepper_of(&mut r.base, 0).end_by_hand(true, cx));
+    h.update(|r, cx| {
+        r.viewer
+            .stepper_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                0,
+            )
+            .end_by_hand(true, cx);
+    });
     assert_eq!(h.read(reel), Some((2, 3)));
-    h.update(|r, cx| r.viewer.stepper_of(&mut r.base, 0).end_by_hand(false, cx));
+    h.update(|r, cx| {
+        r.viewer
+            .stepper_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                0,
+            )
+            .end_by_hand(false, cx);
+    });
     assert_eq!(h.read(reel), Some((0, 3)));
     assert_eq!(h.read(|r| format!("{:?}", r.base.lib.recent_kept())), recent, "no folder was opened");
 }
@@ -436,7 +604,22 @@ fn a_track_picked_stays_with_its_video(cx: &mut TestAppContext) {
     };
     let first = ticked(&mut h, |r| Some(audio(r)).filter(|a| a.iter().any(|t| t.1))).unwrap();
     let other = first.iter().find(|t| !t.1).unwrap().0;
-    h.update(|r, cx| r.viewer.film_of(&mut r.base, 0).set_track(rosier_media::mpv::TrackKind::Audio, Some(other), cx));
+    h.update(|r, cx| {
+        r.viewer
+            .film_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                &mut r.base.input,
+                0,
+            )
+            .set_track(rosier_media::mpv::TrackKind::Audio, Some(other), cx);
+    });
     h.keys("pagedown");
     let then = ticked(&mut h, |r| Some(audio(r)).filter(|a| a.iter().any(|t| t.1))).unwrap();
     assert!(then.contains(&(other, true)), "{then:?}");
@@ -464,9 +647,48 @@ fn a_loop_just_set_is_listed(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.browser.scenes.scene_count()), 0);
     ticked(&mut h, |r| (r.viewer.panes[0].play.time.1 > 0.0).then_some(())).unwrap();
     h.update(|r, cx| {
-        r.viewer.film_of(&mut r.base, 0).toggle_ab(cx);
-        r.viewer.film_of(&mut r.base, 0).drag_ab(true, 0.5, cx);
-        r.viewer.film_of(&mut r.base, 0).ab_dropped(cx);
+        r.viewer
+            .film_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                &mut r.base.input,
+                0,
+            )
+            .toggle_ab(cx);
+        r.viewer
+            .film_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                &mut r.base.input,
+                0,
+            )
+            .drag_ab(true, 0.5, cx);
+        r.viewer
+            .film_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                &mut r.base.input,
+                0,
+            )
+            .ab_dropped(cx);
         r.screens().browse(None, cx);
     });
     assert_eq!(h.read(|r| r.browser.scenes.scene_count()), 1);
@@ -524,7 +746,20 @@ fn places_follow_their_scene_when_another_goes(cx: &mut TestAppContext) {
         r.browser.scenes.put_at(Some(3));
         r.viewer.controls.set_slider(Some(crate::viewer::Slider::Seek(0)));
         // The middle of the last one, of 1, 1.5 and 1.5 seconds.
-        r.viewer.film_of(&mut r.base, 0).seek(3.25 / 4.0);
+        r.viewer
+            .film_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                &mut r.base.input,
+                0,
+            )
+            .seek(3.25 / 4.0);
         let i = r.base.lib.find(&first).unwrap();
         r.marker().toggle_tile_hidden(i, cx);
         r.tick(cx);

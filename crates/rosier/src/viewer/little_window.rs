@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use gpui::Context;
 
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::pane::Pane;
 use crate::pip;
 use crate::viewer::Viewer;
@@ -53,7 +53,17 @@ impl Pip {
                         this.viewer.pip.window = Some(handle);
                         // Panes restored from the session and not shown yet
                         // load now, for picture in picture to show.
-                        this.viewer.load_waiting_panes(&mut this.base, cx);
+                        this.viewer.load_waiting_panes(
+                            &mut this.base.lib,
+                            &this.base.settings,
+                            &mut this.base.record,
+                            &this.base.nav,
+                            &mut this.base.ingest,
+                            &this.base.home,
+                            &mut this.base.window,
+                            &mut this.base.tagging,
+                            cx,
+                        );
                         this.viewer.resume_videos(this.shell.lock.unlocked());
                         cx.notify();
                     }
@@ -95,7 +105,7 @@ impl Rosier {
         self.viewer.pip.open(&self.viewer.panes, None, unlocked, cx);
         // Nothing opens with nothing to show, and the pane that waits goes on waiting.
         if self.viewer.pip.opening {
-            self.viewer.aim_pip_at_waiting(&mut self.base, cx);
+            self.viewer.aim_pip_at_waiting(&mut self.base.tagging, &mut self.base.window, cx);
         }
     }
 }
@@ -113,16 +123,27 @@ impl crate::both::Screens<'_> {
 
 impl Viewer {
     /// The empty pane that waits for a picture is the one picture in picture points at.
-    pub(crate) fn aim_pip_at_waiting(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
+    pub(crate) fn aim_pip_at_waiting(
+        &mut self,
+        tagging: &mut crate::tagging::Tagging,
+        window: &mut crate::window::MainWindow,
+        cx: &mut Context<Rosier>,
+    ) {
         if let Some(ix) = self.picking_for() {
-            self.aim_pip(base, ix, cx);
+            self.aim_pip(tagging, window, ix, cx);
         }
     }
 
     /// Has the next picture chosen open in pane `ix`, shown by picture in
     /// picture.
-    pub(crate) fn aim_pip(&mut self, base: &mut Base, ix: usize, cx: &mut Context<Rosier>) {
-        self.set_focus(base, ix);
+    pub(crate) fn aim_pip(
+        &mut self,
+        tagging: &mut crate::tagging::Tagging,
+        window: &mut crate::window::MainWindow,
+        ix: usize,
+        cx: &mut Context<Rosier>,
+    ) {
+        self.set_focus(tagging, window, ix);
         // The empty pane that was waiting for one waits no more.
         self.stop_picking();
         cx.notify();

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use gpui::Context;
 
-use crate::app::{Base, PaneMenu, Rosier};
+use crate::app::{PaneMenu, Rosier};
 use crate::jobs;
 use crate::library::Library;
 use crate::pane::Pane;
@@ -55,32 +55,47 @@ impl Books {
 impl Books {
     /// Makes the small pictures of pane `ix`'s bookmarked pages for the book
     /// menu, off the UI thread.
-    pub(crate) fn make_bookmark_thumbs(panes: &[Pane], base: &mut Base, ix: usize, cx: &mut Context<Rosier>) {
+    pub(crate) fn make_bookmark_thumbs(
+        panes: &[Pane],
+        lib: &Library,
+        pictures: &mut Pictures,
+        record: &crate::record::Record,
+        ix: usize,
+        cx: &mut Context<Rosier>,
+    ) {
         let marks: Vec<usize> =
-            panes.get(ix).and_then(|p| p.pages(&base.lib).bookmarks()).map_or_default(|m| m.iter().copied().collect());
+            panes.get(ix).and_then(|p| p.pages(lib).bookmarks()).map_or_default(|m| m.iter().copied().collect());
         for page in marks {
-            Self::make_bookmark_thumb(panes, base, ix, page, cx);
+            Self::make_bookmark_thumb(panes, lib, pictures, record, ix, page, cx);
         }
     }
 
-    fn make_bookmark_thumb(panes: &[Pane], base: &mut Base, ix: usize, page: usize, cx: &mut Context<Rosier>) {
+    fn make_bookmark_thumb(
+        panes: &[Pane],
+        lib: &Library,
+        pictures: &mut Pictures,
+        record: &crate::record::Record,
+        ix: usize,
+        page: usize,
+        cx: &mut Context<Rosier>,
+    ) {
         let Some(book) = panes.get(ix).and_then(|p| p.reading.book.as_ref()) else { return };
         let Some(name) = book.own_pages().get(page) else { return };
-        let entry = rosier_media::book::page_entry(&base.lib.entries()[book.entry], name);
-        if !Self::wants_picture(&mut base.pictures, panes, &base.lib, &entry.path) {
+        let entry = rosier_media::book::page_entry(&lib.entries()[book.entry], name);
+        if !Self::wants_picture(pictures, panes, lib, &entry.path) {
             return;
         }
         // In private mode the picture stays in memory.
-        let private = base.record.private();
-        let keep = private.leaves(private.origin(), panes[ix].opened_private, &base.lib, &entry.path);
+        let private = record.private();
+        let keep = private.leaves(private.origin(), panes[ix].opened_private, lib, &entry.path);
         jobs::steps(cx, async move |this, cx| Pictures::make_menu_page(&this, entry, keep, cx).await);
     }
 
     /// Has the table of contents of pane `ix`, just opened, show the chapter
     /// being read, and makes the small pictures of its pages, the nearest to it
     /// first, for as long as it is open.
-    pub(crate) fn open_contents(&mut self, panes: &[Pane], base: &Base, ix: usize, cx: &mut Context<Rosier>) {
-        let at = panes.get(ix).and_then(|p| p.pages(&base.lib).chapter_shown()).unwrap_or(0);
+    pub(crate) fn open_contents(&mut self, panes: &[Pane], lib: &Library, ix: usize, cx: &mut Context<Rosier>) {
+        let at = panes.get(ix).and_then(|p| p.pages(lib).chapter_shown()).unwrap_or(0);
         self.contents_scroll.scroll_to_item(at);
         let Some(book) = panes.get(ix).and_then(|p| p.reading.book.as_ref()) else { return };
         let mut near: Vec<usize> = (0..book.contents().len()).collect();

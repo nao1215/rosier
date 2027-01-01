@@ -50,7 +50,7 @@ pub(crate) use early::{Early, EarlyPage};
 pub(crate) use frames::show_waiting_frame_later;
 pub(crate) use load::{NOTE_TIME, PRESS_HELD, cannot_open, page_long, view_long};
 pub(crate) use panes::Panes;
-pub(crate) use playing::Asked;
+pub(crate) use playing::{Asked, current_path};
 pub(crate) use recent::{Fan, RecentRow};
 pub(crate) use routes::Check;
 pub(crate) use split::Lent;

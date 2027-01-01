@@ -11,7 +11,7 @@ use gpui::{
 
 use super::SliderStyle;
 use super::slider::slider_along;
-use crate::app::{Base, Rosier, WheelOver};
+use crate::app::{Rosier, WheelOver};
 use crate::assets::Icon;
 use crate::i18n::{clock, t};
 use crate::theme;
@@ -194,12 +194,12 @@ fn ab_marks(ix: usize, a: f32, b: f32, cx: &mut Context<Rosier>) -> AnyElement {
                                 f32::from(bb.size.width),
                             ));
                             let end = this.viewer.controls.slider == Some(Slider::Mark(ix, true));
-                            this.viewer.film_of(&mut this.base, ix).drag_ab(end, f, cx);
+                            this.viewer.film_of(&mut this.base.lib, &this.base.settings, &mut this.base.record, &this.base.nav, &mut this.base.ingest, &this.base.home, &mut this.base.window, &mut this.base.tagging, &mut this.base.input, ix).drag_ab(end, f, cx);
                         },
                         move |this, cx| {
                             this.viewer.controls.let_go_of_slider();
-                            this.viewer.settle_scenes(&mut this.base, cx);
-                            this.viewer.film_of(&mut this.base, ix).ab_dropped(cx);
+                            this.viewer.settle_scenes(&mut this.base.lib, &this.base.settings, &mut this.base.record, &this.base.nav, &mut this.base.ingest, &this.base.home, &mut this.base.window, &mut this.base.tagging, cx);
+                            this.viewer.film_of(&mut this.base.lib, &this.base.settings, &mut this.base.record, &this.base.nav, &mut this.base.ingest, &this.base.home, &mut this.base.window, &mut this.base.tagging, &mut this.base.input, ix).ab_dropped(cx);
                         },
                     );
                 },
@@ -214,15 +214,18 @@ fn ab_marks(ix: usize, a: f32, b: f32, cx: &mut Context<Rosier>) -> AnyElement {
 
 /// The seek bar of video pane `ix`, with what was watched most, the
 /// chapters, and the frame under the pointer while it hovers.
-pub(super) fn seek_bar(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Context<Rosier>) -> AnyElement {
+pub(super) fn seek_bar(
+    viewer: &Viewer,
+    lib: &crate::library::Library,
+    ix: usize,
+    cx: &mut Context<Rosier>,
+) -> AnyElement {
     let pane = &viewer.panes[ix];
     let (pos, dur) = pane.play.bar_time();
     // Scenes have a notch where each begins, as chapters do.
     let marks = match &pane.play.reel {
         Some(playing) => seek_marks(None, &playing.reel.cuts(), dur, None),
-        None => {
-            seek_marks(pane.current().and_then(|i| base.lib.heat_profile(i)), &pane.play.chapters, dur, pane.play.ab)
-        }
+        None => seek_marks(pane.current().and_then(|i| lib.heat_profile(i)), &pane.play.chapters, dur, pane.play.ab),
     };
     let bounds: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds::default()));
     let b1 = bounds.clone();
@@ -268,7 +271,22 @@ pub(super) fn seek_bar(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Context
             Some(marks),
             false,
             cx,
-            move |this, f| this.viewer.film_of(&mut this.base, ix).seek(f),
+            move |this, f| {
+                this.viewer
+                    .film_of(
+                        &mut this.base.lib,
+                        &this.base.settings,
+                        &mut this.base.record,
+                        &this.base.nav,
+                        &mut this.base.ingest,
+                        &this.base.home,
+                        &mut this.base.window,
+                        &mut this.base.tagging,
+                        &mut this.base.input,
+                        ix,
+                    )
+                    .seek(f);
+            },
         ))
         .children(preview)
         .children(match pane.play.ab_marks() {
@@ -279,12 +297,38 @@ pub(super) fn seek_bar(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Context
             if matches!(this.viewer.controls.slider, Some(Slider::Mark(..))) {
                 return;
             }
-            this.viewer.film_of(&mut this.base, ix).hover_seek(Some(at(ev.position.x)), cx);
+            this.viewer
+                .film_of(
+                    &mut this.base.lib,
+                    &this.base.settings,
+                    &mut this.base.record,
+                    &this.base.nav,
+                    &mut this.base.ingest,
+                    &this.base.home,
+                    &mut this.base.window,
+                    &mut this.base.tagging,
+                    &mut this.base.input,
+                    ix,
+                )
+                .hover_seek(Some(at(ev.position.x)), cx);
         }))
         .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
         .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
             if !*hovered {
-                this.viewer.film_of(&mut this.base, ix).hover_seek(None, cx);
+                this.viewer
+                    .film_of(
+                        &mut this.base.lib,
+                        &this.base.settings,
+                        &mut this.base.record,
+                        &this.base.nav,
+                        &mut this.base.ingest,
+                        &this.base.home,
+                        &mut this.base.window,
+                        &mut this.base.tagging,
+                        &mut this.base.input,
+                        ix,
+                    )
+                    .hover_seek(None, cx);
             }
         }))
         // Wheel over the seek bar: 5 s forward (up) or back (down).
@@ -292,7 +336,20 @@ pub(super) fn seek_bar(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Context
             cx.stop_propagation();
             let n = this.base.input.notches(WheelOver::SeekBar(ix), &ev.delta);
             if n != 0 {
-                this.viewer.film_of(&mut this.base, ix).seek_by(5.0 * f64::from(n));
+                this.viewer
+                    .film_of(
+                        &mut this.base.lib,
+                        &this.base.settings,
+                        &mut this.base.record,
+                        &this.base.nav,
+                        &mut this.base.ingest,
+                        &this.base.home,
+                        &mut this.base.window,
+                        &mut this.base.tagging,
+                        &mut this.base.input,
+                        ix,
+                    )
+                    .seek_by(5.0 * f64::from(n));
                 cx.notify();
             }
         }))

@@ -6,7 +6,7 @@ use std::path::Path;
 use gpui::Context;
 
 use super::Panes;
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::entries::EntryIx;
 use crate::library::{Library, PaneSource};
 use crate::pane::{Pane, PanePreferences};
@@ -92,11 +92,11 @@ impl SetAside {
     ///
     /// With no file left it is empty but for the settings. A file it did not
     /// show before is opened in the mode it is now (`private`).
-    fn come_back(self, base: &Base) -> Pane {
-        let (lib, private) = (&base.lib, base.record.private().on());
+    fn come_back(self, lib: &Library, settings: &crate::prefs::Settings, record: &crate::record::Record) -> Pane {
+        let (lib, private) = (lib, record.private().on());
         let mut p = self.pane;
         // A list turned off while it was away is not there to go through.
-        super::routes::leave_features_off(&mut p, lib, base.settings.features());
+        super::routes::leave_features_off(&mut p, lib, settings.features());
         let on = p.current();
         let favorites = p.source == Some(PaneSource::Favorites);
         if p.listed && favorites {
@@ -106,7 +106,7 @@ impl SetAside {
             p.list_mut().queue_mut().retain(|i| lib.is_favorite(i));
             // One that came in meanwhile had no place among those that are gone now.
             if p.items.len() < files
-                && let Some(list) = p.list().map(|list| crate::lists::opened_from(lib, &base.settings, list))
+                && let Some(list) = p.list().map(|list| crate::lists::opened_from(lib, settings, list))
             {
                 p.list_mut().queue_mut().order_as(&list);
             }
@@ -156,10 +156,10 @@ impl SetAside {
 
 impl Panes {
     /// Goes down to `n` panes. The others are set aside.
-    fn shrink(&mut self, base: &mut Base, n: usize) {
+    fn shrink(&mut self, lib: &Library, record: &crate::record::Record, n: usize) {
         for p in self.list.split_off(n.min(self.list.len())) {
             let place = p.place;
-            self.put_aside(base, p, place);
+            self.put_aside(lib, record, p, place);
         }
     }
 
@@ -167,7 +167,7 @@ impl Panes {
     ///
     /// Each pane goes to its own place (the one looked at alone stood in the
     /// first). The free places take the pane set aside there, or an empty one.
-    fn grow(&mut self, n: usize, base: &Base) {
+    fn grow(&mut self, n: usize, lib: &Library, settings: &crate::prefs::Settings, record: &crate::record::Record) {
         let mut slots: Vec<Option<Pane>> = (0..n).map(|_| None).collect();
         let (home, away): (Vec<_>, Vec<_>) = std::mem::take(&mut self.list).into_iter().partition(|p| p.place < n);
         for p in home {
@@ -183,7 +183,7 @@ impl Panes {
         for (place, slot) in slots.into_iter().enumerate() {
             let p = slot.unwrap_or_else(|| {
                 let aside = self.set_aside.remove(&place);
-                let mut p = aside.map_or_else(|| Pane::at_place(place), |aside| aside.come_back(base));
+                let mut p = aside.map_or_else(|| Pane::at_place(place), |aside| aside.come_back(lib, settings, record));
                 // In sync, a new pane starts with what the others share.
                 if let Some(settings) = self.settings_shared.filter(|_| self.sync_settings) {
                     p.take_settings(settings);
@@ -195,13 +195,13 @@ impl Panes {
     }
 
     /// Sets all of them aside for pictures of the board, with an empty one in their place.
-    fn lend(&mut self, base: &mut Base) -> Lent {
+    fn lend(&mut self, lib: &Library, record: &crate::record::Record) -> Lent {
         self.set_aside = std::mem::take(&mut self.set_aside).into_iter().map(|(k, a)| (k + LENT, a)).collect();
         let mut panes = Vec::new();
         for p in std::mem::take(&mut self.list) {
             let place = p.place;
             panes.push((place, p.preferences()));
-            self.put_aside(base, p, place + LENT);
+            self.put_aside(lib, record, p, place + LENT);
         }
         self.list = vec![Pane::at_place(0)];
         Lent { panes, side: self.split_side, focused: self.focused, chosen: self.split_chosen }
@@ -217,11 +217,17 @@ impl Panes {
     }
 
     /// Puts them back as they were when they were lent, but for the chosen one.
-    fn take_back(&mut self, lent: Lent, base: &Base) {
+    fn take_back(
+        &mut self,
+        lent: Lent,
+        lib: &Library,
+        settings: &crate::prefs::Settings,
+        record: &crate::record::Record,
+    ) {
         self.list = Vec::new();
         for (place, preferences) in lent.panes {
             let pane = match self.set_aside.remove(&(place + LENT)) {
-                Some(aside) => aside.come_back(base),
+                Some(aside) => aside.come_back(lib, settings, record),
                 None => {
                     let mut empty = Pane::at_place(place);
                     empty.restore_preferences(preferences);
@@ -235,12 +241,12 @@ impl Panes {
     }
 
     /// Closes pane `p` and keeps it as number `key` of those set aside.
-    fn put_aside(&mut self, base: &mut Base, mut p: Pane, key: usize) {
+    fn put_aside(&mut self, lib: &Library, record: &crate::record::Record, mut p: Pane, key: usize) {
         p.drop_every_image();
         // Sought in private mode, it stands where nobody is to know, also after
         // the mode.
-        let private = base.record.private().on() && p.play.video.is_some();
-        let Some(mut aside) = SetAside::of(p, &base.lib) else {
+        let private = record.private().on() && p.play.video.is_some();
+        let Some(mut aside) = SetAside::of(p, lib) else {
             self.set_aside.remove(&key);
             return;
         };
@@ -264,9 +270,9 @@ impl Rosier {
             self.viewer.panes.swap(0, f);
             self.forget_over_panes();
             self.base.ingest.first_is_now(f);
-            self.viewer.set_focus(&mut self.base, 0);
+            self.viewer.set_focus(&mut self.base.tagging, &mut self.base.window, 0);
         }
-        self.viewer.close_over_panes(&mut self.base, |ix| ix >= n);
+        self.viewer.close_over_panes(&mut self.base.tagging, &mut self.base.window, |ix| ix >= n);
         self.viewer.picking_for.take_if(|ix| *ix >= n);
         self.viewer.controls.pane.take_if(|ix| *ix >= n);
         self.viewer.controls.interval.take_if(|(ix, _, _)| *ix >= n);
@@ -275,18 +281,18 @@ impl Rosier {
             // Where their videos and books are, for Continue watching. From
             // the library they were saved on the way out (see
             // `save_video_places`).
-            self.viewer.panes.note_video_places(&mut self.base);
+            self.viewer.panes.note_video_places(&mut self.base.lib, &mut self.base.record);
         }
-        self.viewer.panes.shrink(&mut self.base, n);
+        self.viewer.panes.shrink(&self.base.lib, &self.base.record, n);
         if self.viewer.panes.len() < n {
             self.more_panes(n);
         }
         if self.viewer.panes.focused >= n {
-            self.viewer.set_focus(&mut self.base, 0);
+            self.viewer.set_focus(&mut self.base.tagging, &mut self.base.window, 0);
         }
         // Point at the first empty pane so the next pick fills it.
         if let Some(empty) = self.viewer.panes.iter().position(|p| p.source.is_none()) {
-            self.viewer.set_focus(&mut self.base, empty);
+            self.viewer.set_focus(&mut self.base.tagging, &mut self.base.window, empty);
         }
         self.keep_what_opened();
         self.show_panes(cx);
@@ -300,11 +306,11 @@ impl Rosier {
         self.forget_over_panes();
         self.viewer.stop_picking();
         if self.viewer.panes_show(&self.base.nav) {
-            self.viewer.panes.note_video_places(&mut self.base);
+            self.viewer.panes.note_video_places(&mut self.base.lib, &mut self.base.record);
         }
         self.base.ingest.forget_given();
-        let lent = self.viewer.panes.lend(&mut self.base);
-        self.viewer.set_focus(&mut self.base, 0);
+        let lent = self.viewer.panes.lend(&self.base.lib, &self.base.record);
+        self.viewer.set_focus(&mut self.base.tagging, &mut self.base.window, 0);
         lent
     }
 
@@ -315,15 +321,15 @@ impl Rosier {
         self.viewer.stop_picking();
         self.base.ingest.forget_given();
         self.viewer.panes.empty_lent();
-        self.viewer.set_focus(&mut self.base, 0);
+        self.viewer.set_focus(&mut self.base.tagging, &mut self.base.window, 0);
     }
 
     /// Puts the panes back as they were when they were lent.
     pub(crate) fn panes_back(&mut self, lent: Lent, cx: &mut Context<Self>) {
         self.empty_lent_panes(cx);
         let focused = lent.focused;
-        self.viewer.panes.take_back(lent, &self.base);
-        self.viewer.set_focus(&mut self.base, focused.min(self.viewer.panes.len() - 1));
+        self.viewer.panes.take_back(lent, &self.base.lib, &self.base.settings, &self.base.record);
+        self.viewer.set_focus(&mut self.base.tagging, &mut self.base.window, focused.min(self.viewer.panes.len() - 1));
     }
 
     /// Lets go of what the panes had before they were lent, as something else was
@@ -343,13 +349,13 @@ impl Rosier {
     fn more_panes(&mut self, n: usize) {
         let focused = self.viewer.panes.get(self.viewer.panes.focused).map(|p| p.generation);
         let before: Vec<u64> = self.viewer.panes.iter().map(|p| p.generation).collect();
-        self.viewer.panes.grow(n, &self.base);
+        self.viewer.panes.grow(n, &self.base.lib, &self.base.settings, &self.base.record);
         self.base.ingest.panes_are_now(|ix| self.viewer.panes.pane_of(*before.get(ix)?));
         if let Some(ix) = focused.and_then(|generation| self.viewer.panes.pane_of(generation))
             && ix != self.viewer.panes.focused
         {
             self.forget_over_panes();
-            self.viewer.set_focus(&mut self.base, ix);
+            self.viewer.set_focus(&mut self.base.tagging, &mut self.base.window, ix);
         }
     }
 }

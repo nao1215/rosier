@@ -9,7 +9,7 @@ fn a_hidden_filmstrip_takes_no_click(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter");
     assert!(h.wait_frame(0));
-    assert!(!h.read(|r| r.viewer.controls_visible(&r.base, 0)));
+    assert!(!h.read(|r| r.viewer.controls_visible(&r.base.tagging, 0)));
     let pos = h.read(|r| r.viewer.panes[0].pos);
     let at = over_the_strip(&mut h);
     press(&mut h, at, 1);

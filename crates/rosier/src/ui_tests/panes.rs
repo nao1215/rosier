@@ -81,8 +81,20 @@ fn one_pane_keeps_the_focused_one(cx: &mut TestAppContext) {
     });
     assert!(h.wait_frame(0) && h.wait_frame(1));
     h.update(|r, cx| {
-        r.viewer.set_focus(&mut r.base, 1);
-        r.viewer.sight_of(&mut r.base, 1).zoom(2.0, (10.0, 0.0), cx);
+        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 1);
+        r.viewer
+            .sight_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                1,
+            )
+            .zoom(2.0, (10.0, 0.0), cx);
     });
     let view = h.read(|r| (r.viewer.panes[1].view.zoom, r.viewer.panes[1].view.pan));
     h.keys("1");
@@ -96,10 +108,22 @@ fn one_pane_keeps_the_focused_one(cx: &mut TestAppContext) {
     h.update(|r, cx| r.play_in_pane(1, a, cx));
     assert!(h.wait_frame(1));
     let generation = h.update(|r, cx| {
-        r.viewer.set_focus(&mut r.base, 1);
+        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 1);
         let far = r.viewer.panes[1].items.len() / 2 + 2;
         r.viewer.panes[1].jump(far);
-        r.viewer.opener_of(&mut r.base, 1).load(cx);
+        r.viewer
+            .opener_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                1,
+            )
+            .load(cx);
         let g = r.viewer.panes[1].generation;
         r.set_split(1, cx);
         g
@@ -121,7 +145,7 @@ fn the_wheel_focuses_the_pane_it_moves(cx: &mut TestAppContext) {
     let second = h.read(|r| r.browser.tiles.shown()[2]);
     h.update(|r, cx| r.play_in_pane(1, second, cx));
     assert!(h.wait_frame(1));
-    h.update(|r, _| r.viewer.set_focus(&mut r.base, 0));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0));
     let (x, y, w, hgt) = h.read(|r| r.viewer.panes[1].view.rect);
     let at = point(px(x + w / 2.0), px(y + hgt / 2.0));
     h.cx.simulate_mouse_move(at, None, Modifiers::none());
@@ -183,7 +207,7 @@ fn pointer_over_a_pane_shows_its_controls(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     h.cx.simulate_mouse_move(point(px(200.0), px(200.0)), None, Modifiers::none());
     h.settle();
-    assert!(h.read(|r| r.viewer.controls_visible(&r.base, 0)));
+    assert!(h.read(|r| r.viewer.controls_visible(&r.base.tagging, 0)));
     // Clicking the media area focuses the pane and keeps it playing.
     h.cx.simulate_click(point(px(200.0), px(200.0)), Modifiers::none());
     h.settle();
@@ -250,7 +274,7 @@ fn the_top_bar_acts_on_the_focused_pane_whichever_it_lies_over(cx: &mut TestAppC
             .filter(|x| !to_board(point(px(*x), px(y))))
             .find(|x| {
                 h.update(|r, cx| {
-                    r.viewer.set_focus(&mut r.base, ix);
+                    r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, ix);
                     cx.notify();
                 });
                 h.cx.simulate_click(point(px(*x), px(y)), Modifiers::none());
@@ -331,10 +355,13 @@ fn the_magnifier_goes_with_its_pane(cx: &mut TestAppContext) {
     h.update(|r, cx| r.loupe_at(at, crate::viewer::loupe::HeldBy::Key, cx));
     assert!(h.loupe_done());
     h.update(|r, cx| {
-        r.viewer.set_focus(&mut r.base, 0);
+        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
         r.set_split(1, cx);
         let turn = gpui::ScrollDelta::Lines(point(0.0, 1.0));
-        assert!(!r.viewer.loupe_wheel(&mut r.base, &turn, cx), "the wheel is the pane's again");
+        assert!(
+            !r.viewer.loupe_wheel(&r.base.lib, &r.base.settings, &r.base.nav, &mut r.base.input, &turn, cx),
+            "the wheel is the pane's again"
+        );
     });
     assert!(h.read(|r| r.viewer.magnifier.loupe().is_none()));
 }
@@ -350,8 +377,20 @@ fn settings_in_sync_go_to_every_pane(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         let i = r.viewer.panes[0].current().unwrap();
         r.play_in_pane(1, i, cx);
-        r.viewer.set_focus(&mut r.base, 0);
-        r.viewer.sight_of(&mut r.base, 0).set_fit(Fit::Cover, cx);
+        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
+        r.viewer
+            .sight_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                0,
+            )
+            .set_fit(Fit::Cover, cx);
     });
     let fits = |h: &mut Harness| h.read(|r| r.viewer.panes.iter().map(|p| p.view.fit).collect::<Vec<_>>());
     assert_eq!(fits(&mut h), [Fit::Cover, Fit::Contain], "each its own at first");
@@ -359,7 +398,21 @@ fn settings_in_sync_go_to_every_pane(cx: &mut TestAppContext) {
     assert_eq!(fits(&mut h), [Fit::Cover, Fit::Cover], "the chosen pane's");
     // Set in either pane, with a key or from a menu.
     h.keys("= =");
-    h.update(|r, cx| r.viewer.sight_of(&mut r.base, 1).set_fit(Fit::Actual, cx));
+    h.update(|r, cx| {
+        r.viewer
+            .sight_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                1,
+            )
+            .set_fit(Fit::Actual, cx);
+    });
     h.keys("m r");
     h.read(|r| {
         assert!(r.viewer.panes.iter().all(|p| p.view.fit == Fit::Actual));
@@ -377,9 +430,23 @@ fn settings_in_sync_go_to_every_pane(cx: &mut TestAppContext) {
     h.keys("4");
     assert_eq!(fits(&mut h), [Fit::Actual; 4]);
     assert!(h.read(|r| r.session().sync_settings), "kept with the session");
-    h.update(|r, _| r.viewer.set_focus(&mut r.base, 0));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0));
     h.keys("e");
-    h.update(|r, cx| r.viewer.sight_of(&mut r.base, 0).set_fit(Fit::Cover, cx));
+    h.update(|r, cx| {
+        r.viewer
+            .sight_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                0,
+            )
+            .set_fit(Fit::Cover, cx);
+    });
     assert_eq!(fits(&mut h)[..2], [Fit::Cover, Fit::Actual], "off again");
 }
 
@@ -393,7 +460,21 @@ fn an_empty_pane_does_not_reset_the_others_in_sync(cx: &mut TestAppContext) {
     use crate::pane::Fit;
     let mut h = Harness::open(cx, true);
     h.keys("right enter e");
-    h.update(|r, cx| r.viewer.sight_of(&mut r.base, 0).set_fit(Fit::Cover, cx));
+    h.update(|r, cx| {
+        r.viewer
+            .sight_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                0,
+            )
+            .set_fit(Fit::Cover, cx);
+    });
     let fits = |h: &mut Harness| h.read(|r| r.viewer.panes.iter().map(|p| p.view.fit).collect::<Vec<_>>());
     h.keys("2");
     assert_eq!(h.read(|r| r.viewer.panes.focused()), 1, "the empty pane is chosen");
@@ -416,14 +497,28 @@ fn a_step_in_sync_moves_every_pane(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         let i = r.viewer.panes[0].current().unwrap();
         r.play_in_pane(1, i, cx);
-        r.viewer.set_focus(&mut r.base, 0);
+        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
     });
     h.keys("home");
     let n = h.read(|r| r.viewer.panes[0].items.len());
     let m = h.read(|r| r.viewer.panes[1].items.len());
     assert!(n > 4 && m > 2 && m != n, "lists of two lengths: {n} and {m}");
     let at = |h: &mut Harness| h.read(|r| (r.viewer.panes[0].pos, r.viewer.panes[1].pos));
-    h.update(|r, cx| r.viewer.stepper_of(&mut r.base, 1).go_to_end(false, cx));
+    h.update(|r, cx| {
+        r.viewer
+            .stepper_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                1,
+            )
+            .go_to_end(false, cx);
+    });
     h.keys("right");
     assert_eq!(at(&mut h), (1, 0), "each its own at first");
     h.keys("e right");
@@ -433,7 +528,19 @@ fn a_step_in_sync_moves_every_pane(cx: &mut TestAppContext) {
     h.update(|r, cx| r.nav_button(true, cx));
     assert_eq!(at(&mut h), (2, 1));
     h.update(|r, cx| {
-        r.viewer.stepper_of(&mut r.base, 0).advance(Step::AUTO, cx);
+        r.viewer
+            .stepper_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                0,
+            )
+            .advance(Step::AUTO, cx);
     });
     assert_eq!(at(&mut h), (3, 1), "a slideshow keeps its own time");
     h.keys("end");
@@ -442,7 +549,7 @@ fn a_step_in_sync_moves_every_pane(cx: &mut TestAppContext) {
     assert_eq!(at(&mut h), (0, 0));
     // An empty pane has nothing to step.
     h.keys("4");
-    h.update(|r, _| r.viewer.set_focus(&mut r.base, 0));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0));
     h.keys("right");
     assert_eq!(at(&mut h), (1, 1));
     h.keys("e right");
@@ -456,7 +563,21 @@ fn a_step_in_sync_keeps_the_zoom_in_sync(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     four_panes(&mut h);
     h.keys("y e");
-    h.update(|r, cx| r.viewer.sight_of(&mut r.base, 0).zoom(2.0, (0.0, 0.0), cx));
+    h.update(|r, cx| {
+        r.viewer
+            .sight_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                0,
+            )
+            .zoom(2.0, (0.0, 0.0), cx);
+    });
     for key in ["right", "right", "left", "end", "home"] {
         h.update(|r, cx| {
             // Nothing decoded ahead, as on quick steps.
@@ -464,9 +585,48 @@ fn a_step_in_sync_keeps_the_zoom_in_sync(cx: &mut TestAppContext) {
                 p.ahead_mut().clear();
             }
             match key {
-                "right" => r.viewer.stepper_of(&mut r.base, 0).by_hand(1, cx),
-                "left" => r.viewer.stepper_of(&mut r.base, 0).by_hand(-1, cx),
-                _ => r.viewer.stepper_of(&mut r.base, 0).end_by_hand(key == "end", cx),
+                "right" => r
+                    .viewer
+                    .stepper_of(
+                        &mut r.base.lib,
+                        &r.base.settings,
+                        &mut r.base.record,
+                        &r.base.nav,
+                        &mut r.base.ingest,
+                        &r.base.home,
+                        &mut r.base.window,
+                        &mut r.base.tagging,
+                        0,
+                    )
+                    .by_hand(1, cx),
+                "left" => r
+                    .viewer
+                    .stepper_of(
+                        &mut r.base.lib,
+                        &r.base.settings,
+                        &mut r.base.record,
+                        &r.base.nav,
+                        &mut r.base.ingest,
+                        &r.base.home,
+                        &mut r.base.window,
+                        &mut r.base.tagging,
+                        0,
+                    )
+                    .by_hand(-1, cx),
+                _ => r
+                    .viewer
+                    .stepper_of(
+                        &mut r.base.lib,
+                        &r.base.settings,
+                        &mut r.base.record,
+                        &r.base.nav,
+                        &mut r.base.ingest,
+                        &r.base.home,
+                        &mut r.base.window,
+                        &mut r.base.tagging,
+                        0,
+                    )
+                    .end_by_hand(key == "end", cx),
             }
         });
         assert!(h.wait_for(|r| r.viewer.panes.iter().all(|p| p.on_screen()).then_some(())).is_some());
@@ -488,14 +648,42 @@ fn synced_panes_zoom_and_pan_together(cx: &mut TestAppContext) {
     });
     assert!(h.wait_frame(0) && h.wait_frame(1));
     // Apart: zooming one pane leaves the other.
-    h.update(|r, cx| r.viewer.sight_of(&mut r.base, 0).zoom(2.0, (30.0, 10.0), cx));
+    h.update(|r, cx| {
+        r.viewer
+            .sight_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                0,
+            )
+            .zoom(2.0, (30.0, 10.0), cx);
+    });
     assert_eq!(h.read(|r| r.viewer.panes[1].view.zoom), 1.0);
     // Y: the other pane takes the view at once, and follows from then on.
     h.keys("y");
     assert!(h.read(|r| r.viewer.panes.sync_view()));
     let view = |h: &mut Harness, ix: usize| h.read(|r| (r.viewer.panes[ix].view.zoom, r.viewer.panes[ix].view.pan));
     assert_eq!(view(&mut h, 1), view(&mut h, 0));
-    h.update(|r, cx| r.viewer.sight_of(&mut r.base, 1).zoom(1.5, (-50.0, 0.0), cx));
+    h.update(|r, cx| {
+        r.viewer
+            .sight_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                1,
+            )
+            .zoom(1.5, (-50.0, 0.0), cx);
+    });
     assert_eq!(view(&mut h, 0), view(&mut h, 1));
     assert!(view(&mut h, 0).0 > 2.9);
     // Stepping one pane on keeps the view: its next picture takes the other's.
@@ -510,7 +698,21 @@ fn synced_panes_zoom_and_pan_together(cx: &mut TestAppContext) {
     assert_eq!(view(&mut h, 1), (1.0, (0.0, 0.0)));
     // Y again: apart once more.
     h.keys("y");
-    h.update(|r, cx| r.viewer.sight_of(&mut r.base, 0).zoom(2.0, (0.0, 0.0), cx));
+    h.update(|r, cx| {
+        r.viewer
+            .sight_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                0,
+            )
+            .zoom(2.0, (0.0, 0.0), cx);
+    });
     assert_eq!(h.read(|r| r.viewer.panes[1].view.zoom), 1.0);
 }
 
@@ -541,12 +743,40 @@ fn the_fit_menu_sets_how_the_picture_fills_the_pane(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     let (w, hgt) = h.read(|r| (r.viewer.panes[0].view.rect.2, r.viewer.panes[0].view.rect.3));
     // Stretch: the picture covers the whole pane.
-    h.update(|r, cx| r.viewer.sight_of(&mut r.base, 0).set_fit(crate::pane::Fit::Stretch, cx));
+    h.update(|r, cx| {
+        r.viewer
+            .sight_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                0,
+            )
+            .set_fit(crate::pane::Fit::Stretch, cx);
+    });
     let p = h.read(|r| r.viewer.panes[0].view.placement());
     assert_eq!((p.2, p.3), (w, hgt));
     // Actual size: one picture pixel per screen pixel; 0 goes to the whole
     // picture and back.
-    h.update(|r, cx| r.viewer.sight_of(&mut r.base, 0).set_fit(crate::pane::Fit::Actual, cx));
+    h.update(|r, cx| {
+        r.viewer
+            .sight_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                0,
+            )
+            .set_fit(crate::pane::Fit::Actual, cx);
+    });
     let (full, scale) = h.read(|r| {
         (r.viewer.panes[0].view.full, r.viewer.panes[0].view.px_size.0 as f32 / r.viewer.panes[0].view.rect.2)
     });
@@ -598,8 +828,20 @@ fn input_for_a_pane_just_removed_is_ignored(cx: &mut TestAppContext) {
         r.set_split(4, cx);
         r.set_split(1, cx);
         // What the stale listeners of pane 3 do.
-        r.viewer.set_focus(&mut r.base, 3);
-        r.viewer.stepper_of(&mut r.base, 3).advance(Step::by_hand(1), cx);
+        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 3);
+        r.viewer
+            .stepper_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                3,
+            )
+            .advance(Step::by_hand(1), cx);
     });
     assert_eq!(h.read(|r| (r.viewer.panes.len(), r.viewer.panes.focused())), (1, 0));
     h.keys("space");
@@ -617,8 +859,34 @@ fn a_slider_held_in_a_pane_that_goes_lets_go(cx: &mut TestAppContext) {
         r.set_split(2, cx);
         r.viewer.controls.set_slider(Some(crate::viewer::Slider::Seek(1)));
         r.set_split(1, cx);
-        r.viewer.film_of(&mut r.base, 1).seek(0.5);
-        r.viewer.film_of(&mut r.base, 1).seek_by(5.0);
+        r.viewer
+            .film_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                &mut r.base.input,
+                1,
+            )
+            .seek(0.5);
+        r.viewer
+            .film_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                &mut r.base.input,
+                1,
+            )
+            .seek_by(5.0);
     });
     h.settle();
     h.cx.simulate_mouse_move(point(px(300.0), px(300.0)), None, Modifiers::none());

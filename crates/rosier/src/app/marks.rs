@@ -49,7 +49,7 @@ impl Rosier {
     /// would put back an older one than another rosier may have saved since.
     pub(crate) fn save_video_places(&mut self) {
         if self.viewer.panes_show(&self.base.nav) {
-            self.viewer.panes.note_video_places(&mut self.base);
+            self.viewer.panes.note_video_places(&mut self.base.lib, &mut self.base.record);
         }
         self.browser.save_watch(&mut self.base);
     }

@@ -284,7 +284,19 @@ fn only_what_the_user_opens_counts(cx: &mut TestAppContext) {
     h.update(|r, cx| r.open(i, cx));
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
-        r.viewer.stepper_of(&mut r.base, 0).advance(Step::AUTO, cx);
+        r.viewer
+            .stepper_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                0,
+            )
+            .advance(Step::AUTO, cx);
     });
     assert!(h.read(|r| r.base.lib.path(r.viewer.panes[0].current().unwrap()).unwrap().ends_with("f7/p0.png")));
     assert_eq!(newest(&mut h), "f6", "the slideshow went on by itself");
@@ -426,7 +438,7 @@ fn a_dot_file_given_in_private_stays_out_of_the_row(cx: &mut TestAppContext) {
     h.settle();
     assert_eq!(stands(&mut h), ["p0.png", "p1.png", "p2.png"]);
     h.update(|r, cx| {
-        r.viewer.set_focus(&mut r.base, 1);
+        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 1);
         cx.notify();
     });
     h.settle();

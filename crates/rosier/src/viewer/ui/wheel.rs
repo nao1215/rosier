@@ -61,11 +61,23 @@ impl Sight<'_> {
             // A sphere's camera sees narrower (closer) or wider.
             self.zoom_sphere(Some(1.0 / factor), cx);
         } else if self.viewer.panes[self.ix].play.video.is_some() {
-        } else if self.viewer.panes.in_column(&self.base.lib, self.ix) {
+        } else if self.viewer.panes.in_column(self.lib, self.ix) {
             // A column of pages grows or shrinks instead.
-            self.viewer.strip_of(self.base, self.ix).zoom(factor, cx);
+            self.viewer
+                .strip_of(
+                    self.lib,
+                    self.settings,
+                    self.record,
+                    self.nav,
+                    self.ingest,
+                    self.home,
+                    self.window,
+                    self.tagging,
+                    self.ix,
+                )
+                .zoom(factor, cx);
         } else {
-            let at = from_pane_center(at, self.viewer.panes[self.ix].view.rect, self.base.window.titlebar_h());
+            let at = from_pane_center(at, self.viewer.panes[self.ix].view.rect, self.window.titlebar_h());
             self.zoom(factor, at, cx);
         }
     }
@@ -86,10 +98,34 @@ impl Hand<'_> {
             "space" if self.pane().current().is_none() => return false,
             "space" => self.pane().play_pause(),
             "right" => {
-                self.viewer.stepper_of(self.base, self.ix).sideways(true, cx);
+                self.viewer
+                    .stepper_of(
+                        self.lib,
+                        self.settings,
+                        self.record,
+                        self.nav,
+                        self.ingest,
+                        self.home,
+                        self.window,
+                        self.tagging,
+                        self.ix,
+                    )
+                    .sideways(true, cx);
             }
             "left" => {
-                self.viewer.stepper_of(self.base, self.ix).sideways(false, cx);
+                self.viewer
+                    .stepper_of(
+                        self.lib,
+                        self.settings,
+                        self.record,
+                        self.nav,
+                        self.ingest,
+                        self.home,
+                        self.window,
+                        self.tagging,
+                        self.ix,
+                    )
+                    .sideways(false, cx);
             }
             _ => return false,
         }
@@ -104,45 +140,93 @@ impl Hand<'_> {
         if self.ix >= self.viewer.panes.len() {
             return;
         }
-        if self.viewer.loupe_wheel(self.base, &ev.delta, cx) {
+        if self.viewer.loupe_wheel(self.lib, self.settings, self.nav, self.input, &ev.delta, cx) {
             return;
         }
         if self.viewer.panes.focused != self.ix {
-            self.viewer.set_focus(self.base, self.ix);
+            self.viewer.set_focus(self.tagging, self.window, self.ix);
             cx.notify();
         }
-        let swapped = !over_strip && self.viewer.wheel_zooms(&self.base.lib, &self.base.settings, self.ix);
+        let swapped = !over_strip && self.viewer.wheel_zooms(self.lib, self.settings, self.ix);
         let held = crate::keys::shortcut(&ev.modifiers);
         if swapped && !held {
             // By whole notches, as it steps: a light swipe on a touchpad
             // reports many small moves.
-            let n = self.base.input.notches(WheelOver::Picture(self.ix), &ev.delta);
+            let n = self.input.notches(WheelOver::Picture(self.ix), &ev.delta);
             if n != 0 {
-                self.viewer.sight_of(self.base, self.ix).zoom_under(1.15_f32.powi(n), ev.position, cx);
+                self.viewer
+                    .sight_of(
+                        self.lib,
+                        self.settings,
+                        self.record,
+                        self.nav,
+                        self.ingest,
+                        self.home,
+                        self.window,
+                        self.tagging,
+                        self.ix,
+                    )
+                    .zoom_under(1.15_f32.powi(n), ev.position, cx);
             }
             return;
         }
         if held && !swapped {
             if let Some(factor) = wheel_factor(1.15, &ev.delta) {
-                self.viewer.sight_of(self.base, self.ix).zoom_under(factor, ev.position, cx);
+                self.viewer
+                    .sight_of(
+                        self.lib,
+                        self.settings,
+                        self.record,
+                        self.nav,
+                        self.ingest,
+                        self.home,
+                        self.window,
+                        self.tagging,
+                        self.ix,
+                    )
+                    .zoom_under(factor, ev.position, cx);
             }
             return;
         }
         // A column of pages scrolls with the wheel.
-        if self.viewer.panes.in_column(&self.base.lib, self.ix) {
+        if self.viewer.panes.in_column(self.lib, self.ix) {
             let dy = match ev.delta {
                 gpui::ScrollDelta::Lines(l) => -l.y * STRIP_LINE_PX,
                 gpui::ScrollDelta::Pixels(d) => -f32::from(d.y),
             };
             // Scrolled back from the end, a slideshow glides on.
             self.pane().reading_mut().column_mut().stopped = false;
-            self.viewer.strip_of(self.base, self.ix).scroll(dy, cx);
+            self.viewer
+                .strip_of(
+                    self.lib,
+                    self.settings,
+                    self.record,
+                    self.nav,
+                    self.ingest,
+                    self.home,
+                    self.window,
+                    self.tagging,
+                    self.ix,
+                )
+                .scroll(dy, cx);
             return;
         }
-        let n = self.base.input.notches(WheelOver::Picture(self.ix), &ev.delta);
+        let n = self.input.notches(WheelOver::Picture(self.ix), &ev.delta);
         if n != 0 {
             // Wheel up (away from the user) goes back.
-            self.viewer.stepper_of(self.base, self.ix).by_hand(-n as isize, cx);
+            self.viewer
+                .stepper_of(
+                    self.lib,
+                    self.settings,
+                    self.record,
+                    self.nav,
+                    self.ingest,
+                    self.home,
+                    self.window,
+                    self.tagging,
+                    self.ix,
+                )
+                .by_hand(-n as isize, cx);
         }
     }
 }

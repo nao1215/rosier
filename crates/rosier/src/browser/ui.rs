@@ -39,7 +39,9 @@ impl Viewer {
                     segment(("pip-target", k), self.panes.focused() == k)
                         .h(px(22.0))
                         .child((k + 1).to_string())
-                        .on_click(cx.listener(move |this, _, _, cx| this.viewer.aim_pip(&mut this.base, k, cx)))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.viewer.aim_pip(&mut this.base.tagging, &mut this.base.window, k, cx);
+                        }))
                 })),
             )
         })

@@ -7,7 +7,7 @@ use gpui::Context;
 
 use super::Viewer;
 use super::work::run_for;
-use crate::app::{Base, Rosier, controls_idle};
+use crate::app::{Rosier, controls_idle};
 use crate::entries::EntryIx;
 use crate::features::{On, SeekFrames};
 use crate::i18n;
@@ -303,19 +303,29 @@ impl Viewer {
     ///
     /// A click or a wheel turn on a pane just removed reaches its old listener,
     /// as gpui sends mouse events to the frame before.
-    pub(crate) fn set_focus(&mut self, base: &mut Base, i: usize) {
+    pub(crate) fn set_focus(
+        &mut self,
+        tagging: &mut crate::tagging::Tagging,
+        window: &mut crate::window::MainWindow,
+        i: usize,
+    ) {
         self.panes.focus(i);
         let focused = self.panes.focused();
-        self.close_over_panes(base, |ix| ix != focused);
+        self.close_over_panes(tagging, window, |ix| ix != focused);
     }
 
     /// Closes what is open over the panes `goes` picks, which is their menu,
     /// stars, tags and volume. Left open, they still acted on that pane, or were not
     /// drawn and kept the keys.
-    pub(crate) fn close_over_panes(&mut self, base: &mut Base, goes: impl Fn(usize) -> bool) {
+    pub(crate) fn close_over_panes(
+        &mut self,
+        tagging: &mut crate::tagging::Tagging,
+        window: &mut crate::window::MainWindow,
+        goes: impl Fn(usize) -> bool,
+    ) {
         self.controls.close_over_panes(&goes);
-        if base.tagging.pane().is_some_and(goes) {
-            base.drop_tag_list();
+        if tagging.pane().is_some_and(goes) {
+            crate::tagging::drop_tag_list(tagging, window);
         }
     }
 
@@ -384,7 +394,7 @@ impl Viewer {
     /// They show while the pointer is over the pane and has moved recently,
     /// while it rests on a bar or a row, while a menu is open, and while the
     /// user drags. They do not show under the magnifier.
-    pub(crate) fn controls_visible(&self, base: &Base, ix: usize) -> bool {
+    pub(crate) fn controls_visible(&self, tagging: &crate::tagging::Tagging, ix: usize) -> bool {
         // The page alone under the magnifier.
         if self.magnifier.loupe.is_some() {
             return false;
@@ -392,7 +402,7 @@ impl Viewer {
         // An open menu keeps its controls up.
         self.controls.menu.is_some_and(|(at, _)| at == ix)
             || self.controls.stars == Some(ix)
-            || base.tagging.open_for_pane(ix)
+            || tagging.open_for_pane(ix)
             || self.controls.volume == Some(ix)
             || self.controls.more
             // The pointer resting on the filmstrip (it may be scrolling it).
@@ -408,7 +418,7 @@ impl Viewer {
 
     /// Whether the player bar of pane `ix` shows. With several panes there
     /// is one bar, for the chosen pane, up while any pane shows controls.
-    pub(crate) fn bar_visible(&self, base: &Base, ix: usize) -> bool {
+    pub(crate) fn bar_visible(&self, tagging: &crate::tagging::Tagging, ix: usize) -> bool {
         // Not under the pointer that just opened an item of an empty pane's
         // row: a second click would land on it.
         if self.recent.clicked.is_some_and(|at| self.controls.moved_at <= at) {
@@ -417,13 +427,18 @@ impl Viewer {
         if self.panes.len() > 1 {
             self.controls.shown || self.controls.menu.is_some_and(|(at, _)| at == ix)
         } else {
-            self.controls_visible(base, ix)
+            self.controls_visible(tagging, ix)
         }
     }
 
     /// Records pointer movement over pane `ix` (None: over no pane).
-    pub(crate) fn pointer_moved(&mut self, base: &mut Base, ix: Option<usize>, cx: &mut Context<Rosier>) {
-        let was = ix.is_some_and(|i| self.controls_visible(base, i));
+    pub(crate) fn pointer_moved(
+        &mut self,
+        tagging: &crate::tagging::Tagging,
+        ix: Option<usize>,
+        cx: &mut Context<Rosier>,
+    ) {
+        let was = ix.is_some_and(|i| self.controls_visible(tagging, i));
         self.controls.moved_at = Instant::now();
         // Over a pane, away from the layout button and its menu.
         // Not while a slider is dragged: the volume stays up when the pointer
@@ -493,7 +508,7 @@ impl Film<'_> {
         cx.notify();
         let (Some(f), Some(i)) = (f, p.current()) else { return };
         // The bar says the time alone.
-        if let Some(on) = self.base.settings.features().seek_frames() {
+        if let Some(on) = self.settings.features().seek_frames() {
             self.grab_frame(on, f, i, cx);
         }
     }
@@ -503,7 +518,7 @@ impl Film<'_> {
     fn grab_frame(&mut self, _: On<SeekFrames>, f: f32, i: EntryIx, cx: &mut Context<Rosier>) {
         let Some(p) = self.viewer.panes.get_mut(self.ix) else { return };
         // The frame would be of the file written over the video that plays.
-        if !crate::pane::plays_listed(&self.base.lib, p, i) {
+        if !crate::pane::plays_listed(self.lib, p, i) {
             return;
         }
         let dur = p.play.bar_time().1;
@@ -516,8 +531,8 @@ impl Film<'_> {
         }
         p.play_mut().seek_preview_mut().making.begin();
         // A scene is of a video of its own.
-        let of = self.base.lib.find_id(key.0).filter(|_| p.play.reel.is_some());
-        let path = self.base.lib.entries()[of.unwrap_or(i)].path.clone();
+        let of = self.lib.find_id(key.0).filter(|_| p.play.reel.is_some());
+        let path = self.lib.entries()[of.unwrap_or(i)].path.clone();
         crate::probe::count(crate::probe::Count::SeekRequests);
         let gate = crate::probe::gate("seek");
         run_for(
@@ -538,7 +553,20 @@ impl Film<'_> {
                 // The pointer moved on while this one was grabbed.
                 let now = p.play.seek_preview.at;
                 if now.is_some_and(|f| p.play.preview_at(f).0 != key) {
-                    this.viewer.film_of(&mut this.base, ix).hover_seek(now, cx);
+                    this.viewer
+                        .film_of(
+                            &mut this.base.lib,
+                            &this.base.settings,
+                            &mut this.base.record,
+                            &this.base.nav,
+                            &mut this.base.ingest,
+                            &this.base.home,
+                            &mut this.base.window,
+                            &mut this.base.tagging,
+                            &mut this.base.input,
+                            ix,
+                        )
+                        .hover_seek(now, cx);
                 }
             },
         );

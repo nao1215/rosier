@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use gpui::Context;
 
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::both::Offers;
 use crate::entries::EntryIx;
 use crate::render_images::Drawable;
@@ -87,9 +87,9 @@ impl Recent {
     }
 
     /// Whether the row has the pointer on the book `i`, for its pages.
-    pub(crate) fn flips(&self, base: &Base, i: EntryIx) -> bool {
-        base.nav.in_player()
-            && self.row.as_ref().and_then(|row| row.flips.as_deref()).is_some_and(|p| base.lib.path(i) == Some(p))
+    pub(crate) fn flips(&self, lib: &crate::library::Library, nav: &crate::navigation::Navigation, i: EntryIx) -> bool {
+        nav.in_player()
+            && self.row.as_ref().and_then(|row| row.flips.as_deref()).is_some_and(|p| lib.path(i) == Some(p))
     }
 
     pub(crate) fn forget_click(&mut self) {
@@ -142,7 +142,7 @@ impl Rosier {
         self.offers().close(cx);
         self.play_with_folder(ix, i, cx);
         if let Some(next) = self.viewer.panes.iter().position(|p| p.source.is_none()) {
-            self.viewer.set_focus(&mut self.base, next);
+            self.viewer.set_focus(&mut self.base.tagging, &mut self.base.window, next);
         }
     }
 }
@@ -153,20 +153,33 @@ impl Viewer {
     ///
     /// Not in private mode, nor for a file only looked at or one still showing
     /// that was opened in private mode.
-    pub(crate) fn note_opened(&mut self, base: &mut Base, ix: usize) {
-        let Some(p) = self.panes.get(ix).filter(|p| !base.record.private().on() && !p.opened_private) else {
+    pub(crate) fn note_opened(
+        &mut self,
+        lib: &mut crate::library::Library,
+        record: &mut crate::record::Record,
+        ingest: &crate::ingest::Ingest,
+        ix: usize,
+    ) {
+        let Some(p) = self.panes.get(ix).filter(|p| !record.private().on() && !p.opened_private) else {
             return;
         };
-        let marked = p.current().and_then(|i| base.lib.opened(i, crate::app::now_ms()));
-        base.keep(marked);
+        let marked = p.current().and_then(|i| lib.opened(i, crate::app::now_ms()));
+        record.keep(lib, marked, ingest.reads_library());
     }
 }
 
 impl Viewer {
     /// Takes `path` off the folders and books opened last.
-    pub(crate) fn forget_recent(&mut self, base: &mut Base, path: &Path, cx: &mut Context<Rosier>) {
-        let marked = base.lib.forget_opened(path, crate::app::now_ms());
-        base.keep([marked.erasing()]);
+    pub(crate) fn forget_recent(
+        &mut self,
+        lib: &mut crate::library::Library,
+        record: &mut crate::record::Record,
+        ingest: &crate::ingest::Ingest,
+        path: &Path,
+        cx: &mut Context<Rosier>,
+    ) {
+        let marked = lib.forget_opened(path, crate::app::now_ms());
+        record.keep(lib, [marked.erasing()], ingest.reads_library());
         if let Some(row) = &mut self.recent.row {
             row.opened.retain(|p| p != path);
             row.items.retain(|p| p != path);

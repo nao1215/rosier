@@ -7,7 +7,7 @@ use super::load::Failure;
 use super::work::wait_for_file;
 use crate::app::PaneMenu;
 use crate::app::marks::only_looked_into;
-use crate::app::{Base, Rosier, now_secs};
+use crate::app::{Rosier, now_secs};
 use crate::pane::Step;
 use crate::render_images::to_render_image;
 use crate::saver::noted_for;
@@ -54,17 +54,47 @@ impl Viewer {
 impl Viewer {
     /// Handles a message from the video of the pane that plays `generation`'s item. Returns whether to keep
     /// listening.
-    pub(crate) fn on_video(&mut self, base: &mut Base, generation: u64, msg: Msg, cx: &mut Context<Rosier>) -> bool {
-        self.panes.pane_of(generation).is_some_and(|ix| self.film_of(base, ix).hear(msg, cx))
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
+    pub(crate) fn on_video(
+        &mut self,
+        lib: &mut crate::library::Library,
+        settings: &crate::prefs::Settings,
+        record: &mut crate::record::Record,
+        nav: &crate::navigation::Navigation,
+        ingest: &mut crate::ingest::Ingest,
+        home: &crate::home::Home,
+        window: &mut crate::window::MainWindow,
+        tagging: &mut crate::tagging::Tagging,
+        input: &mut crate::input::Input,
+        generation: u64,
+        msg: Msg,
+        cx: &mut Context<Rosier>,
+    ) -> bool {
+        self.panes.pane_of(generation).is_some_and(|ix| {
+            self.film_of(lib, settings, record, nav, ingest, home, window, tagging, input, ix).hear(msg, cx)
+        })
     }
 
     /// Has the video that ended under its tags go on, now that they are closed.
-    pub(crate) fn go_on_after_tags(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
-        let ended = base.tagging.take_ended().and_then(|generation| self.panes.pane_of(generation));
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
+    pub(crate) fn go_on_after_tags(
+        &mut self,
+        lib: &mut crate::library::Library,
+        settings: &crate::prefs::Settings,
+        record: &mut crate::record::Record,
+        nav: &crate::navigation::Navigation,
+        ingest: &mut crate::ingest::Ingest,
+        home: &crate::home::Home,
+        window: &mut crate::window::MainWindow,
+        tagging: &mut crate::tagging::Tagging,
+        input: &mut crate::input::Input,
+        cx: &mut Context<Rosier>,
+    ) {
+        let ended = tagging.take_ended().and_then(|generation| self.panes.pane_of(generation));
         if let Some(ix) = ended {
             // They may have been opened since.
-            self.film_of(base, ix).close_its_controls();
-            self.film_of(base, ix).go_on_after_end(cx);
+            self.film_of(lib, settings, record, nav, ingest, home, window, tagging, input, ix).close_its_controls();
+            self.film_of(lib, settings, record, nav, ingest, home, window, tagging, input, ix).go_on_after_end(cx);
         }
     }
 }
@@ -106,11 +136,23 @@ impl Film<'_> {
         cx: &mut Context<Rosier>,
     ) {
         let pane = &mut self.viewer.panes[self.ix];
-        self.base.tagging.plays_on(pane.generation);
+        self.tagging.plays_on(pane.generation);
         // Named like a VR video, and in the shape of one: this frame
         // is flat still, and the next comes looked around in.
         if pane.look_around_as_named() {
-            self.viewer.sight_of(self.base, self.ix).apply_sphere(cx);
+            self.viewer
+                .sight_of(
+                    self.lib,
+                    self.settings,
+                    self.record,
+                    self.nav,
+                    self.ingest,
+                    self.home,
+                    self.window,
+                    self.tagging,
+                    self.ix,
+                )
+                .apply_sphere(cx);
             return;
         }
         let Some(image) = to_render_image(image) else { return };
@@ -123,7 +165,7 @@ impl Film<'_> {
         #[cfg(feature = "devtools")]
         crate::optrace::video_received(pane, epoch);
         if strip.is_some() {
-            self.viewer.refresh_glass(&self.base.settings, self.ix, cx);
+            self.viewer.refresh_glass(self.settings, self.ix, cx);
         }
         cx.notify();
     }
@@ -133,8 +175,8 @@ impl Film<'_> {
         self.close_its_controls();
         self.note_end();
         // The next one would close the tags, with what is written in them.
-        if self.base.tagging.open_for_pane(self.ix) {
-            self.base.tagging.ended_under(self.viewer.panes[self.ix].generation);
+        if self.tagging.open_for_pane(self.ix) {
+            self.tagging.ended_under(self.viewer.panes[self.ix].generation);
             // It may be sought back and play on.
             return true;
         }
@@ -146,23 +188,33 @@ impl Film<'_> {
     /// mode it ends in, whenever the next one comes.
     fn note_end(&mut self) {
         let pane = &self.viewer.panes[self.ix];
-        let lib = &mut self.base.lib;
-        if let Some(i) = noted_for(lib, pane, self.base.record.private().on())
+        let lib = &mut self.lib;
+        if let Some(i) = noted_for(lib, pane, self.record.private().on())
             && !only_looked_into(lib, pane, i)
             // Its length may not have been read yet.
             && let Some(d) = lib.duration(i).or_else(|| Some(pane.video_status()?.1).filter(|d| *d > 0.0))
             && let Some(place) = lib.record(i, d, d, !pane.reading.end_seen, now_secs())
         {
-            self.base.record.note(place);
+            self.record.note(place);
         }
     }
 
     /// Goes on to the next item. A video that was paused, by the lock or as the library came up too,
     /// stays at its end.
     fn go_on_after_end(&mut self, cx: &mut Context<Rosier>) {
-        let away = !self.viewer.panes_show(&self.base.nav);
+        let away = !self.viewer.panes_show(self.nav);
         let paused = away || self.viewer.panes[self.ix].play.paused;
-        let mut stepper = self.viewer.stepper_of(self.base, self.ix);
+        let mut stepper = self.viewer.stepper_of(
+            self.lib,
+            self.settings,
+            self.record,
+            self.nav,
+            self.ingest,
+            self.home,
+            self.window,
+            self.tagging,
+            self.ix,
+        );
         if paused {
             stepper.stay_at_end(cx);
         } else {
@@ -174,7 +226,7 @@ impl Film<'_> {
     /// Leaves out what cannot play, or says why it does not.
     fn failed(&mut self, nothing_shown: bool, cx: &mut Context<Rosier>) {
         self.close_its_controls();
-        let entry = self.pane().current().and_then(|i| self.base.lib.entries().get(i)).cloned();
+        let entry = self.pane().current().and_then(|i| self.lib.entries().get(i)).cloned();
         let Some(entry) = entry else {
             let says = crate::pane::PaneError { reason: "pane.reason_format", name: None };
             self.pane().notes_mut().fail(says);
@@ -185,9 +237,51 @@ impl Film<'_> {
         let why = Failure::ask(path.clone(), cx);
         wait_for_file(&self.viewer.panes[self.ix], entry, cx, why, move |this, (ix, _), why, cx| {
             // Copied to the end meanwhile, it may play now.
-            let Some(why) = why else { return this.viewer.opener_of(&mut this.base, ix).reload(cx) };
-            if this.viewer.opener_of(&mut this.base, ix).failed(&path, why, cx)
-                || nothing_shown && this.viewer.stepper_of(&mut this.base, ix).leave_scene_out(cx)
+            let Some(why) = why else {
+                return this
+                    .viewer
+                    .opener_of(
+                        &mut this.base.lib,
+                        &this.base.settings,
+                        &mut this.base.record,
+                        &this.base.nav,
+                        &mut this.base.ingest,
+                        &this.base.home,
+                        &mut this.base.window,
+                        &mut this.base.tagging,
+                        ix,
+                    )
+                    .reload(cx);
+            };
+            if this
+                .viewer
+                .opener_of(
+                    &mut this.base.lib,
+                    &this.base.settings,
+                    &mut this.base.record,
+                    &this.base.nav,
+                    &mut this.base.ingest,
+                    &this.base.home,
+                    &mut this.base.window,
+                    &mut this.base.tagging,
+                    ix,
+                )
+                .failed(&path, why, cx)
+                || nothing_shown
+                    && this
+                        .viewer
+                        .stepper_of(
+                            &mut this.base.lib,
+                            &this.base.settings,
+                            &mut this.base.record,
+                            &this.base.nav,
+                            &mut this.base.ingest,
+                            &this.base.home,
+                            &mut this.base.window,
+                            &mut this.base.tagging,
+                            ix,
+                        )
+                        .leave_scene_out(cx)
             {
                 return;
             }

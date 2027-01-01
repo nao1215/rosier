@@ -46,7 +46,7 @@ impl Stepper<'_> {
         if crate::optrace::no_prefetch() {
             return;
         }
-        if self.base.settings.save_memory {
+        if self.settings.save_memory {
             return;
         }
         let pane = &mut self.viewer.panes[self.ix];
@@ -54,11 +54,11 @@ impl Stepper<'_> {
             return;
         };
         let long = view_long(pane);
-        let entry = &self.base.lib.entries()[next];
+        let entry = &self.lib.entries()[next];
         if Some(next) == pane.current() || pane.ahead.is_ready(next) || entry.kind != Kind::Image {
             return;
         }
-        let current = pane.current().and_then(|i| self.base.lib.path(i)).map(std::path::Path::to_path_buf);
+        let current = pane.current().and_then(|i| self.lib.path(i)).map(std::path::Path::to_path_buf);
         let entry = entry.clone();
         let read = entry.clone();
         let turn = rosier_media::turn::of(&entry.path);
@@ -82,7 +82,7 @@ impl Stepper<'_> {
     /// starts over.
     pub(super) fn stay_at_end(&mut self, cx: &mut Context<Rosier>) {
         let p = &self.viewer.panes[self.ix];
-        let path = p.current().filter(|_| p.play.reel.is_none()).and_then(|i| self.base.lib.path(i));
+        let path = p.current().filter(|_| p.play.reel.is_none()).and_then(|i| self.lib.path(i));
         let back = path.and_then(|path| p.place_in(Some(path.to_path_buf())));
         let (at, item, seen) = (p.cursor(), p.current(), (p.opened_private, p.screen.gray.clone()));
         self.stop_at(at, item, back, seen, cx);
@@ -99,7 +99,19 @@ impl Stepper<'_> {
         cx: &mut Context<Rosier>,
     ) {
         self.pane().stop_at_end(at, back);
-        self.viewer.opener_of(self.base, self.ix).load(cx);
+        self.viewer
+            .opener_of(
+                self.lib,
+                self.settings,
+                self.record,
+                self.nav,
+                self.ingest,
+                self.home,
+                self.window,
+                self.tagging,
+                self.ix,
+            )
+            .load(cx);
         let p = self.pane();
         if p.current() == item {
             p.look_as_before(private, gray);
@@ -126,8 +138,7 @@ impl Stepper<'_> {
         let before = self.viewer.panes[self.ix].cursor();
         let item = self.viewer.panes[self.ix].current();
         // To come back to in a column and in a book, if it stops here.
-        let read =
-            self.viewer.panes.in_column(&self.base.lib, self.ix) || self.viewer.panes[self.ix].reading.book.is_some();
+        let read = self.viewer.panes.in_column(self.lib, self.ix) || self.viewer.panes[self.ix].reading.book.is_some();
         let back = self.pages().place_shown().filter(|_| read);
         let (private, gray) =
             (self.viewer.panes[self.ix].opened_private, self.viewer.panes[self.ix].screen.gray.clone());
@@ -160,7 +171,7 @@ impl Stepper<'_> {
             if round {
                 self.viewer.note(self.ix, Some(delta > 0), cx);
             }
-            self.viewer.note_opened(self.base, self.ix);
+            self.viewer.note_opened(self.lib, self.record, self.ingest, self.ix);
         }
     }
 
@@ -170,7 +181,7 @@ impl Stepper<'_> {
         let delta = step.delta;
         // The page a book is left at is noted before the step, which can
         // take the pane on to another item before the next tick would.
-        self.viewer.panes.note_book_pages(self.base, crate::app::now_secs());
+        self.viewer.panes.note_book_pages(self.lib, self.record, crate::app::now_secs());
         let p = self.pane();
         p.begin_step(step);
         if p.items.is_empty() {
@@ -185,20 +196,45 @@ impl Stepper<'_> {
         let entered_at = if delta < 0 { usize::MAX } else { 0 };
         // Vertical scroll moves most of a pane down or up; past either end,
         // the next or previous item.
-        if let Some((_, n)) = self.viewer.panes.pages(&self.base.lib, self.ix).and_then(|p| p.column().at()) {
+        if let Some((_, n)) = self.viewer.panes.pages(self.lib, self.ix).and_then(|p| p.column().at()) {
             let h = self.viewer.panes[self.ix].view.rect.3;
             let before = self.viewer.panes[self.ix].cursor();
             // Moved, even if only up to the end: stay there; already at the
             // end: on to the next item.
-            if !self.viewer.strip_of(self.base, self.ix).scroll(delta as f32 * h * 0.85, cx)
+            if !self
+                .viewer
+                .strip_of(
+                    self.lib,
+                    self.settings,
+                    self.record,
+                    self.nav,
+                    self.ingest,
+                    self.home,
+                    self.window,
+                    self.tagging,
+                    self.ix,
+                )
+                .scroll(delta as f32 * h * 0.85, cx)
                 || self.viewer.panes[self.ix].cursor() != before
             {
                 // On to a book of the same folder, maybe.
                 let to = self.viewer.panes[self.ix].pos;
-                let round = self.viewer.pass_series_behind(&self.base.lib, self.ix, before.pos, None);
+                let round = self.viewer.pass_series_behind(self.lib, self.ix, before.pos, None);
                 if self.viewer.panes[self.ix].pos != to {
                     self.pane().reading_mut().turn_to(entered_at);
-                    self.viewer.opener_of(self.base, self.ix).load(cx);
+                    self.viewer
+                        .opener_of(
+                            self.lib,
+                            self.settings,
+                            self.record,
+                            self.nav,
+                            self.ingest,
+                            self.home,
+                            self.window,
+                            self.tagging,
+                            self.ix,
+                        )
+                        .load(cx);
                 }
                 return round;
             }
@@ -208,14 +244,26 @@ impl Stepper<'_> {
             let p = self.pane();
             let from = p.pos;
             let round = if p.reading.book.is_some() {
-                self.viewer.step_book(&self.base.lib, self.ix, delta)
+                self.viewer.step_book(self.lib, self.ix, delta)
             } else {
                 p.list_mut().go_to(if delta > 0 { 0 } else { n - 1 });
                 None
             };
             self.pane().reading_mut().turn_to(entered_at);
-            let round = self.viewer.pass_series_behind(&self.base.lib, self.ix, from, round);
-            self.viewer.opener_of(self.base, self.ix).load(cx);
+            let round = self.viewer.pass_series_behind(self.lib, self.ix, from, round);
+            self.viewer
+                .opener_of(
+                    self.lib,
+                    self.settings,
+                    self.record,
+                    self.nav,
+                    self.ingest,
+                    self.home,
+                    self.window,
+                    self.tagging,
+                    self.ix,
+                )
+                .load(cx);
             return round;
         }
         if stays {
@@ -231,7 +279,7 @@ impl Stepper<'_> {
             let in_book = p.reading.book.is_some();
             let (start, n) = p.place();
             let (to, last) = {
-                let alone = self.viewer.panes[self.ix].pages(&self.base.lib).alone();
+                let alone = self.viewer.panes[self.ix].pages(self.lib).alone();
                 (layout.step_in(start, delta, n, &alone), layout.view_start_in(n - 1, &alone))
             };
             let p = &mut self.viewer.panes[self.ix];
@@ -243,7 +291,7 @@ impl Stepper<'_> {
                 }
                 // Past either end of a book: the next or previous item.
                 None if in_book => {
-                    round = self.viewer.step_book(&self.base.lib, self.ix, delta);
+                    round = self.viewer.step_book(self.lib, self.ix, delta);
                     self.viewer.panes[self.ix].reading_mut().turn_to(entered_at);
                 }
                 // Past either end of a folder: around to the other end.
@@ -256,8 +304,20 @@ impl Stepper<'_> {
             p.list_mut().step(delta, &mut self.viewer.rng);
             p.reading_mut().turn_to(entered_at);
         }
-        let round = self.viewer.pass_series_behind(&self.base.lib, self.ix, from, round);
-        self.viewer.opener_of(self.base, self.ix).load(cx);
+        let round = self.viewer.pass_series_behind(self.lib, self.ix, from, round);
+        self.viewer
+            .opener_of(
+                self.lib,
+                self.settings,
+                self.record,
+                self.nav,
+                self.ingest,
+                self.home,
+                self.window,
+                self.tagging,
+                self.ix,
+            )
+            .load(cx);
         round
     }
 
@@ -265,15 +325,39 @@ impl Stepper<'_> {
     /// last page of its book (Home and End). In vertical scroll it goes to the
     /// top or the end of the column.
     pub(crate) fn go_to_end(&mut self, end: bool, cx: &mut Context<Rosier>) {
-        self.viewer.panes.note_book_pages(self.base, crate::app::now_secs());
+        self.viewer.panes.note_book_pages(self.lib, self.record, crate::app::now_secs());
         let p = self.pane();
         p.reading_mut().begin_step(false);
-        if self.viewer.panes.in_column(&self.base.lib, self.ix) {
+        if self.viewer.panes.in_column(self.lib, self.ix) {
             if end {
-                let private = self.base.record.private().on();
-                self.viewer.strip_of(self.base, self.ix).go_to_end(private, cx);
+                let private = self.record.private().on();
+                self.viewer
+                    .strip_of(
+                        self.lib,
+                        self.settings,
+                        self.record,
+                        self.nav,
+                        self.ingest,
+                        self.home,
+                        self.window,
+                        self.tagging,
+                        self.ix,
+                    )
+                    .go_to_end(private, cx);
             } else {
-                self.viewer.strip_of(self.base, self.ix).scroll(f32::MIN, cx);
+                self.viewer
+                    .strip_of(
+                        self.lib,
+                        self.settings,
+                        self.record,
+                        self.nav,
+                        self.ingest,
+                        self.home,
+                        self.window,
+                        self.tagging,
+                        self.ix,
+                    )
+                    .scroll(f32::MIN, cx);
             }
             return;
         }
@@ -284,7 +368,19 @@ impl Stepper<'_> {
         }
         // A skipped page looked at goes first, as the pages pair without it.
         let peeked = p.reading.book.as_ref().is_some_and(|b| b.peeked().is_some());
-        self.viewer.reader_of(self.base, self.ix).peek(None);
+        self.viewer
+            .reader_of(
+                self.lib,
+                self.settings,
+                self.record,
+                self.nav,
+                self.ingest,
+                self.home,
+                self.window,
+                self.tagging,
+                self.ix,
+            )
+            .peek(None);
         let p = &self.viewer.panes[self.ix];
         let (_, n) = p.place();
         if n == 0 {
@@ -301,9 +397,21 @@ impl Stepper<'_> {
         let (at, _) = p.place();
         if at != to || peeked || p.notes.error.is_some() {
             p.go_to_place(to);
-            self.viewer.opener_of(self.base, self.ix).load(cx);
+            self.viewer
+                .opener_of(
+                    self.lib,
+                    self.settings,
+                    self.record,
+                    self.nav,
+                    self.ingest,
+                    self.home,
+                    self.window,
+                    self.tagging,
+                    self.ix,
+                )
+                .load(cx);
         }
-        self.viewer.note_opened(self.base, self.ix);
+        self.viewer.note_opened(self.lib, self.record, self.ingest, self.ix);
     }
 
     /// Goes to the next play order for the pane (R), see `Pane::next_mode`.
@@ -316,7 +424,7 @@ impl Stepper<'_> {
     pub(crate) fn cycle_play_order(&mut self, cx: &mut Context<Rosier>) {
         let video = self.viewer.panes[self.ix]
             .current()
-            .and_then(|i| self.base.lib.entries().get(i))
+            .and_then(|i| self.lib.entries().get(i))
             .is_some_and(|e| e.kind == Kind::Video);
         let p = self.pane();
         let was = p.shuffled();
@@ -339,7 +447,19 @@ impl Stepper<'_> {
             let shuffled = p.shuffled();
             p.list_mut().queue_mut().arrange(shuffled, &mut self.viewer.rng);
         } else {
-            self.viewer.opener_of(self.base, self.ix).reload(cx);
+            self.viewer
+                .opener_of(
+                    self.lib,
+                    self.settings,
+                    self.record,
+                    self.nav,
+                    self.ingest,
+                    self.home,
+                    self.window,
+                    self.tagging,
+                    self.ix,
+                )
+                .reload(cx);
         }
     }
 }

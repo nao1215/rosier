@@ -15,7 +15,19 @@ impl Rosier {
             self.base.pictures.tell_memory(&self.base.settings);
             self.take_thumbs(None, cx);
             for ix in 0..self.viewer.panes.len() {
-                self.viewer.strip_of(&mut self.base, ix).fill(cx);
+                self.viewer
+                    .strip_of(
+                        &mut self.base.lib,
+                        &self.base.settings,
+                        &mut self.base.record,
+                        &self.base.nav,
+                        &mut self.base.ingest,
+                        &self.base.home,
+                        &mut self.base.window,
+                        &mut self.base.tagging,
+                        ix,
+                    )
+                    .fill(cx);
             }
             self.save_session();
         }
@@ -48,7 +60,17 @@ impl Rosier {
             );
         }
         if changes.first_book {
-            self.viewer.first_book_changed(&mut self.base, cx);
+            self.viewer.first_book_changed(
+                &mut self.base.lib,
+                &self.base.settings,
+                &mut self.base.record,
+                &self.base.nav,
+                &mut self.base.ingest,
+                &self.base.home,
+                &mut self.base.window,
+                &mut self.base.tagging,
+                cx,
+            );
         }
         if changes.file_names {
             // The status bar may still say what was done to a file by name.
@@ -121,7 +143,19 @@ fn leave_lists(r: &mut Rosier, cx: &mut Context<Rosier>) {
     }
     if r.viewer.leave_features_off(&r.base.lib, features) {
         for ix in 0..r.viewer.panes.len() {
-            r.viewer.strip_of(&mut r.base, ix).fill(cx);
+            r.viewer
+                .strip_of(
+                    &mut r.base.lib,
+                    &r.base.settings,
+                    &mut r.base.record,
+                    &r.base.nav,
+                    &mut r.base.ingest,
+                    &r.base.home,
+                    &mut r.base.window,
+                    &mut r.base.tagging,
+                    ix,
+                )
+                .fill(cx);
         }
     }
 }

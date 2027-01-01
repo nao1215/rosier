@@ -3,11 +3,12 @@
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, SharedString, div, px};
 
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::i18n::{t, tf};
 use crate::jobs;
 use crate::pane::Pane;
+use crate::prefs::Settings;
 use crate::theme;
 use crate::ui::{DrawnAs as _, FloatsOver as _, icon};
 
@@ -184,27 +185,25 @@ impl crate::viewer::details::Details {
     }
 }
 
-impl crate::app::Base {
-    /// The heading of the histogram, which opens and closes it.
-    fn histogram_heading(&self, ix: usize, cx: &Context<Rosier>) -> impl IntoElement {
-        let dim = gpui::rgba(0xffffff90);
-        let turn = gpui::Transformation::rotate(gpui::percentage(if self.settings.histogram { 0.25 } else { 0.0 }));
-        crate::ui::identified(SharedString::from(format!("info-histogram-{ix}")))
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap_1()
-            .pr_2()
-            .rounded(px(theme::R_BADGE))
-            .cursor_pointer()
-            .hover(|s| s.bg(gpui::rgba(0xffffff1c)))
-            .child(icon(Icon::Chevron, 10.0, dim).with_transformation(turn))
-            .child(div().text_xs().text_color(dim).child(t("info.histogram")))
-            .on_click(cx.listener(|this, _, _, cx| {
-                cx.stop_propagation();
-                this.set_settings(|s| s.histogram ^= true, cx);
-            }))
-    }
+/// The heading of the histogram, which opens and closes it.
+fn histogram_heading(settings: &Settings, ix: usize, cx: &Context<Rosier>) -> impl IntoElement {
+    let dim = gpui::rgba(0xffffff90);
+    let turn = gpui::Transformation::rotate(gpui::percentage(if settings.histogram { 0.25 } else { 0.0 }));
+    crate::ui::identified(SharedString::from(format!("info-histogram-{ix}")))
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_1()
+        .pr_2()
+        .rounded(px(theme::R_BADGE))
+        .cursor_pointer()
+        .hover(|s| s.bg(gpui::rgba(0xffffff1c)))
+        .child(icon(Icon::Chevron, 10.0, dim).with_transformation(turn))
+        .child(div().text_xs().text_color(dim).child(t("info.histogram")))
+        .on_click(cx.listener(|this, _, _, cx| {
+            cx.stop_propagation();
+            this.set_settings(|s| s.histogram ^= true, cx);
+        }))
 }
 
 impl crate::viewer::details::Details {
@@ -214,13 +213,14 @@ impl crate::viewer::details::Details {
     pub(super) fn info_panel(
         &self,
         pane: &Pane,
-        base: &Base,
+        lib: &crate::library::Library,
+        settings: &crate::prefs::Settings,
         ix: usize,
         w: f32,
         cx: &mut Context<Rosier>,
     ) -> Option<AnyElement> {
         let i = pane.current().filter(|_| self.show_info)?;
-        let e = base.lib.entries().get(i)?;
+        let e = lib.entries().get(i)?;
         let exif = pane.info.as_ref().filter(|(at, _)| *at == i).map_or_default(|(_, info)| info.clone());
         let name = e.path.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
         let folder = e.path.parent().map(rosier_media::media::shown);
@@ -234,13 +234,13 @@ impl crate::viewer::details::Details {
         // nothing sits over the picture unasked).
         let source = match &pane.source {
             Some(crate::pane::PaneSource::Favorites) => t("side.favorites").to_string(),
-            Some(crate::pane::PaneSource::Folder(p)) => crate::library::folder_title(p, base.lib.sources()),
+            Some(crate::pane::PaneSource::Folder(p)) => crate::library::folder_title(p, lib.sources()),
             None => String::new(),
         };
         let place = if source.is_empty() {
-            pane.pages(&base.lib).counter()
+            pane.pages(lib).counter()
         } else {
-            format!("{source}  ·  {}", pane.pages(&base.lib).counter())
+            format!("{source}  ·  {}", pane.pages(lib).counter())
         };
         let rows = [
             (t("info.camera"), exif.camera),
@@ -303,7 +303,7 @@ impl crate::viewer::details::Details {
                 .child(div().text_xs().text_color(gpui::rgba(0xffffffc0)).child(size))
                 // The same for every picture down to here, so that nothing moves
                 // from one to the next. What only some have comes under it.
-                .children(self.histogram_rows(pane, base, ix, cx))
+                .children(self.histogram_rows(pane, lib, settings, ix, cx))
                 .children(own_rows(rows.into_iter().filter_map(|(label, v)| Some(info_row(label, v?))).collect()))
                 .children(own_rows(exif.comic.into_iter().flat_map(comic_rows).collect()))
                 .children(exif.generation.map(|g| self.generation_rows(ix, g, cx)))
@@ -315,18 +315,25 @@ impl crate::viewer::details::Details {
     /// other, with how much of it is clipped and the switch for the clipping
     /// overlay (O). A click on its heading closes it. It has its place before it is
     /// worked out, so what is under it stays where it is.
-    fn histogram_rows(&self, pane: &Pane, base: &Base, ix: usize, cx: &mut Context<Rosier>) -> Option<AnyElement> {
+    fn histogram_rows(
+        &self,
+        pane: &Pane,
+        lib: &crate::library::Library,
+        settings: &crate::prefs::Settings,
+        ix: usize,
+        cx: &mut Context<Rosier>,
+    ) -> Option<AnyElement> {
         // A column of vertical scroll is not one picture (see refresh_tones),
         // and a file that could not be opened has none: the picture still
         // kept is the one before.
-        if pane.pages(&base.lib).column().at().is_some() || pane.notes.error.is_some() {
+        if pane.pages(lib).column().at().is_some() || pane.notes.error.is_some() {
             return None;
         }
         let frame = pane.screen.frame.as_ref()?;
         if pane.play.video.is_some() {
             return None;
         }
-        let open = base.settings.histogram;
+        let open = settings.histogram;
         let worked_out = pane.tones.as_ref().filter(|t| t.of == frame.id).and_then(|t| t.histogram.clone());
         let clipped = worked_out.as_ref().map_or_else(
             || "\u{a0}".to_string(),
@@ -387,7 +394,7 @@ impl crate::viewer::details::Details {
                         .flex_row()
                         .items_center()
                         .justify_between()
-                        .child(base.histogram_heading(ix, cx))
+                        .child(histogram_heading(settings, ix, cx))
                         .child(
                             div()
                                 .id(("clipping", ix))

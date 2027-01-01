@@ -84,12 +84,50 @@ fn d_marks_no_page_of_a_column_before_it_shows(cx: &mut TestAppContext) {
     h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).is_some());
     open_file(&mut h, 0, &path);
-    h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).set_layout(Some(COLUMN), cx));
+    h.update(|r, cx| {
+        r.viewer
+            .reader_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                0,
+            )
+            .set_layout(Some(COLUMN), cx);
+    });
     assert!(h.wait_for(|r| (!r.viewer.panes[0].reading.column.pages.is_empty()).then_some(())).is_some());
     let marked = |r: &Rosier| r.base.lib.bookmarks().get(&path).map_or(0, |m| m.len());
     h.update(|r, cx| {
-        r.viewer.reader_of(&mut r.base, 0).go_to_page(50, cx);
-        r.viewer.reader_of(&mut r.base, 0).toggle_bookmark(cx);
+        r.viewer
+            .reader_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                0,
+            )
+            .go_to_page(50, cx);
+        r.viewer
+            .reader_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                0,
+            )
+            .toggle_bookmark(cx);
     });
     assert_eq!(h.read(marked), 0, "not seen yet");
     let shows = |r: &Rosier| {
@@ -128,13 +166,39 @@ fn pages_not_seen_yet_do_not_go_on_the_board(cx: &mut TestAppContext) {
         h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
         assert!(h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).is_some());
         open_file(&mut h, 0, &path);
-        h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).set_layout(Some(layout), cx));
+        h.update(|r, cx| {
+            r.viewer
+                .reader_of(
+                    &mut r.base.lib,
+                    &r.base.settings,
+                    &mut r.base.record,
+                    &r.base.nav,
+                    &mut r.base.ingest,
+                    &r.base.home,
+                    &mut r.base.window,
+                    &mut r.base.tagging,
+                    0,
+                )
+                .set_layout(Some(layout), cx);
+        });
         let pages = |r: &Rosier| -> Vec<usize> {
             r.viewer.sources_of_pane(&r.base.lib, 0).into_iter().filter_map(|s| s.page).collect()
         };
         assert!(h.wait_for(|r| (!pages(r).is_empty()).then_some(())).is_some());
         let early = h.update(|r, cx| {
-            r.viewer.reader_of(&mut r.base, 0).go_to_page(50, cx);
+            r.viewer
+                .reader_of(
+                    &mut r.base.lib,
+                    &r.base.settings,
+                    &mut r.base.record,
+                    &r.base.nav,
+                    &mut r.base.ingest,
+                    &r.base.home,
+                    &mut r.base.window,
+                    &mut r.base.tagging,
+                    0,
+                )
+                .go_to_page(50, cx);
             pages(r)
         });
         assert!(early.is_empty(), "{early:?}");
@@ -155,7 +219,21 @@ fn a_picture_that_cannot_be_read_takes_no_stars_in_a_column(cx: &mut TestAppCont
         let mut h = Harness::open_in(cx, dir, vec![src.join("02.png")]);
         assert!(h.wait_frame(0));
         let two = rosier_media::book::Layout { spread: true, rtl, vertical: true, cover: false };
-        h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).set_layout(Some(two), cx));
+        h.update(|r, cx| {
+            r.viewer
+                .reader_of(
+                    &mut r.base.lib,
+                    &r.base.settings,
+                    &mut r.base.record,
+                    &r.base.nav,
+                    &mut r.base.ingest,
+                    &r.base.home,
+                    &mut r.base.window,
+                    &mut r.base.tagging,
+                    0,
+                )
+                .set_layout(Some(two), cx);
+        });
         let read = |r: &Rosier| {
             let column = &r.viewer.panes[0].reading.column;
             (column.failed.len() == 1 && column.loading.is_empty() && !column.pages.is_empty()).then_some(())
@@ -177,9 +255,23 @@ fn a_column_stays_on_its_pairs_when_a_picture_before_is_hidden(cx: &mut TestAppC
     open_file(&mut h, 0, &src.join("p1.png"));
     open_file(&mut h, 1, &src.join("p3.png"));
     let two = rosier_media::book::Layout { spread: true, ..COLUMN };
-    h.update(|r, cx| r.viewer.reader_of(&mut r.base, 1).set_layout(Some(two), cx));
+    h.update(|r, cx| {
+        r.viewer
+            .reader_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                1,
+            )
+            .set_layout(Some(two), cx);
+    });
     assert!(h.wait_for(|r| (r.viewer.panes[1].reading.column.pages.len() == 4).then_some(())).is_some());
-    h.update(|r, _| r.viewer.set_focus(&mut r.base, 0));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0));
     assert!(h.wait_for(|r| r.viewer.panes.pages(&r.base.lib, 0).and_then(|p| p.mark_target())).is_some());
     h.keys("delete");
     let same = |h: &mut Harness| {
@@ -222,9 +314,37 @@ fn a_column_after_a_video_comes_back_where_it_was(cx: &mut TestAppContext) {
     let second = dir.join("p1.png");
     assert!(h.wait_for(|r| r.base.lib.find(&second).filter(|_| !r.base.ingest.is_reading())).is_some());
     open_file(&mut h, 0, &second);
-    h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).set_layout(Some(COLUMN), cx));
+    h.update(|r, cx| {
+        r.viewer
+            .reader_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                0,
+            )
+            .set_layout(Some(COLUMN), cx);
+    });
     assert!(h.wait_for(|r| (r.viewer.panes[0].reading.column.pages.len() >= 3).then_some(())).is_some());
-    h.update(|r, cx| r.viewer.strip_of(&mut r.base, 0).scroll(300.0, cx));
+    h.update(|r, cx| {
+        r.viewer
+            .strip_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                0,
+            )
+            .scroll(300.0, cx)
+    });
     let at = |r: &Rosier| (r.viewer.panes[0].current(), r.viewer.panes[0].reading.column.scroll);
     let was = h.read(at);
     assert!(was.1 > 100.0, "{was:?}");
@@ -331,12 +451,50 @@ fn the_bar_has_the_colors_of_the_frame_that_waited(cx: &mut TestAppContext) {
         _ => unreachable!(),
     };
     h.update(|r, cx| {
-        r.viewer.opener_of(&mut r.base, 0).load(cx);
+        r.viewer
+            .opener_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                0,
+            )
+            .load(cx);
         let generation = r.viewer.panes[0].generation;
         r.viewer.panes[0].screen.next_frame.was_drawn();
         let color = |r: &Rosier| r.viewer.panes[0].screen.glass_src.as_ref().map(|s| s.pixels[0]);
-        assert!(r.viewer.on_video(&mut r.base, generation, frame(4, 10), cx));
-        assert!(r.viewer.on_video(&mut r.base, generation, frame(6, 200), cx));
+        assert!(r.viewer.on_video(
+            &mut r.base.lib,
+            &r.base.settings,
+            &mut r.base.record,
+            &r.base.nav,
+            &mut r.base.ingest,
+            &r.base.home,
+            &mut r.base.window,
+            &mut r.base.tagging,
+            &mut r.base.input,
+            generation,
+            frame(4, 10),
+            cx
+        ));
+        assert!(r.viewer.on_video(
+            &mut r.base.lib,
+            &r.base.settings,
+            &mut r.base.record,
+            &r.base.nav,
+            &mut r.base.ingest,
+            &r.base.home,
+            &mut r.base.window,
+            &mut r.base.tagging,
+            &mut r.base.input,
+            generation,
+            frame(6, 200),
+            cx
+        ));
         r.viewer.panes[0].screen.next_frame.was_drawn();
         r.viewer.panes.show_waiting_frame(generation, cx);
         assert_eq!(color(r), Some(200));

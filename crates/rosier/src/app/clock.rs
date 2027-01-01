@@ -32,11 +32,18 @@ impl Rosier {
         self.viewer.let_go_of_early();
         self.board_place().let_go();
         // A page turned or scrolled under the magnifier.
-        self.viewer.magnifier.update(&self.viewer.panes, &self.viewer.books, &mut self.base, cx);
+        self.viewer.magnifier.update(
+            &self.viewer.panes,
+            &self.viewer.books,
+            &self.base.lib,
+            &self.base.settings,
+            &self.base.nav,
+            cx,
+        );
         if self.base.window.ticks().is_multiple_of(5) {
             self.save_session();
             // A book left open keeps its drive from being ejected.
-            let shown = self.viewer.panes.books_on_screen(&self.base);
+            let shown = self.viewer.panes.books_on_screen(&self.base.lib, &self.base.nav);
             cx.background_executor()
                 .spawn(async move { rosier_media::book::close_unused(Instant::now(), &shown) })
                 .detach();
@@ -57,15 +64,47 @@ impl Rosier {
             self.used(cx);
         }
         self.viewer.panes.let_go_of_full_size(away);
-        self.viewer.keep_ready_while_seen(&mut self.base, away, cx);
-        self.viewer.keep_scenes(&mut self.base, cx);
-        self.viewer.settle_scenes(&mut self.base, cx);
+        self.viewer.keep_ready_while_seen(
+            &mut self.base.lib,
+            &self.base.settings,
+            &mut self.base.record,
+            &self.base.nav,
+            &mut self.base.ingest,
+            &self.base.home,
+            &mut self.base.window,
+            &mut self.base.tagging,
+            away,
+            cx,
+        );
+        self.viewer.keep_scenes(
+            &mut self.base.lib,
+            &self.base.settings,
+            &mut self.base.record,
+            &self.base.nav,
+            &mut self.base.ingest,
+            &self.base.home,
+            &mut self.base.window,
+            &mut self.base.tagging,
+            &mut self.base.input,
+            cx,
+        );
+        self.viewer.settle_scenes(
+            &mut self.base.lib,
+            &self.base.settings,
+            &mut self.base.record,
+            &self.base.nav,
+            &mut self.base.ingest,
+            &self.base.home,
+            &mut self.base.window,
+            &mut self.base.tagging,
+            cx,
+        );
         self.viewer.open_scenes_ahead(&self.base.lib);
         if away {
             return;
         }
         self.viewer.end_fades(cx);
-        self.viewer.want_glass(&self.base);
+        self.viewer.want_glass(&self.base.tagging);
         // A tile preview stops once the library is left.
         let on_row = self.viewer.recent.flipping();
         if !self.base.nav.in_library() && self.browser.plays.pointed_plays() && !on_row {
@@ -80,11 +119,11 @@ impl Rosier {
                 .hover(None, (0, 0), cx);
         }
         let now = now_secs();
-        let (runs, mut changed) = self.viewer.panes.follow_videos(&mut self.base, now);
+        let (runs, mut changed) = self.viewer.panes.follow_videos(&mut self.base.lib, &mut self.base.record, now);
         if runs {
             self.used(cx);
         }
-        changed |= self.viewer.panes.note_book_pages(&mut self.base, now);
+        changed |= self.viewer.panes.note_book_pages(&mut self.base.lib, &mut self.base.record, now);
         if self.base.window.ticks().is_multiple_of(25) {
             changed |= self.browser.save_watch(&mut self.base);
         }
@@ -95,8 +134,29 @@ impl Rosier {
                 p.play_mut().count_slide_anew();
             }
         }
-        self.viewer.go_on_after_tags(&mut self.base, cx);
-        self.viewer.move_slides_on(&mut self.base, cx);
+        self.viewer.go_on_after_tags(
+            &mut self.base.lib,
+            &self.base.settings,
+            &mut self.base.record,
+            &self.base.nav,
+            &mut self.base.ingest,
+            &self.base.home,
+            &mut self.base.window,
+            &mut self.base.tagging,
+            &mut self.base.input,
+            cx,
+        );
+        self.viewer.move_slides_on(
+            &mut self.base.lib,
+            &self.base.settings,
+            &mut self.base.record,
+            &self.base.nav,
+            &mut self.base.ingest,
+            &self.base.home,
+            &mut self.base.window,
+            &mut self.base.tagging,
+            cx,
+        );
         if self.viewer.controls.are_over() {
             changed = true;
         }

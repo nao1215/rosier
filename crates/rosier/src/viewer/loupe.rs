@@ -284,18 +284,21 @@ impl crate::viewer::Viewer {
     /// user) or smaller (towards them). Returns whether it is up.
     pub(crate) fn loupe_wheel(
         &mut self,
-        base: &mut crate::app::Base,
+        lib: &Library,
+        settings: &crate::prefs::Settings,
+        nav: &crate::navigation::Navigation,
+        input: &mut crate::input::Input,
         delta: &gpui::ScrollDelta,
         cx: &mut Context<Rosier>,
     ) -> bool {
         let Some(ix) = self.magnifier.loupe.as_ref().map(|l| l.pane).filter(|&ix| ix < self.panes.len()) else {
             return false;
         };
-        let n = base.input.notches(crate::app::WheelOver::Magnifier(ix), delta);
+        let n = input.notches(crate::app::WheelOver::Magnifier(ix), delta);
         if n != 0 {
             let text = self.magnifier.turned(n);
             self.note_key(ix, text, cx);
-            self.magnifier.update(&self.panes, &self.books, base, cx);
+            self.magnifier.update(&self.panes, &self.books, lib, settings, nav, cx);
             cx.notify();
         }
         true
@@ -305,16 +308,20 @@ impl crate::viewer::Viewer {
 impl Magnifier {
     /// Moves the magnifier with the pointer to `at`, in window coordinates. It
     /// goes away when it was held by the button and `button` says that is up.
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     pub(crate) fn moved(
         &mut self,
         panes: &[Pane],
         books: &Books,
-        base: &mut crate::app::Base,
+        lib: &Library,
+        settings: &crate::prefs::Settings,
+        nav: &crate::navigation::Navigation,
+        window: &crate::window::MainWindow,
         at: gpui::Point<gpui::Pixels>,
         button: bool,
         cx: &mut Context<Rosier>,
     ) {
-        let top = base.window.titlebar_h();
+        let top = window.titlebar_h();
         let Some(loupe) = self.loupe.as_mut() else { return };
         // The button was let go where the window did not hear of it.
         if loupe.held_by == HeldBy::Button && !button {
@@ -324,7 +331,7 @@ impl Magnifier {
         let Some((x, y, w, h)) = panes.get(loupe.pane).map(|p| p.view.rect) else { return };
         let at = (f32::from(at.x) - x, f32::from(at.y) - top - y);
         loupe.at = (at.0.clamp(0.0, w), at.1.clamp(0.0, h));
-        self.update(panes, books, base, cx);
+        self.update(panes, books, lib, settings, nav, cx);
     }
 
     /// Cuts what the magnifier shows now, if that changed, and decodes what
@@ -334,13 +341,13 @@ impl Magnifier {
         &mut self,
         panes: &[Pane],
         books: &Books,
-        base: &mut crate::app::Base,
+        lib: &Library,
+        settings: &crate::prefs::Settings,
+        nav: &crate::navigation::Navigation,
         cx: &mut Context<Rosier>,
     ) {
         let Some(loupe) = &self.loupe else { return };
-        let Some(parts) =
-            panes.get(loupe.pane).and_then(|p| parts(p, books, &base.lib)).filter(|_| base.nav.in_player())
-        else {
+        let Some(parts) = panes.get(loupe.pane).and_then(|p| parts(p, books, lib)).filter(|_| nav.in_player()) else {
             self.close(cx);
             return;
         };
@@ -358,7 +365,7 @@ impl Magnifier {
         let (_, _, w, h) = p.view.rect;
         let scale = p.view.px_size.0 as f32 / w.max(1.0);
         let zoom = self.zoom;
-        let b = place(loupe.at, w, h, base.settings.magnifier_scale());
+        let b = place(loupe.at, w, h, settings.magnifier_scale());
         let area = area(b, loupe.at, zoom);
         let size = (((b.2 * scale).round() as u32).max(1), ((b.3 * scale).round() as u32).max(1));
         let Some(loupe) = self.loupe.as_mut() else { return };
@@ -400,7 +407,14 @@ impl Magnifier {
                 let whole = image.as_ref().is_none_or(|i| before.is_some_and(|b| b.size(0) == i.size(0)));
                 loupe.sources.retain(|s| s.name != name);
                 loupe.sources.push(Source { name, long, image, whole });
-                this.viewer.magnifier.update(&this.viewer.panes, &this.viewer.books, &mut this.base, cx);
+                this.viewer.magnifier.update(
+                    &this.viewer.panes,
+                    &this.viewer.books,
+                    &this.base.lib,
+                    &this.base.settings,
+                    &this.base.nav,
+                    cx,
+                );
             });
         }
         let wanted = Wanted { pieces: pieces.iter().map(|(i, r)| (i.id, *r)).collect(), area, size };
@@ -422,7 +436,14 @@ impl Magnifier {
                 loupe.shown = Some((image, b));
             }
             if std::mem::take(&mut loupe.making.again) {
-                this.viewer.magnifier.update(&this.viewer.panes, &this.viewer.books, &mut this.base, cx);
+                this.viewer.magnifier.update(
+                    &this.viewer.panes,
+                    &this.viewer.books,
+                    &this.base.lib,
+                    &this.base.settings,
+                    &this.base.nav,
+                    cx,
+                );
             }
             cx.notify();
         });
@@ -459,7 +480,14 @@ impl Rosier {
             cut_for: None,
             making: Making::default(),
         });
-        self.viewer.magnifier.update(&self.viewer.panes, &self.viewer.books, &mut self.base, cx);
+        self.viewer.magnifier.update(
+            &self.viewer.panes,
+            &self.viewer.books,
+            &self.base.lib,
+            &self.base.settings,
+            &self.base.nav,
+            cx,
+        );
         cx.notify();
     }
 

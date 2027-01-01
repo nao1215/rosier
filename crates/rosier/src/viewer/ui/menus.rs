@@ -7,7 +7,7 @@ use crate::prefs::Settings;
 use crate::viewer::Viewer;
 use gpui::{AnyElement, Context, SharedString, div, prelude::*, px};
 
-use crate::app::{Base, PaneMenu, Rosier};
+use crate::app::{PaneMenu, Rosier};
 use crate::assets::Icon;
 use crate::i18n::{t, tf};
 use crate::pane::{self, Pane};
@@ -79,8 +79,14 @@ impl crate::viewer::books::Books {
     ///
     /// Each has its page's picture and number, a click to go there and × to
     /// take the bookmark away. Nothing while the book has none.
-    fn bookmark_rows(&self, base: &Base, pane: &Pane, ix: usize, cx: &mut Context<Rosier>) -> Vec<AnyElement> {
-        let lib = &base.lib;
+    fn bookmark_rows(
+        &self,
+        lib: &Library,
+        pictures: &crate::pictures::Pictures,
+        pane: &Pane,
+        ix: usize,
+        cx: &mut Context<Rosier>,
+    ) -> Vec<AnyElement> {
         // Pages past the book's end (a shorter file under the same name)
         // are left out.
         let n = pane.reading.orig_count();
@@ -102,7 +108,7 @@ impl crate::viewer::books::Books {
             .into_any_element();
         let number = |page: usize| pane.reading.number_of(page);
         let rows = marks.into_iter().map(|page| {
-            let thumb = Self::thumb(&base.pictures, lib, pane, page);
+            let thumb = Self::thumb(pictures, lib, pane, page);
             crate::ui::menu_item(SharedString::from(format!("bookmark-{ix}-{page}")))
                 .h(px(40.0))
                 .text_color(theme::text_dim())
@@ -122,12 +128,36 @@ impl crate::viewer::books::Books {
                         .child(icon(Icon::Close, 14.0, theme::text_dim()))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
-                            this.viewer.reader_of(&mut this.base, ix).remove_bookmark(page, cx);
+                            this.viewer
+                                .reader_of(
+                                    &mut this.base.lib,
+                                    &this.base.settings,
+                                    &mut this.base.record,
+                                    &this.base.nav,
+                                    &mut this.base.ingest,
+                                    &this.base.home,
+                                    &mut this.base.window,
+                                    &mut this.base.tagging,
+                                    ix,
+                                )
+                                .remove_bookmark(page, cx);
                         })),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.viewer.controls.close_menu();
-                    this.viewer.reader_of(&mut this.base, ix).go_to_orig_page(page, cx);
+                    this.viewer
+                        .reader_of(
+                            &mut this.base.lib,
+                            &this.base.settings,
+                            &mut this.base.record,
+                            &this.base.nav,
+                            &mut this.base.ingest,
+                            &this.base.home,
+                            &mut this.base.window,
+                            &mut this.base.tagging,
+                            ix,
+                        )
+                        .go_to_orig_page(page, cx);
                 }))
                 .into_any_element()
         });
@@ -240,7 +270,13 @@ pub(crate) fn more_menu_el(ix: usize, w: f32, parts: Vec<AnyElement>, cx: &mut C
 }
 
 /// The fit menu, for how the picture fills the pane, one choice a line.
-pub(crate) fn fit_menu_el(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Context<Rosier>) -> AnyElement {
+pub(crate) fn fit_menu_el(
+    viewer: &Viewer,
+    lib: &Library,
+    settings: &Settings,
+    ix: usize,
+    cx: &mut Context<Rosier>,
+) -> AnyElement {
     let Some(pane) = viewer.panes.get(ix) else { return div().into_any_element() };
     let current = pane.view.fit;
     menu_panel(PaneMenu::Fit, ix, 264.0, cx)
@@ -254,21 +290,42 @@ pub(crate) fn fit_menu_el(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Cont
             drawn_menu_row(format!("fit-{ix}-{}", f.key()).into(), ic, label, f == current)
                 // 0 goes to actual size and back.
                 .when(f == pane::Fit::Actual, |d| d.child(crate::ui::keycap("0")))
-                .on_click(cx.listener(move |this, _, _, cx| this.viewer.sight_of(&mut this.base, ix).set_fit(f, cx)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.viewer
+                        .sight_of(
+                            &mut this.base.lib,
+                            &this.base.settings,
+                            &mut this.base.record,
+                            &this.base.nav,
+                            &mut this.base.ingest,
+                            &this.base.home,
+                            &mut this.base.window,
+                            &mut this.base.tagging,
+                            ix,
+                        )
+                        .set_fit(f, cx);
+                }))
         }))
-        .children(viewer.sharp_row(&base.settings, ix, cx))
-        .child(viewer.turn_rows(&base.lib, ix, cx))
+        .children(viewer.sharp_row(settings, ix, cx))
+        .child(viewer.turn_rows(lib, ix, cx))
         .into_any_element()
 }
 
 /// The book menu. It turns book view off (folders only), sets one page or
 /// two, vertical scroll and which way the pages read, and moves the pairs,
 /// crops margins and splits wide pages.
-pub(crate) fn book_menu_el(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Context<Rosier>) -> AnyElement {
+pub(crate) fn book_menu_el(
+    viewer: &Viewer,
+    lib: &Library,
+    settings: &Settings,
+    pictures: &crate::pictures::Pictures,
+    ix: usize,
+    cx: &mut Context<Rosier>,
+) -> AnyElement {
     use rosier_media::book::Layout;
     let Some(pane) = viewer.panes.get(ix) else { return div().into_any_element() };
     let cur = pane.reading.layout;
-    let first = Layout { rtl: base.settings.first_book.rtl, ..Layout::default() };
+    let first = Layout { rtl: settings.first_book.rtl, ..Layout::default() };
     let from = cur.unwrap_or(first);
     let mut rows: Vec<(Icon, &'static str, bool, Option<Layout>)> = Vec::new();
     if pane.reading.book.is_none() {
@@ -303,11 +360,23 @@ pub(crate) fn book_menu_el(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Con
     // A book's spread: its pairs moved by a page from the view on screen
     // (shown on while any page of it is set alone).
     let shift = (pane.reading.book.is_some() && cur.is_some_and(|l| l.spread)).then(|| {
-        let on = viewer.panes[ix].pages(&base.lib).shifted();
+        let on = viewer.panes[ix].pages(lib).shifted();
         drawn_menu_row(format!("book.shift-{ix}").into(), Icon::PageShift, "book.shift", on).on_click(cx.listener(
             move |this, _, _, cx| {
                 this.viewer.controls.close_menu();
-                this.viewer.reader_of(&mut this.base, ix).shift_pages(cx);
+                this.viewer
+                    .reader_of(
+                        &mut this.base.lib,
+                        &this.base.settings,
+                        &mut this.base.record,
+                        &this.base.nav,
+                        &mut this.base.ingest,
+                        &this.base.home,
+                        &mut this.base.window,
+                        &mut this.base.tagging,
+                        ix,
+                    )
+                    .shift_pages(cx);
             },
         ))
     });
@@ -318,11 +387,23 @@ pub(crate) fn book_menu_el(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Con
             format!("book.crop-{ix}").into(),
             Icon::PageCrop,
             "book.crop",
-            viewer.books.crops(&base.lib, &viewer.panes[ix]),
+            viewer.books.crops(lib, &viewer.panes[ix]),
         )
         .on_click(cx.listener(move |this, _, _, cx| {
             this.viewer.controls.close_menu();
-            this.viewer.reader_of(&mut this.base, ix).crop(cx);
+            this.viewer
+                .reader_of(
+                    &mut this.base.lib,
+                    &this.base.settings,
+                    &mut this.base.record,
+                    &this.base.nav,
+                    &mut this.base.ingest,
+                    &this.base.home,
+                    &mut this.base.window,
+                    &mut this.base.tagging,
+                    ix,
+                )
+                .crop(cx);
         }))
     });
     // A book's wide pages as their two halves, in every book: not in
@@ -331,20 +412,42 @@ pub(crate) fn book_menu_el(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Con
         drawn_menu_row(format!("book.split-{ix}").into(), Icon::PageHalves, "book.split", viewer.books.split_wide)
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.viewer.controls.close_menu();
-                this.viewer.toggle_split_wide(&mut this.base, cx);
+                this.viewer.toggle_split_wide(
+                    &mut this.base.lib,
+                    &this.base.settings,
+                    &mut this.base.record,
+                    &this.base.nav,
+                    &mut this.base.ingest,
+                    &this.base.home,
+                    &mut this.base.window,
+                    &mut this.base.tagging,
+                    cx,
+                );
             }))
     });
     menu_panel(PaneMenu::Book, ix, 220.0, cx)
         .children(rows.into_iter().map(|(ic, key, on, layout)| {
             drawn_menu_row(format!("{key}-{ix}").into(), ic, key, on).on_click(cx.listener(move |this, _, _, cx| {
                 this.viewer.controls.close_menu();
-                this.viewer.reader_of(&mut this.base, ix).set_layout(layout, cx);
+                this.viewer
+                    .reader_of(
+                        &mut this.base.lib,
+                        &this.base.settings,
+                        &mut this.base.record,
+                        &this.base.nav,
+                        &mut this.base.ingest,
+                        &this.base.home,
+                        &mut this.base.window,
+                        &mut this.base.tagging,
+                        ix,
+                    )
+                    .set_layout(layout, cx);
             }))
         }))
         .children(crop)
         .children(split)
         .children(shift)
-        .children(viewer.books.bookmark_rows(base, &viewer.panes[ix], ix, cx))
+        .children(viewer.books.bookmark_rows(lib, pictures, &viewer.panes[ix], ix, cx))
         .into_any_element()
 }
 
@@ -355,7 +458,8 @@ pub(crate) fn book_menu_el(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Con
 /// goes there. The chapter being read has a check.
 pub(crate) fn contents_menu_el(
     viewer: &Viewer,
-    base: &Base,
+    lib: &Library,
+    pictures: &crate::pictures::Pictures,
     ix: usize,
     w: f32,
     cx: &mut Context<Rosier>,
@@ -363,7 +467,7 @@ pub(crate) fn contents_menu_el(
     let Some(book) = viewer.panes.get(ix).and_then(|p| p.reading.book.as_ref()) else {
         return div().into_any_element();
     };
-    let at = viewer.panes.pages(&base.lib, ix).and_then(|p| p.chapter_shown());
+    let at = viewer.panes.pages(lib, ix).and_then(|p| p.chapter_shown());
     let number = |page: usize| viewer.panes[ix].reading.number_of(page);
     let rows = book.contents().iter().enumerate().map(|(k, chapter)| {
         let on = at == Some(k);
@@ -397,7 +501,7 @@ pub(crate) fn contents_menu_el(
                     .overflow_hidden()
                     .bg(theme::raised_hover())
                     .children(
-                        crate::viewer::books::Books::thumb(&base.pictures, &base.lib, &viewer.panes[ix], page)
+                        crate::viewer::books::Books::thumb(pictures, lib, &viewer.panes[ix], page)
                             .map(|img| gpui::img(img).size_full().object_fit(gpui::ObjectFit::Cover)),
                     ),
             )
@@ -414,7 +518,19 @@ pub(crate) fn contents_menu_el(
             .child(div().flex_none().text_color(theme::text_faint()).child(number(page).to_string()))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.viewer.controls.close_menu();
-                this.viewer.reader_of(&mut this.base, ix).go_to_orig_page(page, cx);
+                this.viewer
+                    .reader_of(
+                        &mut this.base.lib,
+                        &this.base.settings,
+                        &mut this.base.record,
+                        &this.base.nav,
+                        &mut this.base.ingest,
+                        &this.base.home,
+                        &mut this.base.window,
+                        &mut this.base.tagging,
+                        ix,
+                    )
+                    .go_to_orig_page(page, cx);
             }))
     });
     let list = div()
@@ -437,16 +553,13 @@ pub(crate) fn contents_menu_el(
 /// page skipped, or shown again.
 pub(crate) fn page_menu_el(
     viewer: &Viewer,
-    base: &Base,
+    lib: &Library,
     ix: usize,
     cx: &mut Context<Rosier>,
 ) -> gpui::Stateful<gpui::Div> {
     let page = viewer.books.menu_page.0;
-    let (label, mark) = if viewer.panes[ix].pages(&base.lib).skips(page) {
-        ("page.unskip", Icon::Eye)
-    } else {
-        ("page.skip", Icon::EyeOff)
-    };
+    let (label, mark) =
+        if viewer.panes[ix].pages(lib).skips(page) { ("page.unskip", Icon::Eye) } else { ("page.skip", Icon::EyeOff) };
     let row = crate::ui::menu_item("page-skip")
         .drawn_as(|| "page-skip".into())
         .text_color(theme::text())
@@ -454,7 +567,19 @@ pub(crate) fn page_menu_el(
         .child(div().flex_grow_1().min_w_0().truncate().child(t(label)))
         .on_click(cx.listener(move |this, _, _, cx| {
             this.viewer.controls.close_menu();
-            this.viewer.reader_of(&mut this.base, ix).toggle_skip(page, cx);
+            this.viewer
+                .reader_of(
+                    &mut this.base.lib,
+                    &this.base.settings,
+                    &mut this.base.record,
+                    &this.base.nav,
+                    &mut this.base.ingest,
+                    &this.base.home,
+                    &mut this.base.window,
+                    &mut this.base.tagging,
+                    ix,
+                )
+                .toggle_skip(page, cx);
         }));
     menu_panel(PaneMenu::Page, ix, PAGE_MENU_W, cx).right_auto().child(row)
 }
@@ -494,7 +619,22 @@ pub(crate) fn track_menu_el(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>
         for t in audio {
             let id = t.id;
             menu = menu.child(row(format!("aid-{ix}-{id}").into(), track_label(t), t.selected).on_click(cx.listener(
-                move |this, _, _, cx| this.viewer.film_of(&mut this.base, ix).set_track(TrackKind::Audio, Some(id), cx),
+                move |this, _, _, cx| {
+                    this.viewer
+                        .film_of(
+                            &mut this.base.lib,
+                            &this.base.settings,
+                            &mut this.base.record,
+                            &this.base.nav,
+                            &mut this.base.ingest,
+                            &this.base.home,
+                            &mut this.base.window,
+                            &mut this.base.tagging,
+                            &mut this.base.input,
+                            ix,
+                        )
+                        .set_track(TrackKind::Audio, Some(id), cx);
+                },
             )));
         }
     }
@@ -503,13 +643,43 @@ pub(crate) fn track_menu_el(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>
         let none_on = !subs.iter().any(|t| t.selected);
         menu = menu.child(heading("tracks.subs")).child(
             row(format!("sid-{ix}-off").into(), t("tracks.off").to_string(), none_on).on_click(cx.listener(
-                move |this, _, _, cx| this.viewer.film_of(&mut this.base, ix).set_track(TrackKind::Sub, None, cx),
+                move |this, _, _, cx| {
+                    this.viewer
+                        .film_of(
+                            &mut this.base.lib,
+                            &this.base.settings,
+                            &mut this.base.record,
+                            &this.base.nav,
+                            &mut this.base.ingest,
+                            &this.base.home,
+                            &mut this.base.window,
+                            &mut this.base.tagging,
+                            &mut this.base.input,
+                            ix,
+                        )
+                        .set_track(TrackKind::Sub, None, cx);
+                },
             )),
         );
         for t in subs {
             let id = t.id;
             menu = menu.child(row(format!("sid-{ix}-{id}").into(), track_label(t), t.selected).on_click(cx.listener(
-                move |this, _, _, cx| this.viewer.film_of(&mut this.base, ix).set_track(TrackKind::Sub, Some(id), cx),
+                move |this, _, _, cx| {
+                    this.viewer
+                        .film_of(
+                            &mut this.base.lib,
+                            &this.base.settings,
+                            &mut this.base.record,
+                            &this.base.nav,
+                            &mut this.base.ingest,
+                            &this.base.home,
+                            &mut this.base.window,
+                            &mut this.base.tagging,
+                            &mut this.base.input,
+                            ix,
+                        )
+                        .set_track(TrackKind::Sub, Some(id), cx);
+                },
             )));
         }
     }

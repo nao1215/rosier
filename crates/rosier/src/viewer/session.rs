@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use gpui::Context;
 
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::entries::EntryIx;
 use crate::library::{ListOf, Scope};
 use crate::lists::{JustListed, opened_from};
@@ -70,23 +70,28 @@ impl CameBack {
 
 impl crate::viewer::panes::Panes {
     /// What each pane shows, for the next start.
-    pub(crate) fn to_keep(&self, base: &Base) -> Vec<Option<PaneState>> {
+    pub(crate) fn to_keep(
+        &self,
+        lib: &crate::library::Library,
+        record: &crate::record::Record,
+        ingest: &crate::ingest::Ingest,
+    ) -> Vec<Option<PaneState>> {
         self.list
             .iter()
             .map(|p| {
                 // Nor a file only looked at, so the next start has no trace of it.
-                if p.opened_private || base.ingest.looking_at(&base.lib, p) {
+                if p.opened_private || ingest.looking_at(lib, p) {
                     return None;
                 }
                 // Nor a folder a private drop added, which is forgotten on quit.
-                let file = base.current_path(p);
-                if matches!(&p.source, Some(PaneSource::Folder(d)) if base.record.private().in_private_source(&base.lib, d))
-                    || file.as_ref().is_some_and(|f| base.record.private().in_private_source(&base.lib, f))
+                let file = crate::viewer::current_path(lib, p);
+                if matches!(&p.source, Some(PaneSource::Folder(d)) if record.private().in_private_source(lib, d))
+                    || file.as_ref().is_some_and(|f| record.private().in_private_source(lib, f))
                 {
                     return None;
                 }
                 // Nor the list of a folder or a tag that only private mode knows of.
-                let known = |list: &&ListOf| base.record.private().keeps_scope(&base.lib, &list.scope);
+                let known = |list: &&ListOf| record.private().keeps_scope(lib, &list.scope);
                 let list = p.list().filter(|_| !p.private_list).filter(known).map(KeptList::from_list);
                 Some(PaneState {
                     source: p.source.clone()?,
@@ -242,14 +247,34 @@ impl Rosier {
 impl crate::viewer::Viewer {
     /// Loads what panes restored from the last session show, the first time
     /// the player is on screen.
-    pub(crate) fn load_waiting_panes(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
-        self.load_waiting_beside(base, None, cx);
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
+    pub(crate) fn load_waiting_panes(
+        &mut self,
+        lib: &mut crate::library::Library,
+        settings: &crate::prefs::Settings,
+        record: &mut crate::record::Record,
+        nav: &crate::navigation::Navigation,
+        ingest: &mut crate::ingest::Ingest,
+        home: &crate::home::Home,
+        window: &mut crate::window::MainWindow,
+        tagging: &mut crate::tagging::Tagging,
+        cx: &mut Context<Rosier>,
+    ) {
+        self.load_waiting_beside(lib, settings, record, nav, ingest, home, window, tagging, None, cx);
     }
 
     /// `load_waiting_panes`, but for pane `loading`, whose file is being read.
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     pub(crate) fn load_waiting_beside(
         &mut self,
-        base: &mut crate::app::Base,
+        lib: &mut crate::library::Library,
+        settings: &crate::prefs::Settings,
+        record: &mut crate::record::Record,
+        nav: &crate::navigation::Navigation,
+        ingest: &mut crate::ingest::Ingest,
+        home: &crate::home::Home,
+        window: &mut crate::window::MainWindow,
+        tagging: &mut crate::tagging::Tagging,
         loading: Option<usize>,
         cx: &mut Context<Rosier>,
     ) {
@@ -258,7 +283,7 @@ impl crate::viewer::Viewer {
             if p.screen.frame.is_none() && p.play.video.is_none() && p.notes.error.is_none() && p.current().is_some() {
                 // Opened in private mode or not as it was: one still loading,
                 // back from the last session or from being set aside.
-                self.opener_of(base, ix).reload(cx);
+                self.opener_of(lib, settings, record, nav, ingest, home, window, tagging, ix).reload(cx);
             }
         }
     }
