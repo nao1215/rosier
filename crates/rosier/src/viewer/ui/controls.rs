@@ -7,6 +7,7 @@ use crate::browser::tag_list;
 use crate::i18n;
 use crate::scene_lists::ui::scene_label;
 use crate::viewer::Viewer;
+use crate::viewer::present::start_motion;
 use seek::{frame_bar, seek_bar};
 use sound::speaker;
 
@@ -120,19 +121,7 @@ impl crate::viewer::details::Details {
                             ix,
                         )
                         .mirror_view(cx);
-                    this.viewer
-                        .opener_of(
-                            &mut this.base.lib,
-                            &this.base.settings,
-                            &mut this.base.record,
-                            &this.base.nav,
-                            &mut this.base.ingest,
-                            &this.base.home,
-                            &mut this.base.window,
-                            &mut this.base.tagging,
-                            ix,
-                        )
-                        .start_motion(cx);
+                    start_motion(&this.viewer.panes[ix], &this.base.lib, this.base.record.private(), cx);
                 }
             }));
         Some(chip.into_any_element())

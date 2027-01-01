@@ -29,6 +29,7 @@ mod panes;
 mod places;
 mod playing;
 mod prefetch;
+mod present;
 #[cfg(test)]
 mod probe;
 mod recent;

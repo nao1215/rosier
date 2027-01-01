@@ -2647,10 +2647,10 @@ fn regression_manual_pages_evict_only_unowned_frames(cx: &mut TestAppContext) {
     let id = h.update(|r, cx| {
         let old = ready_color(0, 10);
         let id = old.image.id;
-        job::opener(0, r).show_ready(old, cx);
+        job::show_ready(0, r, old, cx);
         r.viewer.panes[0].state_mut().screen.shown = None;
         crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
-        job::opener(0, r).show_ready(ready_color(0, 20), cx);
+        job::show_ready(0, r, ready_color(0, 20), cx);
         id
     });
     assert!(crate::render_images::DROPPED_IMAGES.with_borrow(|v| v.contains(&id)));
@@ -2660,7 +2660,7 @@ fn regression_manual_pages_evict_only_unowned_frames(cx: &mut TestAppContext) {
         r.viewer.panes[0].state_mut().screen.frame = Some(cached.image.clone());
         r.viewer.panes[0].state_mut().ahead.book_ready.push(((vec![], false, 1280, false), cached));
         crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
-        job::opener(0, r).show_ready(ready_color(0, 40), cx);
+        job::show_ready(0, r, ready_color(0, 40), cx);
         id
     });
     assert!(!crate::render_images::DROPPED_IMAGES.with_borrow(|v| v.contains(&id)));
