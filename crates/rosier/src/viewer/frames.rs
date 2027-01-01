@@ -1,5 +1,6 @@
 //! Takes in the frames and events of the videos in the panes.
 
+use crate::viewer::drive;
 use gpui::Context;
 
 use super::controls::Slider;
@@ -238,50 +239,10 @@ impl Film<'_> {
         wait_for_file(&self.viewer.panes[self.ix], entry, cx, why, move |this, (ix, _), why, cx| {
             // Copied to the end meanwhile, it may play now.
             let Some(why) = why else {
-                return this
-                    .viewer
-                    .opener_of(
-                        &mut this.base.lib,
-                        &this.base.settings,
-                        &mut this.base.record,
-                        &this.base.nav,
-                        &mut this.base.ingest,
-                        &this.base.home,
-                        &mut this.base.window,
-                        &mut this.base.tagging,
-                        ix,
-                    )
-                    .reload(cx);
+                return drive::opener(ix, this).reload(cx);
             };
-            if this
-                .viewer
-                .opener_of(
-                    &mut this.base.lib,
-                    &this.base.settings,
-                    &mut this.base.record,
-                    &this.base.nav,
-                    &mut this.base.ingest,
-                    &this.base.home,
-                    &mut this.base.window,
-                    &mut this.base.tagging,
-                    ix,
-                )
-                .failed(&path, why, cx)
-                || nothing_shown
-                    && this
-                        .viewer
-                        .stepper_of(
-                            &mut this.base.lib,
-                            &this.base.settings,
-                            &mut this.base.record,
-                            &this.base.nav,
-                            &mut this.base.ingest,
-                            &this.base.home,
-                            &mut this.base.window,
-                            &mut this.base.tagging,
-                            ix,
-                        )
-                        .leave_scene_out(cx)
+            if drive::opener(ix, this).failed(&path, why, cx)
+                || nothing_shown && drive::stepper(ix, this).leave_scene_out(cx)
             {
                 return;
             }

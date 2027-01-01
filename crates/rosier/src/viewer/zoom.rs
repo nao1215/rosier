@@ -2,6 +2,7 @@
 
 use crate::library::Library;
 use crate::prefs::Settings;
+use crate::viewer::drive;
 use crate::viewer::jobs_on_a_pane::Sight;
 use std::sync::Arc;
 
@@ -61,19 +62,7 @@ impl crate::viewer::Viewer {
                 crate::optrace::sharpen_finished(pane, need, res.is_ok());
                 if pane.screen_mut().take_sharper(need, res.ok()) {
                     // The rest is cut from the picture at full size.
-                    this.viewer
-                        .sight_of(
-                            &mut this.base.lib,
-                            &this.base.settings,
-                            &mut this.base.record,
-                            &this.base.nav,
-                            &mut this.base.ingest,
-                            &this.base.home,
-                            &mut this.base.window,
-                            &mut this.base.tagging,
-                            ix,
-                        )
-                        .update_detail(cx);
+                    drive::sight(ix, this).update_detail(cx);
                 }
                 cx.notify();
             },
@@ -146,32 +135,8 @@ impl Sight<'_> {
                                     && p.screen.shown == Some(entry)
                                 {
                                     p.sharp_mut().whole = Some((entry, Arc::new(b)));
-                                    this.viewer
-                                        .sight_of(
-                                            &mut this.base.lib,
-                                            &this.base.settings,
-                                            &mut this.base.record,
-                                            &this.base.nav,
-                                            &mut this.base.ingest,
-                                            &this.base.home,
-                                            &mut this.base.window,
-                                            &mut this.base.tagging,
-                                            ix,
-                                        )
-                                        .update_detail(cx);
-                                    this.viewer
-                                        .sight_of(
-                                            &mut this.base.lib,
-                                            &this.base.settings,
-                                            &mut this.base.record,
-                                            &this.base.nav,
-                                            &mut this.base.ingest,
-                                            &this.base.home,
-                                            &mut this.base.window,
-                                            &mut this.base.tagging,
-                                            ix,
-                                        )
-                                        .update_sphere(cx);
+                                    drive::sight(ix, this).update_detail(cx);
+                                    drive::sight(ix, this).update_sphere(cx);
                                 }
                             }
                         },
@@ -226,19 +191,7 @@ impl Sight<'_> {
                 p.sharp_mut().cut = Some((image, n));
             }
             if p.sharp.making.again {
-                this.viewer
-                    .sight_of(
-                        &mut this.base.lib,
-                        &this.base.settings,
-                        &mut this.base.record,
-                        &this.base.nav,
-                        &mut this.base.ingest,
-                        &this.base.home,
-                        &mut this.base.window,
-                        &mut this.base.tagging,
-                        ix,
-                    )
-                    .update_detail(cx);
+                drive::sight(ix, this).update_detail(cx);
             }
             cx.notify();
         });

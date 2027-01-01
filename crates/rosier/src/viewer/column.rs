@@ -3,6 +3,7 @@
 
 use crate::prefs::Settings;
 use crate::viewer::Viewer;
+use crate::viewer::drive;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -106,34 +107,10 @@ impl Strip<'_> {
                 // Turned while it was read, it is read again as it is now.
                 if turn != rosier_media::turn::of(&read.path) {
                     this.viewer.panes[ix].reading_mut().column_mut().loading.retain(|q| *q != read.path);
-                    this.viewer
-                        .strip_of(
-                            &mut this.base.lib,
-                            &this.base.settings,
-                            &mut this.base.record,
-                            &this.base.nav,
-                            &mut this.base.ingest,
-                            &this.base.home,
-                            &mut this.base.window,
-                            &mut this.base.tagging,
-                            ix,
-                        )
-                        .fill(cx);
+                    drive::strip(ix, this).fill(cx);
                     return;
                 }
-                this.viewer
-                    .strip_of(
-                        &mut this.base.lib,
-                        &this.base.settings,
-                        &mut this.base.record,
-                        &this.base.nav,
-                        &mut this.base.ingest,
-                        &this.base.home,
-                        &mut this.base.window,
-                        &mut this.base.tagging,
-                        ix,
-                    )
-                    .take_page(&read, page, cx);
+                drive::strip(ix, this).take_page(&read, page, cx);
             },
         );
     }
@@ -342,19 +319,7 @@ impl Viewer {
             if self.gliding(lib, tagging, ix) {
                 window.request_animation_frame();
                 cx.defer_in(window, move |this, _, cx| {
-                    this.viewer
-                        .strip_of(
-                            &mut this.base.lib,
-                            &this.base.settings,
-                            &mut this.base.record,
-                            &this.base.nav,
-                            &mut this.base.ingest,
-                            &this.base.home,
-                            &mut this.base.window,
-                            &mut this.base.tagging,
-                            ix,
-                        )
-                        .glide(cx);
+                    drive::strip(ix, this).glide(cx);
                 });
             } else {
                 self.panes[ix].reading_mut().column_mut().glided_at = None;

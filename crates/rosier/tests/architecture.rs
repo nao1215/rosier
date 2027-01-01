@@ -404,7 +404,7 @@ fn a_job_on_a_pane_builds_no_more_jobs() {
             let body: String = lines.by_ref().take_while(|l| *l != "}").collect::<Vec<_>>().join("\n");
             for other in jobs.iter().filter(|j| *j != owner) {
                 let pair = (owner.to_string(), other.to_string());
-                if body.contains(&format!(".{}_of(", other.to_lowercase())) && !built.contains(&pair) {
+                if builds(&body, other) && !built.contains(&pair) {
                     built.push(pair);
                 }
             }
@@ -421,6 +421,155 @@ fn a_job_on_a_pane_builds_no_more_jobs() {
             assert!(still, "{owner} no longer builds {other}: take it off the list");
         }
     }
+}
+
+/// Whether `text` builds the job `job`, from the owners it names (`viewer.strip_of(..)`) or from
+/// the app (`drive::strip(..)`).
+fn builds(text: &str, job: &str) -> bool {
+    let job = job.to_lowercase();
+    text.contains(&format!(".{job}_of(")) || text.contains(&format!("drive::{job}("))
+}
+
+/// `text` without the methods of the jobs on a pane, which the rule above reads.
+fn outside_jobs(text: &str) -> String {
+    let jobs = JOB_OWNERS.map(|(name, _)| name);
+    let mut kept = String::new();
+    let mut lines = text.lines();
+    while let Some(line) = lines.next() {
+        if line.starts_with("impl") && line.ends_with('{') && jobs.iter().any(|job| line.contains(&format!(" {job}<")))
+        {
+            lines.by_ref().take_while(|l| *l != "}").for_each(drop);
+            continue;
+        }
+        kept.extend([line, "\n"]);
+    }
+    kept
+}
+
+/// How many jobs on a pane `text` builds outside the methods of the jobs.
+fn jobs_built_outside_jobs(text: &str) -> usize {
+    let text = outside_jobs(&without_tests(text));
+    let count = |job: &str| {
+        let job = job.to_lowercase();
+        text.matches(&format!(".{job}_of(")).count() + text.matches(&format!("drive::{job}(")).count()
+    };
+    JOB_OWNERS.iter().map(|(job, _)| count(job)).sum()
+}
+
+/// The files that answer gpui's events in the player, the keys and the settings. They build the
+/// job an event is for from the app, with `drive`.
+const JOB_ENTRIES: [&str; 5] = ["src/keys.rs", "src/pip.rs", "src/shell/**", "src/viewer/ui.rs", "src/viewer/ui/**"];
+
+/// The other files that still build a job on a pane, with how many they build. What comes back
+/// from the background and what takes more than one job goes to `viewer/drive.rs`, so the list
+/// only shrinks.
+const JOBS_BUILT_ELSEWHERE: [(&str, usize); 16] = [
+    ("src/app.rs", 1),
+    ("src/viewer/clock.rs", 1),
+    ("src/viewer/column.rs", 1),
+    ("src/viewer/follow.rs", 9),
+    ("src/viewer/frames.rs", 3),
+    ("src/viewer/growing.rs", 1),
+    ("src/viewer/hide.rs", 5),
+    ("src/viewer/load.rs", 2),
+    ("src/viewer/pages.rs", 7),
+    ("src/viewer/playing.rs", 1),
+    ("src/viewer/present.rs", 4),
+    ("src/viewer/resize.rs", 5),
+    ("src/viewer/scenes.rs", 2),
+    ("src/viewer/session.rs", 1),
+    ("src/viewer/sync.rs", 3),
+    ("src/viewer/zoom.rs", 1),
+];
+
+/// A job on a pane is built in `viewer/drive.rs`, where an event comes in, or in a file on the
+/// list above. A job that hands its work to a function elsewhere would otherwise still build the
+/// other job through it.
+#[test]
+fn a_job_on_a_pane_is_built_in_few_places() {
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let here = |file: &str| format!("crates/rosier/{file}");
+    let listed = JOBS_BUILT_ELSEWHERE.map(|(file, _)| file);
+    let allowed = ["src/viewer/drive.rs", "src/viewer/test_jobs.rs", "src/ui_tests/**", "src/**/tests.rs"];
+    let others = pattern(here("src/**")).except_all(allowed.into_iter().chain(JOB_ENTRIES).chain(listed).map(here));
+    let rule = files_in(crate_dir).in_path(others).should().adhere_to(
+        |file: &FileInfo| jobs_built_outside_jobs(&without_tests(&file.content)) == 0,
+        "build the job in drive.rs",
+    );
+    assert_passes!(rule);
+    // Where an event comes in, a job is built from the app and not from owners lent to it.
+    let from_owners =
+        |text: &str| JOB_OWNERS.iter().any(|(job, _)| text.contains(&format!(".{}_of(", job.to_lowercase())));
+    for entry in JOB_ENTRIES {
+        let rule = files_in(crate_dir).in_path(here(entry)).should().adhere_to(
+            move |file: &FileInfo| !from_owners(&outside_jobs(&without_tests(&file.content))),
+            "build it with drive",
+        );
+        assert_passes!(rule);
+    }
+    for (file, most) in JOBS_BUILT_ELSEWHERE {
+        let built = jobs_built_outside_jobs(&std::fs::read_to_string(crate_dir.join(file)).unwrap());
+        assert!(built <= most, "{file} builds {built} jobs, more than {most}: build them in drive.rs");
+        assert!(built == most, "{file} builds {built} jobs now: make it so on JOBS_BUILT_ELSEWHERE");
+    }
+}
+
+/// The functions in the viewer that take more arguments than clippy allows, by file. Such a function
+/// lends many owners at once, which is what `viewer/drive.rs` is for, so the list only shrinks.
+const WIDE_IN_THE_VIEWER: [(&str, usize); 15] = [
+    ("src/viewer/clock.rs", 1),
+    ("src/viewer/frames.rs", 2),
+    ("src/viewer/hide.rs", 1),
+    ("src/viewer/jobs_on_a_pane.rs", 1),
+    ("src/viewer/loupe.rs", 1),
+    ("src/viewer/pages.rs", 4),
+    ("src/viewer/present.rs", 1),
+    ("src/viewer/scenes.rs", 2),
+    ("src/viewer/session.rs", 2),
+    ("src/viewer/sync.rs", 3),
+    ("src/viewer/ui.rs", 1),
+    ("src/viewer/ui/controls.rs", 3),
+    ("src/viewer/ui/controls/slider.rs", 1),
+    ("src/viewer/ui/filmstrip.rs", 2),
+    ("src/viewer/ui/recent.rs", 1),
+];
+
+/// The functions in `viewer/drive.rs` that take more arguments than clippy allows.
+const WIDE_IN_DRIVE: [&str; 0] = [];
+
+/// A function in the viewer that lends many owners at once is in `viewer/drive.rs` and named on
+/// its list, or is one of those left elsewhere, which only go.
+#[test]
+fn the_viewer_lends_many_owners_in_one_place() {
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let wide = |text: &str| text.matches("clippy::too_many_arguments").count();
+    let mut found: Vec<(String, usize)> = files_under(crate_dir.join("src/viewer"))
+        .into_iter()
+        .filter(|f| !f.ends_with("drive.rs") && !f.ends_with("test_jobs.rs"))
+        .map(|f| {
+            let n = wide(&without_tests(&std::fs::read_to_string(&f).unwrap()));
+            (f, n)
+        })
+        .filter(|(_, n)| *n > 0)
+        .map(|(f, n)| (f.strip_prefix(crate_dir).unwrap().to_str().unwrap().to_owned(), n))
+        .collect();
+    found.sort();
+    let listed: Vec<(String, usize)> = WIDE_IN_THE_VIEWER.iter().map(|(f, n)| (f.to_string(), *n)).collect();
+    for (file, n) in &found {
+        let most = listed.iter().find(|(f, _)| f == file).map_or(0, |(_, most)| *most);
+        assert!(*n <= most, "{file} has {n} functions that lend many owners, more than {most}: put them in drive.rs");
+    }
+    assert_eq!(found, listed, "WIDE_IN_THE_VIEWER is the files with such functions, and how many each has");
+    let drive = std::fs::read_to_string(crate_dir.join("src/viewer/drive.rs")).unwrap();
+    let mut names = Vec::new();
+    let mut lines = drive.lines();
+    while let Some(line) = lines.next() {
+        if line.contains("clippy::too_many_arguments") {
+            let f = lines.by_ref().find(|l| l.contains("fn ")).unwrap();
+            names.push(f.split_once("fn ").unwrap().1.split(['(', '<']).next().unwrap().to_owned());
+        }
+    }
+    assert_eq!(names, WIDE_IN_DRIVE, "WIDE_IN_DRIVE names each function in drive.rs that lends many owners");
 }
 
 /// The proof that the lock is not up comes from the shell to what acts on it, and the parts that

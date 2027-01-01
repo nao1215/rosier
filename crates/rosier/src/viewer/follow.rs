@@ -1,6 +1,7 @@
 //! The panes, the tiles and the selection follow their files when the library
 //! changes.
 
+use crate::viewer::drive;
 use crate::viewer::growing::follow_a_growing_file;
 use crate::viewer::prefetch::prefetch_picture;
 use std::path::{Path, PathBuf};
@@ -79,19 +80,7 @@ impl Rosier {
         let found = self.base.ingest.some_ready(&self.base.lib);
         let showed_something = before.iter().any(|was| was.went.current.is_some());
         for (ix, was) in before.into_iter().enumerate() {
-            self.viewer
-                .follower_of(
-                    &mut self.base.lib,
-                    &self.base.settings,
-                    &mut self.base.record,
-                    &self.base.nav,
-                    &mut self.base.ingest,
-                    &self.base.home,
-                    &mut self.base.window,
-                    &mut self.base.tagging,
-                    ix,
-                )
-                .follow(&old, was, cx);
+            drive::follower(ix, self).follow(&old, was, cx);
         }
         self.browser.leave_gone_folder(&mut self.base.lib, &self.base.settings, &self.base.ingest);
         self.marker().leave_gone_tag(cx);

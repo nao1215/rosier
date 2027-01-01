@@ -7,6 +7,7 @@
 use crate::prefs::Settings;
 use crate::undo::Undo;
 use crate::viewer::Viewer;
+use crate::viewer::drive;
 use crate::viewer::jobs_on_a_pane::Sight;
 use gpui::{
     AnyElement, Context, HoverListenerMode, MouseButton, MouseDownEvent, MouseMoveEvent, SharedString, Window, div,
@@ -394,19 +395,7 @@ fn pan_drag_follower(ix: usize, cx: &mut Context<Rosier>) -> impl IntoElement {
             let size = window.viewport_size();
             let size = (f32::from(size.width), f32::from(size.height));
             let _ = moved.update(app, |this, cx| {
-                this.viewer
-                    .sight_of(
-                        &mut this.base.lib,
-                        &this.base.settings,
-                        &mut this.base.record,
-                        &this.base.nav,
-                        &mut this.base.ingest,
-                        &this.base.home,
-                        &mut this.base.window,
-                        &mut this.base.tagging,
-                        ix,
-                    )
-                    .pan_drag_moved(ev, size, cx);
+                drive::sight(ix, this).pan_drag_moved(ev, size, cx);
             });
         });
         let released = view.clone();
@@ -421,19 +410,7 @@ fn pan_drag_follower(ix: usize, cx: &mut Context<Rosier>) -> impl IntoElement {
                 // The last moves may not have come before the
                 // release (two of five on the Windows runner): the
                 // drag goes on to where the button was let go.
-                this.viewer
-                    .sight_of(
-                        &mut this.base.lib,
-                        &this.base.settings,
-                        &mut this.base.record,
-                        &this.base.nav,
-                        &mut this.base.ingest,
-                        &this.base.home,
-                        &mut this.base.window,
-                        &mut this.base.tagging,
-                        ix,
-                    )
-                    .drag_to(at, size, cx);
+                drive::sight(ix, this).drag_to(at, size, cx);
                 if let Some(p) = this.viewer.panes.get_mut(ix) {
                     p.view_mut().end_drag();
                 }
@@ -557,20 +534,7 @@ fn pane_frame(viewer: &Viewer, ix: usize, w: f32, h: f32, cx: &mut Context<Rosie
         // pane under the wheel becomes the focused one, as with a click,
         // so the keys pressed next act on the pane just moved.
         .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| {
-            this.viewer
-                .hand_of(
-                    &mut this.base.lib,
-                    &this.base.settings,
-                    &mut this.base.record,
-                    &this.base.nav,
-                    &mut this.base.ingest,
-                    &this.base.home,
-                    &mut this.base.window,
-                    &mut this.base.tagging,
-                    &mut this.base.input,
-                    ix,
-                )
-                .wheel(false, ev, cx);
+            drive::hand(ix, this).wheel(false, ev, cx);
         }))
         // Two fingers on a touchpad zoom as Ctrl + wheel does.
         .on_pinch(cx.listener(move |this, ev: &gpui::PinchEvent, _, cx| {
@@ -584,19 +548,7 @@ fn pane_frame(viewer: &Viewer, ix: usize, w: f32, h: f32, cx: &mut Context<Rosie
             // What the fingers scrolled on the way into the pinch is not
             // the start of a step to the next picture.
             this.base.input.forget_scrolled();
-            this.viewer
-                .sight_of(
-                    &mut this.base.lib,
-                    &this.base.settings,
-                    &mut this.base.record,
-                    &this.base.nav,
-                    &mut this.base.ingest,
-                    &this.base.home,
-                    &mut this.base.window,
-                    &mut this.base.tagging,
-                    ix,
-                )
-                .zoom_under(pinch_factor(ev.delta), ev.position, cx);
+            drive::sight(ix, this).zoom_under(pinch_factor(ev.delta), ev.position, cx);
         }))
         .on_mouse_down(
             MouseButton::Left,
@@ -703,19 +655,7 @@ fn ribbon(
             })
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
-                this.viewer
-                    .reader_of(
-                        &mut this.base.lib,
-                        &this.base.settings,
-                        &mut this.base.record,
-                        &this.base.nav,
-                        &mut this.base.ingest,
-                        &this.base.home,
-                        &mut this.base.window,
-                        &mut this.base.tagging,
-                        ix,
-                    )
-                    .toggle_bookmark(cx);
+                drive::reader(ix, this).toggle_bookmark(cx);
             }))
             .into_any_element(),
     )

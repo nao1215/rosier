@@ -1,5 +1,6 @@
 //! Keyboard shortcuts. The full list is in the help sheet (`shell::help`).
 
+use crate::viewer::drive;
 use gpui::{Context, KeyDownEvent, Modifiers, Window};
 
 use crate::app::{Over, Rosier};
@@ -41,19 +42,7 @@ impl Rosier {
             && !self.shell.dialog_open()
             && self.viewer.panes.get(self.viewer.panes.focused()).is_some()
         {
-            self.viewer
-                .stepper_of(
-                    &mut self.base.lib,
-                    &self.base.settings,
-                    &mut self.base.record,
-                    &self.base.nav,
-                    &mut self.base.ingest,
-                    &self.base.home,
-                    &mut self.base.window,
-                    &mut self.base.tagging,
-                    self.viewer.panes.focused(),
-                )
-                .by_hand(if forward { 1 } else { -1 }, cx);
+            drive::stepper(self.viewer.panes.focused(), self).by_hand(if forward { 1 } else { -1 }, cx);
         }
     }
 
@@ -384,139 +373,35 @@ impl Rosier {
             ),
             // Up until X is let go.
             Command::Magnifier => self.loupe_at(window.mouse_position(), HeldBy::Key, cx),
-            Command::Sphere => self
-                .viewer
-                .sight_of(
-                    &mut self.base.lib,
-                    &self.base.settings,
-                    &mut self.base.record,
-                    &self.base.nav,
-                    &mut self.base.ingest,
-                    &self.base.home,
-                    &mut self.base.window,
-                    &mut self.base.tagging,
-                    f,
-                )
-                .cycle_sphere(cx),
+            Command::Sphere => drive::sight(f, self).cycle_sphere(cx),
             Command::Library => self.screens().browse(None, cx),
             Command::LeaveScenes => self.leave_scenes(f, cx),
             Command::NextPane => {
                 self.viewer.set_focus(&mut self.base.tagging, &mut self.base.window, (f + 1) % self.viewer.panes.len());
             }
             // A book read right to left turns its pages the other way.
-            Command::Step { right } => self
-                .viewer
-                .stepper_of(
-                    &mut self.base.lib,
-                    &self.base.settings,
-                    &mut self.base.record,
-                    &self.base.nav,
-                    &mut self.base.ingest,
-                    &self.base.home,
-                    &mut self.base.window,
-                    &mut self.base.tagging,
-                    f,
-                )
-                .sideways(right, cx),
+            Command::Step { right } => drive::stepper(f, self).sideways(right, cx),
             Command::Mirror => self.marker().turn(f, rosier_media::turn::MIRROR, cx),
             // A quarter clockwise, or three.
             Command::Turn { back } => self.marker().turn(f, if back { 3 } else { 1 }, cx),
             // Over a picture it starts the slideshow, then pauses and resumes it.
             Command::PlayPause => self.viewer.panes.focused_pane_mut().play_pause(),
-            Command::ActualSize => self
-                .viewer
-                .sight_of(
-                    &mut self.base.lib,
-                    &self.base.settings,
-                    &mut self.base.record,
-                    &self.base.nav,
-                    &mut self.base.ingest,
-                    &self.base.home,
-                    &mut self.base.window,
-                    &mut self.base.tagging,
-                    f,
-                )
-                .toggle_actual_size(cx),
+            Command::ActualSize => drive::sight(f, self).toggle_actual_size(cx),
             Command::Slideshow => self.viewer.panes.focused_pane_mut().play_mut().toggle_slideshow(),
-            Command::Order => self
-                .viewer
-                .stepper_of(
-                    &mut self.base.lib,
-                    &self.base.settings,
-                    &mut self.base.record,
-                    &self.base.nav,
-                    &mut self.base.ingest,
-                    &self.base.home,
-                    &mut self.base.window,
-                    &mut self.base.tagging,
-                    f,
-                )
-                .cycle_play_order(cx),
+            Command::Order => drive::stepper(f, self).cycle_play_order(cx),
             Command::Hide => self.marker().hide_shown(f, cx),
             Command::LockView => {
                 self.viewer.panes[f].view_mut().toggle_lock();
                 cx.notify();
             }
-            Command::ShiftPairs => self
-                .viewer
-                .reader_of(
-                    &mut self.base.lib,
-                    &self.base.settings,
-                    &mut self.base.record,
-                    &self.base.nav,
-                    &mut self.base.ingest,
-                    &self.base.home,
-                    &mut self.base.window,
-                    &mut self.base.tagging,
-                    f,
-                )
-                .shift_pages(cx),
-            Command::BookView => self
-                .viewer
-                .reader_of(
-                    &mut self.base.lib,
-                    &self.base.settings,
-                    &mut self.base.record,
-                    &self.base.nav,
-                    &mut self.base.ingest,
-                    &self.base.home,
-                    &mut self.base.window,
-                    &mut self.base.tagging,
-                    f,
-                )
-                .toggle(cx),
-            Command::Bookmark => self
-                .viewer
-                .reader_of(
-                    &mut self.base.lib,
-                    &self.base.settings,
-                    &mut self.base.record,
-                    &self.base.nav,
-                    &mut self.base.ingest,
-                    &self.base.home,
-                    &mut self.base.window,
-                    &mut self.base.tagging,
-                    f,
-                )
-                .toggle_bookmark(cx),
+            Command::ShiftPairs => drive::reader(f, self).shift_pages(cx),
+            Command::BookView => drive::reader(f, self).toggle(cx),
+            Command::Bookmark => drive::reader(f, self).toggle_bookmark(cx),
             Command::Mute => {
                 self.viewer.panes[f].play_mut().toggle_mute();
                 cx.notify();
                 if self.viewer.panes.focused_pane().play.video.is_some() {
-                    self.viewer
-                        .film_of(
-                            &mut self.base.lib,
-                            &self.base.settings,
-                            &mut self.base.record,
-                            &self.base.nav,
-                            &mut self.base.ingest,
-                            &self.base.home,
-                            &mut self.base.window,
-                            &mut self.base.tagging,
-                            &mut self.base.input,
-                            f,
-                        )
-                        .note_volume(cx);
+                    drive::film(f, self).note_volume(cx);
                 }
             }
             Command::Favorite => {
@@ -525,134 +410,29 @@ impl Rosier {
                     self.marker().toggle_favorite(on, i, cx);
                 }
             }
-            Command::Scroll { down } => self
-                .viewer
-                .hand_of(
-                    &mut self.base.lib,
-                    &self.base.settings,
-                    &mut self.base.record,
-                    &self.base.nav,
-                    &mut self.base.ingest,
-                    &self.base.home,
-                    &mut self.base.window,
-                    &mut self.base.tagging,
-                    &mut self.base.input,
-                    f,
-                )
-                .scroll(down, cx),
-            Command::Page(by) => self
-                .viewer
-                .stepper_of(
-                    &mut self.base.lib,
-                    &self.base.settings,
-                    &mut self.base.record,
-                    &self.base.nav,
-                    &mut self.base.ingest,
-                    &self.base.home,
-                    &mut self.base.window,
-                    &mut self.base.tagging,
-                    f,
-                )
-                .by_hand(by, cx),
-            Command::End(last) => self
-                .viewer
-                .stepper_of(
-                    &mut self.base.lib,
-                    &self.base.settings,
-                    &mut self.base.record,
-                    &self.base.nav,
-                    &mut self.base.ingest,
-                    &self.base.home,
-                    &mut self.base.window,
-                    &mut self.base.tagging,
-                    f,
-                )
-                .end_by_hand(last, cx),
+            Command::Scroll { down } => drive::hand(f, self).scroll(down, cx),
+            Command::Page(by) => drive::stepper(f, self).by_hand(by, cx),
+            Command::End(last) => drive::stepper(f, self).end_by_hand(last, cx),
             Command::Volume { up } => {
                 let p = self.viewer.panes.focused_pane_mut();
                 let volume = p.play.volume + if up { 5.0 } else { -5.0 };
                 p.play_mut().set_volume(volume);
-                self.viewer
-                    .film_of(
-                        &mut self.base.lib,
-                        &self.base.settings,
-                        &mut self.base.record,
-                        &self.base.nav,
-                        &mut self.base.ingest,
-                        &self.base.home,
-                        &mut self.base.window,
-                        &mut self.base.tagging,
-                        &mut self.base.input,
-                        f,
-                    )
-                    .note_volume(cx);
+                drive::film(f, self).note_volume(cx);
             }
             Command::ColumnWidth { wider } => {
                 if self.viewer.panes.in_column(&self.base.lib, f) {
-                    self.viewer
-                        .strip_of(
-                            &mut self.base.lib,
-                            &self.base.settings,
-                            &mut self.base.record,
-                            &self.base.nav,
-                            &mut self.base.ingest,
-                            &self.base.home,
-                            &mut self.base.window,
-                            &mut self.base.tagging,
-                            f,
-                        )
-                        .zoom(if wider { 1.15 } else { 1.0 / 1.15 }, cx);
+                    drive::strip(f, self).zoom(if wider { 1.15 } else { 1.0 / 1.15 }, cx);
                 }
             }
             Command::Interval(by) => self.viewer.panes.focused_pane_mut().play_mut().step_interval(by),
             Command::Speed(by) => {
                 self.viewer.panes.focused_pane_mut().play_mut().step_speed(by);
-                self.viewer
-                    .film_of(
-                        &mut self.base.lib,
-                        &self.base.settings,
-                        &mut self.base.record,
-                        &self.base.nav,
-                        &mut self.base.ingest,
-                        &self.base.home,
-                        &mut self.base.window,
-                        &mut self.base.tagging,
-                        &mut self.base.input,
-                        f,
-                    )
-                    .note_speed(cx);
+                drive::film(f, self).note_speed(cx);
             }
             Command::Frame { forward } => self.viewer.panes.focused_pane_mut().frame_step(forward),
-            Command::Chapter(by) => self
-                .viewer
-                .film_of(
-                    &mut self.base.lib,
-                    &self.base.settings,
-                    &mut self.base.record,
-                    &self.base.nav,
-                    &mut self.base.ingest,
-                    &self.base.home,
-                    &mut self.base.window,
-                    &mut self.base.tagging,
-                    &mut self.base.input,
-                    f,
-                )
-                .step_chapter(by, cx),
+            Command::Chapter(by) => drive::film(f, self).step_chapter(by, cx),
             Command::NextTrack { audio } => {
-                self.viewer
-                    .film_of(
-                        &mut self.base.lib,
-                        &self.base.settings,
-                        &mut self.base.record,
-                        &self.base.nav,
-                        &mut self.base.ingest,
-                        &self.base.home,
-                        &mut self.base.window,
-                        &mut self.base.tagging,
-                        &mut self.base.input,
-                        f,
-                    )
-                    .cycle_track(if audio { TrackKind::Audio } else { TrackKind::Sub }, cx);
+                drive::film(f, self).cycle_track(if audio { TrackKind::Audio } else { TrackKind::Sub }, cx);
             }
             Command::Seek(by) => self.viewer.panes.focused_pane_mut().seek_by(by),
         }
