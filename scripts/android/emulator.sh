@@ -26,4 +26,10 @@ while kill -0 "$pid" 2>/dev/null; do
     fi
     sleep .25
 done
-wait "$pid"
+status=0
+wait "$pid" || status=$?
+# kago shows the end of this output when the window never comes.
+if [[ $status != 0 && ! -f quit ]]; then
+    tail -n 40 emu.log >&2
+fi
+exit "$status"
