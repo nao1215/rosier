@@ -46,13 +46,13 @@ fn renamed_while_hidden(cx: &mut TestAppContext, scan: bool) {
     let new = old.with_file_name("IMG_1.jpg");
     h.keys("delete");
     h.settle();
-    h.update(|r, _| r.base.hold_rescans = true);
+    probe::hold_rescans(true);
     std::fs::rename(&old, &new).unwrap();
     let (db, source) = h.read(|r| (r.base.saver.db_path().clone(), r.base.lib.sources()[0].clone()));
     let found = crate::db::sync_source_with(&mut crate::db::open(&db).unwrap(), &source, true).unwrap();
     assert_eq!(found.renamed.len(), 1);
     h.update(|r, cx| {
-        r.base.hold_rescans = false;
+        probe::hold_rescans(false);
         if scan {
             r.base.rescan(cx);
         } else {

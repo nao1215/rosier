@@ -52,6 +52,7 @@ mod pointer;
 mod prefs;
 mod privacy;
 mod private_mode;
+mod probe;
 mod prompts;
 #[cfg(test)]
 mod proofs;

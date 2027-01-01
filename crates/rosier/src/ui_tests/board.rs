@@ -935,7 +935,7 @@ fn the_file_chosen_last_takes_the_place(cx: &mut TestAppContext) {
     let (open, gate) = async_channel::bounded::<()>(1);
     b.h.update(|r, cx| {
         let turn = r.boards.turn();
-        r.base.test_gates.insert("board file", gate);
+        probe::close_gate("board file", gate);
         r.boards.file_found(&mut r.base, (1, turn), &first, cx);
         r.boards.file_found(&mut r.base, (1, turn), &last, cx);
     });
@@ -946,7 +946,7 @@ fn the_file_chosen_last_takes_the_place(cx: &mut TestAppContext) {
     b.h.update(|r, cx| {
         let turn = r.boards.turn();
         r.boards.file_found(&mut r.base, (1, turn), &first, cx);
-        r.base.test_gates.insert("board file", gate);
+        probe::close_gate("board file", gate);
         r.boards.file_found(&mut r.base, (1, turn), &file, cx);
     });
     drop(open);
@@ -999,7 +999,7 @@ fn what_comes_to_a_kept_board_takes_no_private_name(cx: &mut TestAppContext) {
     assert!(b.h.wait_for(|r| r.base.lib.find(&old).filter(|_| !r.base.ingest.is_reading())).is_some());
     let (shut, gate) = async_channel::bounded::<()>(1);
     b.h.update(|r, cx| {
-        r.base.test_gates.insert("board", gate);
+        probe::close_gate("board", gate);
         r.boards.put(On::test(), &mut r.base, vec![Source { path: old.clone(), page: None }], cx);
     });
     assert!(b.h.wait_for(|r| (r.boards.work.came_so_far() == 1).then_some(())).is_some());

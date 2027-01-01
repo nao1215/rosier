@@ -234,7 +234,7 @@ impl Reader<'_> {
         let read = pages.clone();
         let turns = |pages: &[Entry]| pages.iter().map(|e| rosier_media::turn::of(&e.path)).collect::<Vec<_>>();
         let turned = turns(&pages);
-        let gate = self.base.gate("prefetch pages");
+        let gate = crate::probe::gate("prefetch pages");
         let work = gate.hold(async move { decode_pages(&read, rtl, long, crop) });
         run_for(&self.viewer.panes[self.ix], cx, work, move |this, ix, res, _| {
             if let Ok(r) = res

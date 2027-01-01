@@ -207,8 +207,7 @@ impl crate::app::Base {
     /// Rescans every source in the background and refreshes the library if
     /// anything changed on disk. A request while a scan runs queues one more.
     pub(crate) fn rescan(&mut self, cx: &mut Context<Rosier>) {
-        #[cfg(test)]
-        if self.hold_rescans {
+        if crate::probe::holds_rescans() {
             return;
         }
         if self.ingest.is_reading() {
@@ -230,7 +229,7 @@ impl crate::app::Base {
         let new: HashSet<i64> = sources.iter().filter(|s| added.contains(&s.path)).map(|s| s.id).collect();
         let only = (!new.is_empty() && new.len() < sources.len()).then_some(new);
         self.ingest.index.again = only.is_some();
-        let gate = self.gate(if only.is_some() { "new folders" } else { "folders" });
+        let gate = crate::probe::gate(if only.is_some() { "new folders" } else { "folders" });
         let again = ReadAgain {
             db_path: self.saver.db_path().clone(),
             sources: sources.clone(),

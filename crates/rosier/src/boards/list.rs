@@ -160,7 +160,7 @@ impl crate::boards::Boards {
         }
         self.shelf.find_home(base);
         let db_path = base.saver.db_path().clone();
-        let gate = base.gate("boards");
+        let gate = crate::probe::gate("boards");
         let read = gate.hold(async move { boards::list(&db::open(&db_path)?) });
         jobs::run(cx, read, move |this: &mut Rosier, read, cx| match read {
             // A board was opened meanwhile, which has the list of them. Turned off, they are

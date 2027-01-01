@@ -13,7 +13,6 @@ use gpui::{Context, MouseButton, Window, div, prelude::*, px};
 #[cfg(feature = "devtools")]
 mod busy;
 mod clock;
-mod gates;
 pub(crate) mod marks;
 mod menus;
 pub(crate) mod presses;
@@ -169,28 +168,6 @@ pub(crate) struct Base {
     pub(crate) tagging: crate::tagging::Tagging,
     /// Private mode, and what came in through it.
     pub(crate) private: crate::private_mode::PrivateMode,
-    /// How many times the grid's files were listed.
-    #[cfg(test)]
-    pub(crate) test_recomputed: usize,
-    #[cfg(test)]
-    pub(crate) test_loads: usize,
-    #[cfg(test)]
-    pub(crate) test_strip_requests: usize,
-    #[cfg(test)]
-    pub(crate) test_seek_requests: usize,
-    #[cfg(test)]
-    pub(crate) test_gates: std::collections::HashMap<&'static str, async_channel::Receiver<()>>,
-    #[cfg(test)]
-    pub(crate) test_gate_log: gates::GateLog,
-    /// Set by tests to make rescans wait, to see what happens before the
-    /// library notices.
-    #[cfg(test)]
-    pub(crate) hold_rescans: bool,
-    /// Set by tests so that columns glide only when a test moves them. gpui
-    /// draws again at once in tests, so a slideshow would glide to the end of
-    /// its column in one step.
-    #[cfg(test)]
-    pub(crate) hold_glides: bool,
 }
 
 impl Base {
@@ -281,6 +258,8 @@ impl Rosier {
         early: Option<crate::viewer::Early>,
         cx: &mut Context<Self>,
     ) -> Self {
+        #[cfg(test)]
+        crate::probe::start();
         clock::spawn_clock(cx);
         crate::render_images::give_back(cx);
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
@@ -319,22 +298,6 @@ impl Rosier {
                 revisions: Default::default(),
                 tagging: Default::default(),
                 private: Default::default(),
-                #[cfg(test)]
-                test_recomputed: 0,
-                #[cfg(test)]
-                test_loads: 0,
-                #[cfg(test)]
-                test_strip_requests: 0,
-                #[cfg(test)]
-                test_seek_requests: 0,
-                #[cfg(test)]
-                test_gates: crate::ui_tests::GATES_AT_START.take(),
-                #[cfg(test)]
-                test_gate_log: Default::default(),
-                #[cfg(test)]
-                hold_rescans: false,
-                #[cfg(test)]
-                hold_glides: false,
             },
             boards: Boards::default(),
             browser: Browser::new(search, crate::browser::Colors::new(crate::browser::start_color_writer(cx))),

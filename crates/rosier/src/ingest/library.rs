@@ -312,7 +312,7 @@ impl Rosier {
         // The folders added are scanned next, even if the library cannot be read after that.
         self.base.ingest.index.again |= !add.is_empty();
         self.base.ingest.begin_read();
-        let (looks, gate) = (self.base.gate("library looks"), self.base.gate("library"));
+        let (looks, gate) = (crate::probe::gate("library looks"), crate::probe::gate("library"));
         let read = Reading {
             db_path: self.base.saver.db_path().clone(),
             add,

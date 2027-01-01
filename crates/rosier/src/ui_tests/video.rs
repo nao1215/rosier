@@ -666,12 +666,12 @@ fn a_video_keeps_its_ab_loop(cx: &mut TestAppContext) {
         std::fs::write(&clip, other).unwrap();
         age(&clip);
         let (go_on, gate) = async_channel::bounded::<()>(1);
-        let before = h.read(|r| at_gate(r, "folders").0);
+        let before = probe::at_gate("folders").0;
         h.update(|r, cx| {
-            r.base.test_gates.insert("folders", gate);
+            probe::close_gate("folders", gate);
             r.base.rescan(cx);
         });
-        assert!(h.wait_for(|r| (at_gate(r, "folders").0 > before).then_some(())).is_some());
+        assert!(h.wait_for(|_| (probe::at_gate("folders").0 > before).then_some(())).is_some());
         if read_first {
             h.update(|r, cx| r.load_library(Vec::new(), cx));
             let new = |r: &Rosier| r.base.lib.find(&clip).is_some_and(|i| r.base.lib.entries()[i].size == size);
@@ -1086,9 +1086,9 @@ fn a_video_seen_to_its_end_is_finished_until_the_mark_is_taken_off(cx: &mut Test
     }
     go(&mut h, 0.5);
     assert!(!h.read(|r| r.base.lib.is_finished(i)), "half way");
-    let listed = h.read(|r| r.base.test_recomputed);
+    let listed = probe::counted(Count::Recomputed);
     h.update(|r, _| assert!(!r.browser.save_watch(&mut r.base) && r.base.saver.places().is_empty()));
-    assert_eq!(h.read(|r| r.base.test_recomputed), listed, "a place in it changes nothing in the list");
+    assert_eq!(probe::counted(Count::Recomputed), listed, "a place in it changes nothing in the list");
     go(&mut h, 0.98);
     assert!(h.read(|r| r.base.lib.is_finished(i)));
     h.update(|r, _| r.browser.save_watch(&mut r.base));
@@ -1375,7 +1375,7 @@ fn regression_failed_seek_preview_waits_for_pointer_movement(cx: &mut TestAppCon
     let mut h = Harness::open(cx, false);
     let (tx, rx) = async_channel::unbounded();
     h.update(|r, cx| {
-        r.base.test_gates.insert("every seek", rx);
+        probe::close_gate("every seek", rx);
         r.base.lib.hold(vec![crate::library::tests::entry(1, "/missing.webm", rosier_media::media::Kind::Video, 1, 1)]);
         r.viewer.panes[0].state_mut().list.queue.items = vec![nr(0)];
         r.viewer.panes[0].state_mut().play.time = (0.0, 60.0);
@@ -1383,14 +1383,13 @@ fn regression_failed_seek_preview_waits_for_pointer_movement(cx: &mut TestAppCon
     });
     tx.try_send(()).unwrap();
     assert!(
-        h.wait_for(
-            |r| (!r.viewer.panes[0].play.seek_preview.making.busy || r.base.test_seek_requests > 1).then_some(())
-        )
-        .is_some()
+        h.wait_for(|r| (!r.viewer.panes[0].play.seek_preview.making.busy || probe::counted(Count::SeekRequests) > 1)
+            .then_some(()))
+            .is_some()
     );
-    assert_eq!(h.read(|r| r.base.test_seek_requests), 1);
+    assert_eq!(probe::counted(Count::SeekRequests), 1);
     h.update(|r, cx| r.viewer.film_of(&mut r.base, 0).hover_seek(Some(0.6), cx));
-    assert_eq!(h.read(|r| r.base.test_seek_requests), 2);
+    assert_eq!(probe::counted(Count::SeekRequests), 2);
 }
 
 #[gpui::test]

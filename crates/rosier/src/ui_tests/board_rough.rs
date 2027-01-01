@@ -420,7 +420,7 @@ fn what_comes_follows_a_rename(cx: &mut TestAppContext) {
     let dir = b.h.read(|r| r.base.lib.sources()[0].path.join("trip"));
     let (was, now) = (dir.join("img_0.jpg"), dir.join("renamed.jpg"));
     b.h.update(|r, cx| {
-        r.base.test_gates.insert("board", gate);
+        probe::close_gate("board", gate);
         r.boards.put(On::test(), &mut r.base, vec![Source { path: was.clone(), page: None }], cx);
     });
     assert!(b.h.wait_for(|r| (r.boards.work.came_so_far() == 1).then_some(())).is_some());
@@ -440,7 +440,7 @@ fn what_comes_as_rosier_ends_is_kept(cx: &mut TestAppContext) {
     let (_shut, gate) = async_channel::bounded(1);
     let dir = b.root().join("Pictures/trip");
     b.h.update(|r, cx| {
-        r.base.test_gates.insert("board", gate);
+        probe::close_gate("board", gate);
         r.boards.put(
             On::test(),
             &mut r.base,
@@ -461,7 +461,7 @@ fn what_comes_after_the_boards_are_turned_off_goes_nowhere(cx: &mut TestAppConte
     let (shut, gate) = async_channel::bounded(1);
     let dir = b.root().join("Pictures/trip");
     b.h.update(|r, cx| {
-        r.base.test_gates.insert("board", gate);
+        probe::close_gate("board", gate);
         let all = (0..2).map(|k| Source { path: dir.join(format!("img_{k}.jpg")), page: None }).collect();
         r.boards.put(On::test(), &mut r.base, all, cx);
     });

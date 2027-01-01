@@ -400,10 +400,10 @@ fn a_file_renamed_while_closed_comes_back_in_its_pane(cx: &mut TestAppContext) {
     let dir = h.close();
     std::fs::rename(src.join("trip/img_3.jpg"), src.join("trip/best.jpg")).unwrap();
     let mut h = Harness::begin_in(cx, dir, Vec::new());
-    h.update(|r, _| r.base.hold_rescans = true);
+    probe::hold_rescans(true);
     assert!(h.wait_for(|r| r.viewer.panes.get(1)?.notes.error.as_ref().map(|_| ())).is_some(), "it waits for the scan");
     h.update(|r, cx| {
-        r.base.hold_rescans = false;
+        probe::hold_rescans(false);
         r.base.rescan(cx);
     });
     let on = |r: &Rosier| r.viewer.panes[1].current().and_then(|i| r.base.lib.path(i).map(Path::to_path_buf));
@@ -586,7 +586,7 @@ fn a_picture_opened_is_read_once(cx: &mut TestAppContext) {
     h.update(|r, cx| r.open(i, cx));
     assert!(h.wait_frame(0));
     h.settle();
-    assert_eq!(h.read(|r| r.base.test_loads), 1);
+    assert_eq!(probe::counted(Count::Loads), 1);
 }
 
 /// Two rosiers on one library keep each other's settings. The last to close
@@ -653,7 +653,7 @@ fn stars_of_a_file_that_is_out_go_to_no_other(cx: &mut TestAppContext) {
     let mut h = Harness::open_in(cx, dir, vec![src]);
     let (db, id, source) =
         h.read(|r| (r.base.saver.db_path().clone(), r.base.lib.entries()[nr(0)].id, r.base.lib.sources()[0].id));
-    h.update(|r, _| r.base.hold_rescans = true);
+    probe::hold_rescans(true);
     let mut conn = crate::db::open(&db).unwrap();
     crate::db::remove_source(&conn, source).unwrap();
     crate::db::add_source(&conn, &h._dir.0.join("Other")).unwrap();
