@@ -1,7 +1,7 @@
 //! What a change of the settings asks of the rest of rosier, done in one place for the settings
 //! window, its reset button and the keys alike.
 
-use crate::viewer::drive;
+use crate::viewer::fill_column;
 use gpui::Context;
 
 use crate::app::Rosier;
@@ -16,7 +16,7 @@ impl Rosier {
             self.base.pictures.tell_memory(&self.base.settings);
             self.take_thumbs(None, cx);
             for ix in 0..self.viewer.panes.len() {
-                drive::strip(ix, self).fill(cx);
+                fill_column(&mut self.viewer, &self.base.lib, &self.base.settings, ix, cx);
             }
             self.save_session();
         }
@@ -132,7 +132,7 @@ fn leave_lists(r: &mut Rosier, cx: &mut Context<Rosier>) {
     }
     if r.viewer.leave_features_off(&r.base.lib, features) {
         for ix in 0..r.viewer.panes.len() {
-            drive::strip(ix, r).fill(cx);
+            fill_column(&mut r.viewer, &r.base.lib, &r.base.settings, ix, cx);
         }
     }
 }

@@ -1,5 +1,6 @@
 //! Delete in the viewer hides the file on screen, and Ctrl+Z brings it back.
 
+use crate::viewer::fill_column;
 use std::path::PathBuf;
 
 use gpui::Context;
@@ -64,19 +65,7 @@ impl Opener<'_> {
                     self.ix,
                 )
                 .keep_within(cx);
-            self.viewer
-                .strip_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    self.ix,
-                )
-                .fill(cx);
+            fill_column(self.viewer, self.lib, self.settings, self.ix, cx);
         }
         others
     }

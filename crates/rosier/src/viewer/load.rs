@@ -5,6 +5,7 @@ use crate::both::Marker;
 use crate::library::Library;
 use crate::viewer::Viewer;
 use crate::viewer::drive;
+use crate::viewer::fill_column;
 use crate::viewer::growing::know_a_growing_file;
 use crate::viewer::jobs_on_a_pane::{Opener, Sight};
 use crate::viewer::prefetch::prefetch_picture;
@@ -277,7 +278,7 @@ impl Opener<'_> {
                         if comic.is_some() {
                             p.tell(entry_ix, rosier_media::camera::Info { comic, ..Default::default() });
                         }
-                        drive::reader(ix, this).split();
+                        super::pages::split_pages(&mut this.viewer, &this.base.lib, &this.base.settings, ix);
                         // Same item: keep the generation, show it now.
                         drive::reader(ix, this).open(entry_ix);
                         drive::reader(ix, this).show(cx);
@@ -623,19 +624,7 @@ impl Marker<'_> {
                     )
                     .reload(cx);
             } else if self.viewer.panes.in_column(&self.base.lib, j) {
-                self.viewer
-                    .strip_of(
-                        &mut self.base.lib,
-                        &self.base.settings,
-                        &mut self.base.record,
-                        &self.base.nav,
-                        &mut self.base.ingest,
-                        &self.base.home,
-                        &mut self.base.window,
-                        &mut self.base.tagging,
-                        j,
-                    )
-                    .fill(cx);
+                fill_column(self.viewer, &self.base.lib, &self.base.settings, j, cx);
             }
         }
         cx.notify();

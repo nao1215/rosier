@@ -3,6 +3,7 @@
 use crate::library::Library;
 use crate::prefs::Settings;
 use crate::viewer::drive;
+use crate::viewer::fill_column;
 use crate::viewer::jobs_on_a_pane::Sight;
 use std::sync::Arc;
 
@@ -205,19 +206,7 @@ impl Sight<'_> {
     /// picture or a spread is decoded again.
     pub(super) fn sharpen_for_size(&mut self, cx: &mut Context<Rosier>) -> bool {
         if self.viewer.panes.in_column(self.lib, self.ix) {
-            self.viewer
-                .strip_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    self.ix,
-                )
-                .fill(cx);
+            fill_column(self.viewer, self.lib, self.settings, self.ix, cx);
             return false;
         }
         let p = &self.viewer.panes[self.ix];

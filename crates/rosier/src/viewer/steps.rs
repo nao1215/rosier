@@ -326,19 +326,7 @@ impl Stepper<'_> {
         }
         // A skipped page looked at goes first, as the pages pair without it.
         let peeked = p.reading.book.as_ref().is_some_and(|b| b.peeked().is_some());
-        self.viewer
-            .reader_of(
-                self.lib,
-                self.settings,
-                self.record,
-                self.nav,
-                self.ingest,
-                self.home,
-                self.window,
-                self.tagging,
-                self.ix,
-            )
-            .peek(None);
+        super::pages::peek_page(self.viewer, self.lib, self.settings, self.ix, None);
         let p = &self.viewer.panes[self.ix];
         let (_, n) = p.place();
         if n == 0 {
