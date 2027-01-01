@@ -44,7 +44,7 @@ impl Replay {
                 let (shut, gate) = async_channel::bounded::<()>(1);
                 self.b().h.update(|r, cx| {
                     r.base.test_gates.insert("board", gate);
-                    r.boards.put(&mut r.base, vec![Source { path, page: None }], cx);
+                    r.boards.put(On::test(), &mut r.base, vec![Source { path, page: None }], cx);
                 });
                 assert!(self.b().h.wait_for(|r| (r.boards.work.came_so_far() == 1).then_some(())).is_some());
                 self.coming = Some(shut);

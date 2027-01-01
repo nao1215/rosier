@@ -6,6 +6,7 @@ use crate::app::{Base, Rosier, Screen};
 use crate::both::Marker;
 use crate::browser::Browser;
 use crate::entries::EntryIx;
+use crate::features::{On, Tags};
 use crate::i18n;
 use crate::library::Scope;
 use crate::search::{SearchEvent, SearchInput};
@@ -41,36 +42,36 @@ impl Base {
 impl Rosier {
     /// Opens the tags for the tiles chosen, or for the selected one, which is chosen by it. With
     /// no tag yet the name of the first can be written at once.
-    pub(crate) fn open_tags(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_tags(&mut self, on: On<Tags>, window: &mut Window, cx: &mut Context<Self>) {
         if self.browser.tiles.picks.files.is_empty() {
             let Some(path) = self.browser.tiles.selected.and_then(|i| self.base.lib.path(i)) else { return };
             self.browser.tiles.picks.files.insert(path.to_path_buf());
             self.browser.tiles.picks.from = Some(path.to_path_buf());
         }
-        self.open_tag_list(TagsOf::Tiles, window, cx);
+        self.open_tag_list(on, TagsOf::Tiles, window, cx);
     }
 
     /// Opens the tags for the file pane `ix` shows, if the library keeps it.
-    pub(crate) fn open_pane_tags(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_pane_tags(&mut self, on: On<Tags>, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let target = self.viewer.panes.pages(&self.base.lib, ix).and_then(|p| p.tag_target());
         let Some(path) = target.and_then(|i| self.base.lib.path(i)) else { return };
-        self.open_tag_list(TagsOf::Pane(ix, path.to_path_buf()), window, cx);
+        self.open_tag_list(on, TagsOf::Pane(ix, path.to_path_buf()), window, cx);
     }
 
-    fn open_tag_list(&mut self, of: TagsOf, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_tag_list(&mut self, on: On<Tags>, of: TagsOf, window: &mut Window, cx: &mut Context<Self>) {
         self.close_menus();
         // Asked for by hand, it shows even right after an item of an empty pane's row was
         // opened.
         self.viewer.recent.forget_click();
         self.base.tagging.open = Some(of);
         if self.base.lib.marks.tags().is_empty() {
-            self.write_tag(Writes::ForChosen, window, cx);
+            self.write_tag(on, Writes::ForChosen, window, cx);
         }
         cx.notify();
     }
 
     /// Has the name of a tag be written.
-    pub(crate) fn write_tag(&mut self, what: Writes, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn write_tag(&mut self, _: On<Tags>, what: Writes, window: &mut Window, cx: &mut Context<Self>) {
         self.base.tagging.menu = None;
         if what != Writes::ForChosen {
             self.close_menus();
@@ -100,13 +101,14 @@ impl Rosier {
 
     /// Does what row `row` of the open tag's menu says. Deleting asks once more.
     pub(crate) fn pick_tag_menu_row(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(on) = self.base.settings.features().tags() else { return };
         let Some(menu) = &mut self.base.tagging.menu else { return };
         if row == TagMenu::DELETE && !std::mem::replace(&mut menu.sure, true) {
             return cx.notify();
         }
         let Some(TagMenu { name, .. }) = self.base.tagging.menu.take() else { return };
         if row == TagMenu::RENAME {
-            self.write_tag(Writes::Rename(name), window, cx);
+            self.write_tag(on, Writes::Rename(name), window, cx);
         } else {
             self.marker().delete_tag(&name, cx);
         }
@@ -114,6 +116,7 @@ impl Rosier {
 
     /// Handles a key while the tags or the menu of one are open.
     pub(crate) fn tags_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(on) = self.base.settings.features().tags() else { return };
         let last =
             if self.base.tagging.menu.is_some() { TagMenu::DELETE } else { self.base.lib.marks.tags().names().len() };
         let of_menu = self.base.tagging.menu.is_some();
@@ -131,8 +134,8 @@ impl Rosier {
                 }
                 // After the last comes the row for a new one.
                 match self.base.lib.marks.tags().names().get(k) {
-                    Some(name) => self.browser.pick_tag(&mut self.base, name, cx),
-                    None => self.write_tag(Writes::ForChosen, window, cx),
+                    Some(name) => self.browser.pick_tag(on, &mut self.base, name, cx),
+                    None => self.write_tag(on, Writes::ForChosen, window, cx),
                 }
             }
             "t" if !of_menu => _ = self.close_menus(),
@@ -153,7 +156,7 @@ impl Browser {
     }
 
     /// Puts the tag `name` on all files the list is for, or takes it off them.
-    pub(crate) fn tag_chosen(&mut self, base: &mut Base, name: &str, on: bool, cx: &mut Context<Rosier>) {
+    pub(crate) fn tag_chosen(&mut self, _: On<Tags>, base: &mut Base, name: &str, on: bool, cx: &mut Context<Rosier>) {
         let mut files = self.files_to_tag(base);
         let raws: Vec<EntryIx> = files.iter().flat_map(|&i| self.raws_with(&base.lib, &base.settings, i)).collect();
         files.extend(raws);
@@ -173,11 +176,11 @@ impl Browser {
     }
 
     /// Puts the tag `name` on the files the list is for, or takes it off once all have it.
-    pub(crate) fn pick_tag(&mut self, base: &mut Base, name: &str, cx: &mut Context<Rosier>) {
+    pub(crate) fn pick_tag(&mut self, tags: On<Tags>, base: &mut Base, name: &str, cx: &mut Context<Rosier>) {
         // Another rosier may have deleted it since the list was drawn.
         if base.lib.marks.tags().has(name) {
             let on = base.tag_on_chosen(&self.files_to_tag(base), name) != Some(true);
-            self.tag_chosen(base, name, on, cx);
+            self.tag_chosen(tags, base, name, on, cx);
         }
     }
 }
@@ -188,7 +191,9 @@ impl Marker<'_> {
         let Some((what, input)) = self.base.tagging.writing.take() else { return };
         self.base.window.give_keys_back();
         cx.notify();
-        let Some(name) = named(&input.read(cx).written()).filter(|_| keep) else {
+        // The tags turned off while it was written make nothing of it.
+        let tags = self.base.settings.features().tags();
+        let Some((on, name)) = tags.zip(named(&input.read(cx).written()).filter(|_| keep)) else {
             // Nothing else is in a list without tags.
             self.base.tagging.open.take_if(|_| self.base.lib.marks.tags().is_empty());
             return;
@@ -198,7 +203,7 @@ impl Marker<'_> {
             Writes::ForChosen => {
                 let name = there.unwrap_or(name);
                 self.browser.make_tag(self.base, &name);
-                self.browser.tag_chosen(self.base, &name, true, cx);
+                self.browser.tag_chosen(on, self.base, &name, true, cx);
             }
             Writes::New => {
                 if there.is_none() {

@@ -451,8 +451,8 @@ impl Rosier {
         if let Some(at) = locked.pip {
             self.viewer.pip.open(&self.viewer.panes, at, cx);
         }
-        if locked.board {
-            self.board_place().open(cx);
+        if let Some(on) = self.base.settings.features().boards().filter(|_| locked.board) {
+            self.board_place().open(on, cx);
         }
         cx.notify();
     }

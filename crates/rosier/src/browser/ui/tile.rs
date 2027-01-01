@@ -10,6 +10,7 @@ use crate::assets::Icon;
 use crate::boards::{TileDrag, TileGhost};
 use crate::browser::Browser;
 use crate::entries::EntryIx;
+use crate::features::{Favorites, On, Stars};
 use crate::i18n::{clock, human_size, t};
 use crate::library::Scope;
 use crate::theme;
@@ -52,7 +53,13 @@ fn on_file(
 }
 
 /// The heart of tile `i`. A click makes its file a favorite, or no longer.
-fn heart(i: EntryIx, file: &std::rc::Rc<Path>, is_fav: bool, view: &gpui::WeakEntity<Rosier>) -> gpui::Stateful<Div> {
+fn heart(
+    on: On<Favorites>,
+    i: EntryIx,
+    file: &std::rc::Rc<Path>,
+    is_fav: bool,
+    view: &gpui::WeakEntity<Rosier>,
+) -> gpui::Stateful<Div> {
     let mark = icon(
         if is_fav { Icon::HeartFill } else { Icon::Heart },
         14.0,
@@ -61,11 +68,11 @@ fn heart(i: EntryIx, file: &std::rc::Rc<Path>, is_fav: bool, view: &gpui::WeakEn
     tile_button(("tile-fav", i.row()), px(36.0), is_fav, mark).floats_as(|| format!("tile-fav-{i}")).on_click(on_file(
         file,
         view,
-        |this, i, cx| {
+        move |this, i, cx| {
             // The heart's tile becomes the selected one, so the keys pressed
             // next (Ctrl+5) act on it too.
             this.browser.select(i);
-            this.marker().toggle_favorite(i, cx);
+            this.marker().toggle_favorite(on, i, cx);
         },
     ))
 }
@@ -120,6 +127,7 @@ const BUTTON_MIDDLE: f32 = 8.0 + 4.0 + 14.0 / 2.0;
 /// The five stars of tile `i`, rated `stars`, which show under the pointer. A click on one gives
 /// its file that many, and on the one it has, none.
 fn star_buttons(
+    on: On<Stars>,
     i: EntryIx,
     file: &std::rc::Rc<Path>,
     (stars, low): (u8, bool),
@@ -138,7 +146,7 @@ fn star_buttons(
                 this.browser.select(i);
                 let to = if this.base.lib.rating(i) == n { 0 } else { n };
                 let marker = this.marker();
-                marker.browser.set_rating(marker.base, i, to, cx);
+                marker.browser.set_rating(on, marker.base, i, to, cx);
             }))
     };
     star_row(low).children((1..=5).map(star))
@@ -260,7 +268,7 @@ impl crate::pictures::Pictures {
                 let all = this.browser.tiles.dragged_with(&this.base.lib, &tile.own);
                 let many = all.len();
                 // With the boards turned off, there is nothing to take it to.
-                if this.base.settings.boards {
+                if this.base.settings.features().boards().is_some() {
                     this.boards.carried.drag(all, image.clone());
                 }
                 cx.notify();
@@ -453,9 +461,9 @@ impl Rosier {
         let (tile_w, px_size) = self.browser.grid.tile_size_of(i);
         // Heart and eye: always shown on a favorite and on a hidden file, else on
         // hover, with the name and size.
-        let settings = &self.base.settings;
-        let (favorites, stars) = (settings.favorites, settings.stars.then(|| self.base.lib.rating(i)));
-        let (is_fav, is_hidden) = (favorites && self.base.lib.is_favorite(i), self.base.lib.is_hidden(i));
+        let features = self.base.settings.features();
+        let (favorites, stars) = (features.favorites(), features.stars().map(|on| (on, self.base.lib.rating(i))));
+        let (is_fav, is_hidden) = (favorites.is_some() && self.base.lib.is_favorite(i), self.base.lib.is_hidden(i));
         // Too small a tile has no room for them.
         // Continue watching has the × left of them too.
         let room = if self.browser.listing().scope == Scope::Continue { STARS_FROM + 40.0 } else { STARS_FROM };
@@ -466,8 +474,10 @@ impl Rosier {
         let low = badge && tile_w < STARS_BESIDE_A_BADGE;
         let view = cx.entity().downgrade();
         let board = self.boards.stand.is_open().then(|| self.tile_on_board(i));
-        let always =
-            [is_hidden.then(|| hide_button(i, &file, true, &view)), is_fav.then(|| heart(i, &file, true, &view))];
+        let always = [
+            is_hidden.then(|| hide_button(i, &file, true, &view)),
+            favorites.filter(|_| is_fav).map(|on| heart(on, i, &file, true, &view)),
+        ];
         let over = crate::ui::under_pointer({
             let (file, view) = (file.clone(), view);
             let named = !self.base.settings.hide_file_names;
@@ -475,8 +485,8 @@ impl Rosier {
             move || {
                 let all = div().size_full().relative();
                 all.children((!is_hidden).then(|| hide_button(i, &file, false, &view)))
-                    .children((favorites && !is_fav).then(|| heart(i, &file, false, &view)))
-                    .children(stars.map(|stars| star_buttons(i, &file, (stars, low), &view)))
+                    .children(favorites.filter(|_| !is_fav).map(|on| heart(on, i, &file, false, &view)))
+                    .children(stars.map(|(on, stars)| star_buttons(on, i, &file, (stars, low), &view)))
                     .children(of_continue.then(|| drop_button(i, &file, stars.is_some() && !low, &view)))
                     .child(name_and_size(&file, named, size))
                     .into_any_element()
@@ -508,7 +518,7 @@ impl Rosier {
             .children(veil)
             .children(self.browser.tiles.tile_mark(&self.base, i, &file, tile_w, cx))
             .children(self.base.tile_progress(i, tile_w))
-            .children(self.base.settings.stars.then(|| self.base.tile_stars(i, tile_w, low)).flatten())
+            .children(features.stars().and_then(|_| self.base.tile_stars(i, tile_w, low)))
             .children(always.into_iter().flatten())
             .children((board == Some(true)).then(|| board_mark(i)))
             .children(picked.then(|| {

@@ -13,6 +13,7 @@ use gpui::Context;
 
 use super::{Order, Rosier, Screen};
 use crate::entries::EntryIx;
+use crate::features::{Favorites, On, Stars};
 use crate::jobs;
 use crate::library::{Library, Marked, Scope};
 use crate::{db, i18n};
@@ -173,12 +174,32 @@ impl Browser {
         listed
     }
 
-    pub(crate) fn set_rating(&mut self, base: &mut Base, i: EntryIx, stars: u8, cx: &mut Context<crate::app::Rosier>) {
-        self.set_ratings(base, &[i], stars, cx);
+    pub(crate) fn set_rating(
+        &mut self,
+        on: On<Stars>,
+        base: &mut Base,
+        i: EntryIx,
+        stars: u8,
+        cx: &mut Context<crate::app::Rosier>,
+    ) {
+        self.set_ratings(on, base, &[i], stars, cx);
     }
 
     /// Gives all of `files` `stars`, and the list its order once after.
     pub(crate) fn set_ratings(
+        &mut self,
+        _: On<Stars>,
+        base: &mut Base,
+        files: &[EntryIx],
+        stars: u8,
+        cx: &mut Context<crate::app::Rosier>,
+    ) {
+        self.rate_again(base, files, stars, cx);
+    }
+
+    /// Gives `files` the `stars` they had before, as the library takes them in. Also with the
+    /// stars turned off, as what files have stays.
+    pub(crate) fn rate_again(
         &mut self,
         base: &mut Base,
         files: &[EntryIx],
@@ -294,12 +315,18 @@ pub(crate) fn start_marks(
 }
 
 impl Marker<'_> {
-    pub(crate) fn toggle_favorite(&mut self, i: EntryIx, cx: &mut Context<Rosier>) {
-        self.set_favorites(&[i], !self.base.lib.is_favorite(i), cx);
+    pub(crate) fn toggle_favorite(&mut self, on: On<Favorites>, i: EntryIx, cx: &mut Context<Rosier>) {
+        self.set_favorites(on, &[i], !self.base.lib.is_favorite(i), cx);
     }
 
     /// Makes all of `files` favorites, or takes them out.
-    pub(crate) fn set_favorites(&mut self, files: &[EntryIx], on: bool, cx: &mut Context<Rosier>) {
+    pub(crate) fn set_favorites(&mut self, _: On<Favorites>, files: &[EntryIx], on: bool, cx: &mut Context<Rosier>) {
+        self.favor_again(files, on, cx);
+    }
+
+    /// Makes `files` favorites as they were before, as the library takes them in. Also with the
+    /// hearts turned off, as what files have stays.
+    pub(crate) fn favor_again(&mut self, files: &[EntryIx], on: bool, cx: &mut Context<Rosier>) {
         let with = |&i: &EntryIx| (i, self.browser.raws_with(&self.base.lib, &self.base.settings, i));
         let files: Vec<_> = files.iter().map(with).collect();
         let mut changed = crate::flows::lists::favorites(&mut self.base.lib, &files, on);

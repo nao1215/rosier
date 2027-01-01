@@ -141,7 +141,7 @@ fn counts_follow_the_marks(cx: &mut TestAppContext) {
     assert_eq!(counts(&mut h), Some((0, 0, 2)));
     let (a, b) = h.read(|r| (r.browser.tiles.shown()[0], r.browser.tiles.shown()[1]));
     h.update(|r, cx| {
-        r.marker().toggle_favorite(a, cx);
+        r.marker().toggle_favorite(On::test(), a, cx);
         r.marker().toggle_hidden(b, cx);
     });
     assert_eq!(counts(&mut h), Some((1, 1, 1)));
@@ -157,17 +157,17 @@ fn a_mark_in_its_own_list_has_the_sidebar_count_again(cx: &mut TestAppContext) {
     lists(&mut h, &["tall.png", "tall.webp", "book.cbz"]);
     let i = h.read(|r| r.browser.tiles.shown()[0]);
     h.update(|r, cx| {
-        r.browser.set_rating(&mut r.base, i, 3, cx);
-        r.marker().toggle_favorite(i, cx);
+        r.browser.set_rating(On::test(), &mut r.base, i, 3, cx);
+        r.marker().toggle_favorite(On::test(), i, cx);
     });
     for scope in [Scope::Rated, Scope::Favorites] {
         h.update(|r, cx| r.set_scope(scope.clone(), cx));
         h.update(|r, cx| {
             assert!(!r.browser.counts_are_old(&r.base), "drawn since");
             if scope == Scope::Rated {
-                r.browser.set_rating(&mut r.base, i, 4, cx);
+                r.browser.set_rating(On::test(), &mut r.base, i, 4, cx);
             } else {
-                r.marker().toggle_favorite(i, cx);
+                r.marker().toggle_favorite(On::test(), i, cx);
             }
             assert!(r.browser.counts_are_old(&r.base), "{scope:?}");
         });

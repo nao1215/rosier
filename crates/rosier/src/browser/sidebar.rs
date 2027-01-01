@@ -304,7 +304,7 @@ impl Rosier {
                 open: self.browser.sidebar.open.contains(&f.path),
             }));
         }
-        let tags = self.base.tagging.counts.iter().filter(|_| self.base.settings.tags);
+        let tags = self.base.tagging.counts.iter().filter(|_| self.base.settings.features().tags().is_some());
         let tags = tags.map(|(name, _)| Scope::Tag(name.clone()));
         let hidden = self.browser.side_hidden_files(&self.base.lib).map(|_| Scope::Hidden);
         let lists = tags.chain(hidden);

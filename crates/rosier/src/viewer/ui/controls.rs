@@ -14,6 +14,7 @@ use gpui::{AnimationExt, AnyElement, Context, HoverListenerMode, MouseButton, Sh
 
 use crate::app::{Base, PaneMenu, Rosier};
 use crate::assets::Icon;
+use crate::features::{On, Stars};
 use crate::i18n::clock;
 use crate::i18n::{t, tf};
 use crate::pane::Pane;
@@ -110,7 +111,7 @@ impl crate::viewer::details::Details {
 impl crate::viewer::controls::Controls {
     /// Five stars on the control bar of pane `ix`. Clicking the nth gives the
     /// shown file n stars, clicking its own rating again takes it away.
-    fn star_row(&self, ix: usize, stars: u8, cx: &mut Context<Rosier>) -> AnyElement {
+    fn star_row(&self, on: On<Stars>, ix: usize, stars: u8, cx: &mut Context<Rosier>) -> AnyElement {
         let open = self.stars == Some(ix);
         let row = crate::ui::identified(SharedString::from(format!("stars-{ix}")))
             .occlude()
@@ -164,7 +165,7 @@ impl crate::viewer::controls::Controls {
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(i) = this.viewer.panes.pages(&this.base.lib, ix).and_then(|p| p.mark_target()) {
                         let now = this.base.lib.rating(i);
-                        this.browser.set_rating(&mut this.base, i, if now == n { 0 } else { n }, cx);
+                        this.browser.set_rating(on, &mut this.base, i, if now == n { 0 } else { n }, cx);
                     }
                 }))
         }));
@@ -290,8 +291,9 @@ pub(crate) fn glass_controls(
     } else {
         more.extend(marks);
         // The "…" menu its button is in gives way to it.
-        if let Some(i) = pane.current().filter(|_| base.tagging.open_for_pane(ix)) {
-            row_items.push(div().relative().child(tag_list(base, &[i], cx)).into_any_element());
+        let open = pane.current().filter(|_| base.tagging.open_for_pane(ix));
+        if let Some((on, i)) = base.settings.features().tags().zip(open) {
+            row_items.push(div().relative().child(tag_list(on, base, &[i], cx)).into_any_element());
         }
     }
     if keep_slides {
@@ -543,22 +545,23 @@ fn interval_steps(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) -> AnyEl
 fn mark_buttons(viewer: &Viewer, base: &Base, ix: usize, with_list: bool, cx: &mut Context<Rosier>) -> Vec<AnyElement> {
     let pane = &viewer.panes[ix];
     let fav = pane.current().is_some_and(|i| base.lib.is_favorite(i));
-    let settings = &base.settings;
-    let heart = settings.favorites.then(|| {
+    let features = base.settings.features();
+    let heart = features.favorites().map(|on| {
         bar_toggle(format!("fav-{ix}").into(), if fav { Icon::HeartFill } else { Icon::Heart }, fav, Some("help.fav"))
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(i) = this.viewer.panes.pages(&this.base.lib, ix).and_then(|p| p.mark_target()) {
-                    this.marker().toggle_favorite(i, cx);
+                    this.marker().toggle_favorite(on, i, cx);
                 }
             }))
             .into_any_element()
     });
     let mut marks: Vec<AnyElement> = heart.into_iter().collect();
     if let Some(i) = pane.current() {
-        if settings.stars {
-            marks.push(viewer.controls.star_row(ix, base.lib.rating(i), cx));
+        if let Some(on) = features.stars() {
+            marks.push(viewer.controls.star_row(on, ix, base.lib.rating(i), cx));
         }
-        if let Some(e) = base.lib.entries().get(i).filter(|e| settings.tags && crate::library::kept(e.id)) {
+        let kept = |e: &&rosier_media::media::Entry| crate::library::kept(e.id);
+        if let Some((tags, e)) = features.tags().zip(base.lib.entries().get(i).filter(kept)) {
             let (open, on) = (base.tagging.open_for_pane(ix), base.lib.marks.tags().any_on(e.id));
             marks.push(
                 div()
@@ -567,11 +570,11 @@ fn mark_buttons(viewer: &Viewer, base: &Base, ix: usize, with_list: bool, cx: &m
                     .child(bar_toggle(format!("tags-{ix}").into(), Icon::Tag, open || on, Some("side.tags")).on_click(
                         cx.listener(move |this, ev, window, cx| {
                             if !this.base.input.click_closed(ev, "tag-list") {
-                                this.open_pane_tags(ix, window, cx);
+                                this.open_pane_tags(tags, ix, window, cx);
                             }
                         }),
                     ))
-                    .children((open && with_list).then(|| tag_list(base, &[i], cx)))
+                    .children((open && with_list).then(|| tag_list(tags, base, &[i], cx)))
                     .into_any_element(),
             );
         }

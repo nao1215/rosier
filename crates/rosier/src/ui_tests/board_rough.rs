@@ -385,7 +385,7 @@ fn a_late_picture_leaves_what_is_picked(cx: &mut TestAppContext) {
     let path = b.root().join("Pictures/trip/img_3.jpg");
     b.h.cx.update(|_, app| {
         b.h.view.update(app, |r, cx| {
-            r.boards.put(&mut r.base, vec![Source { path, page: None }], cx);
+            r.boards.put(On::test(), &mut r.base, vec![Source { path, page: None }], cx);
             // Before it is read.
             r.boards.pick(HashSet::from([1]));
         });
@@ -403,7 +403,7 @@ fn a_late_picture_comes_to_a_deleted_board(cx: &mut TestAppContext) {
     let path = b.root().join("Pictures/trip/img_3.jpg");
     b.h.cx.update(|_, app| {
         b.h.view.update(app, |r, cx| {
-            r.boards.put(&mut r.base, vec![Source { path, page: None }], cx);
+            r.boards.put(On::test(), &mut r.base, vec![Source { path, page: None }], cx);
             r.boards.delete_board(&mut r.base, cx);
         });
     });
@@ -421,7 +421,7 @@ fn what_comes_follows_a_rename(cx: &mut TestAppContext) {
     let (was, now) = (dir.join("img_0.jpg"), dir.join("renamed.jpg"));
     b.h.update(|r, cx| {
         r.base.test_gates.insert("board", gate);
-        r.boards.put(&mut r.base, vec![Source { path: was.clone(), page: None }], cx);
+        r.boards.put(On::test(), &mut r.base, vec![Source { path: was.clone(), page: None }], cx);
     });
     assert!(b.h.wait_for(|r| (r.boards.work.came_so_far() == 1).then_some(())).is_some());
     std::fs::rename(&was, &now).unwrap();
@@ -442,6 +442,7 @@ fn what_comes_as_rosier_ends_is_kept(cx: &mut TestAppContext) {
     b.h.update(|r, cx| {
         r.base.test_gates.insert("board", gate);
         r.boards.put(
+            On::test(),
             &mut r.base,
             (0..4).map(|k| Source { path: dir.join(format!("img_{k}.jpg")), page: None }).collect(),
             cx,
@@ -453,6 +454,25 @@ fn what_comes_as_rosier_ends_is_kept(cx: &mut TestAppContext) {
     assert_eq!(b.items().len(), 4);
 }
 
+/// Pictures still being read as the boards are turned off go on no board.
+#[gpui::test]
+fn what_comes_after_the_boards_are_turned_off_goes_nowhere(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    let (shut, gate) = async_channel::bounded(1);
+    let dir = b.root().join("Pictures/trip");
+    b.h.update(|r, cx| {
+        r.base.test_gates.insert("board", gate);
+        let all = (0..2).map(|k| Source { path: dir.join(format!("img_{k}.jpg")), page: None }).collect();
+        r.boards.put(On::test(), &mut r.base, all, cx);
+    });
+    assert!(b.h.wait_for(|r| (r.boards.work.came_so_far() == 2).then_some(())).is_some());
+    b.h.update(|r, cx| r.set_settings(|s| s.boards = false, cx));
+    drop(shut);
+    b.settle();
+    b.h.update(|r, cx| r.set_settings(|s| s.boards = true, cx));
+    assert!(b.items().is_empty());
+}
+
 /// The last board shown comes back with the next start, also when the clock went back.
 #[gpui::test]
 fn the_board_shown_last_comes_back(cx: &mut TestAppContext) {
@@ -462,7 +482,7 @@ fn the_board_shown_last_comes_back(cx: &mut TestAppContext) {
     b.h.update(|r, cx| r.boards.new_board(&mut r.base, cx));
     let conn = crate::db::open(&b.h.read(|r| r.base.saver.db_path().clone())).unwrap();
     conn.execute("UPDATE board SET used = used + 1000000 WHERE id <> ?1", [first]).unwrap();
-    b.h.update(|r, cx| r.boards.open_board(&mut r.base, first, cx));
+    b.h.update(|r, cx| r.boards.open_board(On::test(), &mut r.base, first, cx));
     let mut b = b.restart(cx);
     assert_eq!(b.h.read(|r| r.boards.desk.id()), Some(first));
 }
@@ -708,7 +728,7 @@ impl Rough {
                     _ => ("book.cbz".into(), Some(k - 7)),
                 };
                 let path = self.dir.join(name);
-                self.h.update(|r, cx| r.boards.put(&mut r.base, vec![Source { path, page }], cx));
+                self.h.update(|r, cx| r.boards.put(On::test(), &mut r.base, vec![Source { path, page }], cx));
                 format!("picture {k} put")
             }
             17 => self.around(),
@@ -777,7 +797,7 @@ impl Rough {
             4 => {
                 self.h.update(|r, cx| {
                     let last = r.boards.list().last().map(|b| b.id);
-                    last.into_iter().for_each(|id| r.boards.open_board(&mut r.base, id, cx));
+                    last.into_iter().for_each(|id| r.boards.open_board(On::test(), &mut r.base, id, cx));
                 });
                 "the last board".into()
             }

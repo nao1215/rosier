@@ -132,7 +132,7 @@ impl Rosier {
             .h(px(theme::TOOLBAR_H - 8.0))
             .px_2()
             .child(layout_button(&self.viewer, cx))
-            .children(self.base.settings.boards.then(|| self.board_buttons(cx)))
+            .children(self.base.settings.features().boards().map(|on| self.board_buttons(on, cx)))
             .when(!narrow, |d| d.child(div().w(px(1.0)).h(px(20.0)).bg(theme::line())))
             .children(view_settings)
             .when(self.viewer.panes.len() > 1 && !narrow, |d| d.child(sync_btn(cx)))
@@ -183,7 +183,7 @@ impl Rosier {
 
     /// The board, one press away from what is on screen. The plus puts that on it, of
     /// every pane.
-    fn board_buttons(&self, cx: &mut Context<Self>) -> gpui::Div {
+    fn board_buttons(&self, on: crate::features::On<crate::features::Boards>, cx: &mut Context<Self>) -> gpui::Div {
         let color = if self.boards.stand.is_open() { theme::accent() } else { theme::text() };
         div()
             .flex()
@@ -203,7 +203,7 @@ impl Rosier {
                         format!("{} (Shift+G)", t("board.add"))
                     }))
                     .child(icon(Icon::Plus, 14.0, theme::text()))
-                    .on_click(cx.listener(|this, _, _, cx| this.panes_to_board(cx))),
+                    .on_click(cx.listener(move |this, _, _, cx| this.panes_to_board(on, cx))),
             )
     }
 }

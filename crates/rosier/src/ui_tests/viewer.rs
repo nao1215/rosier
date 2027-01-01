@@ -732,8 +732,8 @@ fn marks_of_a_removed_folder_do_not_go_to_a_new_picture(cx: &mut TestAppContext)
             (0..n + 4).filter(|&i| !r.base.lib.entries()[nr(i)].path.starts_with(&src)).collect::<Vec<_>>()
         };
         for i in theirs(r) {
-            r.marker().toggle_favorite(nr(i), cx);
-            r.browser.set_rating(&mut r.base, nr(i), 4, cx);
+            r.marker().toggle_favorite(On::test(), nr(i), cx);
+            r.browser.set_rating(On::test(), &mut r.base, nr(i), 4, cx);
             r.marker().toggle_hidden(nr(i), cx);
         }
     });

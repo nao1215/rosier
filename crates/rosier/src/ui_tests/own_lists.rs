@@ -62,7 +62,7 @@ fn look_for(h: &mut Harness, text: &str) {
 }
 
 fn favor(h: &mut Harness, files: &[EntryIx]) {
-    h.update(|r, cx| files.iter().for_each(|&i| r.marker().toggle_favorite(i, cx)));
+    h.update(|r, cx| files.iter().for_each(|&i| r.marker().toggle_favorite(On::test(), i, cx)));
 }
 
 fn list(h: &mut Harness, ix: usize) -> Vec<String> {
@@ -74,13 +74,13 @@ fn another_picture_opened_brings_the_new_order_of_the_stars_too(cx: &mut TestApp
     let (mut h, dir) = library(cx, &["a.jpg", "b.jpg", "c.jpg", "d.jpg"]);
     let [a, b, c, d] = ["a.jpg", "b.jpg", "c.jpg", "d.jpg"].map(|n| at(&mut h, &dir, n));
     h.update(|r, cx| {
-        [a, b, c, d].into_iter().for_each(|i| r.browser.set_rating(&mut r.base, i, 5, cx));
+        [a, b, c, d].into_iter().for_each(|i| r.browser.set_rating(On::test(), &mut r.base, i, 5, cx));
         r.set_split(2, cx);
     });
     open(&mut h, 0, Scope::Rated, b);
     open(&mut h, 1, Scope::Rated, a);
     h.keys("escape");
-    h.update(|r, cx| r.browser.set_rating(&mut r.base, c, 4, cx));
+    h.update(|r, cx| r.browser.set_rating(On::test(), &mut r.base, c, 4, cx));
     h.update(|r, cx| r.open(b, cx));
     assert_eq!([list(&mut h, 0), list(&mut h, 1)], [["a.jpg", "b.jpg", "d.jpg", "c.jpg"]; 2]);
 }
@@ -586,11 +586,11 @@ fn the_way_back_goes_to_the_raw_file_of_a_deleted_jpeg(cx: &mut TestAppContext) 
 fn a_lent_pane_keeps_an_order_that_is_not_its_lists(cx: &mut TestAppContext) {
     let (mut h, dir) = library(cx, &["a.jpg", "b.jpg", "c.jpg", "d.jpg"]);
     let [a, b, c, d] = ["a.jpg", "b.jpg", "c.jpg", "d.jpg"].map(|n| at(&mut h, &dir, n));
-    h.update(|r, cx| [a, b, c].into_iter().for_each(|i| r.browser.set_rating(&mut r.base, i, 5, cx)));
+    h.update(|r, cx| [a, b, c].into_iter().for_each(|i| r.browser.set_rating(On::test(), &mut r.base, i, 5, cx)));
     open(&mut h, 0, Scope::Rated, a);
     h.keys("escape");
     // The list goes on without the pane.
-    h.update(|r, cx| r.browser.set_rating(&mut r.base, b, 3, cx));
+    h.update(|r, cx| r.browser.set_rating(On::test(), &mut r.base, b, 3, cx));
     assert_eq!(list(&mut h, 0), ["a.jpg", "b.jpg", "c.jpg"]);
     let mut b = super::board::open_of(h, cx);
     b.put(&["c.jpg", "d.jpg"]);

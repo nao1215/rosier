@@ -540,7 +540,10 @@ impl Rosier {
             icon: Icon::Folder,
             name: crate::library::source_name(src),
             alias: self.base.names().row_alias(si, None),
-            colors: if self.base.settings.folder_colors { self.base.lib.learned.colors_of(&src.path) } else { &[] },
+            colors: match self.base.settings.features().folder_colors() {
+                Some(_) => self.base.lib.learned.colors_of(&src.path),
+                None => &[],
+            },
             count: Some(count),
             active: self.browser.listing.scope == Scope::Folder(path.clone()),
             indent: 0.0,
@@ -588,7 +591,10 @@ impl Rosier {
             icon: Icon::Folder,
             name: f.name.clone(),
             alias: self.base.names().row_alias(si, Some(fi)),
-            colors: if self.base.settings.folder_colors { self.base.lib.learned.colors_of(&f.path) } else { &[] },
+            colors: match self.base.settings.features().folder_colors() {
+                Some(_) => self.base.lib.learned.colors_of(&f.path),
+                None => &[],
+            },
             count: Some(
                 self.browser
                     .narrowed
@@ -664,9 +670,9 @@ impl Rosier {
             rows.extend(self.base.source_issue(si, src.id).map(IntoElement::into_any_element));
             rows.extend(self.browser.sidebar.folder_rows(&self.base.lib, si, cx));
         }
-        if self.base.settings.tags {
+        if let Some(on) = self.base.settings.features().tags() {
             rows.push(section(t("side.tags")).into_any_element());
-            for (row, cursor) in side_tags(&self.browser, &self.base, cx) {
+            for (row, cursor) in side_tags(on, &self.browser, &self.base, cx) {
                 push(&mut rows, row, cursor);
             }
         }

@@ -3,6 +3,7 @@
 //! frames.
 
 use crate::entries::{EntryIx, nr};
+use crate::features::On;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};

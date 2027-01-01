@@ -160,10 +160,10 @@ fn each_board_has_a_folder(cx: &mut TestAppContext) {
     let second = folder(&mut b);
     assert_ne!(first, second);
     let source = Source { path: first.join("pasted.png"), page: None };
-    b.h.update(|r, cx| r.boards.put(&mut r.base, vec![source], cx));
+    b.h.update(|r, cx| r.boards.put(On::test(), &mut r.base, vec![source], cx));
     wait_items(&mut b, 1);
     assert_eq!(b.items()[0].source.as_ref().unwrap().path, second.join("pasted.png"));
-    b.h.update(|r, cx| r.boards.open_board(&mut r.base, id, cx));
+    b.h.update(|r, cx| r.boards.open_board(On::test(), &mut r.base, id, cx));
     b.h.update(|r, cx| {
         r.boards.rename_board(&mut r.base, "Owls", cx);
         r.boards.delete_board(&mut r.base, cx);

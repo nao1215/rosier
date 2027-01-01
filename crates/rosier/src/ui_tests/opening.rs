@@ -27,7 +27,7 @@ fn a_file_on_the_command_line_opens_in_the_viewer_without_joining_the_library(cx
     // Stars given while looking are not kept either.
     h.update(|r, cx| {
         let i = r.viewer.panes[0].current().unwrap();
-        r.browser.set_rating(&mut r.base, i, 5, cx);
+        r.browser.set_rating(On::test(), &mut r.base, i, 5, cx);
     });
     assert_eq!(h.read(|r| r.base.lib.sources().len()), 0, "the folder is not a library folder");
     assert_eq!(db_rows(&mut h), (Vec::new(), 0), "nothing is written to the library");
@@ -116,7 +116,7 @@ fn two_folders_looked_at_stay_side_by_side(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| shown(r, 1)), Some(b.canonicalize().unwrap()));
     h.update(|r, cx| {
         let i = r.viewer.panes[0].current().unwrap();
-        r.browser.set_rating(&mut r.base, i, 4, cx);
+        r.browser.set_rating(On::test(), &mut r.base, i, 4, cx);
     });
     let other = h._dir.0.join("More");
     picture(&other.join("x.png"), 20, 20, 3);
@@ -940,7 +940,7 @@ fn a_picture_given_at_the_start_waits_for_no_list(cx: &mut TestAppContext) {
         }
         let file = folder.canonicalize().unwrap().join("img_2.jpg");
         if let Some(i) = h.wait_for(|r| (!r.base.ingest.is_reading()).then(|| r.base.lib.find(&file))).unwrap() {
-            h.update(|r, cx| r.browser.set_rating(&mut r.base, i, 4, cx));
+            h.update(|r, cx| r.browser.set_rating(On::test(), &mut r.base, i, 4, cx));
         }
         h.settle();
         let dir = h.close();
@@ -963,8 +963,8 @@ fn a_picture_given_at_the_start_waits_for_no_list(cx: &mut TestAppContext) {
         h.update(|r, cx| {
             let i = r.viewer.panes[0].current().unwrap();
             assert!(!r.base.ingest.is_loaded() && !crate::library::kept(r.base.lib.entries()[i].id));
-            r.browser.set_rating(&mut r.base, i, 5, cx);
-            r.marker().toggle_favorite(i, cx);
+            r.browser.set_rating(On::test(), &mut r.base, i, 5, cx);
+            r.marker().toggle_favorite(On::test(), i, cx);
         });
         assert!(h.wait_frame(0));
         let around = h.wait_for(|r| {
@@ -1337,7 +1337,7 @@ fn marks_on_a_file_looked_at_do_not_go_to_the_next_of_its_name(cx: &mut TestAppC
     h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&photo), None, cx));
     assert!(h.wait_frame(0));
     let i = h.wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.base.ingest.is_reading())).unwrap();
-    h.update(|r, cx| r.browser.set_rating(&mut r.base, i, 5, cx));
+    h.update(|r, cx| r.browser.set_rating(On::test(), &mut r.base, i, 5, cx));
     h.keys("escape");
     picture(&photo, 90, 70, 9);
     h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&folder), None, cx));
@@ -1360,8 +1360,8 @@ fn marks_on_a_file_looked_at_go_with_it_into_the_library(cx: &mut TestAppContext
     assert!(h.wait_frame(0));
     let i = h.wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.base.ingest.is_reading())).unwrap();
     h.update(|r, cx| {
-        r.browser.set_rating(&mut r.base, i, 5, cx);
-        r.marker().toggle_favorite(i, cx);
+        r.browser.set_rating(On::test(), &mut r.base, i, 5, cx);
+        r.marker().toggle_favorite(On::test(), i, cx);
         r.marker().turn(0, 1, cx);
     });
     h.keys("escape");

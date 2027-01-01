@@ -1447,7 +1447,7 @@ fn regression_removed_video_restarts_and_rejects_old_progress(cx: &mut TestAppCo
             let old = r.viewer.panes[0].generation;
             assert!(r.viewer.panes[0].screen.shown.is_none());
             if favorites {
-                r.marker().toggle_favorite(nr(0), cx);
+                r.marker().toggle_favorite(On::test(), nr(0), cx);
             } else {
                 remove_from_library(r, &src.join("a.webm"), cx);
             }

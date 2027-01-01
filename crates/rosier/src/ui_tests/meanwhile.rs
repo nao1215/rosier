@@ -271,7 +271,7 @@ fn an_edge_ends_where_it_was_let_go(cx: &mut TestAppContext) {
     drag(&mut h, (crate::theme::GUTTER + crate::theme::SIDEBAR_W + 6.0, 300.0), 40.0);
     assert_eq!(h.read(|r| r.browser.sidebar().width), crate::theme::SIDEBAR_W + 40.0);
     h.cx.simulate_resize(gpui::size(px(1600.0), px(900.0)));
-    h.update(|r, cx| r.board_place().bring(cx));
+    h.update(|r, cx| r.board_place().bring(On::test(), cx));
     assert!(h.wait_for(|r| r.boards.stand.is_beside_library().then_some(())).is_some());
     h.settle();
     let was = h.read(|r| r.boards.dock_shown());
@@ -313,7 +313,7 @@ fn a_photo_that_is_a_favorite_takes_its_raw_file_along(cx: &mut TestAppContext) 
         r.base.lib.toggle_favorite(nr(1));
     });
     assert_eq!(h.read(favorites), [false, true, false]);
-    h.update(|r, cx| r.marker().set_favorites(&[nr(1), nr(2)], true, cx));
+    h.update(|r, cx| r.marker().set_favorites(On::test(), &[nr(1), nr(2)], true, cx));
     assert_eq!(h.read(favorites), [true, true, true]);
 }
 
@@ -559,7 +559,9 @@ fn a_file_made_under_an_old_name_keeps_it_on_the_board(cx: &mut TestAppContext) 
     }
     picture(&old, 30, 20, 9);
     let read = hold(&mut b.h, "board");
-    b.h.update(|r, cx| r.boards.put(&mut r.base, vec![crate::board::Source { path: old.clone(), page: None }], cx));
+    b.h.update(|r, cx| {
+        r.boards.put(On::test(), &mut r.base, vec![crate::board::Source { path: old.clone(), page: None }], cx)
+    });
     assert!(b.h.wait_for(|r| (r.boards.work.came_so_far() == 1).then_some(())).is_some(), "the new file is read");
     drop(shown);
     assert!(b.h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some(), "the held scan is shown");

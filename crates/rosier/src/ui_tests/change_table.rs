@@ -263,7 +263,7 @@ fn changes_after_a_hide(cx: &mut TestAppContext) {
 fn changes_under_a_board(cx: &mut TestAppContext) {
     check(cx, "board", |h, dir| {
         let all = ["a.jpg", "c.jpg"].map(|n| dir.join(n));
-        h.update(|r, cx| r.drop_tiles(&all, None, cx));
+        h.update(|r, cx| r.drop_tiles(On::test(), &all, None, cx));
         assert!(h.wait_for(|r| (r.boards.board().items().len() == 2).then_some(())).is_some());
     });
 }
@@ -272,9 +272,9 @@ fn changes_under_a_board(cx: &mut TestAppContext) {
 fn mark(h: &mut Harness, dir: &Path) {
     h.update(|r, cx| {
         let [a, c, d] = ["a.jpg", "c.jpg", "d.jpg"].map(|n| r.base.lib.find(&dir.join(n)).unwrap());
-        r.browser.set_ratings(&mut r.base, &[a, c], 2, cx);
-        r.browser.set_rating(&mut r.base, d, 5, cx);
-        r.marker().set_favorites(&[c, d], true, cx);
+        r.browser.set_ratings(On::test(), &mut r.base, &[a, c], 2, cx);
+        r.browser.set_rating(On::test(), &mut r.base, d, 5, cx);
+        r.marker().set_favorites(On::test(), &[c, d], true, cx);
     });
 }
 

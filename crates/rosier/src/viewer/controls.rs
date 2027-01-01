@@ -8,6 +8,8 @@ use gpui::Context;
 use super::Viewer;
 use super::work::run_for;
 use crate::app::{Base, Rosier, controls_idle};
+use crate::entries::EntryIx;
+use crate::features::{On, SeekFrames};
 use crate::i18n;
 use crate::jobs;
 use crate::render_images::to_render_image;
@@ -498,9 +500,15 @@ impl Film<'_> {
         cx.notify();
         let (Some(f), Some(i)) = (f, p.current()) else { return };
         // The bar says the time alone.
-        if !self.base.settings.seek_frames {
-            return;
+        if let Some(on) = self.base.settings.features().seek_frames() {
+            self.grab_frame(on, f, i, cx);
         }
+    }
+
+    /// Grabs the frame at `f` of the seek bar over file `i`, unless it is there or one is
+    /// grabbed already.
+    fn grab_frame(&mut self, _: On<SeekFrames>, f: f32, i: EntryIx, cx: &mut Context<Rosier>) {
+        let Some(p) = self.viewer.panes.get_mut(self.ix) else { return };
         // The frame would be of the file written over the video that plays.
         if !crate::pane::plays_listed(&self.base.lib, p, i) {
             return;
@@ -532,7 +540,7 @@ impl Film<'_> {
                 // When there is none, that of another moment goes too.
                 // Only the frame of where the pointer is now, with the frames on.
                 let now = p.play.seek_preview.at.map(|f| p.play.preview_at(f).0);
-                let wanted = this.base.settings.seek_frames && now == Some(key);
+                let wanted = this.base.settings.features().seek_frames().is_some() && now == Some(key);
                 p.play_mut().seek_preview_mut().image =
                     grabbed.ok().filter(|_| wanted).and_then(to_render_image).map(|image| (key, image));
                 // A paused video draws nothing new by itself.

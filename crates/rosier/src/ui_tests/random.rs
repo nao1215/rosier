@@ -203,7 +203,7 @@ fn tag_step(h: &mut Harness, rng: &mut Rng) -> String {
                 let tiles =
                     r.browser.tiles.shown().iter().skip(from % r.browser.tiles.shown().len().max(1)).take(n + 1);
                 r.browser.picks_mut().files = tiles.filter_map(|&i| r.base.lib.path(i)).map(PathBuf::from).collect();
-                r.browser.tag_chosen(&mut r.base, name, on, cx);
+                r.browser.tag_chosen(On::test(), &mut r.base, name, on, cx);
             });
             format!("{} {name} on {} tiles", if on { "put" } else { "took" }, n + 1)
         }
@@ -211,7 +211,7 @@ fn tag_step(h: &mut Harness, rng: &mut Rng) -> String {
             let on = rng.below(2) == 0;
             h.update(|r, cx| {
                 let chosen = r.browser.tiles.tiles_to_mark(&r.base.lib);
-                r.marker().set_favorites(&chosen, on, cx);
+                r.marker().set_favorites(On::test(), &chosen, on, cx);
             });
             format!("the chosen are favorites: {on}")
         }
@@ -657,13 +657,13 @@ fn board_step(h: &mut Harness, rng: &mut Rng) -> String {
         0 | 1 => {
             h.update(|r, cx| {
                 if r.base.screen != Screen::Onboarding && !r.base.lib.entries().is_empty() {
-                    r.tile_to_board(nr(n % r.base.lib.entries().len()), cx);
+                    r.tile_to_board(On::test(), nr(n % r.base.lib.entries().len()), cx);
                 }
             });
             format!("tile {n} to the board")
         }
         2 => {
-            h.update(|r, cx| r.panes_to_board(cx));
+            h.update(|r, cx| r.panes_to_board(On::test(), cx));
             "panes to the board".into()
         }
         3..=5 => {
@@ -686,7 +686,7 @@ fn board_step(h: &mut Harness, rng: &mut Rng) -> String {
         9 => {
             h.update(|r, cx| {
                 let other = r.boards.list().last().map(|b| b.id);
-                other.into_iter().for_each(|id| r.boards.open_board(&mut r.base, id, cx));
+                other.into_iter().for_each(|id| r.boards.open_board(On::test(), &mut r.base, id, cx));
             });
             "last board".into()
         }
@@ -1055,7 +1055,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             h.update(|r, cx| {
                 if !r.base.lib.entries().is_empty() {
                     let i = nr(i % r.base.lib.entries().len());
-                    r.marker().toggle_favorite(i, cx);
+                    r.marker().toggle_favorite(On::test(), i, cx);
                 }
             });
             format!("favorite {i}")
@@ -1124,7 +1124,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             h.update(|r, cx| {
                 if !r.base.lib.entries().is_empty() {
                     let i = nr(i % r.base.lib.entries().len());
-                    r.browser.set_rating(&mut r.base, i, stars, cx);
+                    r.browser.set_rating(On::test(), &mut r.base, i, stars, cx);
                 }
             });
             format!("{stars} stars for {i}")

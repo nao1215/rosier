@@ -369,7 +369,7 @@ fn a_folder_added_inside_a_private_one_stays(cx: &mut TestAppContext) {
     h.settle();
     let i = h.wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.base.ingest.is_reading())).unwrap();
     h.update(|r, cx| {
-        r.browser.set_rating(&mut r.base, i, 5, cx);
+        r.browser.set_rating(On::test(), &mut r.base, i, 5, cx);
         r.base.save(crate::library::Mark::Bookmarks(book.clone(), vec![(1, true)]));
         r.base.save(crate::library::Mark::Bookmarks(secret.join("d.cbz"), vec![(1, true)]));
     });
@@ -541,7 +541,7 @@ fn a_folder_picked_in_private_mode_around_the_library_keeps_its_stars(cx: &mut T
     let mut h = Harness::open(cx, true);
     let photo = h.read(|r| r.base.lib.sources()[0].path.join("trip/img_2.jpg"));
     let i = h.wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.base.ingest.is_reading())).unwrap();
-    h.update(|r, cx| r.browser.set_rating(&mut r.base, i, 5, cx));
+    h.update(|r, cx| r.browser.set_rating(On::test(), &mut r.base, i, 5, cx));
     let parent = h.read(|r| r.base.lib.sources()[0].path.parent().unwrap().to_path_buf());
     h.update(|r, cx| {
         r.toggle_private(cx);
@@ -954,7 +954,7 @@ fn a_private_drop_dropped_again_in_public_stays(cx: &mut TestAppContext) {
     h.settle();
     let i = h.wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.base.ingest.is_reading())).unwrap();
     assert!(!h.read(|r| r.base.private.in_private_source(&r.base.lib, &photo)));
-    h.update(|r, cx| r.browser.set_rating(&mut r.base, i, 4, cx));
+    h.update(|r, cx| r.browser.set_rating(On::test(), &mut r.base, i, 4, cx));
     let mut h = h.restart(cx);
     let i = h.wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.base.ingest.is_reading())).expect("the folder stays");
     assert_eq!(h.read(|r| r.base.lib.rating(i)), 4);
@@ -1009,8 +1009,8 @@ fn a_picture_turned_in_private_is_upright_in_the_library(cx: &mut TestAppContext
         let ix = r.viewer.panes.focused();
         r.marker().turn(ix, 1, cx);
         let i = r.base.lib.find(&photo).unwrap();
-        r.browser.set_rating(&mut r.base, i, 3, cx);
-        r.marker().toggle_favorite(i, cx);
+        r.browser.set_rating(On::test(), &mut r.base, i, 3, cx);
+        r.marker().toggle_favorite(On::test(), i, cx);
     });
     assert_eq!(rosier_media::turn::of(&photo), 1, "it shows turned while it is looked at");
     let i = add_folder_of(&mut h, &folder, &photo, added_in_private);
@@ -1097,8 +1097,8 @@ fn marks_of_private_mode_stay_out_after_the_picture_is_opened_again(cx: &mut Tes
     look_at_in_private(&mut h, &photo);
     h.update(|r, cx| {
         let i = r.base.lib.find(&photo).unwrap();
-        r.browser.set_rating(&mut r.base, i, 3, cx);
-        r.marker().toggle_favorite(i, cx);
+        r.browser.set_rating(On::test(), &mut r.base, i, 3, cx);
+        r.marker().toggle_favorite(On::test(), i, cx);
         r.toggle_private(cx);
     });
     h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&photo), None, cx));
@@ -1173,7 +1173,7 @@ fn marks_of_private_mode_stay_out_for_the_rest_of_the_folder(cx: &mut TestAppCon
     h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&b), None, cx));
     let shown = h.wait_for(|r| r.base.lib.find(&b));
     h.update(|r, cx| {
-        r.browser.set_rating(&mut r.base, shown.unwrap(), 4, cx);
+        r.browser.set_rating(On::test(), &mut r.base, shown.unwrap(), 4, cx);
         r.toggle_private(cx);
     });
     h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&a), None, cx));

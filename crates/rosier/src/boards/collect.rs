@@ -276,14 +276,12 @@ impl crate::boards::Boards {
         cx: &mut Context<crate::app::Rosier>,
     ) {
         // With the boards turned off, nothing goes on one.
-        if !base.settings.boards {
-            return;
-        }
+        let Some(on) = base.settings.features().boards() else { return };
         self.have_board(base);
         if self.private() && all.iter().any(|i| matches!(i, Incoming::Picture { .. })) {
             return self.say(base, "board.private-files", cx);
         }
-        self.put_there(base, all, at, cx);
+        self.put_there(on, base, all, at, cx);
     }
 }
 
