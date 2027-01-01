@@ -110,13 +110,11 @@ job!(
 job!(
     /// The video it plays.
     Film<'a>,
-    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     film_of,
     {
         lib: &'a mut Library,
         settings: &'a Settings,
         record: &'a mut Record,
-        nav: &'a Navigation,
         ingest: &'a Ingest,
         tagging: &'a mut Tagging,
     }

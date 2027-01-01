@@ -25,19 +25,18 @@ impl Viewer {
 }
 
 impl Film<'_> {
-    /// Goes `delta` chapters on in the video.
+    /// Goes `delta` chapters on in the video. Returns true where that is a step by hand to the next
+    /// or previous file instead, which the stepper takes.
     ///
-    /// Without chapters it is the next or previous file, as over a picture. Until
-    /// mpv has read the file (no duration yet), whether it has chapters is
-    /// unknown, and the key does nothing. A lone video stays (see `advance`), and
-    /// only the panes in sync with it go on.
-    pub(crate) fn step_chapter(&mut self, delta: isize, cx: &mut Context<Rosier>) {
+    /// Without chapters it is the next or previous file, as over a picture, and so it is in a list
+    /// of scenes. Until mpv has read the file (no duration yet), whether it has chapters is
+    /// unknown, and the key does nothing. A lone video stays (see `advance`), and only the panes in
+    /// sync with it go on.
+    #[must_use]
+    pub(crate) fn step_chapter(&mut self, delta: isize, cx: &mut Context<Rosier>) -> bool {
         let p = &self.viewer.panes[self.ix];
         if p.play.reel.is_some() {
-            return self
-                .viewer
-                .stepper_of(self.lib, self.settings, self.record, self.nav, self.ingest, self.ix)
-                .by_hand(delta, cx);
+            return true;
         }
         let chapters = p.play.video.as_ref().map_or_default(|v| v.chapters());
         match &p.play.video {
@@ -59,11 +58,9 @@ impl Film<'_> {
                 }
             }
             Some(_) if p.play.time.1 <= 0.0 => {}
-            _ => self
-                .viewer
-                .stepper_of(self.lib, self.settings, self.record, self.nav, self.ingest, self.ix)
-                .by_hand(delta, cx),
+            _ => return true,
         }
+        false
     }
 }
 

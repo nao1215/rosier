@@ -69,7 +69,6 @@ impl Rosier {
             &mut self.base.lib,
             &self.base.settings,
             &mut self.base.record,
-            &self.base.nav,
             &self.base.ingest,
             &mut self.base.tagging,
             cx,
