@@ -75,7 +75,7 @@ impl Marker<'_> {
         }
         // Gone while the note shows.
         self.viewer.strip.let_go();
-        self.base.keep_undo(Undoable::Hidden(undo), cx);
+        crate::app::keep_undo(&mut self.base.undo, Undoable::Hidden(undo), cx);
         if self.base.nav.in_player() && self.viewer.panes.iter().all(|p| p.current().is_none()) {
             self.screens().browse(None, cx);
         }

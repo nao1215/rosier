@@ -2,8 +2,13 @@
 
 use super::*;
 use crate::app::{Base, Rosier};
+use crate::ingest::Ingest;
+use crate::navigation::Navigation;
+use crate::record::Record;
 use crate::session::BoardSide;
 use crate::shell::Lock;
+use crate::undo::Undo;
+use crate::window::MainWindow;
 
 /// Where the board is. It has a window of its own, is beside the library, or is away.
 #[derive(Default)]
@@ -103,7 +108,7 @@ impl Stand {
     }
 }
 
-impl crate::window::MainWindow {
+impl MainWindow {
     /// The board's window is held at `at` of the desktop (see `ui::desk_scale`), by its bar. Close to the right
     /// edge of the main window, where the board was, it is about to go back.
     pub(crate) fn board_held_at(&mut self, at: gpui::Point<Pixels>, cx: &mut Context<Rosier>) {
@@ -119,8 +124,8 @@ impl crate::window::MainWindow {
 
 impl Stand {
     /// Whether the board is on screen. The viewer covers the one beside the library.
-    pub(crate) fn is_seen(&self, base: &Base) -> bool {
-        self.window.is_some() || self.dock.is_some() && base.nav.in_library()
+    pub(crate) fn is_seen(&self, nav: &Navigation) -> bool {
+        self.window.is_some() || self.dock.is_some() && nav.in_library()
     }
 }
 
@@ -133,7 +138,7 @@ impl Rosier {
         if self.boards.stand.apart || self.boards.stand.dock.is_none() {
             self.board_place().bring(on, cx);
         } else if self.base.nav.in_library() {
-            return self.boards.close_dock(&mut self.base, cx);
+            return self.boards.close_dock(&mut self.base.window, &mut self.base.ingest, &self.base.record, cx);
         }
         if self.boards.stand.dock.is_some() && self.base.nav.in_player() {
             self.screens().browse(None, cx);
@@ -142,7 +147,7 @@ impl Rosier {
 
     /// Makes the board a window of its own, or has it beside the library again.
     pub(crate) fn set_board_apart(&mut self, apart: bool, cx: &mut Context<Self>) {
-        self.boards.put_away(&mut self.base, cx);
+        self.boards.put_away(&mut self.base.window, &mut self.base.ingest, &self.base.record, cx);
         (self.boards.stand.apart, self.boards.stand.homing, self.boards.stand.to_front) = (apart, false, apart);
         if let Some(on) = self.base.settings.features().boards() {
             self.board_place().open(on, cx);
@@ -174,32 +179,44 @@ impl Rosier {
 
 impl crate::boards::Boards {
     /// Ends what is under way on the board, saves it and lets go of its pictures.
-    pub(crate) fn leave_the_screen(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+    pub(crate) fn leave_the_screen(&mut self, ingest: &mut Ingest, record: &Record, cx: &mut Context<Rosier>) {
         self.desk.board.drag_dropped();
-        self.flush(base, cx);
+        self.flush(ingest, record, cx);
         self.drop_board_pictures(cx);
         self.gallery.drop_tiny();
     }
 
     /// Takes the board from beside the library. What is on it stays.
     /// Takes the board off the screen, beside the library or a window of its own.
-    pub(crate) fn put_away(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
-        self.close_dock(base, cx);
+    pub(crate) fn put_away(
+        &mut self,
+        window: &mut MainWindow,
+        ingest: &mut Ingest,
+        record: &Record,
+        cx: &mut Context<Rosier>,
+    ) {
+        self.close_dock(window, ingest, record, cx);
         if let Some(window) = self.stand.window.take() {
-            self.leave_the_screen(base, cx);
+            self.leave_the_screen(ingest, record, cx);
             cx.defer(move |app| {
                 let _ = window.update(app, |_, window, _| window.remove_window());
             });
         }
     }
 
-    pub(crate) fn close_dock(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+    pub(crate) fn close_dock(
+        &mut self,
+        window: &mut MainWindow,
+        ingest: &mut Ingest,
+        record: &Record,
+        cx: &mut Context<Rosier>,
+    ) {
         if self.stand.dock.take().is_none() {
             return;
         }
-        self.leave_the_screen(base, cx);
+        self.leave_the_screen(ingest, record, cx);
         // The library has the keys again.
-        base.window.give_keys_back();
+        window.give_keys_back();
         cx.notify();
     }
 
@@ -207,10 +224,12 @@ impl crate::boards::Boards {
     /// start.
     pub(crate) fn ends(
         &mut self,
-        base: &mut crate::app::Base,
+        ingest: &mut Ingest,
+        record: &Record,
+        undo: &mut Undo,
         cx: &mut Context<Rosier>,
     ) -> Option<WindowHandle<BoardView>> {
-        self.flush_at_quit(base, cx);
+        self.flush_at_quit(ingest, record, undo, cx);
         // It holds on to rosier, which would never end with it there.
         if self.stand.dock.take().is_some() {
             self.stand.ends_open = true;
@@ -271,9 +290,9 @@ impl BoardPlace<'_> {
         if no_library && self.boards.stand.place.is_none() {
             return;
         }
-        self.boards.have_board(self.base);
+        self.boards.have_board(&self.base.record, &self.base.home);
         if self.boards.shelf.unread == Some(ELSEWHERE) {
-            return self.boards.say(self.base, ELSEWHERE, cx);
+            return self.boards.say(&mut self.base.ingest, ELSEWHERE, cx);
         }
         (self.boards.stand.opened, self.boards.stand.waits) = (self.boards.stand.opened + 1, None);
         if !self.boards.stand.apart {
@@ -305,7 +324,7 @@ impl BoardPlace<'_> {
                     }
                     // Turned off while it opened.
                     if this.base.settings.features().boards().is_none() {
-                        this.boards.put_away(&mut this.base, cx);
+                        this.boards.put_away(&mut this.base.window, &mut this.base.ingest, &this.base.record, cx);
                     }
                     cx.notify();
                 });
@@ -348,12 +367,12 @@ impl BoardPlace<'_> {
     /// unlocking.
     pub(crate) fn hide(&mut self, cx: &mut Context<Rosier>) {
         if self.boards.stand.dock.is_some() {
-            self.boards.close_dock(self.base, cx);
+            self.boards.close_dock(&mut self.base.window, &mut self.base.ingest, &self.base.record, cx);
             self.lock.board_comes_back();
         }
         let Some(window) = self.boards.stand.window.take() else { return };
         self.lock.board_comes_back();
-        self.boards.leave_the_screen(self.base, cx);
+        self.boards.leave_the_screen(&mut self.base.ingest, &self.base.record, cx);
         // It is black from the next frame on. Closed right away, it would hold up the
         // lock's own picture in the main window for as long as closing takes.
         jobs::steps(cx, async move |_, cx| {

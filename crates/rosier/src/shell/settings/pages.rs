@@ -5,17 +5,19 @@ use gpui::{Context, Div, Stateful, div, img, prelude::*, px};
 use super::super::Lock;
 use super::moving::s;
 use super::{SettingsWindow, cards, group, heading, moving, row, section, switch};
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::i18n::{self, t, tf};
 use crate::lock::builtin_small;
 use crate::prefs::{Background, ScenesOf, Settings, TileMotion};
+use crate::private_mode::PrivateMode;
 use crate::render_images::{Drawable, to_render_image};
 use crate::theme;
 use crate::ui::{DrawnAs as _, button, icon, shortcut_key};
 use crate::viewer::ui::controls::slider;
 use crate::viewer::ui::menus::menu_row;
 use crate::viewer::{Look, Slider};
+use crate::window::MainWindow;
 use rosier_media::book::{FirstBook, FirstView};
 use rosier_media::media::Kind;
 
@@ -294,12 +296,12 @@ impl SettingsWindow {
     }
 
     /// The language in use, with the list of them.
-    fn language_choice(&self, base: &Base, cx: &mut Context<Rosier>) -> Div {
+    fn language_choice(&self, window: &MainWindow, cx: &mut Context<Rosier>) -> Div {
         let current = i18n::current();
-        let name = if base.window.lang_system() { t("lang.system") } else { i18n::LANGS[current].1 };
+        let name = if window.lang_system() { t("lang.system") } else { i18n::LANGS[current].1 };
         self.choice_list("settings-language", name, cx, |cx| {
             // First: follow the system.
-            let system = menu_row("lang-system".into(), t("lang.system").into(), base.window.lang_system()).on_click(
+            let system = menu_row("lang-system".into(), t("lang.system").into(), window.lang_system()).on_click(
                 cx.listener(|this, _, _, cx| {
                     this.base.window.follow_system_language(&this.base.home, cx);
                     this.shell.close_list(cx);
@@ -307,7 +309,7 @@ impl SettingsWindow {
             );
             let line = div().my_1().h(px(1.0)).bg(theme::line());
             let languages = i18n::LANGS.iter().enumerate().map(|(i, (_, name, _))| {
-                let on = i == current && !base.window.lang_system();
+                let on = i == current && !window.lang_system();
                 menu_row(format!("lang-{i}").into(), (*name).into(), on).on_click(cx.listener(move |this, _, _, cx| {
                     this.base.window.set_language(i, &this.base.home, cx);
                     this.shell.close_list(cx);
@@ -317,10 +319,9 @@ impl SettingsWindow {
         })
     }
 
-    pub(super) fn general_page(&self, base: &Base, cx: &mut Context<Rosier>) -> Div {
-        let settings = &base.settings;
+    pub(super) fn general_page(&self, settings: &Settings, window: &MainWindow, cx: &mut Context<Rosier>) -> Div {
         let scheme = cards(
-            ("settings-scheme", base.window.scheme()),
+            ("settings-scheme", window.scheme()),
             &[
                 (None, t("settings.scheme-system")),
                 (Some(true), t("settings.scheme-light")),
@@ -361,7 +362,7 @@ impl SettingsWindow {
                 "settings-row-language",
                 t("settings.language"),
                 None,
-                self.language_choice(base, cx),
+                self.language_choice(window, cx),
             )]))
             .child(heading(t("settings.scheme")))
             .child(scheme)
@@ -478,9 +479,14 @@ impl SettingsWindow {
             .children(self.organize_cards(settings, cx))
     }
 
-    pub(super) fn privacy_page(&self, base: &Base, lock: &Lock, cx: &mut Context<Rosier>) -> Div {
-        let settings = &base.settings;
-        let private = switch("settings-private", base.record.private().on(), cx, Rosier::toggle_private);
+    pub(super) fn privacy_page(
+        &self,
+        settings: &Settings,
+        private: &PrivateMode,
+        lock: &Lock,
+        cx: &mut Context<Rosier>,
+    ) -> Div {
+        let private = switch("settings-private", private.on(), cx, Rosier::toggle_private);
         let blur = on_off(
             "settings-blur",
             settings.blur_thumbs,
@@ -515,7 +521,7 @@ impl SettingsWindow {
         );
         let about = tf("settings.private-about", &[("ctrl", shortcut_key())]);
         div()
-            .child(self.lock.render(base, lock, self.lock_after_choice(&base.settings, cx), cx))
+            .child(self.lock.render(settings, lock, self.lock_after_choice(settings, cx), cx))
             .child(heading(t("lock.blur")))
             .child(blur)
             .children(strength)

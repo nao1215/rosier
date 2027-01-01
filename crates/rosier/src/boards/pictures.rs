@@ -3,6 +3,10 @@
 use super::collect::Incoming;
 use super::*;
 use crate::app::Rosier;
+use crate::home::Home;
+use crate::ingest::Ingest;
+use crate::library::Library;
+use crate::record::Record;
 use crate::render_images::Drawable;
 
 /// What is being read for the boards.
@@ -137,20 +141,26 @@ impl crate::boards::Boards {
     /// of view are kept small, and so are those that were looked at closer.
     pub(crate) fn read_board_pictures(
         &mut self,
-        base: &mut crate::app::Base,
+        lib: &Library,
+        ingest: &Ingest,
         size: (f32, f32),
         scale: f32,
         cx: &mut Context<Rosier>,
     ) {
         // A video whose picture went, was hidden or is another file now plays no more.
         let of = |p: &Play| self.desk.board.item(p.id).and_then(|i| i.source.as_ref()) == Some(&p.source);
-        let gone: Vec<u64> =
-            self.plays.all.iter().filter(|p| !of(p) || !self.can_look_at(base, p.id)).map(|p| p.number).collect();
+        let gone: Vec<u64> = self
+            .plays
+            .all
+            .iter()
+            .filter(|p| !of(p) || !self.can_look_at(lib, ingest, p.id))
+            .map(|p| p.number)
+            .collect();
         if !gone.is_empty() {
             self.plays.end(|p| gone.contains(&p.number), cx);
         }
         self.desk.blank = {
-            let of = |i: &crate::board::Item| i.source.as_ref().is_some_and(|s| self.hidden_on_board(base, s));
+            let of = |i: &crate::board::Item| i.source.as_ref().is_some_and(|s| self.hidden_on_board(lib, ingest, s));
             self.desk.board.items().iter().filter(|i| of(i)).map(|i| i.id).collect()
         };
         let b = &mut *self;
@@ -253,7 +263,12 @@ impl crate::boards::Boards {
                     let pixels = (i32::from(s.width).max(1) as u32, i32::from(s.height).max(1) as u32);
                     // As they are in the file.
                     let pixels = rosier_media::turn::size(pixels, turn);
-                    this.boards.change(&mut this.base, |b| b.desk.board.shape_as(id, &of, pixels), cx);
+                    this.boards.change(
+                        &mut this.base.ingest,
+                        &this.base.record,
+                        |b| b.desk.board.shape_as(id, &of, pixels),
+                        cx,
+                    );
                 }
                 if !plays {
                     this.boards.plays.end(|p| p.id == id, cx);
@@ -265,9 +280,9 @@ impl crate::boards::Boards {
 
     /// Looks for what changed outside while the board shows. Files go, come back and
     /// are written over.
-    pub(crate) fn look_after_board(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+    pub(crate) fn look_after_board(&mut self, record: &Record, home: &Home, cx: &mut Context<Rosier>) {
         if self.shelf.unread.is_some() {
-            self.have_board(base);
+            self.have_board(record, home);
             if self.shelf.unread.is_none() {
                 self.board_changed(cx);
             }
@@ -316,7 +331,9 @@ impl crate::boards::Boards {
     /// of its own.
     pub(crate) fn file_found(
         &mut self,
-        base: &mut crate::app::Base,
+        lib: &Library,
+        ingest: &mut Ingest,
+        record: &Record,
         (id, turn): (u64, u64),
         path: &Path,
         cx: &mut Context<Rosier>,
@@ -328,9 +345,9 @@ impl crate::boards::Boards {
         let Some(was) = self.desk.board.item(id).and_then(|i| i.source.clone()) else { return };
         let source = Source { path: media::canonical_or_original(path), page: was.page };
         // One from elsewhere is kept as a new one is.
-        let own = self.folder().filter(|_| !self.may_go_on_board(&base.lib, &source.path));
-        if !self.private() && base.record.private().in_private_source(&base.lib, &source.path) {
-            return self.say(base, "board.only-private", cx);
+        let own = self.folder().filter(|_| !self.may_go_on_board(lib, &source.path));
+        if !self.private() && record.private().in_private_source(lib, &source.path) {
+            return self.say(ingest, "board.only-private", cx);
         }
         // The board waits for it, also with its window closed.
         self.work.measuring += 1;
@@ -354,11 +371,11 @@ impl crate::boards::Boards {
                 if this.boards.desk.turn != turn || now != Some(&was) || !latest {
                     return;
                 }
-                let Some(found) = found else { return this.boards.say(&mut this.base, "board.unreadable", cx) };
+                let Some(found) = found else { return this.boards.say(&mut this.base.ingest, "board.unreadable", cx) };
                 if this.boards.desk.board.find(&found.source).is_some_and(|k| k != id) {
-                    return this.boards.say(&mut this.base, "board.there", cx);
+                    return this.boards.say(&mut this.base.ingest, "board.there", cx);
                 }
-                this.boards.change(&mut this.base, |b| b.desk.board.relink(id, found), cx);
+                this.boards.change(&mut this.base.ingest, &this.base.record, |b| b.desk.board.relink(id, found), cx);
                 // Read anew also when it is what was there before.
                 if let Some(p) = this.boards.desk.pictures.get_mut(&id) {
                     (p.long, p.shows) = (0, Shows::Nothing);

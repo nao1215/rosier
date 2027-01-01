@@ -401,7 +401,7 @@ impl Rosier {
                 let board = self.base.ingest.restore.as_ref().filter(|_| first).map(|s| (s.board, s.board_side));
                 // Also when the first time could not read the library.
                 if let Some(on) = self.base.settings.features().boards() {
-                    self.boards.list_boards(on, &mut self.base, cx);
+                    self.boards.list_boards(on, &self.base.record, &self.base.home, cx);
                 }
                 // With nothing in the library and no file opened, the
                 // first screen shows.

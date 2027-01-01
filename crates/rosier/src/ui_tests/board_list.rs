@@ -21,8 +21,8 @@ fn two_boards(cx: &mut TestAppContext) -> Harness {
     b.keys("escape n");
     b.board.simulate_input("light");
     b.keys("escape escape");
-    b.h.update(|r, cx| r.boards.rename_board(&mut r.base, "Owls", cx));
-    b.h.update(|r, cx| r.boards.new_board(&mut r.base, cx));
+    b.h.update(|r, cx| r.boards.rename_board(&r.base.record, "Owls", cx));
+    b.h.update(|r, cx| r.boards.new_board(&mut r.base.ingest, &r.base.record, &r.base.home, cx));
     b.put(&["trip/img_2.jpg"]);
     let Open { mut h, view, board } = b;
     drop((view, board));
@@ -46,12 +46,12 @@ fn boards_are_listed_as_they_are_laid_out(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| (r.boards.desk.id(), r.boards.name().to_owned())), (Some(ids[0]), "Owls".into()));
     assert!(h.read(|r| r.boards.dock().is_some() && r.browser.listing().scope == Scope::Boards));
     assert_eq!(h.read(|r| r.boards.shelf.listed().iter().map(|b| b.id).collect::<Vec<_>>()), ids, "none moves");
-    h.update(|r, cx| r.boards.change(&mut r.base, |b| b.board_mut().undo(), cx));
+    h.update(|r, cx| r.boards.change(&mut r.base.ingest, &r.base.record, |b| b.board_mut().undo(), cx));
     wait_faces(&mut h, &[(2, 2), (1, 1)]);
     h.click("board-tile-new");
     h.settle();
     wait_faces(&mut h, &[(2, 2), (1, 1), (0, 0)]);
-    h.update(|r, cx| r.boards.delete_board(&mut r.base, cx));
+    h.update(|r, cx| r.boards.delete_board(&mut r.base.ingest, &r.base.record, &r.base.home, &mut r.base.undo, cx));
     wait_faces(&mut h, &[(2, 2), (1, 1)]);
     h.click("side-all");
     assert!(h.read(|r| r.boards.faces().is_empty() && !r.browser.tiles.shown().is_empty()));
@@ -99,8 +99,8 @@ fn a_board_made_before_the_list_is_read_is_one_more(cx: &mut TestAppContext) {
     // Another is opened and one is made in one go, before anything is saved.
     let last = h.update(|r, cx| {
         let other = r.boards.shelf.listed()[0].id;
-        r.boards.open_board(On::test(), &mut r.base, other, cx);
-        r.boards.new_board(&mut r.base, cx);
+        r.boards.open_board(On::test(), &mut r.base.ingest, &r.base.record, &r.base.home, other, cx);
+        r.boards.new_board(&mut r.base.ingest, &r.base.record, &r.base.home, cx);
         r.boards.desk.id()
     });
     assert_ne!(last, made);
@@ -257,7 +257,7 @@ fn the_list_shows_nothing_of_a_removed_folder(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| (!r.base.ingest.is_reading() && !r.boards.faces().is_empty()).then_some(())).is_some());
     let blank = |r: &Rosier| {
         let item = r.boards.faces().values().next().unwrap().items.first().cloned();
-        item.map(|i| r.boards.hidden_on_board(&r.base, i.source.as_ref().unwrap()))
+        item.map(|i| r.boards.hidden_on_board(&r.base.lib, &r.base.ingest, i.source.as_ref().unwrap()))
     };
     assert_eq!(h.wait_for(blank), Some(true));
     assert!(!h.read(|r| r.boards.shelf.is_loaded()), "no board was opened");
@@ -285,7 +285,7 @@ fn the_boards_are_blurred_with_the_thumbnails(cx: &mut TestAppContext) {
     };
     b.h.update(|r, cx| {
         r.set_scope(Scope::Boards, cx);
-        r.boards.read_tiny_boards(&mut r.base, cx);
+        r.boards.read_tiny_boards(&r.base.lib, &r.base.settings, &r.base.home, cx);
     });
     let sharp = (b.h.wait_for(face).unwrap(), b.h.wait_for(tiny).unwrap());
     b.h.update(|r, cx| {
@@ -309,7 +309,8 @@ fn the_list_reads_pictures_as_large_as_they_are_drawn(cx: &mut TestAppContext) {
     b.put(&["trip/big_1.png", "trip/big_2.png"]);
     b.h.update(|r, cx| {
         r.boards.change(
-            &mut r.base,
+            &mut r.base.ingest,
+            &r.base.record,
             |b| {
                 b.board_mut().drag_began();
                 b.board_mut().drag_to(&HashSet::from([2]), (4000.0, 0.0));
@@ -327,6 +328,8 @@ fn the_list_reads_pictures_as_large_as_they_are_drawn(cx: &mut TestAppContext) {
     };
     let two = b.h.wait_for(sizes).unwrap();
     assert!(two.iter().all(|w| (16..=64).contains(w)), "{two:?}");
-    b.h.update(|r, cx| r.boards.change(&mut r.base, |b| b.board_mut().take_off(&HashSet::from([2])), cx));
+    b.h.update(|r, cx| {
+        r.boards.change(&mut r.base.ingest, &r.base.record, |b| b.board_mut().take_off(&HashSet::from([2])), cx);
+    });
     assert!(b.h.wait_for(|r| sizes(r).filter(|all| all.len() == 1 && all[0] >= 400)).is_some(), "it is read anew");
 }

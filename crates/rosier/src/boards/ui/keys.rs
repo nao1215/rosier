@@ -105,7 +105,9 @@ impl BoardView {
         let ((w, h), (x, y)) = (self.plane(window), self.pointer);
         let over = (0.0..w).contains(&x) && (0.0..h).contains(&y);
         let at = over.then(|| self.view(cx).on_board((x, y)));
-        self.rosier.update(cx, |r, cx| r.boards.paste(&mut r.base, at, cx));
+        self.rosier.update(cx, |r, cx| {
+            r.boards.paste(&r.base.lib, &r.base.settings, &mut r.base.ingest, &r.base.record, &r.base.home, at, cx);
+        });
     }
 
     /// Plays or pauses the videos picked, or the one looked at (Space).
@@ -113,8 +115,12 @@ impl BoardView {
         let b = &self.rosier.read(cx).boards;
         let ids = b.desk.looking.map_or_else(|| b.desk.picked_pictures(), |id| vec![id]);
         self.rosier.update(cx, |r, cx| {
-            for id in ids.into_iter().filter(|id| r.boards.plays_on_board(&r.base, *id)).collect::<Vec<_>>() {
-                r.boards.play_on_board(&mut r.base, id, cx);
+            for id in ids
+                .into_iter()
+                .filter(|id| r.boards.plays_on_board(&r.base.lib, &r.base.ingest, *id))
+                .collect::<Vec<_>>()
+            {
+                r.boards.play_on_board(&r.base.lib, &r.base.ingest, id, cx);
             }
         });
     }
@@ -143,7 +149,9 @@ impl BoardView {
         let of = (id, self.turn);
         // Rosier waits for it, as the board may move to another window meanwhile.
         self.rosier.update(cx, |_, cx| {
-            jobs::pick(cx, file, move |r, paths, cx| r.boards.file_found(&mut r.base, of, &paths[0], cx));
+            jobs::pick(cx, file, move |r, paths, cx| {
+                r.boards.file_found(&r.base.lib, &mut r.base.ingest, &r.base.record, of, &paths[0], cx);
+            });
         });
     }
 }

@@ -363,7 +363,12 @@ impl Rosier {
         // Before anything has the new names, as the library lists by the old ones still.
         let following = (!total.renamed_folders.is_empty()).then(|| self.queues().following());
         self.base.lib.apply_sync(&total);
-        self.boards.board_follows(&mut self.base, for_boards.as_ref().unwrap_or(&total.renamed));
+        self.boards.board_follows(
+            &self.base.lib,
+            &self.base.record,
+            &mut self.base.undo,
+            for_boards.as_ref().unwrap_or(&total.renamed),
+        );
         for (from, to) in &total.renamed_folders {
             self.base.record.private_mut().files_mut().renamed(from, to);
         }

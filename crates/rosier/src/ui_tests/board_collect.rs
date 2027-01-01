@@ -111,7 +111,7 @@ fn files_are_dropped_on_the_board(cx: &mut TestAppContext) {
     // The downloads are cleaned up, and the board has all of it.
     std::fs::remove_dir_all(&away).unwrap();
     let mut b = b.restart(cx);
-    b.h.update(|r, cx| r.boards.look_after_board(&mut r.base, cx));
+    b.h.update(|r, cx| r.boards.look_after_board(&r.base.record, &r.base.home, cx));
     let all = |r: &Rosier| r.boards.pictures().values().filter(|p| p.image.is_some()).count() == 5;
     assert!(b.h.wait_for(|r| all(r).then_some(())).is_some());
     // What is no picture says so.
@@ -156,18 +156,29 @@ fn each_board_has_a_folder(cx: &mut TestAppContext) {
     b.keys("ctrl-v");
     wait_items(&mut b, 1);
     let (id, first) = (b.h.read(|r| r.boards.desk.id().unwrap()), folder(&mut b));
-    b.h.update(|r, cx| r.boards.new_board(&mut r.base, cx));
+    b.h.update(|r, cx| r.boards.new_board(&mut r.base.ingest, &r.base.record, &r.base.home, cx));
     let second = folder(&mut b);
     assert_ne!(first, second);
     let source = Source { path: first.join("pasted.png"), page: None };
-    b.h.update(|r, cx| r.boards.put(On::test(), &mut r.base, vec![source], cx));
+    b.h.update(|r, cx| {
+        r.boards.put(
+            On::test(),
+            &r.base.lib,
+            &r.base.nav,
+            &mut r.base.ingest,
+            &r.base.record,
+            &r.base.home,
+            vec![source],
+            cx,
+        );
+    });
     wait_items(&mut b, 1);
     assert_eq!(b.items()[0].source.as_ref().unwrap().path, second.join("pasted.png"));
-    b.h.update(|r, cx| r.boards.open_board(On::test(), &mut r.base, id, cx));
+    b.h.update(|r, cx| r.boards.open_board(On::test(), &mut r.base.ingest, &r.base.record, &r.base.home, id, cx));
     b.h.update(|r, cx| {
-        r.boards.rename_board(&mut r.base, "Owls", cx);
-        r.boards.delete_board(&mut r.base, cx);
-        r.boards.bring_board_back(&mut r.base, cx);
+        r.boards.rename_board(&r.base.record, "Owls", cx);
+        r.boards.delete_board(&mut r.base.ingest, &r.base.record, &r.base.home, &mut r.base.undo, cx);
+        r.boards.bring_board_back(&mut r.base.ingest, &r.base.record, &mut r.base.undo, cx);
     });
     assert_eq!(b.h.read(|r| (r.boards.desk.id(), r.boards.name().to_owned())), (Some(id), "Owls".into()));
     assert_eq!((b.items().len(), folder(&mut b)), (1, first.clone()));
@@ -175,7 +186,7 @@ fn each_board_has_a_folder(cx: &mut TestAppContext) {
     assert_eq!(b.h.read(|r| (r.boards.desk.id(), r.boards.name().to_owned())), (Some(id), "Owls".into()));
     assert_eq!(b.items().len(), 1);
     // Deleted for good its files are left where they are.
-    b.h.update(|r, cx| r.boards.delete_board(&mut r.base, cx));
+    b.h.update(|r, cx| r.boards.delete_board(&mut r.base.ingest, &r.base.record, &r.base.home, &mut r.base.undo, cx));
     b.settle();
     assert_eq!(files_of(&first), ["pasted.png"]);
 }
@@ -366,11 +377,11 @@ fn a_board_brought_back_is_saved_in_the_end(cx: &mut TestAppContext) {
     b.keys("ctrl-v");
     wait_items(&mut b, 1);
     let id = b.h.read(|r| r.boards.desk.id());
-    b.h.update(|r, cx| r.boards.delete_board(&mut r.base, cx));
+    b.h.update(|r, cx| r.boards.delete_board(&mut r.base.ingest, &r.base.record, &r.base.home, &mut r.base.undo, cx));
     assert!(b.h.wait_for(|r| (!r.boards.shelf.owes()).then_some(())).is_some());
     let busy = crate::db::open(&b.h.read(|r| r.base.home.db().to_path_buf())).unwrap();
     busy.execute_batch("BEGIN IMMEDIATE").unwrap();
-    b.h.update(|r, cx| r.boards.bring_board_back(&mut r.base, cx));
+    b.h.update(|r, cx| r.boards.bring_board_back(&mut r.base.ingest, &r.base.record, &mut r.base.undo, cx));
     assert!(b.h.read(|r| r.boards.shelf.owes()), "it is still to be saved");
     busy.execute_batch("COMMIT").unwrap();
     // It is tried again after a while.

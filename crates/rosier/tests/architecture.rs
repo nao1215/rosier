@@ -259,6 +259,23 @@ fn the_screen_shown_is_a_small_value() {
     assert!(nav.methods().len() + nav.associated_functions().len() <= 6, "{}", nav.methods().len());
 }
 
+/// What a function borrows in place of the base where three or more owners always go together,
+/// with how many references each has at most. None grows into a new base. One that is not needed
+/// yet is not there, and its rule holds once it is.
+const BORROWED: [(&str, f64); 4] = [("Drawn", 4.0), ("Keeping", 2.0), ("Surface", 3.0), ("Intake", 4.0)];
+
+#[test]
+fn what_is_borrowed_together_stays_small() {
+    for (name, most) in BORROWED {
+        let rule = archunit::metrics_in(SHIPPED.as_path())
+            .for_types_matching(name)
+            .count()
+            .field_count()
+            .should_be_below_or_equal(most);
+        assert_passes!(rule, archunit::CheckOptions::default().with_allow_empty_tests(true));
+    }
+}
+
 /// The proof that the lock is not up comes from the shell to what acts on it, and the parts that
 /// keep state do not carry it around.
 #[test]

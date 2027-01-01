@@ -2,11 +2,17 @@
 
 use super::collect::Incoming;
 use super::*;
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::entries::EntryIx;
+use crate::home::Home;
+use crate::ingest::Ingest;
 use crate::jobs;
 use crate::library::Library;
+use crate::navigation::Navigation;
+use crate::record::Record;
 use crate::render_images::Drawable;
+use crate::undo::Undo;
+use crate::window::MainWindow;
 
 /// The tiles of the library that are dragged, to be put on the board where they are let go of.
 #[derive(Default)]
@@ -107,13 +113,13 @@ impl crate::boards::Boards {
     /// board's window too.
     pub(crate) fn tile_dragged(
         &mut self,
-        base: &mut crate::app::Base,
+        window: &MainWindow,
         at: gpui::Point<Pixels>,
         main: Bounds<Pixels>,
         cx: &mut Context<Rosier>,
     ) {
         let blind = cx.compositor_name() == "Wayland";
-        let over = self.stand.under(base, at, main, cx).filter(|_| !blind);
+        let over = self.stand.under(window, at, main, cx).filter(|_| !blind);
         let outside = !Bounds { origin: Default::default(), size: main.size }.contains(&at);
         let above = blind && outside && self.stand.window.is_some();
         if (self.carried.over, self.carried.above) != (over, above) {
@@ -129,11 +135,17 @@ impl crate::boards::window::Stand {
     /// `ui::desk_scale`).
     ///
     /// Where the main window lies over the board's, `at` is on the main one.
-    fn under(&self, base: &Base, at: gpui::Point<Pixels>, main: Bounds<Pixels>, cx: &gpui::App) -> Option<(f32, f32)> {
+    fn under(
+        &self,
+        window: &MainWindow,
+        at: gpui::Point<Pixels>,
+        main: Bounds<Pixels>,
+        cx: &gpui::App,
+    ) -> Option<(f32, f32)> {
         let scale = self.desk_scale.unwrap_or(1.0);
         let board = crate::ui::on_desk(self.window.and(self.place)?, scale);
         let on_main = Bounds { origin: Default::default(), size: main.size }.contains(&at);
-        if on_main && !self.in_front(base, cx) {
+        if on_main && !self.in_front(window, cx) {
             return None;
         }
         let there = main.origin + at;
@@ -143,11 +155,11 @@ impl crate::boards::window::Stand {
 
     /// Whether the board's window is in front of the main one. It is when it is kept above
     /// the others, and else as the system says.
-    fn in_front(&self, base: &Base, cx: &gpui::App) -> bool {
+    fn in_front(&self, window: &MainWindow, cx: &gpui::App) -> bool {
         if !self.unpinned && crate::pip::can_be_above(cx) {
             return true;
         }
-        let (Some(board), Some(main)) = (self.window, base.window.main()) else { return false };
+        let (Some(board), Some(main)) = (self.window, window.main()) else { return false };
         let stack = cx.window_stack().unwrap_or_default();
         let place = |id| stack.iter().position(|w| w.window_id() == id);
         place(board.window_id()).zip(place(main.window_id())).is_some_and(|(board, main)| board < main)
@@ -180,7 +192,7 @@ impl Rosier {
         let tiles: Vec<EntryIx> = paths.iter().filter_map(|p| self.base.lib.find(p)).collect();
         if tiles.len() < paths.len() {
             // Renamed or deleted while they were dragged.
-            self.boards.say(&mut self.base, "board.unreadable", cx);
+            self.boards.say(&mut self.base.ingest, "board.unreadable", cx);
         }
         let sources = tiles
             .into_iter()
@@ -188,7 +200,16 @@ impl Rosier {
             .map(Incoming::There)
             .collect();
         self.browser.tiles.unpick();
-        self.boards.put_there(on, &mut self.base, sources, at, cx);
+        self.boards.put_there(
+            on,
+            &self.base.lib,
+            &mut self.base.ingest,
+            &self.base.record,
+            &self.base.home,
+            sources,
+            at,
+            cx,
+        );
     }
 
     /// The tile dragged was let go of at `at` of the main window, which lies at `main`.
@@ -208,7 +229,7 @@ impl Rosier {
         let place = if cx.compositor_name() == "Wayland" {
             (outside && self.boards.stand.window.is_some()).then_some(None)
         } else {
-            let on = self.boards.stand.under(&self.base, at, main, cx);
+            let on = self.boards.stand.under(&self.base.window, at, main, cx);
             on.map(|(x, y)| Some(self.boards.desk.board.view.on_board((x, y - ui::BAR))))
         };
         let Some(place) = place else { return false };
@@ -220,7 +241,16 @@ impl Rosier {
     /// Puts tile `i` on the board (Shift+G), and opens the window.
     pub(crate) fn tile_to_board(&mut self, on: On<features::Boards>, i: EntryIx, cx: &mut Context<Self>) {
         let sources = self.browser.tiles.sources_of(&self.base.lib, i);
-        self.boards.put(on, &mut self.base, sources, cx);
+        self.boards.put(
+            on,
+            &self.base.lib,
+            &self.base.nav,
+            &mut self.base.ingest,
+            &self.base.record,
+            &self.base.home,
+            sources,
+            cx,
+        );
         if !self.boards.stand.is_open() {
             self.board_place().bring(on, cx);
         }
@@ -232,7 +262,16 @@ impl Rosier {
         if sources.is_empty() {
             return;
         }
-        self.boards.put(on, &mut self.base, sources, cx);
+        self.boards.put(
+            on,
+            &self.base.lib,
+            &self.base.nav,
+            &mut self.base.ingest,
+            &self.base.record,
+            &self.base.home,
+            sources,
+            cx,
+        );
         if !self.boards.stand.is_open() {
             self.board_place().bring(on, cx);
         }
@@ -243,7 +282,16 @@ impl Rosier {
         let all: Vec<Source> =
             (0..self.viewer.panes.len()).flat_map(|ix| self.viewer.sources_of_pane(&self.base.lib, ix)).collect();
         if !all.is_empty() {
-            self.boards.put(on, &mut self.base, all, cx);
+            self.boards.put(
+                on,
+                &self.base.lib,
+                &self.base.nav,
+                &mut self.base.ingest,
+                &self.base.record,
+                &self.base.home,
+                all,
+                cx,
+            );
         }
         if !self.boards.stand.is_open() {
             self.board_place().bring(on, cx);
@@ -256,31 +304,40 @@ impl crate::boards::Boards {
     ///
     /// Only pictures of the library go there. Outside private mode a file that only
     /// that mode knows is left out, as the board is kept.
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     pub(crate) fn put(
         &mut self,
         on: On<features::Boards>,
-        base: &mut crate::app::Base,
+        lib: &Library,
+        nav: &Navigation,
+        ingest: &mut Ingest,
+        record: &Record,
+        home: &Home,
         sources: Vec<Source>,
         cx: &mut Context<Rosier>,
     ) {
-        self.put_there(on, base, sources.into_iter().map(Incoming::There).collect(), None, cx);
+        self.put_there(on, lib, ingest, record, home, sources.into_iter().map(Incoming::There).collect(), None, cx);
         // The viewer does not show the board that is beside the library.
-        if base.nav.in_player() && !self.stand.apart && self.shelf.unread.is_none() {
-            self.say(base, "board.put", cx);
+        if nav.in_player() && !self.stand.apart && self.shelf.unread.is_none() {
+            self.say(ingest, "board.put", cx);
         }
     }
 
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     pub(crate) fn put_there(
         &mut self,
         _: On<features::Boards>,
-        base: &mut crate::app::Base,
+        lib: &Library,
+        ingest: &mut Ingest,
+        record: &Record,
+        home: &Home,
         all: Vec<Incoming>,
         at: Option<(f32, f32)>,
         cx: &mut Context<Rosier>,
     ) {
-        self.have_board(base);
+        self.have_board(record, home);
         if let Some(why) = self.shelf.unread {
-            return self.say(base, why, cx);
+            return self.say(ingest, why, cx);
         }
         // Those there already are shown where they are.
         let found = |i: &Incoming| match i {
@@ -300,7 +357,7 @@ impl crate::boards::Boards {
             return;
         }
         self.work.measuring += 1;
-        let known = self.known(base);
+        let known = self.known(lib, record);
         let coming = Arc::new(Coming {
             on: (self.desk.id, self.desk.turn),
             at,
@@ -338,7 +395,7 @@ impl crate::boards::Boards {
                 if this.base.settings.features().boards().is_none() {
                     return cx.notify();
                 }
-                let came = this.boards.came(&mut this.base, &coming, cx);
+                let came = this.boards.came(&mut this.base.ingest, &this.base.record, &mut this.base.undo, &coming, cx);
                 let why = if coming.lost.load(std::sync::atomic::Ordering::Relaxed) {
                     Some("board.not-kept")
                 } else if private {
@@ -349,7 +406,7 @@ impl crate::boards::Boards {
                     left_out.then_some("board.many")
                 };
                 if let Some(why) = why {
-                    this.boards.say(&mut this.base, why, cx);
+                    this.boards.say(&mut this.base.ingest, why, cx);
                 }
                 cx.notify();
             },
@@ -358,16 +415,29 @@ impl crate::boards::Boards {
 
     /// Puts on the boards what was read for them so far, as rosier ends. One slow file does
     /// not take the others with it.
-    pub(crate) fn keep_what_came(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+    pub(crate) fn keep_what_came(
+        &mut self,
+        ingest: &mut Ingest,
+        record: &Record,
+        undo: &mut Undo,
+        cx: &mut Context<Rosier>,
+    ) {
         // More of them may come until all of rosier is gone, and this is asked again then.
         for coming in self.work.coming.clone() {
-            self.came(base, &coming, cx);
+            self.came(ingest, record, undo, &coming, cx);
         }
     }
 
     /// Puts what was read on the board it was for, also when another shows now. Returns how
     /// many there were.
-    fn came(&mut self, base: &mut crate::app::Base, coming: &Coming, cx: &mut Context<Rosier>) -> usize {
+    fn came(
+        &mut self,
+        ingest: &mut Ingest,
+        record: &Record,
+        undo: &mut Undo,
+        coming: &Coming,
+        cx: &mut Context<Rosier>,
+    ) -> usize {
         let Coming { on: (id, turn), at, there: (there, picked), read, renamed, .. } = coming;
         let (id, turn, at) = (*id, *turn, *at);
         let mut new = std::mem::take(&mut *read.lock().unwrap_or_else(|e| e.into_inner()));
@@ -384,14 +454,17 @@ impl crate::boards::Boards {
         }
         let many = new.len();
         if many > 0 {
-            self.put_what_came(base, (id, turn), new, at, (there.clone(), picked), cx);
+            self.put_what_came(ingest, record, undo, (id, turn), new, at, (there.clone(), picked), cx);
         }
         many
     }
 
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     fn put_what_came(
         &mut self,
-        base: &mut crate::app::Base,
+        ingest: &mut Ingest,
+        record: &Record,
+        undo: &mut Undo,
         (id, turn): (Option<i64>, u64),
         new: Vec<New>,
         at: Option<(f32, f32)>,
@@ -400,7 +473,8 @@ impl crate::boards::Boards {
     ) {
         if self.desk.id == id && (id.is_some() || self.desk.turn == turn) {
             return self.change(
-                base,
+                ingest,
+                record,
                 |b| {
                     let before = b.desk.board.items().len();
                     let seen = b.stand.plane.map(|plane| b.desk.board.view.seen(clear(plane)));
@@ -420,7 +494,7 @@ impl crate::boards::Boards {
         }
         let Some(id) = id else { return };
         // It may be brought back.
-        if let Some(deleted) = base.undo.board_mut().filter(|deleted| deleted.id == id) {
+        if let Some(deleted) = undo.board_mut().filter(|deleted| deleted.id == id) {
             deleted.board.add(new, None, at);
             return;
         }
@@ -428,6 +502,6 @@ impl crate::boards::Boards {
         let Some(put) = aside.or(self.shelf.kept.get_mut(&id)) else { return };
         put.board.add(new, None, at);
         let kept = Boards::to_keep(&put.board);
-        self.shelf.save_kept(base, id, kept);
+        self.shelf.save_kept(record, id, kept);
     }
 }

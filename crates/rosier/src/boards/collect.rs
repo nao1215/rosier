@@ -4,8 +4,12 @@
 //! name is the number of the board, as the board may be renamed. So what is collected stays
 //! when a download is cleaned up, and no file is moved or changed where it was.
 
-use crate::app::Base;
 use crate::board_files::{What, keep_in, keep_set};
+use crate::home::Home;
+use crate::ingest::Ingest;
+use crate::library::Library;
+use crate::prefs::Settings;
+use crate::record::Record;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui::{ClipboardEntry, ClipboardItem, ImageFormat};
@@ -228,15 +232,15 @@ impl crate::boards::list::Shelf {
 
 impl crate::boards::Boards {
     /// What decides where something from elsewhere goes, as it is now.
-    pub(crate) fn known(&self, base: &Base) -> Known {
-        let hidden = base.lib.entries().numbered().filter(|(i, _)| base.lib.is_hidden(*i));
+    pub(crate) fn known(&self, lib: &Library, record: &Record) -> Known {
+        let hidden = lib.entries().numbered().filter(|(i, _)| lib.is_hidden(*i));
         Known {
             private: self.private(),
             own: self.folder(),
-            sources: base.lib.sources().to_vec(),
-            excluded: base.lib.excluded().to_vec(),
+            sources: lib.sources().to_vec(),
+            excluded: lib.excluded().to_vec(),
             hidden: hidden.map(|(_, e)| e.path.clone()).collect(),
-            of_private: base.record.private().files().clone(),
+            of_private: record.private().files().clone(),
         }
     }
 }
@@ -244,44 +248,68 @@ impl crate::boards::Boards {
 impl crate::boards::Boards {
     /// Puts what the clipboard has on the board, around `at` of its plane or where it is
     /// seen (Ctrl+V).
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     pub(crate) fn paste(
         &mut self,
-        base: &mut crate::app::Base,
+        lib: &Library,
+        settings: &Settings,
+        ingest: &mut Ingest,
+        record: &Record,
+        home: &Home,
         at: Option<(f32, f32)>,
         cx: &mut Context<crate::app::Rosier>,
     ) {
         let all = cx.read_from_clipboard().map_or_default(from_clipboard);
         if all.is_empty() {
-            return self.say(base, "board.nothing", cx);
+            return self.say(ingest, "board.nothing", cx);
         }
-        self.bring(base, all, at, cx);
+        self.bring(lib, settings, ingest, record, home, all, at, cx);
     }
 
     /// Puts files and folders from elsewhere on the board, where they were let go of.
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     pub(crate) fn drop_files(
         &mut self,
-        base: &mut crate::app::Base,
+        lib: &Library,
+        settings: &Settings,
+        ingest: &mut Ingest,
+        record: &Record,
+        home: &Home,
         paths: &[PathBuf],
         at: (f32, f32),
         cx: &mut Context<crate::app::Rosier>,
     ) {
-        self.bring(base, paths.iter().cloned().map(Incoming::file).collect(), Some(at), cx);
+        self.bring(
+            lib,
+            settings,
+            ingest,
+            record,
+            home,
+            paths.iter().cloned().map(Incoming::file).collect(),
+            Some(at),
+            cx,
+        );
     }
 
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     fn bring(
         &mut self,
-        base: &mut crate::app::Base,
+        lib: &Library,
+        settings: &Settings,
+        ingest: &mut Ingest,
+        record: &Record,
+        home: &Home,
         all: Vec<Incoming>,
         at: Option<(f32, f32)>,
         cx: &mut Context<crate::app::Rosier>,
     ) {
         // With the boards turned off, nothing goes on one.
-        let Some(on) = base.settings.features().boards() else { return };
-        self.have_board(base);
+        let Some(on) = settings.features().boards() else { return };
+        self.have_board(record, home);
         if self.private() && all.iter().any(|i| matches!(i, Incoming::Picture { .. })) {
-            return self.say(base, "board.private-files", cx);
+            return self.say(ingest, "board.private-files", cx);
         }
-        self.put_there(on, base, all, at, cx);
+        self.put_there(on, lib, ingest, record, home, all, at, cx);
     }
 }
 

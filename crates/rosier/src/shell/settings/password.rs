@@ -12,12 +12,12 @@ use gpui::{
 use super::super::{Lock, Shell};
 use super::pages::small_button;
 use super::{group, heading, row, switch};
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::i18n::{t, tf};
 use crate::jobs;
 use crate::lock::{self, Password};
-use crate::prefs::{Background, Settings};
+use crate::prefs::{Background, Chosen, Settings};
 use crate::render_images::{Drawable, to_render_image};
 use crate::theme;
 use crate::ui::{icon, identified, modal_backdrop, round_button};
@@ -170,8 +170,8 @@ impl LockPage {
             .enumerate()
             .map(|(k, input)| {
                 cx.subscribe(input, move |this, _, ev, cx| match ev {
-                    SecretEvent::Enter => this.shell.password_entered(k, &this.base, cx),
-                    SecretEvent::Leave => this.shell.close_password_dialog(&mut this.base, cx),
+                    SecretEvent::Enter => this.shell.password_entered(k, &this.base.home, cx),
+                    SecretEvent::Leave => this.shell.close_password_dialog(&mut this.base.window, cx),
                     SecretEvent::Next(back) => {
                         if let Some(d) = this.shell.password_dialog() {
                             d.go_on(k, *back, cx);
@@ -252,7 +252,9 @@ impl LockPage {
                                 .justify_end()
                                 .gap_2()
                                 .child(small_button("password-cancel", t("remove.cancel")).on_click(cx.listener(
-                                    |this, _: &ClickEvent, _, cx| this.shell.close_password_dialog(&mut this.base, cx),
+                                    |this, _: &ClickEvent, _, cx| {
+                                        this.shell.close_password_dialog(&mut this.base.window, cx);
+                                    },
                                 )))
                                 .child(accent(small_button("password-ok", t(d.change.button()))).on_click(
                                     cx.listener(|this, _, _, cx| {
@@ -268,15 +270,11 @@ impl LockPage {
     }
 
     /// What of the lock is set. `after` chooses when rosier locks by itself.
-    pub(super) fn render(&self, base: &Base, lock: &Lock, after: Div, cx: &mut Context<Rosier>) -> Div {
+    pub(super) fn render(&self, settings: &Settings, lock: &Lock, after: Div, cx: &mut Context<Rosier>) -> Div {
         let own = self.own;
         let picks = Background::ALL.into_iter().map(Some).chain(own.then_some(None));
         let screens = picks.map(|pick| {
-            let on = if own && base.settings.own_background {
-                pick.is_none()
-            } else {
-                pick == Some(base.settings.background)
-            };
+            let on = if own && settings.own_background { pick.is_none() } else { pick == Some(settings.background) };
             let preview = self.previews.iter().find(|(b, _)| *b == pick).map(|(_, p)| p.clone());
             let id = pick.map_or("own", Background::key);
             identified(SharedString::from(format!("lock-screen-{id}")))
@@ -296,7 +294,9 @@ impl LockPage {
                         preview.map(|p| img(p).absolute().size_full().rounded(px(6.0)).object_fit(ObjectFit::Cover)),
                     ),
                 )
-                .on_click(cx.listener(move |this, _, _, cx| this.shell.set_background(&mut this.base, pick, cx)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.shell.set_background(&mut this.base.settings, &this.base.home, pick, cx);
+                }))
                 .children(pick.is_none().then(|| {
                     round_button("lock-screen-remove", 18.0)
                         .absolute()
@@ -308,7 +308,7 @@ impl LockPage {
                         .on_click(cx.listener(|this, _, _, cx| {
                             cx.stop_propagation();
                             this.shell.lock.pick_anew();
-                            this.shell.remove_lock_picture(&mut this.base, cx);
+                            this.shell.remove_lock_picture(&mut this.base.settings, &this.base.home, cx);
                         }))
                 }))
         });
@@ -437,7 +437,7 @@ fn keep_new_password(new: Option<String>, asked: gpui::EntityId, cx: &mut Contex
         }
         let home = &this.base.home;
         match made.and_then(|password| this.shell.lock.set_password(home, password)) {
-            Ok(()) => this.shell.close_password_dialog(&mut this.base, cx),
+            Ok(()) => this.shell.close_password_dialog(&mut this.base.window, cx),
             Err(e) => {
                 if let Some(d) = this.shell.password_dialog() {
                     d.busy = false;
@@ -514,22 +514,28 @@ impl Shell {
         self.lock_page_mut()?.dialog.as_mut()
     }
 
-    pub(crate) fn close_password_dialog(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
+    pub(crate) fn close_password_dialog(&mut self, main: &mut MainWindow, cx: &mut Context<Rosier>) {
         if let Some(page) = self.lock_page_mut() {
-            page.close_dialog(&mut base.window, cx);
+            page.close_dialog(main, cx);
         }
     }
 
     /// Enter goes to the next box, and in the last one does it.
-    fn password_entered(&mut self, k: usize, base: &Base, cx: &mut Context<Rosier>) {
+    fn password_entered(&mut self, k: usize, home: &Home, cx: &mut Context<Rosier>) {
         let Some(d) = self.password_dialog() else { return };
-        if k + 1 < d.fields.len() { d.go_on(k, false, cx) } else { d.go(&base.home, cx) }
+        if k + 1 < d.fields.len() { d.go_on(k, false, cx) } else { d.go(home, cx) }
     }
 
     /// Takes one of the pictures that come with rosier, or the user's own. That
     /// one stays there to pick again.
-    fn set_background(&mut self, base: &mut Base, picked: Option<Background>, cx: &mut Context<Rosier>) {
-        base.settings.change_alone(|s| {
+    fn set_background(
+        &mut self,
+        settings: &mut Chosen,
+        home: &Home,
+        picked: Option<Background>,
+        cx: &mut Context<Rosier>,
+    ) {
+        settings.change_alone(|s| {
             s.own_background = picked.is_none();
             if let Some(background) = picked {
                 s.background = background;
@@ -540,7 +546,7 @@ impl Shell {
         if let Some(page) = self.lock_page_mut() {
             page.bad_picture = false;
             if page.loading {
-                page.load_previews(&base.home, pick, cx);
+                page.load_previews(home, pick, cx);
             }
         }
         cx.notify();

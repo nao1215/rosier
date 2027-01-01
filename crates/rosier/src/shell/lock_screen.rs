@@ -13,11 +13,12 @@ use gpui::{
     Window, div, img, prelude::*, px,
 };
 
-use crate::app::{Base, Rosier, now_secs};
+use crate::app::{Rosier, now_secs};
 use crate::assets::Icon;
 use crate::i18n::{t, tf};
 use crate::jobs;
 use crate::lock::{self, Password};
+use crate::prefs::{Chosen, Settings};
 use crate::render_images::{Drawable, to_render_image};
 use crate::theme;
 use crate::ui::{icon, identified};
@@ -308,9 +309,8 @@ impl Lock {
     }
 }
 
-fn picture(base: &Base) -> Option<Drawable> {
-    let s = &base.settings;
-    lock::screen(&base.home, s.own_background, s.background).and_then(to_render_image)
+fn picture(settings: &Settings, home: &Home) -> Option<Drawable> {
+    lock::screen(home, settings.own_background, settings.background).and_then(to_render_image)
 }
 
 /// The picture of the lock screen.
@@ -329,13 +329,13 @@ impl Lock {
 
     /// Puts the lock screen up. At a start with a password it is there before
     /// anything else.
-    pub(crate) fn start(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
+    pub(crate) fn start(&mut self, settings: &Settings, main: &mut MainWindow, home: &Home, cx: &mut Context<Rosier>) {
         // Read here and now, about 0.03 s: the picture comes with the lock and
         // not after a dark moment that tells there is one.
-        let picture = picture(base);
+        let picture = picture(settings, home);
         self.screen = Some(Locked { picture, ask: None, hint: false, timer: None, pip: None, board: false });
-        base.window.give_keys_back();
-        self.check_picture(&base.home, cx);
+        main.give_keys_back();
+        self.check_picture(home, cx);
         cx.notify();
     }
 
@@ -346,35 +346,35 @@ impl Lock {
             // Unless another was picked meanwhile, here or by another rosier.
             let Some(origin) = gone.filter(|_| this.shell.lock.picks == pick) else { return };
             if lock::forget_picture_from(&this.base.home, &origin) {
-                this.shell.lock_picture_gone(&mut this.base, cx);
+                this.shell.lock_picture_gone(&mut this.base.settings, &this.base.home, cx);
             }
         });
     }
 
     /// Shows the picture chosen now, if the window is locked.
-    fn show_picture_anew(&mut self, base: &Base) {
+    fn show_picture_anew(&mut self, settings: &Settings, home: &Home) {
         if let Some(screen) = &mut self.screen {
-            screen.picture = picture(base);
+            screen.picture = picture(settings, home);
         }
     }
 }
 
 impl super::Shell {
     /// Takes the user's picture away. One of rosier's is there again.
-    pub(super) fn remove_lock_picture(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
-        lock::forget_picture(&base.home);
-        self.lock_picture_gone(base, cx);
+    pub(super) fn remove_lock_picture(&mut self, settings: &mut Chosen, home: &Home, cx: &mut Context<Rosier>) {
+        lock::forget_picture(home);
+        self.lock_picture_gone(settings, home, cx);
     }
 
     /// The user's picture is no longer kept. One of rosier's is there again.
-    fn lock_picture_gone(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
-        let shown = base.settings.own_background;
-        base.settings.change_alone(|s| s.own_background = false);
+    fn lock_picture_gone(&mut self, settings: &mut Chosen, home: &Home, cx: &mut Context<Rosier>) {
+        let shown = settings.own_background;
+        settings.change_alone(|s| s.own_background = false);
         if let Some(page) = self.lock_page_mut() {
             page.forget_own();
         }
         if shown {
-            self.lock.show_picture_anew(base);
+            self.lock.show_picture_anew(settings, home);
         }
         cx.notify();
     }
@@ -434,9 +434,9 @@ impl Rosier {
         self.viewer.controls.let_go_of_interval();
         self.shell.bars.let_go();
         // What was typed in it is not kept.
-        self.shell.close_password_dialog(&mut self.base, cx);
+        self.shell.close_password_dialog(&mut self.base.window, cx);
         self.browser.tile_player(&mut self.base).hover(None, (0, 0), cx);
-        self.shell.lock.start(&mut self.base, cx);
+        self.shell.lock.start(&self.base.settings, &mut self.base.window, &self.base.home, cx);
         self.board_place().hide(cx);
         if let Some(pip) = self.viewer.pip.take() {
             let me = cx.entity();

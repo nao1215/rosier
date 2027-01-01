@@ -16,12 +16,14 @@ mod reset;
 mod support;
 
 use super::Lock;
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::assets::Icon;
+use crate::home::Home;
 use crate::i18n::t;
 use crate::theme;
 use crate::ui::{DrawnAs as _, glass, glass_sheen, icon, identified, modal_backdrop, round_button};
 use crate::ui_scrollbar::{Bar, Bars};
+use crate::window::MainWindow;
 
 #[cfg(test)]
 pub(crate) use password::Change;
@@ -153,10 +155,10 @@ impl SettingsWindow {
 }
 
 impl SettingsWindow {
-    fn show_page(&mut self, page: Page, base: &mut Base, lock: &mut Lock, cx: &mut Context<Rosier>) {
+    fn show_page(&mut self, page: Page, main: &mut MainWindow, home: &Home, lock: &mut Lock, cx: &mut Context<Rosier>) {
         self.support.leave();
         self.lock.leave();
-        base.window.give_keys_back();
+        main.give_keys_back();
         self.page = page;
         self.list = None;
         self.licenses = None;
@@ -167,7 +169,6 @@ impl SettingsWindow {
         match page {
             Page::Support => self.support.load(cx),
             Page::Privacy => {
-                let home = &base.home;
                 lock.read_password_again(home);
                 self.lock.load_previews(home, lock.pick(), cx);
                 lock.check_picture(home, cx);
@@ -179,14 +180,14 @@ impl SettingsWindow {
 
     /// Goes one step back. Returns whether that is out of the settings, as from any of their
     /// pages.
-    fn back(&mut self, base: &mut Base, lock: &mut Lock, cx: &mut Context<Rosier>) -> bool {
+    fn back(&mut self, main: &mut MainWindow, home: &Home, lock: &mut Lock, cx: &mut Context<Rosier>) -> bool {
         cx.notify();
         if self.lock.dialog.is_some() {
-            self.lock.close_dialog(&mut base.window, cx);
+            self.lock.close_dialog(main, cx);
         } else if self.list.is_some() {
             self.list = None;
         } else if self.policy {
-            self.show_page(Page::About, base, lock, cx);
+            self.show_page(Page::About, main, home, lock, cx);
         } else if let Some(licenses) = &mut self.licenses {
             if licenses.text.take().is_none() {
                 self.licenses = None;
@@ -200,7 +201,8 @@ impl SettingsWindow {
     /// Handles a key. Returns whether it closes the settings.
     fn key(
         &mut self,
-        base: &mut Base,
+        main: &mut MainWindow,
+        home: &Home,
         lock: &mut Lock,
         ev: &gpui::KeyDownEvent,
         window: &mut Window,
@@ -224,14 +226,14 @@ impl SettingsWindow {
         }
         match key {
             "escape" if ev.is_held => return false,
-            "escape" => return self.back(base, lock, cx),
+            "escape" => return self.back(main, home, lock, cx),
             _ if self.lock.dialog.is_some() => return false,
             "up" | "down" if self.licenses.is_none() && !self.policy => {
                 if self.list.is_none() {
                     let at = Page::ALL.iter().position(|p| *p == self.page).unwrap_or(0);
                     let to = if key == "down" { at + 1 } else { at.saturating_sub(1) };
                     if to != at && to < Page::ALL.len() {
-                        self.show_page(Page::ALL[to], base, lock, cx);
+                        self.show_page(Page::ALL[to], main, home, lock, cx);
                     }
                 }
             }
@@ -274,23 +276,29 @@ impl SettingsWindow {
 }
 
 impl super::Shell {
-    pub(crate) fn close_settings(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
+    pub(crate) fn close_settings(&mut self, main: &mut MainWindow, cx: &mut Context<Rosier>) {
         if self.settings_window.take().is_some() {
             // The search box of the licenses may have had the keys.
-            base.window.give_keys_back();
+            main.give_keys_back();
         }
         cx.notify();
     }
 
-    pub(crate) fn show_settings_page(&mut self, base: &mut Base, page: Page, cx: &mut Context<Rosier>) {
+    pub(crate) fn show_settings_page(
+        &mut self,
+        main: &mut MainWindow,
+        home: &Home,
+        page: Page,
+        cx: &mut Context<Rosier>,
+    ) {
         if let Some(window) = &mut self.settings_window {
-            window.show_page(page, base, &mut self.lock, cx);
+            window.show_page(page, main, home, &mut self.lock, cx);
         }
     }
 
-    fn settings_back(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
-        if self.settings_window.as_mut().is_some_and(|w| w.back(base, &mut self.lock, cx)) {
-            self.close_settings(base, cx);
+    fn settings_back(&mut self, main: &mut MainWindow, home: &Home, cx: &mut Context<Rosier>) {
+        if self.settings_window.as_mut().is_some_and(|w| w.back(main, home, &mut self.lock, cx)) {
+            self.close_settings(main, cx);
         }
     }
 
@@ -298,13 +306,14 @@ impl super::Shell {
     /// screen's.
     pub(crate) fn settings_key(
         &mut self,
-        base: &mut Base,
+        main: &mut MainWindow,
+        home: &Home,
         ev: &gpui::KeyDownEvent,
         window: &mut Window,
         cx: &mut Context<Rosier>,
     ) {
-        if self.settings_window.as_mut().is_some_and(|w| w.key(base, &mut self.lock, ev, window, cx)) {
-            self.close_settings(base, cx);
+        if self.settings_window.as_mut().is_some_and(|w| w.key(main, home, &mut self.lock, ev, window, cx)) {
+            self.close_settings(main, cx);
         }
     }
 
@@ -348,7 +357,7 @@ impl Rosier {
     pub(crate) fn render_settings(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let settings = self.shell.settings_window.as_ref()?;
         let (page, base, bars) = (settings.page, &self.base, &self.shell.bars);
-        let reset = settings.reset_button(self.viewer.kept(base), cx);
+        let reset = settings.reset_button(self.viewer.kept(&base.window, &base.settings), cx);
         let narrow = f32::from(window.viewport_size().width) < NARROW_W;
         let nav_w = if narrow { NAV_ICONS_W } else { NAV_W };
         // Inside the window's margins, the edge and the line beside the pages.
@@ -361,12 +370,12 @@ impl Rosier {
             (Page::Support, _) => settings.render_support(content_w, cx),
             _ => {
                 let body = match page {
-                    Page::General => settings.general_page(base, cx),
+                    Page::General => settings.general_page(&base.settings, &base.window, cx),
                     Page::Viewer => settings.viewer_page(&base.settings, cx),
                     Page::Books => settings.books_page(&base.settings, self.viewer.look(), cx),
                     Page::Library => settings.library_page(&base.settings, content_w - 2.0 * PAD, cx),
                     Page::Search => settings.search_page(&base.settings, cx),
-                    Page::Privacy => settings.privacy_page(base, &self.shell.lock, cx),
+                    Page::Privacy => settings.privacy_page(&base.settings, base.record.private(), &self.shell.lock, cx),
                     _ => about::about_page(cx),
                 };
                 div()
@@ -404,14 +413,14 @@ impl Rosier {
             )
             .children(Page::ALL.into_iter().map(|p| {
                 nav_row(p, p == page, narrow).on_click(cx.listener(move |this, _, _, cx| {
-                    this.shell.show_settings_page(&mut this.base, p, cx);
+                    this.shell.show_settings_page(&mut this.base.window, &this.base.home, p, cx);
                 }))
             }));
         Some(
             modal_backdrop("settings")
                 .p(px(MARGIN))
                 .overflow_hidden()
-                .on_click(cx.listener(|this, _, _, cx| this.shell.close_settings(&mut this.base, cx)))
+                .on_click(cx.listener(|this, _, _, cx| this.shell.close_settings(&mut this.base.window, cx)))
                 .child(
                     glass(theme::R_PANEL)
                         .drawn_as(|| "settings-window".into())
@@ -462,7 +471,9 @@ fn header(
                     icon(Icon::Chevron, 18.0, theme::text_dim())
                         .with_transformation(gpui::Transformation::rotate(gpui::percentage(0.5))),
                 )
-                .on_click(cx.listener(|this, _, _, cx| this.shell.settings_back(&mut this.base, cx)))
+                .on_click(
+                    cx.listener(|this, _, _, cx| this.shell.settings_back(&mut this.base.window, &this.base.home, cx)),
+                )
         }))
         .child(
             div().flex_1().min_w_0().truncate().text_size(px(18.0)).font_weight(gpui::FontWeight::MEDIUM).child(name),
@@ -475,7 +486,7 @@ fn close_button(color: gpui::Rgba, cx: &mut Context<Rosier>) -> Stateful<Div> {
     round_button("settings-close", 28.0)
         .hover(|s| s.bg(theme::raised_hover()))
         .child(icon(Icon::Close, 18.0, color))
-        .on_click(cx.listener(|this, _, _, cx| this.shell.close_settings(&mut this.base, cx)))
+        .on_click(cx.listener(|this, _, _, cx| this.shell.close_settings(&mut this.base.window, cx)))
 }
 
 /// The choices of one setting as cards side by side, each with a drawing of

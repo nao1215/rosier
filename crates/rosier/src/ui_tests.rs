@@ -158,7 +158,9 @@ impl Harness {
         if let Some(pip) = view.update(&mut old, |r, _| r.viewer.pip.take()) {
             let _ = pip.update(&mut old, |_, window, _| window.remove_window());
         }
-        if let Some(board) = view.update(&mut old, |r, cx| r.boards.ends(&mut r.base, cx)) {
+        if let Some(board) =
+            view.update(&mut old, |r, cx| r.boards.ends(&mut r.base.ingest, &r.base.record, &mut r.base.undo, cx))
+        {
             let _ = board.update(&mut old, |_, window, _| window.remove_window());
         }
         drop(view);

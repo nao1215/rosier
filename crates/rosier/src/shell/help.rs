@@ -400,7 +400,7 @@ impl Rosier {
     pub(crate) fn toggle_help(&mut self, cx: &mut Context<Self>) {
         self.shell.show_help = !self.shell.show_help;
         if self.shell.show_help {
-            self.shell.close_settings(&mut self.base, cx);
+            self.shell.close_settings(&mut self.base.window, cx);
             self.shell.help_scroll.set_offset(gpui::point(px(0.0), px(0.0)));
             self.close_menus();
         }

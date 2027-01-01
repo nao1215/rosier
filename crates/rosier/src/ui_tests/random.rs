@@ -651,15 +651,16 @@ fn board_step(h: &mut Harness, rng: &mut Rng) -> String {
     let what = match rng.below(14) {
         12 | 13 => {
             h.update(|r, cx| {
-                r.boards.have_board(&mut r.base);
+                r.boards.have_board(&r.base.record, &r.base.home);
                 let ids: HashSet<u64> = r.boards.board().items().iter().map(|i| i.id).filter(|i| i % 3 == 0).collect();
                 let by = [1, 3, rosier_media::turn::MIRROR, 0][pick];
                 r.boards.change(
-                    &mut r.base,
+                    &mut r.base.ingest,
+                    &r.base.record,
                     |b| if by > 0 { b.board_mut().turn(&ids, by) } else { b.board_mut().toggle_gray(&ids) },
                     cx,
                 );
-                r.boards.look_after_board(&mut r.base, cx);
+                r.boards.look_after_board(&r.base.record, &r.base.home, cx);
             });
             format!("part of the board turned ({pick})")
         }
@@ -677,7 +678,7 @@ fn board_step(h: &mut Harness, rng: &mut Rng) -> String {
         }
         3..=5 => {
             h.update(|r, cx| {
-                r.boards.have_board(&mut r.base);
+                r.boards.have_board(&r.base.record, &r.base.home);
                 let all = r.boards.board().as_added();
                 r.boards.pick(all.iter().skip(n % all.len().max(1)).take(pick + 1).copied().collect());
                 r.board_to_panes(cx)
@@ -689,22 +690,24 @@ fn board_step(h: &mut Harness, rng: &mut Rng) -> String {
             "back from the board".into()
         }
         8 => {
-            h.update(|r, cx| r.boards.new_board(&mut r.base, cx));
+            h.update(|r, cx| r.boards.new_board(&mut r.base.ingest, &r.base.record, &r.base.home, cx));
             "new board".into()
         }
         9 => {
             h.update(|r, cx| {
                 let other = r.boards.list().last().map(|b| b.id);
-                other.into_iter().for_each(|id| r.boards.open_board(On::test(), &mut r.base, id, cx));
+                other.into_iter().for_each(|id| {
+                    r.boards.open_board(On::test(), &mut r.base.ingest, &r.base.record, &r.base.home, id, cx);
+                });
             });
             "last board".into()
         }
         10 => {
             h.update(|r, cx| {
                 if pick == 0 {
-                    r.boards.delete_board(&mut r.base, cx);
+                    r.boards.delete_board(&mut r.base.ingest, &r.base.record, &r.base.home, &mut r.base.undo, cx);
                 } else {
-                    r.boards.bring_board_back(&mut r.base, cx);
+                    r.boards.bring_board_back(&mut r.base.ingest, &r.base.record, &mut r.base.undo, cx);
                 }
             });
             format!("board deleted or brought back ({pick})")
@@ -712,11 +715,12 @@ fn board_step(h: &mut Harness, rng: &mut Rng) -> String {
         _ => {
             h.update(|r, cx| {
                 r.boards.change(
-                    &mut r.base,
+                    &mut r.base.ingest,
+                    &r.base.record,
                     |b| if pick < 2 { b.board_mut().undo() } else { b.board_mut().tidy(None) },
                     cx,
                 );
-                r.boards.look_after_board(&mut r.base, cx);
+                r.boards.look_after_board(&r.base.record, &r.base.home, cx);
             });
             format!("board undone or tidied ({pick})")
         }
@@ -1242,7 +1246,8 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             let (what, n) = (rng.below(12), rng.below(3));
             h.update(|r, cx| {
                 r.shell.show_settings_page(
-                    &mut r.base,
+                    &mut r.base.window,
+                    &r.base.home,
                     crate::shell::settings::Page::ALL[rng.below(crate::shell::settings::Page::ALL.len())],
                     cx,
                 );

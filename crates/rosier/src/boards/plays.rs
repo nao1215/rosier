@@ -1,9 +1,12 @@
 //! Videos and books on the board, which play and are turned where they lie.
 
 use super::{Boards, Context, Shows, Source, jobs};
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
+use crate::ingest::Ingest;
 use crate::library::Library;
+use crate::navigation::Navigation;
 use crate::prefs::Settings;
+use crate::record::Record;
 use crate::render_images::Drawable;
 
 /// The videos that play on the board.
@@ -90,13 +93,13 @@ impl crate::boards::Boards {
 
 impl crate::boards::Boards {
     /// Whether item `id` is a video that can play there now.
-    pub(crate) fn plays_on_board(&self, base: &Base, id: u64) -> bool {
-        self.desk.board.item(id).is_some_and(|i| self.is_video_on_board(i)) && self.can_look_at(base, id)
+    pub(crate) fn plays_on_board(&self, lib: &Library, ingest: &Ingest, id: u64) -> bool {
+        self.desk.board.item(id).is_some_and(|i| self.is_video_on_board(i)) && self.can_look_at(lib, ingest, id)
     }
 
     /// Plays the video that is item `id`, muted at first, or pauses it. With too many
     /// playing the one started first stops.
-    pub(crate) fn play_on_board(&mut self, base: &mut crate::app::Base, id: u64, cx: &mut Context<Rosier>) {
+    pub(crate) fn play_on_board(&mut self, lib: &Library, ingest: &Ingest, id: u64, cx: &mut Context<Rosier>) {
         if let Some(play) = self.plays.all.iter_mut().find(|play| play.id == id) {
             play.paused = !play.paused;
             if let Some(v) = &play.video {
@@ -105,7 +108,7 @@ impl crate::boards::Boards {
             return cx.notify();
         }
         let Some(source) = self.desk.board.item(id).and_then(|i| i.source.clone()) else { return };
-        if !self.plays_on_board(base, id) {
+        if !self.plays_on_board(lib, ingest, id) {
             return;
         }
         self.work.reads += 1;
@@ -176,8 +179,8 @@ impl crate::boards::Boards {
     }
 
     /// Has the videos of the board rest while the viewer covers it, and go on after.
-    pub(crate) fn rest_board_plays(&mut self, base: &mut crate::app::Base) {
-        let rests = base.nav.in_player() && self.stand.dock.is_some();
+    pub(crate) fn rest_board_plays(&mut self, nav: &Navigation) {
+        let rests = nav.in_player() && self.stand.dock.is_some();
         if std::mem::replace(&mut self.plays.resting, rests) != rests {
             for play in &self.plays.all {
                 if let Some(v) = &play.video {
@@ -191,9 +194,19 @@ impl crate::boards::Boards {
 impl crate::boards::Boards {
     /// Turns the book that is item `id` to the next page or the one before, past those that
     /// lie on the board already.
-    pub(crate) fn turn_page(&mut self, base: &mut crate::app::Base, id: u64, on: bool, cx: &mut Context<Rosier>) {
-        let Some((page, pages, _)) = self.board_book(&base.lib, &base.settings, id) else { return };
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
+    pub(crate) fn turn_page(
+        &mut self,
+        lib: &Library,
+        settings: &Settings,
+        ingest: &mut Ingest,
+        record: &Record,
+        id: u64,
+        on: bool,
+        cx: &mut Context<Rosier>,
+    ) {
+        let Some((page, pages, _)) = self.board_book(lib, settings, id) else { return };
         let after: Vec<usize> = if on { (page + 1..pages).collect() } else { (0..page).rev().collect() };
-        self.change(base, |b| after.into_iter().any(|page| b.desk.board.turn_to(id, page)), cx);
+        self.change(ingest, record, |b| after.into_iter().any(|page| b.desk.board.turn_to(id, page)), cx);
     }
 }

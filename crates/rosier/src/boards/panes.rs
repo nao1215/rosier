@@ -53,7 +53,7 @@ impl Rosier {
             let now = stamp_now(&source.path);
             let same = item.stamp.is_none_or(|was| now.is_some_and(|now| same_stamp(was, now)));
             let there = matches!(shows, Shows::Nothing | Shows::Picture) && source.path.is_file() && same;
-            (there && !self.boards.hidden_on_board(&self.base, &source)).then_some(source)
+            (there && !self.boards.hidden_on_board(&self.base.lib, &self.base.ingest, &source)).then_some(source)
         };
         let sources: Vec<Source> = self.boards.desk.picked_pictures().iter().filter_map(shows).collect();
         if sources.is_empty() || sources.len() > 4 || self.shell.lock.covers() {
