@@ -200,7 +200,7 @@ fn rename_file(conn: &Connection, src: &Source, id: i64, old: &Path, new: &Path)
     count_rename(conn)?;
     // What an earlier file of the new name left (a folder removed keeps turns
     // and bookmarks by path) gives way to the file's own.
-    for table in super::BY_PATH {
+    for table in super::tables::by_path() {
         conn.prepare_cached(&format!("DELETE FROM {table} WHERE path = ?1"))?.execute([path_blob(new)])?;
         conn.prepare_cached(&format!("UPDATE {table} SET path = ?2 WHERE path = ?1"))?
             .execute(params![path_blob(old), path_blob(new)])?;

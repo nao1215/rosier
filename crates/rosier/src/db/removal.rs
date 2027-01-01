@@ -6,6 +6,7 @@ use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension as _, params};
 
 use super::marks::forget_private_tags;
+use super::tables;
 use super::{
     Source, all_or_nothing, blob_path, empty_log, entry_row, has_column, insert_source, is_private, path_blob,
     source_of, sources,
@@ -117,22 +118,9 @@ fn keep_folders_in(conn: &Connection, path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The tables of what the user set for a file and is kept by its path (see
-/// `by_path::ByPath`). A renamed file takes it along, and a folder added in
-/// private mode leaves none of it.
-pub(super) const BY_PATH: [&str; 5] = ["turn", "bookmark", "book_layout", "book_shift", "book_crop"];
-
-/// Those of `BY_PATH` that a new file under a deleted one's name starts
-/// without. The way to read a book stays with the name. The pages set alone
-/// carry the file's size and time, and count for that file only.
-const OF_THE_FILE: [&str; 3] = ["turn", "bookmark", "book_crop"];
-
-/// What is kept by a file's id and was read from it, or is a place in it.
-const OF_THE_CONTENT: [&str; 6] = ["taken", "shape", "prompt", "watch", "heat", "ab_loop"];
-
 /// Forgets what file `id` had that is not so any more once it is edited. It keeps its marks.
 pub(super) fn forget_content(conn: &Connection, id: i64) -> Result<()> {
-    for table in OF_THE_CONTENT {
+    for table in tables::of_the_content() {
         conn.prepare_cached(&format!("DELETE FROM {table} WHERE item_id = ?1"))?.execute([id])?;
     }
     Ok(())
@@ -141,7 +129,7 @@ pub(super) fn forget_content(conn: &Connection, id: i64) -> Result<()> {
 /// Forgets file `id`, deleted, as another has its name `path` now.
 pub(super) fn forget_replaced(conn: &Connection, id: i64, path: &Path) -> Result<()> {
     conn.prepare_cached("DELETE FROM item WHERE id = ?1")?.execute([id])?;
-    for table in OF_THE_FILE {
+    for table in tables::of_the_file() {
         conn.prepare_cached(&format!("DELETE FROM {table} WHERE path = ?1"))?.execute([path_blob(path)])?;
     }
     Ok(())
@@ -160,10 +148,11 @@ pub(super) fn put_public_marks_by(conn: &Connection, path: &Path) -> Result<()> 
         let each = dirs.iter().zip(&within).flat_map(|(d, w)| [path_blob(d), path_blob(w), path_blob(w)]);
         rusqlite::params_from_iter(each)
     };
-    for table in BY_PATH {
-        conn.execute_batch(&format!("CREATE TABLE IF NOT EXISTS public_{table} AS SELECT * FROM {table} WHERE 0"))?;
-        conn.execute(&format!("DELETE FROM public_{table} WHERE {only}"), of())?;
-        conn.execute(&format!("INSERT INTO public_{table} SELECT * FROM {table} WHERE {only}"), of())?;
+    for table in tables::by_path() {
+        let public = tables::put_by(table);
+        conn.execute_batch(&format!("CREATE TABLE IF NOT EXISTS {public} AS SELECT * FROM {table} WHERE 0"))?;
+        conn.execute(&format!("DELETE FROM {public} WHERE {only}"), of())?;
+        conn.execute(&format!("INSERT INTO {public} SELECT * FROM {table} WHERE {only}"), of())?;
     }
     Ok(())
 }
@@ -175,27 +164,28 @@ fn forget_private_marks(conn: &Connection, path: &Path) -> Result<()> {
     let within = path.join("");
     // A folder in it that stays in the library keeps what it has now.
     let stay: Vec<Source> = sources(conn)?.into_iter().filter(|s| s.path.starts_with(path)).collect();
-    for table in BY_PATH {
+    for table in tables::by_path() {
+        let public = tables::put_by(table);
         // Added before anything was put by.
-        if !has_column(conn, &format!("public_{table}"), "path")? {
+        if !has_column(conn, &public, "path")? {
             continue;
         }
         let inside = "path = ?1 OR substr(path, 1, length(?2)) = ?2";
         for s in &stay {
             let within = s.path.join("");
             let own = params![path_blob(&s.path), path_blob(&within)];
-            conn.execute(&format!("DELETE FROM public_{table} WHERE {inside}"), own)?;
+            conn.execute(&format!("DELETE FROM {public} WHERE {inside}"), own)?;
         }
         let of = params![path_blob(path), path_blob(&within)];
-        conn.execute(&format!("INSERT OR IGNORE INTO {table} SELECT * FROM public_{table} WHERE {inside}"), of)?;
-        conn.execute(&format!("DELETE FROM public_{table} WHERE {inside}"), of)?;
+        conn.execute(&format!("INSERT OR IGNORE INTO {table} SELECT * FROM {public} WHERE {inside}"), of)?;
+        conn.execute(&format!("DELETE FROM {public} WHERE {inside}"), of)?;
     }
     Ok(())
 }
 
 /// Deletes what is kept by path of the folder at `path` and of all in it.
 fn forget_kept_by_path(conn: &Connection, path: &Path) -> Result<()> {
-    for table in BY_PATH {
+    for table in tables::by_path() {
         delete_in(conn, table, path)?;
     }
     Ok(())

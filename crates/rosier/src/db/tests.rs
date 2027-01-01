@@ -1092,3 +1092,34 @@ fn a_forgotten_private_folder_leaves_nothing_in_the_file() {
         assert_eq!(times_in_files(&path, b"zebra"), 0);
     }
 }
+
+/// The tables a database has, once a folder was added in private mode, are the ones `TABLES` says, and no other: a new one is said there, with what it
+/// holds.
+#[test]
+fn the_tables_of_a_database_are_the_ones_said() {
+    let (d, mut c) = tmpdb();
+    let all = |c: &Connection| -> Vec<String> {
+        let mut st =
+            c.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").unwrap();
+        let mut names: Vec<String> = st.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        names.sort();
+        names
+    };
+    let said = |put_by: bool| -> Vec<String> {
+        let mut names: Vec<String> = tables::TABLES
+            .iter()
+            .filter(|t| put_by || t.holds != tables::Holds::PutBy)
+            .map(|t| t.name.to_string())
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(all(&c), said(false), "a new database");
+    let private = d.0.join("private");
+    std::fs::create_dir_all(&private).unwrap();
+    std::fs::write(private.join("a.png"), "a").unwrap();
+    add_source_in(&c, &private, true).unwrap();
+    let src = sources(&c).unwrap().remove(0);
+    sync_source(&mut c, &src).unwrap();
+    assert_eq!(all(&c), said(true), "with a folder added in private mode");
+}
