@@ -7,7 +7,6 @@ use gpui::Context;
 use crate::app::{Base, Rosier};
 use crate::entries::EntryIx;
 use crate::library::Scope;
-use crate::navigation::Screen;
 use crate::pane::{Compared, Pane, PaneSource};
 use crate::reel::Playing;
 
@@ -122,8 +121,7 @@ impl Rosier {
         // With picture in picture open, the main window stays on the library
         // so the user can keep sending files to the PiP panes.
         if self.viewer.pip.window.is_none() {
-            self.viewer.count_slides_anew(&mut self.base);
-            self.base.nav.set(Screen::Split);
+            self.screens().go(crate::navigation::To::Player(crate::navigation::Enter::Opening), cx);
         }
         self.viewer.set_focus(&mut self.base, ix);
         self.viewer.resume_videos(self.shell.lock.is_locked());

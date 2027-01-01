@@ -9,7 +9,6 @@ use crate::app::{Base, Rosier};
 use crate::entries::EntryIx;
 use crate::library::{ListOf, Scope};
 use crate::lists::{JustListed, opened_from};
-use crate::navigation::Screen;
 use crate::pane::{Pane, PaneSource};
 use crate::queue::Queue;
 use crate::session::{KeptList, PaneState, Session};
@@ -230,8 +229,7 @@ impl Rosier {
             }
         }
         if s.in_player && still_there && self.viewer.panes.iter().any(|p| p.source.is_some()) {
-            self.base.nav.set(Screen::Split);
-            self.viewer.load_waiting_panes(&mut self.base, cx);
+            self.screens().go(crate::navigation::To::Player(crate::navigation::Enter::Restored), cx);
         }
     }
 }

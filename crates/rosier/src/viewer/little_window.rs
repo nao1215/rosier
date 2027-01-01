@@ -96,14 +96,13 @@ impl Rosier {
     }
 }
 
-impl Viewer {
+impl crate::both::Screens<'_> {
     /// Brings the main window forward on the library, ready to send a file to
     /// the focused PiP pane.
-    pub(crate) fn show_library_for_pip(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
-        base.nav.set(base.library_screen());
-        self.controls.leave_bar();
-        self.stop_picking();
-        base.window.to_front(cx);
+    pub(crate) fn show_library_for_pip(&mut self, cx: &mut Context<Rosier>) {
+        self.go(crate::navigation::To::BesidePip, cx);
+        self.viewer.stop_picking();
+        self.base.window.to_front(cx);
         cx.notify();
     }
 }

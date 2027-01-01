@@ -91,6 +91,11 @@ pub(crate) struct Viewer {
 }
 
 impl Viewer {
+    /// Whether the panes are on a screen: the player's, or picture in picture's.
+    pub(crate) fn panes_show(&self, nav: &crate::navigation::Navigation) -> bool {
+        nav.in_player() || self.pip.is_open()
+    }
+
     /// Lays the panes out as in the last session, empty until the library is read.
     pub(crate) fn restore(&mut self, s: &Session) {
         self.fade = s.fade;

@@ -507,7 +507,7 @@ fn a_picture_hidden_in_the_library_leaves_picture_in_picture(cx: &mut TestAppCon
     assert!(h.wait_frame(0));
     h.update(|r, cx| r.toggle_pip(cx));
     assert!(h.wait_for(|r| r.viewer.pip.window().is_some().then_some(())).is_some());
-    h.update(|r, cx| r.viewer.show_library_for_pip(&mut r.base, cx));
+    h.update(|r, cx| r.screens().show_library_for_pip(cx));
     h.update(|r, cx| r.marker().toggle_tile_hidden(b, cx));
     h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
     h.update(|r, cx| r.set_scope(Scope::All, cx));

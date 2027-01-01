@@ -47,7 +47,7 @@ impl Rosier {
         self.browser.tile_player(&mut self.base).note_scroll();
         let on = self.shell.tiles_move(&self.base);
         self.browser.tile_player(&mut self.base).turn(on, cx);
-        let away = !self.base.nav.in_player() && !self.viewer.pip.is_open();
+        let away = !self.viewer.panes_show(&self.base.nav);
         self.viewer.panes.keep_videos_paused(away);
         if self.boards.plays.any() {
             self.used(cx);

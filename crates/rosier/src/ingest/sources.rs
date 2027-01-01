@@ -9,7 +9,6 @@ use crate::app::{Base, Order, Rosier};
 use crate::browser::Browser;
 use crate::jobs;
 use crate::library::Scope;
-use crate::navigation::Screen;
 use crate::{db, desktop, i18n};
 
 impl crate::ingest::Ingest {}
@@ -84,8 +83,7 @@ impl Rosier {
             });
         }
         // Reading is quick; the library fills in as it goes.
-        self.base.nav.set(Screen::Browse);
-        self.viewer.controls.leave_bar();
+        self.screens().go(crate::navigation::To::Browse, cx);
         self.load_library(add, cx);
         cx.notify();
     }

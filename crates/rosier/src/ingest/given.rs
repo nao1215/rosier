@@ -10,7 +10,6 @@ use crate::entries::EntryIx;
 use crate::i18n;
 use crate::jobs;
 use crate::library::{Fresh, Library, Scope};
-use crate::navigation::Screen;
 use crate::pane::Compared;
 use crate::session::Session;
 use crate::viewer::Asked;
@@ -139,7 +138,7 @@ impl crate::viewer::Viewer {
             // The first screen asks for folders. A file opens all the same, as one
             // given at the start does.
             if given && this.base.nav.onboarding() && !dropped.files.is_empty() {
-                this.base.nav.set(Screen::Browse);
+                this.screens().go(crate::navigation::To::Browse, cx);
             }
             match waits {
                 Some(ix) => {
@@ -322,11 +321,8 @@ impl Rosier {
                 self.base.ingest.opening.push(Opening { several, compared, ..Opening::new(files, ix) });
             }
         } else if let Some(dir) = dirs.first().filter(|_| show) {
-            if self.base.nav.in_player() {
-                self.screens().leave_player();
-            }
-            self.base.nav.set(Screen::Browse);
-            self.viewer.controls.leave_bar();
+            // Left as Esc leaves the player.
+            self.screens().go(crate::navigation::To::Browse, cx);
             self.viewer.pick_for(pane, pane.is_some());
             self.set_scope(Scope::Folder(dir.clone()), cx);
         }
