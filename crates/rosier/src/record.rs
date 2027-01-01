@@ -4,7 +4,7 @@
 //! saver is reached through nothing else.
 
 use crate::library::{Library, Marked, Place, Revisions};
-use crate::private_mode::PrivateMode;
+use crate::private_mode::{PrivateMode, Turned};
 use crate::saver::{Given, Order, Saver};
 use crate::session::Session;
 use rosier_media::media::Version;
@@ -23,6 +23,11 @@ impl Record {
 
     pub(crate) fn private(&self) -> &PrivateMode {
         &self.private
+    }
+
+    /// Turns private mode on, with the library on `list`, or off.
+    pub(crate) fn turn(&mut self, list: &crate::library::Scope) -> Turned {
+        self.private.turn(list)
     }
 
     pub(crate) fn private_mut(&mut self) -> &mut PrivateMode {

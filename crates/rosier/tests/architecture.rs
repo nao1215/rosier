@@ -492,7 +492,8 @@ fn the_owners_do_not_know_each_other() {
 
 /// The methods that take `Self` apart to have it follow a change. Each has to name every field,
 /// so that a new one does not compile until it is settled what becomes of it.
-const NAME_EVERY_FIELD: [(&str, &str); 22] = [
+const NAME_EVERY_FIELD: [(&str, &str); 23] = [
+    ("app/restore.rs", "toggle_private"),
     ("browser.rs", "follow"),
     ("pictures.rs", "follow"),
     ("viewer.rs", "follow"),
