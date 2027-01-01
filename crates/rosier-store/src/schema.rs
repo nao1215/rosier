@@ -106,6 +106,9 @@ pub fn initialize(path: &Path) -> Result<Store> {
     let file = tempfile::Builder::new().prefix(".rosier-init-").tempfile_in(dir)?;
     {
         let mut sql = writable(file.path())?;
+        // Nobody sees the file before it is whole: it is synced once below, not at each step.
+        // On a disk the syncs SQLite makes of a new file took up to 20 ms of the first start.
+        sql.pragma_update(None, "synchronous", "OFF")?;
         sql.execute_batch(SETTINGS)?;
         wal(&sql)?;
         let tx = sql.transaction()?;
@@ -114,6 +117,8 @@ pub fn initialize(path: &Path) -> Result<Store> {
         tx.commit()?;
         sql.close().map_err(|(_, err)| err)?;
     }
+    // All of it on the disk before it takes the library's name.
+    file.as_file().sync_all()?;
     file.persist_noclobber(&path).with_context(|| format!("initializing {}", path.display()))?;
     open(&path)
 }
