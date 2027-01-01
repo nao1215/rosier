@@ -10,61 +10,9 @@ use std::marker::PhantomData;
 use std::path::PathBuf;
 
 use crate::library::{ListOf, PaneSource, Scope};
-
-/// What can be turned off as a whole, and is gone from the screen and the keys then. What it
-/// left on files stays.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Feature {
-    Favorites,
-    Stars,
-    Tags,
-    FolderColors,
-    Boards,
-    SeekFrames,
-}
-
-impl Feature {
-    pub const ALL: [Feature; 6] = [
-        Feature::Favorites,
-        Feature::Stars,
-        Feature::Tags,
-        Feature::FolderColors,
-        Feature::Boards,
-        Feature::SeekFrames,
-    ];
-
-    fn bit(self) -> u8 {
-        1 << self as u8
-    }
-}
-
-/// Which features are on.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Features(u8);
+pub use crate::prefs::{Feature, Features};
 
 impl Features {
-    /// Those that `on` says are.
-    pub fn of(on: impl Fn(Feature) -> bool) -> Self {
-        Features(Feature::ALL.into_iter().filter(|&f| on(f)).fold(0, |all, f| all | f.bit()))
-    }
-
-    pub fn has(self, feature: Feature) -> bool {
-        self.0 & feature.bit() != 0
-    }
-
-    pub fn is_empty(self) -> bool {
-        self.0 == 0
-    }
-
-    /// Those on here that are not in `other`.
-    pub fn without(self, other: Features) -> Features {
-        Features(self.0 & !other.0)
-    }
-
-    pub fn iter(self) -> impl Iterator<Item = Feature> {
-        Feature::ALL.into_iter().filter(move |&f| self.has(f))
-    }
-
     /// The proof that `F` is on, for an action of it.
     pub fn on<F: Switch>(self) -> Option<On<F>> {
         self.has(F::FEATURE).then_some(On(PhantomData))
@@ -120,6 +68,29 @@ impl Features {
             _ => source,
         };
         Some((source, list))
+    }
+}
+
+impl Scope {
+    /// The feature the list is of, without which it is not there.
+    pub fn feature(&self) -> Option<Feature> {
+        match self {
+            Self::Favorites => Some(Feature::Favorites),
+            Self::Rated => Some(Feature::Stars),
+            Self::Tag(_) => Some(Feature::Tags),
+            Self::Boards => Some(Feature::Boards),
+            Self::All | Self::Scenes | Self::Unfinished | Self::Continue | Self::Hidden | Self::Folder(_) => None,
+        }
+    }
+}
+
+impl PaneSource {
+    /// The feature the pane goes through, without which it goes through the folder of its file.
+    pub fn feature(&self) -> Option<Feature> {
+        match self {
+            Self::Favorites => Some(Feature::Favorites),
+            Self::Folder(_) => None,
+        }
     }
 }
 

@@ -5,8 +5,6 @@
 use rosier_media::book::FirstBook;
 use std::time::Duration;
 
-use crate::features::{Feature, Features};
-
 /// What the play order button steps through: in order stopping after the last,
 /// shuffled, round and round, and one again and again.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -136,6 +134,61 @@ pub struct Settings {
     pub seek_frames: bool,
     /// The window opens in the middle of the screen, not where it was closed.
     pub center_window: bool,
+}
+
+/// What can be turned off as a whole, and is gone from the screen and the keys then. What it
+/// left on files stays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Feature {
+    Favorites,
+    Stars,
+    Tags,
+    FolderColors,
+    Boards,
+    SeekFrames,
+}
+
+impl Feature {
+    pub const ALL: [Feature; 6] = [
+        Feature::Favorites,
+        Feature::Stars,
+        Feature::Tags,
+        Feature::FolderColors,
+        Feature::Boards,
+        Feature::SeekFrames,
+    ];
+
+    const fn bit(self) -> u8 {
+        1 << self as u8
+    }
+}
+
+/// Which features are on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Features(u8);
+
+impl Features {
+    /// Those that `on` says are.
+    pub fn of(on: impl Fn(Feature) -> bool) -> Self {
+        Features(Feature::ALL.into_iter().filter(|&f| on(f)).fold(0, |all, f| all | f.bit()))
+    }
+
+    pub fn has(self, feature: Feature) -> bool {
+        self.0 & feature.bit() != 0
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    /// Those on here that are not in `other`.
+    pub fn without(self, other: Features) -> Features {
+        Features(self.0 & !other.0)
+    }
+
+    pub fn iter(self) -> impl Iterator<Item = Feature> {
+        Feature::ALL.into_iter().filter(move |&f| self.has(f))
+    }
 }
 
 impl Default for Settings {
