@@ -11,6 +11,7 @@ use crate::app::Rosier;
 use crate::pane::{PaneError, StripPage};
 use crate::viewer::column::fill_column;
 use crate::viewer::jobs_on_a_pane::{Film, Follower, Hand, Opener, Reader, Sight, Stepper, Strip};
+use crate::viewer::load::{Failure, Recovery};
 
 /// The `Strip` of pane `ix`.
 pub(crate) fn strip(ix: usize, app: &mut Rosier) -> Strip<'_> {
@@ -161,5 +162,43 @@ pub(crate) fn zoom_under(
     let titlebar_h = app.base.window.titlebar_h();
     if !sight(ix, app).zoom_under(factor, at, titlebar_h, cx) {
         strip(ix, app).zoom(factor, cx);
+    }
+}
+
+/// Handles pane `ix` not being able to show `path`, as its file was read. Returns whether the pane
+/// moved on (or the library opened).
+pub(super) fn open_failed(
+    ix: usize,
+    app: &mut Rosier,
+    path: &std::path::Path,
+    failure: Failure,
+    cx: &mut Context<Rosier>,
+) -> bool {
+    let recovery = app.viewer.recovery_from(&app.base.lib, ix, path, failure);
+    if matches!(recovery, Recovery::Reported) {
+        return false;
+    }
+    // The library catches up in the background.
+    let b = &mut app.base;
+    b.ingest.rescan(&b.lib, &mut b.record, &b.home, cx);
+    match recovery {
+        Recovery::Reported | Recovery::Rescan => false,
+        Recovery::RescanAndBrowseIfEmpty(error) => {
+            app.viewer.panes[ix].notes_mut().fail(error);
+            // After the caller is done, which may still set up what it opened.
+            crate::jobs::next(cx, |this, cx| {
+                if this.viewer.panes.iter().all(|p| p.items.is_empty()) {
+                    this.screens().browse(None, cx);
+                }
+            });
+            true
+        }
+        Recovery::RescanAndLoad { pos } => {
+            let pane = &mut app.viewer.panes[ix];
+            pane.jump(pos);
+            pane.screen_mut().forget_shown();
+            opener(ix, app).load(cx);
+            true
+        }
     }
 }
