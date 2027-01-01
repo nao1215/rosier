@@ -6,9 +6,6 @@ use std::path::Path;
 
 use gpui::Context;
 
-use super::decode::decode_ready;
-use super::view_long;
-use super::work::run_for;
 use crate::app::Rosier;
 use crate::entries::EntryIx;
 use crate::pane::{BackAt, Cursor, Round, Step};
@@ -39,45 +36,6 @@ impl crate::viewer::Viewer {
 }
 
 impl Stepper<'_> {
-    /// Decodes the picture the pane shows next, so another step the same way
-    /// (by key, button or slideshow) shows it at once.
-    pub(crate) fn prefetch(&mut self, cx: &mut Context<Rosier>) {
-        #[cfg(feature = "devtools")]
-        if crate::optrace::no_prefetch() {
-            return;
-        }
-        if self.settings.save_memory {
-            return;
-        }
-        let pane = &mut self.viewer.panes[self.ix];
-        let Some(next) = pane.list_mut().peek(&mut self.viewer.rng).and_then(|p| pane.items.get(p).copied()) else {
-            return;
-        };
-        let long = view_long(pane);
-        let entry = &self.lib.entries()[next];
-        if Some(next) == pane.current() || pane.ahead.is_ready(next) || entry.kind != Kind::Image {
-            return;
-        }
-        let current = pane.current().and_then(|i| self.lib.path(i)).map(std::path::Path::to_path_buf);
-        let entry = entry.clone();
-        let read = entry.clone();
-        let turn = rosier_media::turn::of(&entry.path);
-        let gate = crate::probe::gate("prefetch");
-        let work = gate.hold(async move { decode_ready(&read, long) });
-        run_for(&self.viewer.panes[self.ix], cx, work, move |this, ix, res, _| {
-            if let Ok(mut r) = res
-                    && !this.base.settings.save_memory
-                    && rosier_media::turn::of(&entry.path) == turn
-                    && this.viewer.panes[ix].current().and_then(|i| this.base.lib.path(i)) == current.as_deref()
-                    // Written over meanwhile, it is not what the file holds.
-                    && let Some(next) = this.base.lib.unchanged(&entry).filter(|i| this.viewer.panes[ix].items.contains(i))
-            {
-                r.entry = Some(next);
-                this.viewer.panes[ix].ahead_mut().keep(r);
-            }
-        });
-    }
-
     /// Has the video that came to its end stay there, paused, with its loop and its tracks. A scene
     /// starts over.
     pub(super) fn stay_at_end(&mut self, cx: &mut Context<Rosier>) {

@@ -5,6 +5,7 @@ use crate::library::Library;
 use crate::prefs::Settings;
 use crate::viewer::Viewer;
 use crate::viewer::jobs_on_a_pane::Reader;
+use crate::viewer::prefetch::prefetch_spread;
 use rosier_media::book::Together;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -13,12 +14,12 @@ use gpui::Context;
 
 use super::decode::decode_pages;
 use super::page_long;
-use super::work::{run_for, wait_for};
+use super::work::wait_for;
 use crate::app::{PaneMenu, Rosier};
 use crate::entries::EntryIx;
 use crate::jobs;
 use crate::pane::{Pane, PaneError, Round};
-use rosier_media::media::{Entry, Kind};
+use rosier_media::media::Kind;
 
 /// What a decoded book view shows, as its pages, direction, size and whether
 /// its margins are cut.
@@ -255,57 +256,6 @@ impl Reader<'_> {
         }
     }
 
-    /// Decodes the next view of the pane's book ahead, so turning the page
-    /// shows it at once.
-    ///
-    /// Going back that is the one before, and the one after as well, for
-    /// turning round, as a view that was left is not kept.
-    pub(crate) fn prefetch_spread(&mut self, cx: &mut Context<Rosier>) {
-        #[cfg(feature = "devtools")]
-        if crate::optrace::no_prefetch() {
-            return;
-        }
-        if self.settings.save_memory {
-            return;
-        }
-        if self.viewer.panes[self.ix].went_back {
-            self.prefetch_view(-1, cx);
-        }
-        self.prefetch_view(1, cx);
-    }
-
-    /// Decodes the view one step (`delta`) from the one the pane shows.
-    fn prefetch_view(&mut self, delta: isize, cx: &mut Context<Rosier>) {
-        let p = &self.viewer.panes[self.ix];
-        let Some(layout) = p.reading.layout else { return };
-        let (start, n) = p.place();
-        let Some(next) = layout.step_in(start, delta, n, &self.pages().alone()) else {
-            return;
-        };
-        let Some((pages, rtl)) = self.pages().view_at(next) else { return };
-        let long = page_long(p, pages.len());
-        let crop = self.viewer.books.crops(self.lib, &self.viewer.panes[self.ix]);
-        let key = book_key(&pages, rtl, long, crop);
-        if self.viewer.panes[self.ix].ahead_mut().still_wants_book(&key) {
-            return;
-        }
-        let read = pages.clone();
-        let turns = |pages: &[Entry]| pages.iter().map(|e| rosier_media::turn::of(&e.path)).collect::<Vec<_>>();
-        let turned = turns(&pages);
-        let gate = crate::probe::gate("prefetch pages");
-        let work = gate.hold(async move { decode_pages(&read, rtl, long, crop) });
-        run_for(&self.viewer.panes[self.ix], cx, work, move |this, ix, res, _| {
-            if let Ok(r) = res
-                && !this.base.settings.save_memory
-                && !pages.iter().any(|e| this.base.lib.rewritten(e))
-                && turns(&pages) == turned
-            {
-                let p = &mut this.viewer.panes[ix];
-                p.ahead_mut().keep_book(key, r);
-            }
-        });
-    }
-
     /// Shows the pane's book view, if it is in one, from the views decoded
     /// ahead, or decoded now. Returns whether it was a book view.
     pub(super) fn show(&mut self, cx: &mut Context<Rosier>) -> bool {
@@ -349,7 +299,7 @@ impl Reader<'_> {
                 )
                 .show_ready(r, cx);
             self.pane().screen_mut().forget_shown();
-            self.prefetch_spread(cx);
+            prefetch_spread(self.viewer, self.lib, self.settings, self.ix, cx);
             return true;
         }
         let early = self.viewer.early_page.take();
@@ -391,19 +341,7 @@ impl Reader<'_> {
                     this.viewer.panes[ix].notes_mut().fail(PaneError { reason: "pane.reason_format", name });
                 }
             }
-            this.viewer
-                .reader_of(
-                    &mut this.base.lib,
-                    &this.base.settings,
-                    &mut this.base.record,
-                    &this.base.nav,
-                    &mut this.base.ingest,
-                    &this.base.home,
-                    &mut this.base.window,
-                    &mut this.base.tagging,
-                    ix,
-                )
-                .prefetch_spread(cx);
+            prefetch_spread(&mut this.viewer, &this.base.lib, &this.base.settings, ix, cx);
             cx.notify();
         });
         cx.notify();

@@ -1,6 +1,7 @@
 //! The panes, the tiles and the selection follow their files when the library
 //! changes.
 
+use crate::viewer::prefetch::prefetch_picture;
 use std::path::{Path, PathBuf};
 
 use gpui::Context;
@@ -378,19 +379,7 @@ impl Follower<'_> {
                 )
                 .reload(cx);
         } else if self.viewer.panes[self.ix].screen.shown.is_some() {
-            self.viewer
-                .stepper_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    self.ix,
-                )
-                .prefetch(cx);
+            prefetch_picture(self.viewer, self.lib, self.settings, self.ix, cx);
         }
         // Pages skipped, or shown again, in another rosier.
         if self.viewer.panes[self.ix].reading.book.is_some()
@@ -516,19 +505,7 @@ impl Queues<'_> {
                     )
                     .fill(cx);
             } else if self.viewer.panes[ix].screen.shown.is_some() {
-                self.viewer
-                    .stepper_of(
-                        &mut self.base.lib,
-                        &self.base.settings,
-                        &mut self.base.record,
-                        &self.base.nav,
-                        &mut self.base.ingest,
-                        &self.base.home,
-                        &mut self.base.window,
-                        &mut self.base.tagging,
-                        ix,
-                    )
-                    .prefetch(cx);
+                prefetch_picture(self.viewer, &self.base.lib, &self.base.settings, ix, cx);
             }
         }
     }
@@ -657,19 +634,7 @@ impl Queues<'_> {
                 )
                 .pair_again(before, cx)
             {
-                self.viewer
-                    .stepper_of(
-                        &mut self.base.lib,
-                        &self.base.settings,
-                        &mut self.base.record,
-                        &self.base.nav,
-                        &mut self.base.ingest,
-                        &self.base.home,
-                        &mut self.base.window,
-                        &mut self.base.tagging,
-                        ix,
-                    )
-                    .prefetch(cx);
+                prefetch_picture(self.viewer, &self.base.lib, &self.base.settings, ix, cx);
             }
         }
     }

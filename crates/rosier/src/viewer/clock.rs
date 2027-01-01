@@ -1,6 +1,7 @@
 //! What the panes do as time goes on, which is slideshows, the places in videos and the pictures
 //! let go of once nobody sees them.
 
+use crate::viewer::prefetch::{prefetch_picture, prefetch_spread};
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -47,17 +48,10 @@ impl Viewer {
     /// Lets go of the pictures the panes have ready to step to once the library has been on
     /// screen for a while, and reads them again back in the viewer. Three photos of 24
     /// megapixels take 288 MB.
-    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     pub(crate) fn keep_ready_while_seen(
         &mut self,
-        lib: &mut crate::library::Library,
+        lib: &crate::library::Library,
         settings: &crate::prefs::Settings,
-        record: &mut crate::record::Record,
-        nav: &crate::navigation::Navigation,
-        ingest: &mut crate::ingest::Ingest,
-        home: &crate::home::Home,
-        window: &mut crate::window::MainWindow,
-        tagging: &mut crate::tagging::Tagging,
         away: bool,
         cx: &mut Context<Rosier>,
     ) {
@@ -73,10 +67,9 @@ impl Viewer {
                         if self.panes.in_column(lib, ix) {
                             // It has pages of its own, which are there still.
                         } else if self.panes[ix].reading.reads_pages() {
-                            self.reader_of(lib, settings, record, nav, ingest, home, window, tagging, ix)
-                                .prefetch_spread(cx);
+                            prefetch_spread(self, lib, settings, ix, cx);
                         } else {
-                            self.stepper_of(lib, settings, record, nav, ingest, home, window, tagging, ix).prefetch(cx);
+                            prefetch_picture(self, lib, settings, ix, cx);
                         }
                     }
                 }
