@@ -664,7 +664,7 @@ pub(crate) fn view_settings(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>
                     this.viewer.controls.toggle_menu(ix, PaneMenu::Book, closed);
                     cx.notify();
                     if this.viewer.controls.menu_of(ix, PaneMenu::Book) {
-                        this.viewer.books.make_bookmark_thumbs(&this.viewer.panes, &this.base, ix, cx);
+                        crate::viewer::books::Books::make_bookmark_thumbs(&this.viewer.panes, &mut this.base, ix, cx);
                     }
                 }))
                 .into_any_element(),

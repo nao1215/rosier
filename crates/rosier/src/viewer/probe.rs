@@ -2,10 +2,8 @@
 
 use super::*;
 use crate::pip;
-use crate::render_images::Drawable;
 use crate::viewer::Viewer;
-use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::collections::BTreeMap;
 use std::time::Instant;
 
 impl Panes {
@@ -142,10 +140,6 @@ impl crate::viewer::books::Books {
 
     pub(crate) fn split_wide(&self) -> bool {
         self.split_wide
-    }
-
-    pub(crate) fn thumbs(&self) -> &HashMap<PathBuf, Option<Drawable>> {
-        &self.thumbs
     }
 
     pub(crate) fn set_split_wide(&mut self, split_wide: bool) {
