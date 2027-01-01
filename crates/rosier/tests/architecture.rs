@@ -756,7 +756,7 @@ fn the_saver_does_not_ask_about_private_mode() {
 
 /// The files that still ask whether private mode is on, each for itself. The list only gets
 /// shorter: what private mode keeps back belongs in `PrivateMode`, and a new feature asks it there.
-const ASK_ABOUT_PRIVATE_MODE: [&str; 29] = [
+const ASK_ABOUT_PRIVATE_MODE: [&str; 28] = [
     "src/app/restore.rs",
     "src/app.rs",
     "src/boards/list.rs",
@@ -772,7 +772,6 @@ const ASK_ABOUT_PRIVATE_MODE: [&str; 29] = [
     "src/ingest/sources.rs",
     "src/scene_lists.rs",
     "src/shell/settings/pages.rs",
-    "src/viewer/books.rs",
     "src/viewer/clock.rs",
     "src/viewer/column.rs",
     "src/viewer/frames.rs",

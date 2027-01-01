@@ -54,11 +54,11 @@ impl crate::pictures::Pictures {
     pub(crate) async fn make_menu_page(
         this: &gpui::WeakEntity<Rosier>,
         page: Entry,
-        keep: bool,
+        keep: Option<crate::private_mode::Leaves>,
         cx: &mut gpui::AsyncApp,
     ) {
         let work = page.clone();
-        let made = async move { crate::thumb::make_kept(&work, SIDE, keep).ok() };
+        let made = async move { crate::thumb::make_kept(&work, SIDE, keep.is_some()).ok() };
         let image = cx.background_executor().spawn(made).await.and_then(to_render_image);
         if let Ok(gate) = this.update(cx, |_, _| crate::probe::gate("page picture")) {
             gate.pass().await;

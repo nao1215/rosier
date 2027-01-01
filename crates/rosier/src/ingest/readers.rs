@@ -637,7 +637,7 @@ impl crate::app::Base {
         }
         self.ingest.reading.prompts = Some(0);
         // What was searched for in private mode is kept nowhere, nor after it.
-        let private = self.record.private().on();
+        let origin = self.record.private().origin();
         let turn = self.ingest.reading.prompts_turn.load(Relaxed);
         let turns = self.ingest.reading.prompts_turn.clone();
         let path = self.home.db().to_path_buf();
@@ -666,11 +666,8 @@ impl crate::app::Base {
                     cx.notify();
                     // In private mode nothing is kept, nor of a folder added
                     // in it.
-                    let keep = |e: &Entry| {
-                        !private
-                            && !this.base.record.private().on()
-                            && !this.base.record.private().in_private_source(&this.base.lib, &e.path)
-                    };
+                    let mode = this.base.record.private();
+                    let keep = |e: &Entry| mode.leaves(origin, false, &this.base.lib, &e.path).is_some();
                     (this.base.ingest.reading.prompts_turn.load(Relaxed) == turn)
                         .then(|| batch.iter().filter(|e| keep(e)).map(|e| e.id).collect())
                 });
