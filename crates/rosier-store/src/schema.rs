@@ -79,9 +79,14 @@ pub fn check_version(path: &Path) -> Result<()> {
 }
 
 fn writable(path: &Path) -> Result<Connection> {
-    let sql = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    // Keep rusqlite's NO_MUTEX. Each Store owns its connection and cannot be
+    // shared across threads. SQLite's serialized mode locks every column read.
+    let sql = Connection::open_with_flags(path, OpenFlags::default() - OpenFlags::SQLITE_OPEN_CREATE)?;
     // SQLite may fall back to read-only even with READ_WRITE.
-    ensure!(!sql.is_readonly(MAIN_DB)?, "database is read-only");
+    if sql.is_readonly(MAIN_DB)? {
+        // Keep pending saves queued if the owner temporarily loses write access.
+        return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "database is read-only").into());
+    }
     Ok(sql)
 }
 

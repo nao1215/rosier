@@ -255,3 +255,22 @@ fn a_non_utf8_library_path_is_used_for_the_probe_and_backup_too() {
     check_rows(&open(&path).unwrap());
     check_rows(&open_read_only(&backups(&parent)[0]).unwrap());
 }
+
+#[cfg(unix)]
+#[test]
+fn a_read_only_disk_keeps_pending_saves_retryable() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("rosier.db");
+    let id = initialize(&path).unwrap().library_id();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o400)).unwrap();
+    // A privileged test runner may still have write access.
+    if fs::OpenOptions::new().write(true).open(&path).is_ok() {
+        return;
+    }
+    let error = open(&path).err().unwrap();
+    assert!(crate::retryable(&error), "{error:#}");
+    assert_eq!(open_read_only(&path).unwrap().library_id(), id);
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(open(&path).unwrap().library_id(), id);
+}
