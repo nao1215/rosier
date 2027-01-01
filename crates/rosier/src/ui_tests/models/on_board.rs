@@ -19,12 +19,19 @@ struct Replay {
 impl Replay {
     fn begin(cx: &mut TestAppContext) -> Self {
         let mut b = open(cx);
-        // Only the steps of the trace scan.
-        b.h.update(|r, _| r.base.ingest.unwatch());
         let dir = b.h.read(|r| r.base.lib.sources()[0].path.join("trip"));
         let names = [dir.join("img_0.jpg"), dir.join("renamed.jpg")];
         let db = b.h.read(|r| r.base.saver.db_path().clone());
-        Self { b: Some(b), names, db, coming: None, notes: 0 }
+        let mut replay = Self { b: Some(b), names, db, coming: None, notes: 0 };
+        replay.unwatch();
+        replay
+    }
+
+    /// Only the steps of the trace scan. The watch began as the library was read, and a rename
+    /// would be scanned once the folder was quiet for a while, on a slow machine amid the trace.
+    fn unwatch(&mut self) {
+        self.b().h.update(|r, _| r.base.ingest.unwatch());
+        assert!(self.b().h.read(|r| !r.base.ingest.watches()), "the folders are watched still");
     }
 
     fn b(&mut self) -> &mut Open {
@@ -81,7 +88,7 @@ impl Replay {
             "restart" => {
                 let b = self.b.take().unwrap();
                 self.b = Some(b.restart(cx));
-                self.b().h.update(|r, _| r.base.ingest.unwatch());
+                self.unwatch();
             }
             _ => panic!("no such step: {op}"),
         }
