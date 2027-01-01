@@ -1,7 +1,7 @@
 //! What the panes show, as the next start of rosier puts it back.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gpui::Context;
 
@@ -133,7 +133,7 @@ impl Rosier {
         if let Scope::Folder(p) = &self.browser.listing().scope
             && !self.base.lib.sources().iter().any(|src| p.starts_with(&src.path))
         {
-            self.browser.list(Scope::All);
+            self.browser.list(Scope::All, self.base.settings.features());
             just = Some(self.browser.recompute_shown(&mut self.base));
         }
         if let Scope::Folder(dir) = self.browser.listing().scope.clone() {
@@ -148,6 +148,7 @@ impl Rosier {
         let grid = just.and_then(|just| self.browser.just_tiled(just));
         let mut made: Vec<(ListOf, Vec<EntryIx>)> =
             grid.map(|(grid, _)| (grid.list.clone(), grid.files())).into_iter().collect();
+        let features = self.base.settings.features();
         for (ix, state) in s.panes.into_iter().enumerate() {
             let Some(state) = state else { continue };
             if ix >= self.viewer.panes.len() {
@@ -167,11 +168,16 @@ impl Rosier {
                 })
             };
             // Its own list, whatever the library shows. A session of an older version has the
-            // library's, but for the favorites with something else there.
-            let shown = self.browser.listing().clone();
-            let of_it = (state.source == PaneSource::Favorites) == (shown.scope == Scope::Favorites);
+            // library's, but for the favorites with something else there. One of a feature turned
+            // off is gone, and the pane goes through its folder.
             let prompts = self.base.settings.search_prompts;
-            let list = state.list.map(|list| list.into_list(prompts)).or_else(|| of_it.then_some(shown));
+            let list = state.list.map(|list| list.into_list(prompts));
+            let had = list.is_some();
+            let folder = || state.file.as_deref().and_then(Path::parent).map(Path::to_path_buf);
+            let Some((mut source, list)) = features.pane(state.source, list, folder) else { continue };
+            let shown = self.browser.listing().clone();
+            let of_it = (source == PaneSource::Favorites) == (shown.scope == Scope::Favorites);
+            let list = list.or_else(|| (of_it && !had).then_some(shown));
             let list = list.filter(|_| state.listed).map(|list| {
                 let known = made.iter().find(|(of, _)| *of == list).map(|(_, files)| files.clone());
                 let mut files = known.unwrap_or_else(|| {
@@ -193,7 +199,6 @@ impl Rosier {
                 (list, files)
             });
             let list = list.filter(|(_, files)| at(files).is_some());
-            let mut source = state.source;
             let (list, files) = list.unzip();
             let listed = files.is_some();
             let mut items = files.unwrap_or_else(|| self.base.lib.items_for(&source));

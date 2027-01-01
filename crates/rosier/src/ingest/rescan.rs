@@ -434,7 +434,7 @@ impl Rosier {
             let gone = |dir: &std::path::Path| db::source_of(&now, dir).is_none();
             if matches!(&self.browser.listing().scope, Scope::Folder(dir) if db::source_of(sources, dir).is_some() && gone(dir))
             {
-                self.browser.list(Scope::All);
+                self.browser.list(Scope::All, self.base.settings.features());
                 self.browser.tiles.deselect();
             }
             self.load_library(Vec::new(), cx);

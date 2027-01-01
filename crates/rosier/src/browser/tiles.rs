@@ -607,6 +607,8 @@ impl super::Browser {
 
 impl Rosier {
     pub(crate) fn set_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
+        // Nor to the list of a feature turned off.
+        let scope = self.base.settings.features().list(scope);
         // Also when it is shown already, so a folder dropped again opens the
         // sidebar folders above it if they were closed since.
         if let Scope::Folder(dir) = &scope {
@@ -621,7 +623,7 @@ impl Rosier {
             if self.browser.listing.scope == Scope::Boards {
                 self.boards.gallery.leave();
             }
-            self.browser.list(scope);
+            self.browser.list(scope, self.base.settings.features());
             self.browser.list_subfolders(Subfolders::Included);
             if !self.base.private.on() {
                 self.base.private.forget_public_scope();

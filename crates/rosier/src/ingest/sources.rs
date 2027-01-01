@@ -99,7 +99,7 @@ impl Browser {
         if let Some(src) = base.lib.source(id)
             && matches!(&self.listing().scope, Scope::Folder(p) if p.starts_with(&src.path))
         {
-            self.list(Scope::All);
+            self.list(Scope::All, base.settings.features());
             base.lib.settle_hidden();
         }
         let dir = base.lib.source(id).map(|s| s.path.clone());

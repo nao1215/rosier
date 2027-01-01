@@ -189,7 +189,7 @@ fn the_stars_of_a_book_tile_leave_its_badge_alone(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_pane_of_the_stars_turned_off_starts_on_its_folder(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let (a, b) = h.read(|r| (r.browser.tiles.shown()[0], r.browser.tiles.shown()[1]));
+    let (a, b) = two_of_a_trip(&mut h);
     h.update(|r, cx| {
         for i in [a, b] {
             r.browser.set_rating(On::test(), &mut r.base, i, 5, cx);
@@ -231,4 +231,105 @@ fn the_hearts_turned_off_read_no_folder_colors(cx: &mut TestAppContext) {
     h.update(|r, cx| r.set_settings(|s| s.folder_colors = true, cx));
     assert!(h.wait_for(|r| (!r.browser.colors.busy()).then_some(())).is_some());
     assert_eq!(colors(&mut h), [Color::Red]);
+}
+
+/// Two files of the folder of the trip, which has six.
+fn two_of_a_trip(h: &mut Harness) -> (EntryIx, EntryIx) {
+    let of = |r: &Rosier, n: u8| r.base.lib.find(&r.base.lib.sources()[0].path.join(format!("trip/img_{n}.jpg")));
+    h.read(|r| of(r, 0).zip(of(r, 1))).unwrap()
+}
+
+/// Files `a` and `b` in the list of `feature`, which is opened in the library.
+fn list_of(h: &mut Harness, feature: crate::features::Feature, (a, b): (EntryIx, EntryIx)) -> Scope {
+    use crate::features::Feature;
+    h.update(|r, cx| {
+        for i in [a, b] {
+            match feature {
+                Feature::Stars => r.browser.set_rating(On::test(), &mut r.base, i, 5, cx),
+                Feature::Favorites => r.marker().toggle_favorite(On::test(), i, cx),
+                Feature::Tags => {
+                    let id = r.base.lib.entries()[i].id;
+                    let marked = r.base.lib.change_tags(crate::tags::Change::Put { id, name: "owl".into(), on: true });
+                    r.base.keep(marked);
+                }
+                Feature::FolderColors | Feature::Boards | Feature::SeekFrames => unreachable!(),
+            }
+        }
+    });
+    let scope = match feature {
+        crate::features::Feature::Stars => Scope::Rated,
+        crate::features::Feature::Favorites => Scope::Favorites,
+        _ => Scope::Tag(Some("owl".into())),
+    };
+    h.update(|r, cx| r.set_scope(scope.clone(), cx));
+    scope
+}
+
+/// A pane on the list of the stars, of the hearts or of a tag goes on through the files of its
+/// folder once that is turned off, on the file it shows.
+#[gpui::test]
+fn a_pane_of_a_list_turned_off_goes_on_through_its_folder(cx: &mut TestAppContext) {
+    use crate::features::Feature;
+    for feature in [Feature::Stars, Feature::Favorites, Feature::Tags] {
+        let mut h = Harness::open(cx, true);
+        let (a, b) = two_of_a_trip(&mut h);
+        list_of(&mut h, feature, (a, b));
+        h.update(|r, cx| r.open(a, cx));
+        assert!(h.wait_for(|r| r.viewer.panes[0].current()).is_some());
+        assert_eq!(h.read(|r| r.viewer.panes[0].items.len()), 2, "{feature:?}");
+        h.update(|r, cx| {
+            r.set_settings(
+                |s| match feature {
+                    Feature::Stars => s.stars = false,
+                    Feature::Favorites => s.favorites = false,
+                    _ => s.tags = false,
+                },
+                cx,
+            );
+        });
+        h.settle();
+        let pane = h.read(|r| {
+            let p = &r.viewer.panes[0];
+            (p.current(), p.items.len() > 2, p.source.as_ref().and_then(|s| s.feature()), p.list().cloned())
+        });
+        assert_eq!(pane, (Some(a), true, None, None), "{feature:?}");
+    }
+}
+
+/// rosier closed on a pane of the hearts starts with that pane on the files of its folder once
+/// the hearts are turned off.
+#[gpui::test]
+fn a_pane_of_the_hearts_turned_off_starts_on_its_folder(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let (a, b) = two_of_a_trip(&mut h);
+    list_of(&mut h, crate::features::Feature::Favorites, (a, b));
+    h.update(|r, cx| r.open(a, cx));
+    assert!(h.wait_for(|r| r.viewer.panes[0].current()).is_some());
+    h.update(|r, _| r.save_session());
+    let file = h.read(|r| crate::session::file(r.base.saver.db_path()));
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, format!("{text}favorites 0\n")).unwrap();
+    let mut h = h.restart(cx);
+    assert!(h.wait_for(|r| r.base.ingest.is_loaded().then_some(())).is_some());
+    h.settle();
+    let pane = h.read(|r| (r.viewer.panes[0].items.len() > 2, r.viewer.panes[0].source.clone()));
+    assert!(pane.0 && pane.1.as_ref().is_some_and(|s| *s != crate::library::PaneSource::Favorites), "{pane:?}");
+}
+
+/// With the boards turned off, which boards there are is not read.
+#[gpui::test]
+fn the_boards_turned_off_are_not_listed(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.update(|r, _| r.save_session());
+    let file = h.read(|r| crate::session::file(r.base.saver.db_path()));
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, format!("{text}boards 0\n")).unwrap();
+    let mut h = h.restart(cx);
+    assert!(h.wait_for(|r| r.base.ingest.is_loaded().then_some(())).is_some());
+    h.settle();
+    assert_eq!(h.read(|r| r.base.test_gate_log.lock().unwrap().get("boards").copied()), None);
+    // On again, they are.
+    h.update(|r, cx| r.set_settings(|s| s.boards = true, cx));
+    h.settle();
+    assert_eq!(h.read(|r| r.base.test_gate_log.lock().unwrap().get("boards").copied()), Some((0, 1)));
 }

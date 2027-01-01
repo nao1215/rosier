@@ -155,18 +155,16 @@ impl Rosier {
     /// Applies the library settings of a session. The panes wait for the
     /// library.
     pub(crate) fn apply_view(&mut self, s: &Session) {
-        self.browser.restore(s);
-        self.viewer.restore(s);
-        self.base.window.choose_scheme(s.light);
         // As rosier starts, all that the settings go by is made after them, or here.
         let _ = self.base.settings.change(|now| *now = s.settings);
+        // Nor is the list of a feature the settings turned off.
+        let features = self.base.settings.features();
+        self.browser.restore(s, features);
+        self.viewer.restore(s);
+        self.base.window.choose_scheme(s.light);
         // Turned off in private mode, where the list noted before stays noted.
         if self.browser.listing().scope == Scope::Scenes && self.base.settings.scenes == ScenesOf::None {
-            self.browser.list(Scope::All);
-        }
-        // Nor is the list of a feature the settings turned off.
-        if self.browser.listing().scope.feature().is_some_and(|f| !self.base.settings.features().has(f)) {
-            self.browser.list(Scope::All);
+            self.browser.list(Scope::All, features);
         }
         self.base.pictures.tell_memory(&self.base.settings);
         self.boards.stand.restore(&s.board_side);

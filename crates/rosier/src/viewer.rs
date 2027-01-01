@@ -100,6 +100,20 @@ impl Viewer {
         self.panes.restore(s);
     }
 
+    /// Has the panes on screen that go through a feature turned off go through the folders of
+    /// their files. Those set aside do as they come back. Returns whether one did.
+    pub(crate) fn leave_features_off(
+        &mut self,
+        lib: &crate::library::Library,
+        features: crate::features::Features,
+    ) -> bool {
+        let mut left = false;
+        for p in self.panes.all_mut() {
+            left |= routes::leave_features_off(p, lib, features);
+        }
+        left
+    }
+
     /// Has pane `ix` wait for a file to be picked in the library. It was `asked` for from the
     /// pane, or else is only the first empty one.
     pub(crate) fn pick_for(&mut self, ix: Option<usize>, asked: bool) {

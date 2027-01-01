@@ -570,3 +570,13 @@ impl Scope {
         }
     }
 }
+
+impl PaneSource {
+    /// The feature the pane goes through, without which it goes through the folder of its file.
+    pub fn feature(&self) -> Option<crate::features::Feature> {
+        match self {
+            Self::Favorites => Some(crate::features::Feature::Favorites),
+            Self::Folder(_) => None,
+        }
+    }
+}

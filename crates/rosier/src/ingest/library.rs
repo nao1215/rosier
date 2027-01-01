@@ -291,7 +291,7 @@ impl Browser {
         if let Some(to) = dir.ancestors().find(there).map(PathBuf::from)
             && to != *dir
         {
-            self.list(Scope::Folder(to));
+            self.list(Scope::Folder(to), base.settings.features());
             self.list_subfolders(Subfolders::Included);
             base.lib.settle_hidden();
             self.tiles.deselect();
@@ -400,7 +400,9 @@ impl Rosier {
                 self.base.ingest.looked = all;
                 let board = self.base.ingest.restore.as_ref().filter(|_| first).map(|s| (s.board, s.board_side));
                 // Also when the first time could not read the library.
-                self.boards.list_boards(&mut self.base, cx);
+                if let Some(on) = self.base.settings.features().boards() {
+                    self.boards.list_boards(on, &mut self.base, cx);
+                }
                 // With nothing in the library and no file opened, the
                 // first screen shows.
                 if first && snapshot.sources.is_empty() && self.base.screen != Screen::Split {
