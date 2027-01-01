@@ -1201,3 +1201,21 @@ fn a_picture_of_the_library_opened_again_keeps_its_turn(cx: &mut TestAppContext)
     h.settle();
     assert_eq!(rosier_media::turn::of(&photo), 1);
 }
+
+/// A tag made in private mode is gone once rosier quits, so the session does not name it, though
+/// it is the list chosen after the mode ended.
+#[gpui::test]
+fn a_tag_made_in_private_mode_stays_out_of_the_session(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let name = "zz-private-tag";
+    h.keys("ctrl-shift-n");
+    super::saved::press(&mut h, "side-tag-new", gpui::MouseButton::Left);
+    h.cx.simulate_input(name);
+    h.settle();
+    h.keys("enter");
+    h.settle();
+    assert!(h.read(|r| r.base.lib.marks.tags().names().iter().any(|n| n == name)));
+    h.keys("ctrl-shift-n");
+    h.update(|r, cx| r.set_scope(Scope::Tag(Some(name.into())), cx));
+    assert_ne!(h.read(|r| r.session().scope), Scope::Tag(Some(name.into())));
+}

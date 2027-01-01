@@ -182,3 +182,29 @@ fn the_stars_of_a_book_tile_leave_its_badge_alone(cx: &mut TestAppContext) {
     let heart = bounds(format!("tile-fav-{i}")).expect("its heart");
     assert!(star.top() >= heart.bottom(), "below the heart: {star:?} {heart:?}");
 }
+
+/// rosier closed on a pane opened from the list of stars starts with that pane on the files of its
+/// folder once the stars are turned off, as there is no list of stars then.
+#[gpui::test]
+fn a_pane_of_the_stars_turned_off_starts_on_its_folder(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let (a, b) = h.read(|r| (r.browser.tiles.shown()[0], r.browser.tiles.shown()[1]));
+    h.update(|r, cx| {
+        for i in [a, b] {
+            r.browser.set_rating(&mut r.base, i, 5, cx);
+        }
+        r.set_scope(Scope::Rated, cx);
+        r.open(a, cx);
+    });
+    assert!(h.wait_for(|r| r.viewer.panes[0].current()).is_some());
+    assert_eq!(h.read(|r| r.viewer.panes[0].items.len()), 2);
+    h.update(|r, _| r.save_session());
+    let file = h.read(|r| crate::session::file(r.base.saver.db_path()));
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, format!("{text}stars 0\n")).unwrap();
+    let mut h = h.restart(cx);
+    assert!(h.wait_for(|r| r.viewer.panes[0].current()).is_some());
+    assert!(h.wait_for(|r| r.base.ingest.is_loaded().then_some(())).is_some());
+    h.settle();
+    assert!(h.read(|r| r.viewer.panes[0].items.len()) > 2, "the pane is not on the list of stars");
+}
