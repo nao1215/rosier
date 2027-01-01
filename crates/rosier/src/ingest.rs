@@ -67,10 +67,11 @@ impl Ingest {
         self.index.again
     }
 
-    /// Stops watching the folders.
+    /// Stops watching the folders, also when the library was read and the watch began already.
     #[cfg(test)]
     pub(crate) fn unwatch(&mut self) {
         self.unwatched = true;
+        self.watch = None;
     }
 
     /// How many reads of the database are under way, and whether the folders are read.
