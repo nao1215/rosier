@@ -52,19 +52,14 @@ fn bar_button(id: SharedString, ic: Icon, size: f32, tip: &'static str) -> gpui:
 
 /// The same for what is on or off, which is lit while it is on.
 fn bar_toggle(id: SharedString, ic: Icon, on: bool, tip: Option<&'static str>) -> gpui::Stateful<gpui::Div> {
-    crate::ui::round_button(id, 32.0)
+    let button = crate::ui::round_button(id.clone(), 32.0)
         .when_some(tip, |d, tip| d.tooltip(crate::ui::tip(t(tip))))
         .when(on, |d| d.bg(gpui::rgba(0xffffff26)))
-        .hover(|s| s.bg(gpui::rgba(0xffffff30)))
-        .child(icon(
-            ic,
-            17.0,
-            match on {
-                true if matches!(ic, Icon::HeartFill) => theme::heart(),
-                true => theme::accent_hover(),
-                false => gpui::rgba(0xffffffd0),
-            },
-        ))
+        .hover(|s| s.bg(gpui::rgba(0xffffff30)));
+    match ic {
+        Icon::Heart => button.group(id.clone()).child(crate::ui::heart(on, 17.0, id, gpui::rgba(0xffffffd0))),
+        _ => button.child(icon(ic, 17.0, if on { theme::accent_hover() } else { gpui::rgba(0xffffffd0) })),
+    }
 }
 
 impl crate::viewer::details::Details {
@@ -547,7 +542,7 @@ fn mark_buttons(viewer: &Viewer, base: &Base, ix: usize, with_list: bool, cx: &m
     let fav = pane.current().is_some_and(|i| base.lib.is_favorite(i));
     let features = base.settings.features();
     let heart = features.favorites().map(|on| {
-        bar_toggle(format!("fav-{ix}").into(), if fav { Icon::HeartFill } else { Icon::Heart }, fav, Some("help.fav"))
+        bar_toggle(format!("fav-{ix}").into(), Icon::Heart, fav, Some("help.fav"))
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(i) = this.viewer.panes.pages(&this.base.lib, ix).and_then(|p| p.mark_target()) {
                     this.marker().toggle_favorite(on, i, cx);

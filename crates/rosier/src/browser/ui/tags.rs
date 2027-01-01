@@ -169,7 +169,6 @@ pub(crate) fn chosen_row(browser: &Browser, base: &Base, w: f32, cx: &mut Contex
     let line = || div().flex_none().w(px(1.0)).h(px(18.0)).bg(theme::glass_edge());
     let action = |id: &'static str, ic: Icon, name: &'static str, on: bool| {
         let color = match on {
-            true if matches!(ic, Icon::HeartFill) => theme::heart(),
             true => theme::accent(),
             false => theme::text_dim(),
         };
@@ -186,7 +185,11 @@ pub(crate) fn chosen_row(browser: &Browser, base: &Base, w: f32, cx: &mut Contex
             .hover(|s| s.bg(theme::raised_hover()))
             .when(!names, |d| d.tooltip(crate::ui::tip(t(name))))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(icon(ic, 16.0, color))
+            .group(id)
+            .map(|d| match ic {
+                Icon::Heart => d.child(crate::ui::heart(on, 16.0, id, theme::text_dim())),
+                _ => d.child(icon(ic, 16.0, color)),
+            })
             .when(names, |d| d.child(div().whitespace_nowrap().child(t(name))))
     };
     let hide = !hidden;
@@ -232,7 +235,7 @@ pub(crate) fn chosen_row(browser: &Browser, base: &Base, w: f32, cx: &mut Contex
         })
         .when_some(features.favorites(), |d, on| {
             d.child(
-                action("chosen-favorite", if loved { Icon::HeartFill } else { Icon::Heart }, "help.fav", loved)
+                action("chosen-favorite", Icon::Heart, "help.fav", loved)
                     .on_click(cx.listener(move |this, _, _, cx| this.marker().toggle_favorites_picked(on, cx))),
             )
         })

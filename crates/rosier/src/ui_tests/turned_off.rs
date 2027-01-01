@@ -164,10 +164,11 @@ fn a_key_turned_off_leaves_the_selection(cx: &mut TestAppContext) {
     }
 }
 
-/// A book's tile has its pages and check at the top left. Where they leave the stars no room
-/// beside the heart and the eye, the stars go below those, so the check is still to click.
+/// A book's tile has its pages and check at the top left, and the eye at the top right. At its
+/// bottom are the stars on the left and the heart on the right, in line with the eye, with the
+/// name and size over them.
 #[gpui::test]
-fn the_stars_of_a_book_tile_leave_its_badge_alone(cx: &mut TestAppContext) {
+fn the_stars_and_the_heart_of_a_tile_are_at_its_bottom(cx: &mut TestAppContext) {
     let dir = TempDir::new("stars-badge");
     let src = dir.0.join("Pictures");
     comic(&src.join("vol.cbz"), (0..4).map(|k| png(20, 30, k * 60)));
@@ -179,9 +180,16 @@ fn the_stars_of_a_book_tile_leave_its_badge_alone(cx: &mut TestAppContext) {
     h.settle();
     over(&mut h, i);
     let bounds = |name: String| floating().into_iter().find(|(n, _)| *n == name).map(|(_, b)| b);
-    let star = bounds(format!("tile-star-{i}-1")).expect("its stars");
+    let first = bounds(format!("tile-star-{i}-1")).expect("its stars");
     let heart = bounds(format!("tile-fav-{i}")).expect("its heart");
-    assert!(star.top() >= heart.bottom(), "below the heart: {star:?} {heart:?}");
+    let eye = bounds(format!("tile-hide-{i}")).expect("its eye");
+    let tile = drawn_bounds(&format!("tile-{i}")).expect("the tile");
+    assert!((first.center().y - heart.center().y).abs() < px(1.5), "one row: {first:?} {heart:?}");
+    assert!(
+        first.left() - tile.left() < px(12.0) && tile.bottom() - heart.bottom() < px(8.0),
+        "{first:?} {heart:?} {tile:?}"
+    );
+    assert!((heart.right() - eye.right()).abs() < px(0.5), "{heart:?} {eye:?}");
 }
 
 /// rosier closed on a pane opened from the list of stars starts with that pane on the files of its
