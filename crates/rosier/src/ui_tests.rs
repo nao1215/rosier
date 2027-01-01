@@ -16,6 +16,7 @@ use crate::navigation::Screen;
 use crate::pane::Step;
 use crate::prefs::PlayOrder;
 use crate::probe::{self, Count};
+use crate::viewer::test_jobs as job;
 use rosier_media::mpv::TrackKind;
 use rosier_media::test_dir::TempDir;
 

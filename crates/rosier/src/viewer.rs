@@ -37,6 +37,8 @@ mod session;
 mod split;
 mod steps;
 mod sync;
+#[cfg(test)]
+pub(crate) mod test_jobs;
 pub(crate) mod ui;
 mod work;
 mod zoom;

@@ -288,19 +288,7 @@ fn keys_on_a_book(cx: &mut TestAppContext) {
                 .is_some()
         );
         h.update(|r, cx| {
-            r.viewer
-                .reader_of(
-                    &mut r.base.lib,
-                    &r.base.settings,
-                    &mut r.base.record,
-                    &r.base.nav,
-                    &mut r.base.ingest,
-                    &r.base.home,
-                    &mut r.base.window,
-                    &mut r.base.tagging,
-                    0,
-                )
-                .go_to_page(3, cx);
+            job::reader(0, r).go_to_page(3, cx);
         });
         assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
         h

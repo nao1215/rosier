@@ -202,22 +202,7 @@ fn space_in_picture_in_picture_leaves_an_empty_pane(cx: &mut TestAppContext) {
     open_named(&mut h, "img_0.jpg");
     h.keys("2");
     h.update(|r, cx| {
-        assert!(
-            !r.viewer
-                .hand_of(
-                    &mut r.base.lib,
-                    &r.base.settings,
-                    &mut r.base.record,
-                    &r.base.nav,
-                    &mut r.base.ingest,
-                    &r.base.home,
-                    &mut r.base.window,
-                    &mut r.base.tagging,
-                    &mut r.base.input,
-                    r.viewer.panes.focused()
-                )
-                .key("space", cx)
-        );
+        assert!(!job::hand(r.viewer.panes.focused(), r).key("space", cx));
     });
     assert!(!h.read(|r| r.viewer.panes[1].play.slideshow));
 }
@@ -269,35 +254,11 @@ fn the_only_page_of_the_only_comic_keeps_its_zoom(cx: &mut TestAppContext) {
     );
     let single = rosier_media::book::Layout { spread: false, rtl: false, vertical: false, cover: true };
     h.update(|r, cx| {
-        r.viewer
-            .reader_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .set_layout(Some(single), cx);
+        job::reader(0, r).set_layout(Some(single), cx);
     });
     assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
     h.update(|r, cx| {
-        r.viewer
-            .sight_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .zoom(3.0, (0.0, 0.0), cx);
+        job::sight(0, r).zoom(3.0, (0.0, 0.0), cx);
     });
     h.keys("pagedown");
     assert_eq!(h.read(|r| r.viewer.panes[0].view.zoom), 3.0);

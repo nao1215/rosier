@@ -292,19 +292,7 @@ fn a_shuffled_pane_comes_back_in_its_order(cx: &mut TestAppContext) {
     let spread = rosier_media::book::Layout { spread: true, vertical: false, ..Default::default() };
     h.update(|r, cx| {
         r.viewer.panes[1].state_mut().list.order = PlayOrder::Shuffle;
-        r.viewer
-            .reader_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                1,
-            )
-            .set_layout(Some(spread), cx);
+        job::reader(1, r).set_layout(Some(spread), cx);
         r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
     });
     let orders =
@@ -321,19 +309,7 @@ fn a_shuffled_pane_comes_back_in_its_order(cx: &mut TestAppContext) {
 fn a_place_goes_with_its_file(cx: &mut TestAppContext) {
     let mut h = a_comic_and_a_picture(cx);
     h.update(|r, cx| {
-        r.viewer
-            .stepper_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .advance(Step::by_hand(2), cx);
+        job::stepper(0, r).advance(Step::by_hand(2), cx);
         r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 1);
         r.set_split(1, cx);
     });
@@ -526,19 +502,7 @@ fn a_file_reached_through_the_library_comes_back_without_its_list(cx: &mut TestA
             break;
         }
         h.update(|r, cx| {
-            r.viewer
-                .stepper_of(
-                    &mut r.base.lib,
-                    &r.base.settings,
-                    &mut r.base.record,
-                    &r.base.nav,
-                    &mut r.base.ingest,
-                    &r.base.home,
-                    &mut r.base.window,
-                    &mut r.base.tagging,
-                    0,
-                )
-                .by_hand(1, cx);
+            job::stepper(0, r).by_hand(1, cx);
         });
     }
     let on = |r: &Rosier| r.viewer.panes[0].current().and_then(|i| r.base.lib.path(i)).map(Path::to_path_buf);
@@ -575,19 +539,7 @@ fn a_comic_reached_through_the_library_comes_back_without_its_list(cx: &mut Test
         }
         assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
         h.update(|r, cx| {
-            r.viewer
-                .stepper_of(
-                    &mut r.base.lib,
-                    &r.base.settings,
-                    &mut r.base.record,
-                    &r.base.nav,
-                    &mut r.base.ingest,
-                    &r.base.home,
-                    &mut r.base.window,
-                    &mut r.base.tagging,
-                    0,
-                )
-                .by_hand(1, cx);
+            job::stepper(0, r).by_hand(1, cx);
         });
     }
     assert!(h.read(|r| r.viewer.panes[0].listed));

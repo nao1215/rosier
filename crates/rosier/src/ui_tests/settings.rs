@@ -258,19 +258,7 @@ fn memory_before_speed_keeps_fewer_rows_of_a_column(cx: &mut TestAppContext) {
     open_named(&mut h, "img_2.jpg");
     let column = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| {
-        r.viewer
-            .reader_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .set_layout(Some(column), cx);
+        job::reader(0, r).set_layout(Some(column), cx);
     });
     let rows = |h: &mut Harness| {
         let idle = |r: &Rosier| {
@@ -332,19 +320,7 @@ fn the_wheel_can_zoom(cx: &mut TestAppContext) {
     assert_eq!(state(&mut h), (first + 1, false), "over the filmstrip");
     // A column of pages scrolls.
     h.update(|r, cx| {
-        r.viewer
-            .reader_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .set_layout(Some(COLUMN), cx);
+        job::reader(0, r).set_layout(Some(COLUMN), cx);
     });
     assert!(!h.read(|r| r.viewer.wheel_zooms(&r.base.lib, &r.base.settings, 0)));
     session_text(&mut h);

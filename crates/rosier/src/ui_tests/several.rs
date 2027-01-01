@@ -356,19 +356,7 @@ fn one_file_gets_a_tag_in_the_viewer(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.base.lib.marks.tags().of(id).is_empty() && r.base.tagging.open.is_some()));
     // The next file is another, and the list goes.
     h.update(|r, cx| {
-        r.viewer
-            .stepper_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .by_hand(1, cx);
+        job::stepper(0, r).by_hand(1, cx);
     });
     h.settle();
     assert!(h.read(|r| r.base.tagging.open.is_none()));
@@ -433,20 +421,7 @@ fn a_video_that_ends_waits_for_the_tags(cx: &mut TestAppContext) {
     let at = h.read(|r| r.viewer.panes[0].pos);
     h.update(|r, cx| {
         let playing = r.viewer.panes[0].generation;
-        r.viewer.on_video(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            &mut r.base.input,
-            playing,
-            rosier_media::video::Msg::Ended,
-            cx,
-        );
+        job::on_video(playing, rosier_media::video::Msg::Ended, r, cx);
         r.tick(cx);
     });
     h.settle();
@@ -469,20 +444,7 @@ fn a_video_that_ended_stays_behind_the_lock(cx: &mut TestAppContext) {
         let end = |h: &mut Harness| {
             h.update(|r, cx| {
                 let playing = r.viewer.panes[0].generation;
-                r.viewer.on_video(
-                    &mut r.base.lib,
-                    &r.base.settings,
-                    &mut r.base.record,
-                    &r.base.nav,
-                    &mut r.base.ingest,
-                    &r.base.home,
-                    &mut r.base.window,
-                    &mut r.base.tagging,
-                    &mut r.base.input,
-                    playing,
-                    rosier_media::video::Msg::Ended,
-                    cx,
-                );
+                job::on_video(playing, rosier_media::video::Msg::Ended, r, cx);
             });
         };
         if with_tags {
@@ -526,20 +488,7 @@ fn a_video_that_ended_stays_near_its_end(cx: &mut TestAppContext) {
     h.update(|r, cx| r.tick(cx));
     let other = h.wait_for(|r| audio(r).into_iter().find(|t| !t.1)).unwrap().0;
     h.update(|r, cx| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .set_track(TrackKind::Audio, Some(other), cx);
+        job::film(0, r).set_track(TrackKind::Audio, Some(other), cx);
     });
     assert!(h.wait_frame(0));
     h.keys("t");

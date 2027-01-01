@@ -166,19 +166,7 @@ fn a_new_favorite_comes_between_two_side_by_side(cx: &mut TestAppContext) {
     open(&mut h, 1, Scope::Favorites, a);
     let two = Layout { spread: true, rtl: false, vertical: false, cover: false };
     h.update(|r, cx| {
-        r.viewer
-            .reader_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                1,
-            )
-            .set_layout(Some(two), cx);
+        job::reader(1, r).set_layout(Some(two), cx);
     });
     assert!(h.wait_frame(1));
     let loads = probe::counted(Count::Loads);
@@ -387,19 +375,7 @@ fn a_search_of_private_mode_is_not_kept(cx: &mut TestAppContext) {
     open(&mut h, 0, Scope::All, a);
     h.update(|r, cx| r.toggle_private(cx));
     h.update(|r, cx| {
-        r.viewer
-            .stepper_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .by_hand(1, cx);
+        job::stepper(0, r).by_hand(1, cx);
     });
     h.settle();
     h.update(|r, _| r.save_session());
@@ -587,38 +563,14 @@ fn the_way_back_goes_to_the_raw_file_of_a_deleted_jpeg(cx: &mut TestAppContext) 
         h.update(|r, cx| {
             r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 1);
             while !r.viewer.panes[1].shuffled() {
-                r.viewer
-                    .stepper_of(
-                        &mut r.base.lib,
-                        &r.base.settings,
-                        &mut r.base.record,
-                        &r.base.nav,
-                        &mut r.base.ingest,
-                        &r.base.home,
-                        &mut r.base.window,
-                        &mut r.base.tagging,
-                        1,
-                    )
-                    .cycle_play_order(cx);
+                job::stepper(1, r).cycle_play_order(cx);
             }
         });
         assert!(h.read(|r| r.viewer.panes[1].steps_at_random()), "the case this is about");
         h.update(|r, cx| {
             let to = r.viewer.panes[1].items.iter().position(|&i| i == c).unwrap();
             r.viewer.panes[1].jump_by_hand(to);
-            r.viewer
-                .opener_of(
-                    &mut r.base.lib,
-                    &r.base.settings,
-                    &mut r.base.record,
-                    &r.base.nav,
-                    &mut r.base.ingest,
-                    &r.base.home,
-                    &mut r.base.window,
-                    &mut r.base.tagging,
-                    1,
-                )
-                .load(cx);
+            job::opener(1, r).load(cx);
         });
         if away {
             h.update(|r, cx| {
@@ -636,19 +588,7 @@ fn the_way_back_goes_to_the_raw_file_of_a_deleted_jpeg(cx: &mut TestAppContext) 
             h.update(|r, cx| r.set_split(2, cx));
         }
         h.update(|r, cx| {
-            r.viewer
-                .stepper_of(
-                    &mut r.base.lib,
-                    &r.base.settings,
-                    &mut r.base.record,
-                    &r.base.nav,
-                    &mut r.base.ingest,
-                    &r.base.home,
-                    &mut r.base.window,
-                    &mut r.base.tagging,
-                    1,
-                )
-                .by_hand(-1, cx);
+            job::stepper(1, r).by_hand(-1, cx);
         });
         let on = names(&mut h, |r| r.viewer.panes[1].current().into_iter().collect());
         assert_eq!(on, ["b.CR2"], "away {away}, both {both}");
@@ -717,60 +657,12 @@ fn a_spread_at_random_stays_as_a_favorite_is_added(cx: &mut TestAppContext) {
     open(&mut h, 0, Scope::Favorites, at[0]);
     let spread = Layout { spread: true, rtl: false, vertical: false, cover: false };
     h.update(|r, cx| {
-        r.viewer
-            .reader_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .set_layout(Some(spread), cx);
+        job::reader(0, r).set_layout(Some(spread), cx);
         while !r.viewer.panes[0].shuffled() {
-            r.viewer
-                .stepper_of(
-                    &mut r.base.lib,
-                    &r.base.settings,
-                    &mut r.base.record,
-                    &r.base.nav,
-                    &mut r.base.ingest,
-                    &r.base.home,
-                    &mut r.base.window,
-                    &mut r.base.tagging,
-                    0,
-                )
-                .cycle_play_order(cx);
+            job::stepper(0, r).cycle_play_order(cx);
         }
-        r.viewer
-            .stepper_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .by_hand(1, cx);
-        r.viewer
-            .stepper_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .by_hand(1, cx);
+        job::stepper(0, r).by_hand(1, cx);
+        job::stepper(0, r).by_hand(1, cx);
     });
     assert!(h.wait_frame(0));
     let on = |h: &mut Harness| (list(h, 0), names(h, |r| r.viewer.panes[0].current().into_iter().collect()));

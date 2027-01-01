@@ -238,19 +238,7 @@ fn the_order_from_before_a_shuffle_stays(cx: &mut TestAppContext) {
     let list = h.read(|r| r.viewer.panes[0].items.clone());
     let vertical = rosier_media::book::Layout { spread: true, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| {
-        r.viewer
-            .reader_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .set_layout(Some(vertical), cx);
+        job::reader(0, r).set_layout(Some(vertical), cx);
     });
     h.keys("r r");
     assert_eq!(h.read(|r| r.viewer.panes[0].unshuffled.clone()).as_ref(), Some(&list));
@@ -384,19 +372,7 @@ fn another_panes_spread_goes_without_the_hidden_picture(cx: &mut TestAppContext)
     h.update(|r, cx| {
         r.play_in_pane(0, of[1], cx);
         r.play_in_pane(1, of[0], cx);
-        r.viewer
-            .reader_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                1,
-            )
-            .set_layout(Some(spread), cx);
+        job::reader(1, r).set_layout(Some(spread), cx);
         r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
     });
     let before = h.wait_for(|r| r.viewer.panes[1].on_screen().then_some(r.viewer.panes[1].generation)).unwrap();
@@ -420,19 +396,7 @@ fn undo_leaves_another_panes_spread_there(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.play_in_pane(0, of[0], cx);
         r.play_in_pane(1, of[2], cx);
-        r.viewer
-            .reader_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                1,
-            )
-            .set_layout(Some(spread), cx);
+        job::reader(1, r).set_layout(Some(spread), cx);
         r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
     });
     assert!(h.wait_for(|r| r.viewer.panes[1].on_screen().then_some(())).is_some());
@@ -458,19 +422,7 @@ fn another_panes_spread_that_stays_is_left_alone(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.play_in_pane(0, of[4], cx);
         r.play_in_pane(1, of[0], cx);
-        r.viewer
-            .reader_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                1,
-            )
-            .set_layout(Some(spread), cx);
+        job::reader(1, r).set_layout(Some(spread), cx);
         r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
     });
     assert!(h.wait_for(|r| r.viewer.panes[1].on_screen().then_some(())).is_some());
@@ -518,19 +470,7 @@ fn delete_waits_for_the_picture_in_a_column(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| r.viewer.panes.pages(&r.base.lib, 0).and_then(|p| p.mark_target())).is_some());
     let vertical = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| {
-        r.viewer
-            .reader_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .set_layout(Some(vertical), cx);
+        job::reader(0, r).set_layout(Some(vertical), cx);
     });
     assert!(
         h.wait_for(|r| r
