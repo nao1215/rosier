@@ -74,29 +74,29 @@ impl Rosier {
             self.browser.save_watch(&mut self.base);
             self.save_session();
         }
-        // A video sought in private mode stands where nobody is to know. It is
-        // noted again once it has played on from there.
-        self.viewer.panes.quiet_places(self.base.record.private().on());
-        if self.base.record.private().on() {
-            self.base.record.private_mut().leave_private();
-        } else {
-            self.base.record.private_mut().go_private(&self.browser.listing().scope);
-        }
+        let turned = self.base.record.turn(&self.browser.listing().scope);
+        // Every owner follows the turn. Each is named, so a new one does not
+        // compile until it is said what becomes of it.
+        let left = !turned.into_private();
         // Their lists are not for private mode.
         self.browser.count_narrowed(&mut self.base);
-        // Opened in private mode, it is not for what comes after that.
-        if !self.base.record.private().on() {
-            self.base.ingest.forget_given();
+        let Self { base, boards: _, browser, viewer, shell: _ } = self;
+        // A video sought in private mode stands where nobody is to know. It is
+        // noted again once it has played on from there.
+        viewer.panes.quiet_places(left);
+        if left {
+            // Opened in private mode, it is not for what comes after that.
+            base.ingest.forget_given();
             // The search box has what was typed there too.
-            let search = self.browser.search.input().clone();
+            let search = browser.search.input().clone();
             cx.defer(move |app| search.update(app, |s, _| s.forget_steps()));
         }
         // What is looked at in private mode leaves no thumbnail on disk.
-        self.base.pictures.keep_on_disk(!self.base.record.private().on());
+        base.pictures.keep_on_disk(left);
+        base.undo.went_private(turned);
+        // The boards' own, and the lock and the menus keep nothing of the mode.
         self.board_goes_private(cx);
-        self.base.undo.private_mode_changed();
-        let text =
-            i18n::t(if self.base.record.private().on() { "note.private_on" } else { "note.private_off" }).to_string();
+        let text = i18n::t(if turned.into_private() { "note.private_on" } else { "note.private_off" }).to_string();
         match self.base.nav.screen() {
             Screen::Split => self.viewer.note_key(self.viewer.panes.focused(), text, cx),
             _ => self.base.flash_note(text, cx),

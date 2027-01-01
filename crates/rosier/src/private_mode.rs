@@ -35,6 +35,21 @@ impl Origin {
     }
 }
 
+/// Which way private mode was just turned, and the time in it that ends or starts.
+#[must_use]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Turned {
+    Entered(Origin),
+    Left(Origin),
+}
+
+impl Turned {
+    /// Whether private mode is on after the turn.
+    pub(crate) fn into_private(self) -> bool {
+        matches!(self, Self::Entered(_))
+    }
+}
+
 /// Leave to keep a trace of a file on the disk or in the database: a picture
 /// made of it, a clip cut from it, what was read from it. Only
 /// `PrivateMode::leaves` gives one.
@@ -83,6 +98,18 @@ impl PrivateMode {
     /// (`opened_private`), and not of a folder that came in through it.
     pub(crate) fn leaves(&self, origin: Origin, opened_private: bool, lib: &Library, path: &Path) -> Option<Leaves> {
         (origin.is_public() && !opened_private && !self.in_private_source(lib, path)).then_some(Leaves(()))
+    }
+
+    /// Turns private mode on, with the library on `list`, or off.
+    pub(crate) fn turn(&mut self, list: &Scope) -> Turned {
+        if self.on {
+            let was = self.origin();
+            self.leave_private();
+            Turned::Left(was)
+        } else {
+            self.go_private(list);
+            Turned::Entered(self.origin())
+        }
     }
 
     /// Turns private mode on, with the library on `list`.
