@@ -22,7 +22,13 @@ pub(crate) struct Pip {
 
 impl Pip {
     /// Opens picture in picture, at `at` when it was open there before.
-    pub(crate) fn open(&mut self, panes: &[Pane], at: Option<gpui::Bounds<gpui::Pixels>>, cx: &mut Context<Rosier>) {
+    pub(crate) fn open(
+        &mut self,
+        panes: &[Pane],
+        at: Option<gpui::Bounds<gpui::Pixels>>,
+        _: crate::shell::Unlocked,
+        cx: &mut Context<Rosier>,
+    ) {
         if self.opening || panes.iter().all(|p| p.source.is_none()) {
             return;
         }
@@ -48,7 +54,7 @@ impl Pip {
                         // Panes restored from the session and not shown yet
                         // load now, for picture in picture to show.
                         this.viewer.load_waiting_panes(&mut this.base, cx);
-                        this.viewer.resume_videos(this.shell.lock.is_locked());
+                        this.viewer.resume_videos(this.shell.lock.unlocked());
                         cx.notify();
                     }
                 });
@@ -75,9 +81,7 @@ impl Rosier {
     /// Opens picture in picture (the split view in a small, chrome-less window
     /// kept above others), or closes it.
     pub(crate) fn toggle_pip(&mut self, cx: &mut Context<Self>) {
-        if self.viewer.pip.opening || self.shell.lock.is_locked() {
-            return;
-        }
+        let Some(unlocked) = self.shell.lock.unlocked().filter(|_| !self.viewer.pip.opening) else { return };
         // Opening or closing a window from inside this update would make the
         // PiP view read Rosier while it is still borrowed (gpui panics), so
         // both happen after the current update finishes.
@@ -88,7 +92,7 @@ impl Rosier {
             cx.notify();
             return;
         }
-        self.viewer.pip.open(&self.viewer.panes, None, cx);
+        self.viewer.pip.open(&self.viewer.panes, None, unlocked, cx);
         // Nothing opens with nothing to show, and the pane that waits goes on waiting.
         if self.viewer.pip.opening {
             self.viewer.aim_pip_at_waiting(&mut self.base, cx);

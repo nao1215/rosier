@@ -116,7 +116,7 @@ impl Rosier {
             reel,
         });
         // One opened from outside at a start that is locked waits.
-        pane.play_mut().open_paused(self.shell.lock.is_locked());
+        pane.play_mut().open_paused(self.shell.lock.covers());
         self.viewer.stop_picking();
         // With picture in picture open, the main window stays on the library
         // so the user can keep sending files to the PiP panes.
@@ -124,7 +124,7 @@ impl Rosier {
             self.screens().go(crate::navigation::To::Player(crate::navigation::Enter::Opening), cx);
         }
         self.viewer.set_focus(&mut self.base, ix);
-        self.viewer.resume_videos(self.shell.lock.is_locked());
+        self.viewer.resume_videos(self.shell.lock.unlocked());
         self.viewer.opener_of(&mut self.base, ix).load(cx);
         // The others too, not shown since rosier started in the library.
         if self.base.nav.in_player() {

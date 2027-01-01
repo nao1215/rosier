@@ -61,13 +61,13 @@ fn a_key_held_on_x11_acts_once(cx: &mut TestAppContext) {
     up(&mut h, "delete");
     down(&mut h, "q");
     for _ in 0..3 {
-        assert!(h.read(|r| r.shell.lock.is_locked()));
+        assert!(h.read(|r| r.shell.lock.covers()));
         again(&mut h, "q");
     }
-    assert!(h.read(|r| r.shell.lock.is_locked()));
+    assert!(h.read(|r| r.shell.lock.covers()));
     up(&mut h, "q");
     down(&mut h, "q");
-    assert!(h.read(|r| !r.shell.lock.is_locked()));
+    assert!(h.read(|r| !r.shell.lock.covers()));
 }
 
 /// A key whose way up was not heard (the window lost the keys) is pressed anew after a while.

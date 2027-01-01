@@ -75,8 +75,8 @@ pub(crate) enum To {
 /// How the panes come on the screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Enter {
-    /// Back to them, every pane going on where it was. A lock keeps the videos paused.
-    Back { locked: bool },
+    /// Back to them, every pane going on where it was.
+    Back,
     /// For a file opened in one of them, which the opener loads.
     Opening,
     /// As the last session left them.

@@ -119,7 +119,7 @@ fn a_film_that_is_away_waits_after_the_lock(cx: &mut TestAppContext) {
     let Some((mut h, _)) = beside_a_film(cx) else { return };
     h.update(|r, _| r.viewer.panes[1].state_mut().play.paused = false);
     h.keys("1 q q 2");
-    assert!(h.read(|r| !r.shell.lock.is_locked()));
+    assert!(h.read(|r| !r.shell.lock.covers()));
     assert!(ticked(&mut h, |r| at(r).is_some()));
     assert!(h.read(|r| r.viewer.panes[1].play.paused && r.viewer.panes[1].play.video.as_ref().unwrap().is_paused()));
 }

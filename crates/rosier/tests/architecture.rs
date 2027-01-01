@@ -250,6 +250,15 @@ fn the_screen_shown_is_a_small_value() {
     assert!(nav.methods().len() + nav.associated_functions().len() <= 6, "{}", nav.methods().len());
 }
 
+/// The proof that the lock is not up comes from the shell to what acts on it, and the parts that
+/// keep state do not carry it around.
+#[test]
+fn what_keeps_state_does_not_hold_the_lock() {
+    for from in ["src/pictures.rs", "src/ingest.rs", "src/saver.rs", "src/navigation.rs"] {
+        stays_off(from, &["src/shell.rs"]);
+    }
+}
+
 /// What finds the small files beside the database asks `Home`, not the saver, where they are.
 #[test]
 fn the_small_files_are_found_without_the_saver() {

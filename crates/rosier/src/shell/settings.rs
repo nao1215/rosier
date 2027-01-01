@@ -334,7 +334,7 @@ impl Rosier {
     /// Opens the settings, from the library or the player.
     pub(crate) fn open_settings(&mut self, cx: &mut Context<Self>) {
         let covered =
-            self.shell.settings_window.is_some() || self.shell.confirm_remove.is_some() || self.shell.lock.is_locked();
+            self.shell.settings_window.is_some() || self.shell.confirm_remove.is_some() || self.shell.lock.covers();
         if covered || self.base.nav.onboarding() {
             return;
         }
