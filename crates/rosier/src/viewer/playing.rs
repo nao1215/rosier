@@ -168,7 +168,10 @@ impl Rosier {
             // Chosen after what was dropped and is still looked at, as in `play`.
             self.ingest.chosen_in(self.viewer.panes.focused, false);
             self.queues().go_on_as_listed(cx);
-            self.go_split(cx);
+            {
+                let unlocked = self.shell.lock.unlocked();
+                self.screens().go_split(unlocked, cx);
+            };
             return;
         }
         let ix = self.viewer.picking_for.unwrap_or(self.viewer.panes.focused).min(self.viewer.panes.len() - 1);

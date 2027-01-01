@@ -1573,7 +1573,10 @@ fn a_video_replaced_behind_the_library_stays_paused(cx: &mut TestAppContext) {
             r.viewer.panes[0].play.video.as_ref().is_some_and(rosier_media::video::Video::is_paused),
             "paused behind the library"
         );
-        r.go_split(cx);
+        {
+            let unlocked = r.shell.lock.unlocked();
+            r.screens().go_split(unlocked, cx);
+        };
         assert!(r.viewer.panes[0].play.video.as_ref().is_some_and(|v| !v.is_paused()), "plays once back in the player");
     });
 }

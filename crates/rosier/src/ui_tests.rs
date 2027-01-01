@@ -141,6 +141,24 @@ impl Rosier {
         self.ingest.is_reading(self.record.reads_library())
     }
 
+    fn side_of(&self) -> crate::browser::SideOf<'_> {
+        crate::browser::SideOf::new(&self.lib, &self.settings, &self.tagging, &self.boards, self.record.private())
+    }
+
+    fn side_rows(&self) -> Vec<crate::browser::SideRow> {
+        self.browser.side_rows(self.side_of())
+    }
+
+    fn side_lists(&self) -> Vec<(crate::library::Scope, &'static str, crate::assets::Icon, &'static str, usize)> {
+        self.browser.side_lists(self.side_of())
+    }
+
+    fn toggle_side_focus(&mut self) {
+        let of =
+            crate::browser::SideOf::new(&self.lib, &self.settings, &self.tagging, &self.boards, self.record.private());
+        self.browser.toggle_side_focus(of);
+    }
+
     /// Whether what tile `i` stands for is on the board.
     fn tile_on_board(&self, i: EntryIx) -> bool {
         self.boards.holds_all(&self.browser.tiles.sources_of(&self.lib, i))

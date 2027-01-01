@@ -578,7 +578,10 @@ fn restart(mut h: Harness, cx: &mut TestAppContext, pages: bool) -> Harness {
     let browse = h.read(|r| r.nav.in_library());
     // A book opens with its pane, which waits in the library.
     if browse && before.shown.iter().flatten().any(|s| s.page.is_some()) {
-        h.update(|r, cx| r.go_split(cx));
+        h.update(|r, cx| {
+            let unlocked = r.shell.lock.unlocked();
+            r.screens().go_split(unlocked, cx);
+        });
     }
     let same = |r: &Rosier| {
         let file = |ix: usize| r.viewer.panes.get(ix).and_then(|p| r.lib.path(p.current()?)).map(Path::to_path_buf);

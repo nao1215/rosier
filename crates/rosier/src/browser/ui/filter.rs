@@ -154,7 +154,10 @@ fn filter_row(id: (&'static str, usize), choice: Choice, now: Choice, cx: &Conte
                 Choice::Orientation(orientation) => this.browser.filter_orientation(orientation),
             }
             this.shell.menus.close_filter_menu();
-            this.filters_changed(cx);
+            {
+                let listed = this.boards.listed(this.record.private());
+                this.queues().filters_changed(listed, cx);
+            };
             cx.notify();
         }))
         .into_any_element()

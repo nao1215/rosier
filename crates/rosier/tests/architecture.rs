@@ -261,7 +261,7 @@ fn the_screen_shown_is_a_small_value() {
 /// What lends several owners together for one kind of work, with how many references each has at
 /// most. None grows into a new base that lends them all, and the numbers only go down. One that is
 /// not needed yet is not there, and its rule holds once it is.
-const BORROWED: [(&str, f64); 10] = [
+const BORROWED: [(&str, f64); 11] = [
     ("BoardPlace", 9.0),
     ("Drawn", 4.0),
     ("Intake", 4.0),
@@ -271,6 +271,7 @@ const BORROWED: [(&str, f64); 10] = [
     ("Overlays", 7.0),
     ("Queues", 10.0),
     ("Screens", 10.0),
+    ("SideOf", 4.0),
     ("Surface", 3.0),
 ];
 
@@ -935,7 +936,7 @@ fn images_go_back_by_themselves() {
 
 /// How many methods `Rosier` has. They can reach everything, so this only goes down. A change to one
 /// part is a method of that part, and a change to several is a function in `flows`.
-const METHODS_OF_ROSIER: usize = 136;
+const METHODS_OF_ROSIER: usize = 128;
 
 #[test]
 fn the_main_object_only_gets_smaller() {
@@ -1123,14 +1124,13 @@ fn the_saver_does_not_ask_about_private_mode() {
 
 /// The files that still ask whether private mode is on, each for itself. The list only gets
 /// shorter: what private mode keeps back belongs in `PrivateMode`, and a new feature asks it there.
-const ASK_ABOUT_PRIVATE_MODE: [&str; 27] = [
+const ASK_ABOUT_PRIVATE_MODE: [&str; 26] = [
     "src/app/restore.rs",
     "src/app.rs",
     "src/boards/list.rs",
     "src/boards/panes.rs",
     "src/boards.rs",
     "src/browser/saved.rs",
-    "src/browser/sidebar.rs",
     "src/browser/tags.rs",
     "src/browser/tiles.rs",
     "src/browser/ui/status.rs",

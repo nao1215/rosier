@@ -14,6 +14,8 @@ use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::browser::Browser;
 use crate::library::{Library, Scope, SideFolder};
+use crate::prefs::Settings;
+use crate::tagging::Tagging;
 use crate::theme;
 
 /// A row of the sidebar the keys can move to.
@@ -245,7 +247,29 @@ pub(crate) fn source_has_folders(lib: &Library, si: usize) -> bool {
     lib.side_folders().get(si).is_some_and(|folders| !folders.is_empty())
 }
 
-impl Rosier {
+/// What the rows of the sidebar are made of, besides the library screen's own state.
+#[derive(Clone, Copy)]
+pub(crate) struct SideOf<'a> {
+    pub(crate) lib: &'a Library,
+    pub(crate) settings: &'a Settings,
+    pub(crate) tagging: &'a Tagging,
+    /// How many boards the list of them has (see `Boards::listed`).
+    pub(crate) boards: usize,
+}
+
+impl<'a> SideOf<'a> {
+    pub(crate) fn new(
+        lib: &'a Library,
+        settings: &'a Settings,
+        tagging: &'a Tagging,
+        boards: &crate::boards::Boards,
+        private: &crate::private_mode::PrivateMode,
+    ) -> Self {
+        Self { lib, settings, tagging, boards: boards.listed(private) }
+    }
+}
+
+impl Browser {
     /// The lists at the top of the sidebar, with the id, icon, label and count
     /// of each.
     ///
@@ -253,58 +277,57 @@ impl Rosier {
     /// or read. All, Favorites and Rated are always there. Not finished shows
     /// once there is a video or book to finish, and Continue once there is one
     /// to continue. Each of these also shows while it is the open list.
-    pub(crate) fn side_lists(&self) -> Vec<(Scope, &'static str, Icon, &'static str, usize)> {
-        let lib = &self.lib;
-        let counted = lib.list_counts(self.browser.listing.kind);
-        let n = self.browser.narrowed.as_ref().map_or(&counted, |n| &n.lists);
-        let all = lib.count_in_sources(self.browser.listing.kind);
-        let all = self.browser.narrowed.as_ref().map_or(all, |n| n.all);
-        // Private mode has a board of its own, which is in no list.
-        let boards = if self.record.private().on() { 0 } else { self.boards.shelf.count() };
+    pub(crate) fn side_lists(&self, of: SideOf<'_>) -> Vec<(Scope, &'static str, Icon, &'static str, usize)> {
+        let lib = of.lib;
+        let counted = lib.list_counts(self.listing.kind);
+        let n = self.narrowed.as_ref().map_or(&counted, |n| &n.lists);
+        let all = lib.count_in_sources(self.listing.kind);
+        let all = self.narrowed.as_ref().map_or(all, |n| n.all);
+        let boards = of.boards;
         let lists = [
             (Scope::All, "side-all", Icon::Library, "side.all", all, true),
             (Scope::Boards, "side-boards", Icon::Board, "side.boards", boards, false),
             (Scope::Favorites, "side-fav", Icon::Heart, "side.favorites", n.favorites, true),
             (Scope::Rated, "side-rated", Icon::Star, "side.rated", n.rated, true),
-            (Scope::Scenes, "side-scenes", Icon::Scenes, "side.scenes", self.browser.scenes.scene_count(), false),
+            (Scope::Scenes, "side-scenes", Icon::Scenes, "side.scenes", self.scenes.scene_count(), false),
             (Scope::Unfinished, "side-unfinished", Icon::CircleDashed, "side.unfinished", n.unfinished, false),
             (Scope::Continue, "side-continue", Icon::Play, "side.continue", n.continued, false),
         ];
         // Those of a feature turned off are not there.
-        let features = self.settings.features();
+        let features = of.settings.features();
         lists
             .into_iter()
             .filter(|(scope, ..)| features.list(scope.clone()) == *scope)
-            .filter(|(scope, _, _, _, n, always)| *always || *n > 0 || self.browser.listing.scope == *scope)
+            .filter(|(scope, _, _, _, n, always)| *always || *n > 0 || self.listing.scope == *scope)
             .map(|(scope, id, ic, label, n, _)| (scope, id, ic, label, n))
             .collect()
     }
 
     /// The rows the sidebar shows, top to bottom.
-    pub(crate) fn side_rows(&self) -> Vec<SideRow> {
+    pub(crate) fn side_rows(&self, of: SideOf<'_>) -> Vec<SideRow> {
         let mut rows: Vec<SideRow> = self
-            .side_lists()
+            .side_lists(of)
             .into_iter()
             .map(|(scope, ..)| SideRow { scope, depth: 0, has_subfolders: false, open: false })
             .collect();
-        for (si, src) in self.lib.sources().iter().enumerate() {
-            let folders = self.browser.sidebar.tree_rows(&self.lib, si);
+        for (si, src) in of.lib.sources().iter().enumerate() {
+            let folders = self.sidebar.tree_rows(of.lib, si);
             rows.push(SideRow {
                 scope: Scope::Folder(src.path.clone()),
                 depth: 0,
-                has_subfolders: source_has_folders(&self.lib, si),
-                open: self.browser.sidebar.source_open(&src.path),
+                has_subfolders: source_has_folders(of.lib, si),
+                open: self.sidebar.source_open(&src.path),
             });
             rows.extend(folders.into_iter().map(|(_, f)| SideRow {
                 scope: Scope::Folder(f.path.clone()),
                 depth: f.depth,
                 has_subfolders: f.has_subfolders,
-                open: self.browser.sidebar.open.contains(&f.path),
+                open: self.sidebar.open.contains(&f.path),
             }));
         }
-        let tags = self.tagging.counts.iter().filter(|_| self.settings.features().tags().is_some());
+        let tags = of.tagging.counts.iter().filter(|_| of.settings.features().tags().is_some());
         let tags = tags.map(|(name, _)| Scope::Tag(name.clone()));
-        let hidden = self.browser.side_hidden_files(&self.lib).map(|_| Scope::Hidden);
+        let hidden = self.side_hidden_files(of.lib).map(|_| Scope::Hidden);
         let lists = tags.chain(hidden);
         rows.extend(lists.map(|scope| SideRow { scope, depth: 0, has_subfolders: false, open: false }));
         rows
@@ -312,33 +335,41 @@ impl Rosier {
 
     /// Tab in the library gives the keys to the sidebar, starting on the
     /// list or folder shown, or back to the tiles.
-    pub(crate) fn toggle_side_focus(&mut self) {
-        self.browser.sidebar.cursor = match self.browser.sidebar.cursor {
+    pub(crate) fn toggle_side_focus(&mut self, of: SideOf<'_>) {
+        self.sidebar.cursor = match self.sidebar.cursor {
             Some(_) => None,
-            None if self.browser.sidebar.is_drawn() => Some(self.browser.listing.scope.clone()),
+            None if self.sidebar.is_drawn() => Some(self.listing.scope.clone()),
             None => None,
         };
-        self.settle_side_cursor();
-        self.browser.sidebar.cursor_moved = true;
+        self.settle_side_cursor(of);
+        self.sidebar.cursor_moved = true;
     }
 
     /// Puts the cursor on the row that shows its folder. A folder sharing a
     /// row with its subfolder (opened from the status bar) or inside a
     /// closed one has no row of its own.
-    pub(crate) fn settle_side_cursor(&mut self) {
-        if self.browser.sidebar.cursor.is_some() {
-            let rows = self.side_rows();
+    pub(crate) fn settle_side_cursor(&mut self, of: SideOf<'_>) {
+        if self.sidebar.cursor.is_some() {
+            let rows = self.side_rows(of);
             if !rows.is_empty() {
-                let at = self.browser.sidebar.cursor_at(&self.lib, &rows);
-                self.browser.sidebar.put_cursor(rows[at].scope.clone());
+                let at = self.sidebar.cursor_at(of.lib, &rows);
+                self.sidebar.put_cursor(rows[at].scope.clone());
             }
         }
     }
+}
 
+impl Rosier {
     /// Handles a key while the sidebar has the keys. False if it is not one of
     /// its keys, so the key does what it does elsewhere.
     pub(crate) fn side_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
-        let rows = self.side_rows();
+        let rows = self.browser.side_rows(SideOf::new(
+            &self.lib,
+            &self.settings,
+            &self.tagging,
+            &self.boards,
+            self.record.private(),
+        ));
         if rows.is_empty() {
             return false;
         }

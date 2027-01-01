@@ -1,5 +1,6 @@
 //! Keyboard shortcuts. The full list is in the help sheet (`shell::help`).
 
+use crate::browser::SideOf;
 use crate::viewer::drive;
 use gpui::{Context, KeyDownEvent, Modifiers, Window};
 
@@ -215,7 +216,13 @@ impl Rosier {
         // In the sidebar the arrows, Home, End and Enter move through its rows, and the rest
         // act as on the tiles.
         if command::is_to_sidebar(press) {
-            self.toggle_side_focus();
+            self.browser.toggle_side_focus(SideOf::new(
+                &self.lib,
+                &self.settings,
+                &self.tagging,
+                &self.boards,
+                self.record.private(),
+            ));
             cx.notify();
             return true;
         }
@@ -246,7 +253,10 @@ impl Rosier {
         // Only a pane that asked for a file has something to take back.
         let picking = self.viewer.picking_for().is_some() && self.viewer.pick_asked();
         if picking && command::over_all(press) == Some(Command::Close) {
-            self.go_split(cx);
+            {
+                let unlocked = self.shell.lock.unlocked();
+                self.screens().go_split(unlocked, cx);
+            };
             return true;
         }
         match self.browser.listing().scope {

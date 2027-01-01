@@ -11,6 +11,7 @@ use gpui::{
 use super::tags::side_tags;
 use crate::app::Rosier;
 use crate::assets::Icon;
+use crate::browser::SideOf;
 use crate::folder_colors::Color;
 use crate::i18n::{t, thousands};
 use crate::jobs;
@@ -666,7 +667,13 @@ impl Rosier {
             }
             rows.push(row.when(cursor, |d| d.border_color(theme::accent())).into_any_element());
         };
-        for (scope, id, ic, label, count) in self.side_lists() {
+        for (scope, id, ic, label, count) in self.browser.side_lists(SideOf::new(
+            &self.lib,
+            &self.settings,
+            &self.tagging,
+            &self.boards,
+            self.record.private(),
+        )) {
             let cursor = self.browser.sidebar.cursor.as_ref() == Some(&scope);
             let row = list_row(id.into(), ic, t(label).into(), Some(count), self.browser.listing.scope == scope, None);
             let row = row.on_click(cx.listener(move |this, _, _, cx| this.set_scope(scope.clone(), cx)));
