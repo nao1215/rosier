@@ -27,6 +27,7 @@ mod board_list;
 mod board_rough;
 mod book_strip;
 mod books;
+mod canary;
 #[cfg(target_os = "linux")]
 mod change_table;
 mod comic_info;
