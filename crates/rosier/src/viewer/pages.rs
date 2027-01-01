@@ -505,27 +505,19 @@ impl Opener<'_> {
         wait_for(&self.viewer.panes[self.ix], cx, decoded, |this, ix, res, cx| {
             match res {
                 Ok(r) => {
-                    show_ready(
-                        &mut this.viewer,
-                        &this.base.lib,
-                        &this.base.settings,
-                        this.base.record.private(),
-                        ix,
-                        r,
-                        cx,
-                    );
+                    show_ready(&mut this.viewer, &this.lib, &this.settings, this.record.private(), ix, r, cx);
                     this.viewer.panes[ix].screen_mut().forget_shown();
                 }
                 Err(_) => {
                     let name = this.viewer.panes[ix]
                         .current()
-                        .and_then(|i| this.base.lib.path(i))
+                        .and_then(|i| this.lib.path(i))
                         .and_then(|p| p.file_name())
                         .map(|n| n.to_string_lossy().into_owned());
                     this.viewer.panes[ix].notes_mut().fail(PaneError { reason: "pane.reason_format", name });
                 }
             }
-            prefetch_spread(&mut this.viewer, &this.base.lib, &this.base.settings, ix, cx);
+            prefetch_spread(&mut this.viewer, &this.lib, &this.settings, ix, cx);
             cx.notify();
         });
         cx.notify();
@@ -660,22 +652,19 @@ pub(super) fn read_wide_pages(path: PathBuf, pages: Arc<Vec<String>>, known: Vec
         // one read again, has its own.
         let same = |p: &Pane| p.reading.book.as_ref().is_some_and(|b| Arc::ptr_eq(b.own_pages(), &pages));
         let Some(ix) = this.viewer.panes.iter().position(same) else { return };
-        let before = this.viewer.panes[ix].pages(&this.base.lib).own_pages_shown();
+        let before = this.viewer.panes[ix].pages(&this.lib).own_pages_shown();
         let Some(book) = this.viewer.panes[ix].reading_mut().book_mut().filter(|b| *b.own_wide() != wide) else {
             return;
         };
         book.learn_wide(wide);
-        split_pages(&mut this.viewer, &this.base.lib, &this.base.settings, ix);
+        split_pages(&mut this.viewer, &this.lib, &this.settings, ix);
         // Drawn again only when what is on screen changed: a wide
         // page found further on leaves the view, its scroll and zoom
         // as they are. Kept out of the record if it was opened in
         // private mode, as reading on would keep it.
-        let showing = this.viewer.panes[ix]
-            .reading
-            .book
-            .as_ref()
-            .is_some_and(|b| this.base.lib.path(b.entry) == Some(path.as_path()));
-        if showing && this.viewer.panes[ix].pages(&this.base.lib).own_pages_shown() != before {
+        let showing =
+            this.viewer.panes[ix].reading.book.as_ref().is_some_and(|b| this.lib.path(b.entry) == Some(path.as_path()));
+        if showing && this.viewer.panes[ix].pages(&this.lib).own_pages_shown() != before {
             drive::opener(ix, this).reload(cx);
         }
         cx.notify();

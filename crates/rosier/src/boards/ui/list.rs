@@ -116,7 +116,7 @@ impl crate::boards::Boards {
 
 impl Rosier {
     pub(crate) fn render_board_list(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        self.boards.look_after_faces(&self.base.lib, &self.base.settings, &self.base.record, &self.base.home, cx);
+        self.boards.look_after_faces(&self.lib, &self.settings, &self.record, &self.home, cx);
         let room = self.browser.grid.tiles_w();
         let cols = (((room + GAP) / (WIDE + GAP)) as usize).max(1);
         self.boards.gallery.cols = cols;
@@ -128,10 +128,8 @@ impl Rosier {
             let at = all.iter().position(|b| at == At::Board(b.id)).unwrap_or(all.len());
             self.boards.gallery.scroll.scroll_to_item(at / cols);
         }
-        let mut tiles: Vec<Div> = all
-            .iter()
-            .map(|b| self.boards.listed_tile(&self.base.lib, &self.base.ingest, b.id, &b.name, w, cx))
-            .collect();
+        let mut tiles: Vec<Div> =
+            all.iter().map(|b| self.boards.listed_tile(&self.lib, &self.ingest, b.id, &b.name, w, cx)).collect();
         tiles.push(self.boards.gallery.new_board_tile(w, cx));
         let mut rows = Vec::new();
         let mut tiles = tiles.into_iter().peekable();

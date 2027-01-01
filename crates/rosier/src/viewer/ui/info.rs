@@ -291,7 +291,7 @@ impl crate::viewer::details::Details {
                                 .hover(|s| s.bg(gpui::rgba(0xffffff24)))
                                 .child(icon(Icon::Close, 12.0, gpui::rgba(0xffffffc0)))
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    this.viewer.details.toggle_info(&this.viewer.panes, &this.base.lib, cx);
+                                    this.viewer.details.toggle_info(&this.viewer.panes, &this.lib, cx);
                                 })),
                         ),
                 )

@@ -303,7 +303,7 @@ impl SettingsWindow {
             // First: follow the system.
             let system = menu_row("lang-system".into(), t("lang.system").into(), window.lang_system()).on_click(
                 cx.listener(|this, _, _, cx| {
-                    this.base.window.follow_system_language(&this.base.home, cx);
+                    this.window.follow_system_language(&this.home, cx);
                     this.shell.close_list(cx);
                 }),
             );
@@ -311,7 +311,7 @@ impl SettingsWindow {
             let languages = i18n::LANGS.iter().enumerate().map(|(i, (_, name, _))| {
                 let on = i == current && !window.lang_system();
                 menu_row(format!("lang-{i}").into(), (*name).into(), on).on_click(cx.listener(move |this, _, _, cx| {
-                    this.base.window.set_language(i, &this.base.home, cx);
+                    this.window.set_language(i, &this.home, cx);
                     this.shell.close_list(cx);
                 }))
             });
@@ -330,7 +330,7 @@ impl SettingsWindow {
             false,
             cx,
             |light, _| self.samples.scheme_drawing(light),
-            |this, choice, _| this.base.window.choose_scheme(choice),
+            |this, choice, _| this.window.choose_scheme(choice),
         );
         let light = theme::is_light();
         let start = cards(
@@ -561,7 +561,7 @@ impl Samples {
     fn filmstrip_size_row(&self, settings: &Settings, cx: &mut Context<Rosier>) -> Stateful<Div> {
         let at = f64::from(settings.filmstrip_size) / 100.0;
         let set = |this: &mut Rosier, f: f64| {
-            this.base.settings.change_alone(|s| s.filmstrip_size = (f * 100.0).round() as u8);
+            this.settings.change_alone(|s| s.filmstrip_size = (f * 100.0).round() as u8);
         };
         let slider = slider(Slider::FilmstripSize, at, cx, set);
         let slider = div().drawn_as(|| "settings-filmstrip-size".into()).w(s(SIZE_W)).child(slider);
@@ -586,8 +586,7 @@ impl Samples {
             .child(div().absolute().top_0().left_0().size_full().border_1().border_color(gpui::white()));
         let sample = self.sample(glass);
         let at = f64::from(settings.magnifier) / 100.0;
-        let set =
-            |this: &mut Rosier, f: f64| this.base.settings.change_alone(|s| s.magnifier = (f * 100.0).round() as u8);
+        let set = |this: &mut Rosier, f: f64| this.settings.change_alone(|s| s.magnifier = (f * 100.0).round() as u8);
         let slider = slider(Slider::MagnifierSize, at, cx, set);
         let slider = div().drawn_as(|| "settings-magnifier".into()).w(s(SIZE_W)).child(slider);
         let control = div().flex().flex_none().flex_row().items_center().gap(s(14.0));
@@ -603,7 +602,10 @@ impl Samples {
             let soft = soft.map(|p| img(p).absolute().top_0().left_0().w(s(SAMPLE.0)).h(s(SAMPLE.1)).rounded(s(5.0)));
             self.sample(div().absolute().size_full().children(soft))
         };
-        on_off(id, on, USE, cx, drawing, move |this, _, cx| this.base.toggle_sharp(books, cx))
+        on_off(id, on, USE, cx, drawing, move |this, _, cx| {
+            this.settings.toggle_sharp(books);
+            cx.notify();
+        })
     }
 
     /// Whether the seek bar of a video shows the frame under the pointer. The sample has the bar,
@@ -940,7 +942,7 @@ impl SettingsWindow {
             |on| self.samples.page_drawing(0, None, page, if on { 0.0 } else { 5.0 }),
             |this, on, cx| {
                 if this.viewer.look().crop_margins != on {
-                    this.viewer.toggle_crop(&this.base.lib, &this.base.settings, &this.base.record, &this.base.nav, cx);
+                    this.viewer.toggle_crop(&this.lib, &this.settings, &this.record, &this.nav, cx);
                 }
             },
         );
@@ -952,13 +954,7 @@ impl SettingsWindow {
             |on| self.samples.split_drawing(on),
             |this, on, cx| {
                 if this.viewer.look().split_wide != on {
-                    this.viewer.toggle_split_wide(
-                        &this.base.lib,
-                        &this.base.settings,
-                        &this.base.record,
-                        &this.base.nav,
-                        cx,
-                    );
+                    this.viewer.toggle_split_wide(&this.lib, &this.settings, &this.record, &this.nav, cx);
                 }
             },
         );
@@ -1077,8 +1073,7 @@ impl SettingsWindow {
 /// How much the thumbnails are blurred, from the lightest on the left.
 fn blur_slider(settings: &Settings, cx: &mut Context<Rosier>) -> Div {
     let at = f64::from(settings.blur_strength) / 100.0;
-    let set =
-        |this: &mut Rosier, f: f64| this.base.settings.change_alone(|s| s.blur_strength = (f * 100.0).round() as u8);
+    let set = |this: &mut Rosier, f: f64| this.settings.change_alone(|s| s.blur_strength = (f * 100.0).round() as u8);
     let slider = slider(Slider::Blur, at, cx, set);
     div().drawn_as(|| "settings-blur-strength".into()).w(px(SIZE_W)).child(slider)
 }

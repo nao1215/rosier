@@ -33,28 +33,19 @@ fn make_tag(h: &mut Harness, name: &str) {
     h.cx.simulate_input(name);
     h.settle();
     h.keys("enter");
-    assert!(h.read(|r| r.base.lib.marks.tags().names().iter().any(|n| n == name)), "{name} is made");
+    assert!(h.read(|r| r.lib.marks.tags().names().iter().any(|n| n == name)), "{name} is made");
 }
 
 /// The number the library has for `path` now. It changes as the library is read again.
 fn ix(r: &Rosier, path: &Path) -> EntryIx {
-    r.base.lib.find(path).unwrap_or_else(|| panic!("{} is listed", path.display()))
+    r.lib.find(path).unwrap_or_else(|| panic!("{} is listed", path.display()))
 }
 
 fn put_tag(h: &mut Harness, path: &Path, name: &str) {
     h.update(|r, cx| {
         let i = ix(r, path);
         r.browser.select(i);
-        r.browser.tag_chosen(
-            On::test(),
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &mut r.base.tagging,
-            name,
-            true,
-            cx,
-        );
+        r.browser.tag_chosen(On::test(), &mut r.lib, &r.settings, &mut r.record, &mut r.tagging, name, true, cx);
     });
 }
 
@@ -68,10 +59,10 @@ fn play(h: &mut Harness, path: &Path) {
 fn mark(h: &mut Harness, path: &Path, stars: u8, quarters: u8) {
     h.update(|r, cx| {
         let i = ix(r, path);
-        r.browser.set_rating(On::test(), &mut r.base, i, stars, cx);
+        r.marker().set_rating(On::test(), i, stars, cx);
         r.marker().toggle_favorite(On::test(), i, cx);
-        let turned = r.base.lib.turn(i, quarters);
-        r.base.record.keep(&r.base.lib, turned);
+        let turned = r.lib.turn(i, quarters);
+        r.record.keep(&r.lib, turned);
     });
 }
 
@@ -157,7 +148,7 @@ fn private_mode_leaves_no_word_behind(cx: &mut TestAppContext) {
     let seen_book = src.join(format!("books/{SEEN}.cbz"));
     let seen_film = src.join(format!("films/{SEEN}.webm"));
     let listed = |h: &mut Harness, p: &Path| {
-        let there = h.wait_for(|r| r.base.lib.find(p).filter(|_| !r.is_reading()).map(|_| ()));
+        let there = h.wait_for(|r| r.lib.find(p).filter(|_| !r.is_reading()).map(|_| ()));
         assert!(there.is_some(), "{} is listed", p.display());
     };
     listed(&mut h, &seen_book);
@@ -168,21 +159,14 @@ fn private_mode_leaves_no_word_behind(cx: &mut TestAppContext) {
     mark(&mut h, &kept_before, 4, 1);
 
     h.keys("ctrl-shift-n");
-    assert!(h.read(|r| r.base.record.private().on()));
+    assert!(h.read(|r| r.record.private().on()));
     // Marks given in it to a file of the library stay too.
     put_tag(&mut h, &kept_in, KEEP);
     mark(&mut h, &kept_in, 2, 3);
 
     // A folder dropped, and all that is done with it.
     h.update(|r, cx| {
-        r.viewer.dropped(
-            r.base.record.private(),
-            &mut r.base.input,
-            &mut r.base.ingest,
-            std::slice::from_ref(&secret),
-            None,
-            cx,
-        );
+        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&secret), None, cx);
     });
     let secret = secret.canonicalize().unwrap();
     let (photo, secret_book) = (secret.join(format!("{GONE}_a.png")), secret.join(format!("{GONE}_book.cbz")));
@@ -198,7 +182,7 @@ fn private_mode_leaves_no_word_behind(cx: &mut TestAppContext) {
         h.update(|r, cx| r.play_in_pane(0, ix(r, path), cx));
         let open = |r: &Rosier| {
             let book = r.viewer.panes[0].reading.book.as_ref()?;
-            (r.base.lib.path(book.entry) == Some(path.as_path())).then_some(())
+            (r.lib.path(book.entry) == Some(path.as_path())).then_some(())
         };
         assert!(h.wait_for(open).is_some(), "{} opens", path.display());
         h.keys("left left");
@@ -218,8 +202,7 @@ fn private_mode_leaves_no_word_behind(cx: &mut TestAppContext) {
     board.put(&["trip/img_3.jpg"]);
     board.h.update(|r, cx| {
         let source = vec![Source { path: photo.clone(), page: None }];
-        let b = &mut r.base;
-        r.boards.put(On::test(), &b.lib, &b.nav, &mut b.ingest, &b.record, &b.home, source, cx);
+        r.boards.put(On::test(), &r.lib, &r.nav, &mut r.ingest, &r.record, &r.home, source, cx);
     });
     board.settle();
     board.keys("n");
@@ -236,7 +219,7 @@ fn private_mode_leaves_no_word_behind(cx: &mut TestAppContext) {
     h.settle();
     assert!(crate::ui::drawn_bounds("search-keep").is_none(), "no search is kept in private mode");
     h.update(|r, _| {
-        let used = r.base.lib.kept.search_used_at(crate::app::now_secs() * 1000);
+        let used = r.lib.kept.search_used_at(crate::app::now_secs() * 1000);
         let search = crate::saved::Search {
             name: format!("{GONE}saved"),
             text: GONE.into(),
@@ -244,8 +227,8 @@ fn private_mode_leaves_no_word_behind(cx: &mut TestAppContext) {
             orientation: crate::library::Orientation::All,
             used,
         };
-        let marked = r.base.lib.change_searches(crate::saved::Change::New(search));
-        r.base.record.keep(&r.base.lib, [marked]);
+        let marked = r.lib.change_searches(crate::saved::Change::New(search));
+        r.record.keep(&r.lib, [marked]);
     });
     h.update(|r, cx| {
         r.tick(cx);
@@ -254,7 +237,7 @@ fn private_mode_leaves_no_word_behind(cx: &mut TestAppContext) {
     });
 
     // Quit in private mode, and start again, which forgets what a quit may have left.
-    let id = |r: &Rosier, p: &Path| r.base.lib.entries()[ix(r, p)].id;
+    let id = |r: &Rosier, p: &Path| r.lib.entries()[ix(r, p)].id;
     let ids = h.read(|r| [id(r, &kept_before), id(r, &kept_in)]);
     let seen_ids: Vec<i64> = h.read(|r| {
         let films = video.then_some(&seen_film);
@@ -262,7 +245,7 @@ fn private_mode_leaves_no_word_behind(cx: &mut TestAppContext) {
     });
     let mut h = h.restart(cx);
     assert!(h.wait_for(|r| (!r.is_reading()).then_some(())).is_some());
-    assert!(!h.read(|r| r.base.record.private().on()));
+    assert!(!h.read(|r| r.record.private().on()));
     let dir = h.close();
     let home = crate::home::Home::at(dir.0.join("data/rosier.db"));
 

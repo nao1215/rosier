@@ -87,20 +87,19 @@ pub(crate) fn wheel(ix: usize, app: &mut Rosier, over_strip: bool, ev: &gpui::Sc
     if ix >= app.viewer.panes.len() {
         return;
     }
-    let b = &mut app.base;
-    if app.viewer.loupe_wheel(&b.lib, &b.settings, &b.nav, &mut b.input, &ev.delta, cx) {
+    if app.viewer.loupe_wheel(&app.lib, &app.settings, &app.nav, &mut app.input, &ev.delta, cx) {
         return;
     }
     if app.viewer.panes.focused != ix {
-        app.viewer.set_focus(&mut b.tagging, &mut b.window, ix);
+        app.viewer.set_focus(&mut app.tagging, &mut app.window, ix);
         cx.notify();
     }
-    let swapped = !over_strip && app.viewer.wheel_zooms(&b.lib, &b.settings, ix);
+    let swapped = !over_strip && app.viewer.wheel_zooms(&app.lib, &app.settings, ix);
     let held = crate::keys::shortcut(&ev.modifiers);
     if swapped && !held {
         // By whole notches, as it steps: a light swipe on a touchpad
         // reports many small moves.
-        let n = b.input.notches(WheelOver::Picture(ix), &ev.delta);
+        let n = app.input.notches(WheelOver::Picture(ix), &ev.delta);
         if n != 0 {
             drive::zoom_under(ix, app, 1.15_f32.powi(n), ev.position, cx);
         }
@@ -113,7 +112,7 @@ pub(crate) fn wheel(ix: usize, app: &mut Rosier, over_strip: bool, ev: &gpui::Sc
         return;
     }
     // A column of pages scrolls with the wheel.
-    if app.viewer.panes.in_column(&app.base.lib, ix) {
+    if app.viewer.panes.in_column(&app.lib, ix) {
         let dy = match ev.delta {
             gpui::ScrollDelta::Lines(l) => -l.y * STRIP_LINE_PX,
             gpui::ScrollDelta::Pixels(d) => -f32::from(d.y),
@@ -123,7 +122,7 @@ pub(crate) fn wheel(ix: usize, app: &mut Rosier, over_strip: bool, ev: &gpui::Sc
         drive::strip(ix, app).scroll(dy, cx);
         return;
     }
-    let n = app.base.input.notches(WheelOver::Picture(ix), &ev.delta);
+    let n = app.input.notches(WheelOver::Picture(ix), &ev.delta);
     if n != 0 {
         // Wheel up (away from the user) goes back.
         drive::stepper(ix, app).by_hand(-n as isize, cx);

@@ -47,7 +47,7 @@ impl PipView {
                 r.update(app, |this, cx| {
                     this.viewer.pip.closed();
                     // Back to a library alone: as if the player were left.
-                    if this.base.nav.screen() != crate::navigation::Screen::Split {
+                    if this.nav.screen() != crate::navigation::Screen::Split {
                         this.screens().leave_player();
                     }
                     cx.notify();
@@ -85,7 +85,7 @@ fn pane_media(r: &Rosier, ix: usize, (pw, ph): (f32, f32)) -> Vec<AnyElement> {
             let (rw, rh) = (p.view.rect.2, p.view.rect.3);
             let s = (pw / rw).min(ph / rh);
             let at = ((pw - rw * s) / 2.0, (ph - rh * s) / 2.0);
-            r.viewer.pane_layers(&r.base.lib, &r.base.settings, ix, rw, rh).0.iter().map(|l| l.element(s, at)).collect()
+            r.viewer.pane_layers(&r.lib, &r.settings, ix, rw, rh).0.iter().map(|l| l.element(s, at)).collect()
         }
         Some(p) => p
             .screen
@@ -171,7 +171,7 @@ impl PipView {
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(move |_, _, app| {
                         rosier.update(app, |this, cx| {
-                            this.viewer.aim_pip(&mut this.base.tagging, &mut this.base.window, k, cx);
+                            this.viewer.aim_pip(&mut this.tagging, &mut this.window, k, cx);
                         });
                     })
                     .child((k + 1).to_string())
@@ -224,7 +224,7 @@ impl PipView {
     /// With the window focused, Space plays or pauses, and Left and Right step, as
     /// in the main player. P, which opened it, and Esc close it.
     fn on_key(&mut self, ev: &gpui::KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let held = self.rosier.read(cx).base.input.repeats_now();
+        let held = self.rosier.read(cx).input.repeats_now();
         if crate::shell::lock_screen::is_lock_key(&ev.keystroke) && !held {
             self.rosier.update(cx, |r, cx| r.lock(cx));
             return;
@@ -253,8 +253,8 @@ impl Render for PipView {
         self.rosier.update(cx, |r, cx| {
             r.viewer.panes.play_frames(window);
             // The main window does it while it shows the panes too.
-            if r.base.nav.screen() != crate::navigation::Screen::Split {
-                r.viewer.glide_with(&r.base.lib, &r.base.tagging, window, cx);
+            if r.nav.screen() != crate::navigation::Screen::Split {
+                r.viewer.glide_with(&r.lib, &r.tagging, window, cx);
             }
         });
         let r = self.rosier.read(cx);
@@ -290,11 +290,11 @@ impl Render for PipView {
             .group("pip")
             .track_focus(&self.focus)
             .capture_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
-                this.rosier.update(cx, |r, _| r.base.input.key_goes_down(ev));
+                this.rosier.update(cx, |r, _| r.input.key_goes_down(ev));
             }))
             .on_key_down(cx.listener(Self::on_key))
             .on_key_up(cx.listener(|this, _: &gpui::KeyUpEvent, _, cx| {
-                this.rosier.update(cx, |r, _| r.base.input.key_went_up());
+                this.rosier.update(cx, |r, _| r.input.key_went_up());
             }))
             .cursor(gpui::CursorStyle::Arrow)
             .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
@@ -576,9 +576,7 @@ pub fn closes_with(rosier: &gpui::Entity<Rosier>, window: &gpui::Window, cx: &gp
     let rosier = rosier.downgrade();
     window.on_window_should_close(cx, move |_, cx| {
         let (pip, board) = rosier
-            .update(cx, |r, cx| {
-                (r.viewer.pip.take(), r.boards.ends(&mut r.base.ingest, &r.base.record, &mut r.base.undo, cx))
-            })
+            .update(cx, |r, cx| (r.viewer.pip.take(), r.boards.ends(&mut r.ingest, &r.record, &mut r.undo, cx)))
             .unwrap_or_default();
         if let Some(board) = board {
             let _ = board.update(cx, |_, window, _| window.remove_window());

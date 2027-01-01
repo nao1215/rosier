@@ -56,18 +56,18 @@ fn middle(image: &gpui::RenderImage) -> i32 {
 /// Checks that every thumbnail and picture has the gray of the file it is kept for.
 fn is_of_its_file(r: &Rosier) {
     let file =
-        |i: EntryIx| image::open(&r.base.lib.entries()[i].path).ok().map(|p| i32::from(p.to_rgb8().get_pixel(1, 1)[0]));
+        |i: EntryIx| image::open(&r.lib.entries()[i].path).ok().map(|p| i32::from(p.to_rgb8().get_pixel(1, 1)[0]));
     let same = |what: &str, i: EntryIx, image: &gpui::RenderImage| {
-        if r.base.lib.entries()[i].path.extension().is_some_and(|e| e == "jpg")
+        if r.lib.entries()[i].path.extension().is_some_and(|e| e == "jpg")
             && let Some(want) = file(i)
         {
             let is = middle(image);
-            assert!((is - want).abs() < 6, "{what} of {:?} is {is}, the file {want}", r.base.lib.entries()[i].path);
+            assert!((is - want).abs() < 6, "{what} of {:?} is {is}, the file {want}", r.lib.entries()[i].path);
         }
     };
-    let ours = |i: &EntryIx| r.base.lib.entries()[*i].path.file_stem().is_some_and(|s| s.len() <= 2);
-    for i in r.base.lib.entries().numbers().filter(ours) {
-        if let Some(image) = r.base.pictures.grid().get(i) {
+    let ours = |i: &EntryIx| r.lib.entries()[*i].path.file_stem().is_some_and(|s| s.len() <= 2);
+    for i in r.lib.entries().numbers().filter(ours) {
+        if let Some(image) = r.pictures.grid().get(i) {
             same("the tile", nr(i.row()), image);
         }
     }
@@ -83,10 +83,10 @@ fn is_of_its_file(r: &Rosier) {
 fn state_and_marks(h: &mut Harness) -> BTreeMap<String, String> {
     let mut state = state(h);
     h.read(|r| {
-        for i in r.base.lib.entries().numbers() {
-            let (stars, favorite) = (r.base.lib.rating(i), r.base.lib.is_favorite(i));
+        for i in r.lib.entries().numbers() {
+            let (stars, favorite) = (r.lib.rating(i), r.lib.is_favorite(i));
             if stars > 0 || favorite {
-                let name = r.base.lib.entries()[i].path.file_name().unwrap().to_string_lossy();
+                let name = r.lib.entries()[i].path.file_name().unwrap().to_string_lossy();
                 state.insert(format!("marks of {name}"), format!("{stars} favorite {favorite}"));
             }
         }
@@ -138,11 +138,9 @@ fn check_when(cx: &mut TestAppContext, table: &str, when: When, open: impl Fn(&m
         }
         let mut h = Harness::open_in(cx, dir, vec![src]);
         let trip = trip.canonicalize().unwrap();
-        assert!(
-            h.wait_for(|r| (!r.is_reading() && r.base.lib.find(&trip.join("f.jpg")).is_some()).then_some(())).is_some()
-        );
+        assert!(h.wait_for(|r| (!r.is_reading() && r.lib.find(&trip.join("f.jpg")).is_some()).then_some(())).is_some());
         h.update(|r, cx| r.set_scope(Scope::Folder(trip.clone()), cx));
-        let c = h.read(|r| r.base.lib.find(&trip.join("c.jpg"))).unwrap();
+        let c = h.read(|r| r.lib.find(&trip.join("c.jpg"))).unwrap();
         h.update(|r, _| r.browser.select(c));
         open(&mut h, &trip);
         h.settle();
@@ -157,13 +155,13 @@ fn check_when(cx: &mut TestAppContext, table: &str, when: When, open: impl Fn(&m
             change(&trip);
             h.update(|r, cx| {
                 probe::hold_rescans(false);
-                r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx);
+                r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx);
             });
         }
         assert!(h.wait_for(|r| (!r.is_reading()).then_some(())).is_some());
         // What the change has read again. In the library the panes wait to be looked at.
         let is_read = |p: &crate::pane::Pane| p.current().is_none() || p.on_screen();
-        let all_read = |r: &Rosier| !r.base.nav.in_player() || r.viewer.panes.iter().all(is_read);
+        let all_read = |r: &Rosier| !r.nav.in_player() || r.viewer.panes.iter().all(is_read);
         assert!(h.wait_for(|r| all_read(r).then_some(())).is_some());
         h.settle();
         h.read(is_of_its_file);
@@ -176,7 +174,7 @@ fn check_when(cx: &mut TestAppContext, table: &str, when: When, open: impl Fn(&m
 }
 
 fn play(h: &mut Harness, ix: usize, path: &Path) {
-    let i = h.read(|r| r.base.lib.find(path)).unwrap();
+    let i = h.read(|r| r.lib.find(path)).unwrap();
     h.update(|r, cx| r.play_in_pane(ix, i, cx));
     assert!(h.wait_for(|r| r.viewer.panes[ix].on_screen().then_some(())).is_some());
 }
@@ -211,7 +209,7 @@ fn changes_under_a_picture_with_its_menu(cx: &mut TestAppContext) {
     check(cx, "menu", |h, dir| {
         play(h, 0, &dir.join("c.jpg"));
         h.update(|r, cx| {
-            r.viewer.details.toggle_info(&r.viewer.panes, &r.base.lib, cx);
+            r.viewer.details.toggle_info(&r.viewer.panes, &r.lib, cx);
             r.viewer.controls.open_menu(0, crate::app::PaneMenu::Fit);
         });
     });
@@ -233,7 +231,7 @@ fn changes_under_a_pane_set_aside(cx: &mut TestAppContext) {
         play(h, 1, &dir.join("c.jpg"));
         play(h, 0, &dir.join("a.jpg"));
         h.update(|r, cx| {
-            r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
+            r.viewer.set_focus(&mut r.tagging, &mut r.window, 0);
             r.set_split(1, cx);
         });
     });
@@ -271,9 +269,9 @@ fn changes_under_a_board(cx: &mut TestAppContext) {
 /// Gives stars and hearts to three of the files.
 fn mark(h: &mut Harness, dir: &Path) {
     h.update(|r, cx| {
-        let [a, c, d] = ["a.jpg", "c.jpg", "d.jpg"].map(|n| r.base.lib.find(&dir.join(n)).unwrap());
-        r.browser.set_ratings(On::test(), &mut r.base, &[a, c], 2, cx);
-        r.browser.set_rating(On::test(), &mut r.base, d, 5, cx);
+        let [a, c, d] = ["a.jpg", "c.jpg", "d.jpg"].map(|n| r.lib.find(&dir.join(n)).unwrap());
+        r.marker().set_ratings(On::test(), &[a, c], 2, cx);
+        r.marker().set_rating(On::test(), d, 5, cx);
         r.marker().set_favorites(On::test(), &[c, d], true, cx);
     });
 }
@@ -298,7 +296,7 @@ fn changes_under_a_list_by_date(cx: &mut TestAppContext) {
         h.update(|r, cx| {
             r.browser.set_sort(SortBy::Date);
             r.browser.set_sort_dir(Some(Dir::Desc));
-            r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
+            r.browser.recompute_shown(&r.lib, &r.settings, &mut r.record, &mut r.tagging);
             cx.notify();
         });
         play(h, 0, &dir.join("c.jpg"));
@@ -326,10 +324,8 @@ fn changes_under_a_raw_file_with_its_jpeg(cx: &mut TestAppContext) {
         for raw in ["a.cr2", "c.cr2", "c.dng"] {
             std::fs::copy(dir.join(raw).with_extension("jpg"), dir.join(raw)).unwrap();
         }
-        h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-        assert!(
-            h.wait_for(|r| (!r.is_reading() && r.base.lib.entries().named("c.dng").is_some()).then_some(())).is_some()
-        );
+        h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
+        assert!(h.wait_for(|r| (!r.is_reading() && r.lib.entries().named("c.dng").is_some()).then_some(())).is_some());
         mark(h, dir);
         play(h, 0, &dir.join("c.jpg"));
     });

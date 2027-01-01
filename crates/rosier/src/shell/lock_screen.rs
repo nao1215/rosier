@@ -223,8 +223,8 @@ impl Lock {
                 let input = cx.new(|cx| SecretInput::new("lock-input", cx).with_go("lock-go"));
                 input.update(cx, |input, _| input.wants_keys = true);
                 let events = cx.subscribe(&input, |this, _, ev, cx| match ev {
-                    SecretEvent::Enter => this.shell.lock.try_password(&this.base.home, cx),
-                    SecretEvent::Leave => this.shell.lock.stop_asking(&mut this.base.window, cx),
+                    SecretEvent::Enter => this.shell.lock.try_password(&this.home, cx),
+                    SecretEvent::Leave => this.shell.lock.stop_asking(&mut this.window, cx),
                     SecretEvent::Changed => {
                         if let Some(ask) = this.shell.lock.asked() {
                             ask.wrong = false;
@@ -244,7 +244,7 @@ impl Lock {
     fn leave_after(&mut self, time: Duration, cx: &mut Context<Rosier>) {
         let Some(screen) = &mut self.screen else { return };
         screen.timer = Some(jobs::clock(cx, time, |this: &mut Rosier, cx| {
-            this.shell.lock.stop_asking(&mut this.base.window, cx);
+            this.shell.lock.stop_asking(&mut this.window, cx);
             None
         }));
         cx.notify();
@@ -301,7 +301,7 @@ impl Lock {
         const EVERY: Duration = Duration::from_secs(1);
         jobs::repeat(cx, EVERY, |this: &mut Rosier, cx| {
             if let Some(password) = &mut this.shell.lock.password {
-                lock::settle(&this.base.home, password, now_secs() as u64);
+                lock::settle(&this.home, password, now_secs() as u64);
             }
             cx.notify();
             (this.shell.lock.wait() > 0).then_some(EVERY)
@@ -345,8 +345,8 @@ impl Lock {
         jobs::run(cx, async move { lock::origin_gone(&home) }, move |this: &mut Rosier, gone, cx| {
             // Unless another was picked meanwhile, here or by another rosier.
             let Some(origin) = gone.filter(|_| this.shell.lock.picks == pick) else { return };
-            if lock::forget_picture_from(&this.base.home, &origin) {
-                this.shell.lock_picture_gone(&mut this.base.settings, &this.base.home, cx);
+            if lock::forget_picture_from(&this.home, &origin) {
+                this.shell.lock_picture_gone(&mut this.settings, &this.home, cx);
             }
         });
     }
@@ -391,18 +391,18 @@ impl Rosier {
     /// that was over already, and locked it.
     pub(crate) fn used(&mut self, cx: &mut Context<Self>) -> bool {
         let locked = self.lock_when_left(cx);
-        self.base.input.used();
+        self.input.used();
         locked
     }
 
     /// Locks once nobody has used rosier for as long as the settings say.
     /// Returns whether it did.
     pub(crate) fn lock_when_left(&mut self, cx: &mut Context<Self>) -> bool {
-        let after = Duration::from_secs(60 * u64::from(self.base.settings.lock_after));
+        let after = Duration::from_secs(60 * u64::from(self.settings.lock_after));
         // None is a clock that was put back.
-        let left = self.base.input.unused_for();
+        let left = self.input.unused_for();
         if after.is_zero() || self.shell.lock.covers() || left.is_none() {
-            self.base.input.used();
+            self.input.used();
             return false;
         }
         if left.is_some_and(|left| left < after) {
@@ -417,16 +417,16 @@ impl Rosier {
     pub(crate) fn lock(&mut self, cx: &mut Context<Self>) {
         // The first screen has nothing to hide, unless picture in picture or the
         // board is open over it.
-        let bare = self.base.nav.onboarding() && !self.viewer.pip.is_open() && !self.boards.stand.is_open();
+        let bare = self.nav.onboarding() && !self.viewer.pip.is_open() && !self.boards.stand.is_open();
         if self.shell.lock.covers() || bare {
             return;
         }
-        self.shell.lock.read_password_again(&self.base.home);
-        self.viewer.panes.note_video_places(&mut self.base.lib, &mut self.base.record);
+        self.shell.lock.read_password_again(&self.home);
+        self.viewer.panes.note_video_places(&mut self.lib, &mut self.record);
         // Paused, not only held: nothing starts by itself, with its sound,
         // when the window is unlocked.
         self.viewer.panes.pause_all();
-        self.close_menus();
+        self.overlays().close_menus();
         self.viewer.magnifier.close(cx);
         self.boards.carried.drop_all();
         // The button let go over the lock screen is not heard.
@@ -434,11 +434,13 @@ impl Rosier {
         self.viewer.controls.let_go_of_interval();
         self.shell.bars.let_go();
         // What was typed in it is not kept.
-        self.shell.close_password_dialog(&mut self.base.window, cx);
-        self.browser
-            .tile_player(&self.base.lib, &self.base.settings, &self.base.nav, &self.base.window, &self.base.pictures)
-            .hover(None, (0, 0), cx);
-        self.shell.lock.start(&self.base.settings, &mut self.base.window, &self.base.home, cx);
+        self.shell.close_password_dialog(&mut self.window, cx);
+        self.browser.tile_player(&self.lib, &self.settings, &self.nav, &self.window, &self.pictures).hover(
+            None,
+            (0, 0),
+            cx,
+        );
+        self.shell.lock.start(&self.settings, &mut self.window, &self.home, cx);
         self.board_place().hide(cx);
         if let Some(pip) = self.viewer.pip.take() {
             let me = cx.entity();
@@ -458,12 +460,12 @@ impl Rosier {
     fn unlock(&mut self, cx: &mut Context<Self>) {
         let Some(locked) = self.shell.lock.screen.take() else { return };
         let Some(unlocked) = self.shell.lock.unlocked() else { return };
-        self.viewer.count_slides_anew(&mut self.base);
-        self.base.window.give_keys_back();
+        self.viewer.count_slides_anew(&self.nav);
+        self.window.give_keys_back();
         if let Some(at) = locked.pip {
             self.viewer.pip.open(&self.viewer.panes, at, unlocked, cx);
         }
-        if let Some(on) = self.base.settings.features().boards().filter(|_| locked.board) {
+        if let Some(on) = self.settings.features().boards().filter(|_| locked.board) {
             self.board_place().open(on, cx);
         }
         cx.notify();
@@ -530,9 +532,9 @@ impl Lock {
         div()
             .id("rosier")
             .track_focus(focus)
-            .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, _, _| this.base.input.key_goes_down(ev)))
+            .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, _, _| this.input.key_goes_down(ev)))
             .on_key_down(cx.listener(Rosier::on_key))
-            .on_key_up(cx.listener(|this, _: &gpui::KeyUpEvent, _, _| this.base.input.key_went_up()))
+            .on_key_up(cx.listener(|this, _: &gpui::KeyUpEvent, _, _| this.input.key_went_up()))
             .relative()
             .size_full()
             .flex()

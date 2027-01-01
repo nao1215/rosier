@@ -46,11 +46,11 @@ pub(crate) fn prefetch_picture(
     let work = gate.hold(async move { decode_ready(&read, long) });
     run_for(&viewer.panes[ix], cx, work, move |this, ix, res, _| {
         if let Ok(mut r) = res
-                && !this.base.settings.save_memory
+                && !this.settings.save_memory
                 && rosier_media::turn::of(&entry.path) == turn
-                && this.viewer.panes[ix].current().and_then(|i| this.base.lib.path(i)) == current.as_deref()
+                && this.viewer.panes[ix].current().and_then(|i| this.lib.path(i)) == current.as_deref()
                 // Written over meanwhile, it is not what the file holds.
-                && let Some(next) = this.base.lib.unchanged(&entry).filter(|i| this.viewer.panes[ix].items.contains(i))
+                && let Some(next) = this.lib.unchanged(&entry).filter(|i| this.viewer.panes[ix].items.contains(i))
         {
             r.entry = Some(next);
             this.viewer.panes[ix].ahead_mut().keep(r);
@@ -104,8 +104,8 @@ fn prefetch_view(viewer: &mut Viewer, lib: &Library, ix: usize, delta: isize, cx
     let work = gate.hold(async move { decode_pages(&read, rtl, long, crop) });
     run_for(&viewer.panes[ix], cx, work, move |this, ix, res, _| {
         if let Ok(r) = res
-            && !this.base.settings.save_memory
-            && !pages.iter().any(|e| this.base.lib.rewritten(e))
+            && !this.settings.save_memory
+            && !pages.iter().any(|e| this.lib.rewritten(e))
             && turns(&pages) == turned
         {
             let p = &mut this.viewer.panes[ix];

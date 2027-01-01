@@ -3,8 +3,8 @@
 use crate::viewer::drive;
 use gpui::{Context, KeyDownEvent, Modifiers, Window};
 
+use crate::app::Marker;
 use crate::app::{Over, Rosier};
-use crate::both::Marker;
 use crate::command::{self, Command, Press};
 use crate::features::{On, Stars};
 use crate::i18n;
@@ -38,7 +38,7 @@ impl Rosier {
     /// Handles the mouse's side buttons. Back goes to the previous file or page
     /// of the focused pane, forward to the next, whichever way a book reads.
     pub(crate) fn nav_button(&mut self, forward: bool, cx: &mut Context<Self>) {
-        if self.base.nav.in_player()
+        if self.nav.in_player()
             && !self.shell.dialog_open()
             && self.viewer.panes.get(self.viewer.panes.focused()).is_some()
         {
@@ -58,12 +58,12 @@ impl Rosier {
         let covered = self.shell.dialog_open();
         if self.browser.search.has_keys(window, cx) {
             if covered {
-                window.focus(self.base.window.focus(), cx);
+                window.focus(self.window.focus(), cx);
             } else {
                 match command::over_all(press) {
                     Some(Command::Search) => self.browser.focus_search(window, cx),
                     Some(Command::Settings) => {
-                        window.focus(self.base.window.focus(), cx);
+                        window.focus(self.window.focus(), cx);
                         self.open_settings(cx);
                     }
                     _ => {}
@@ -72,11 +72,11 @@ impl Rosier {
             }
         }
         // So are those of a tag's name.
-        self.browser.name_has_keys(&self.base.tagging, window, cx)
+        self.browser.name_has_keys(&self.tagging, window, cx)
     }
 
     pub(crate) fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let ev = &KeyDownEvent { is_held: self.base.input.repeats_now(), ..ev.clone() };
+        let ev = &KeyDownEvent { is_held: self.input.repeats_now(), ..ev.clone() };
         if self.shell.lock.covers() {
             return self.locked_key(ev, window, cx);
         }
@@ -87,12 +87,12 @@ impl Rosier {
         // For the E2E shots where keys came in and changed nothing (macOS,
         // the library after a sidebar click): what could have held them. What is typed
         // into a box, such as a password in the settings, is in no log.
-        if self.base.window.focus().is_focused(window) {
-            log::info!("key {} on {:?}: {}", press.key, self.base.nav.screen(), self.shell.in_words());
+        if self.window.focus().is_focused(window) {
+            log::info!("key {} on {:?}: {}", press.key, self.nav.screen(), self.shell.in_words());
             log::info!("the menu of a pane: {:?}", self.viewer.controls.menu());
         }
         // Over whatever is open, but not while a letter goes into a box.
-        if crate::shell::lock_screen::is_lock_key(&ev.keystroke) && self.base.window.focus().is_focused(window) {
+        if crate::shell::lock_screen::is_lock_key(&ev.keystroke) && self.window.focus().is_focused(window) {
             if !ev.is_held {
                 self.lock(cx);
             }
@@ -101,8 +101,8 @@ impl Rosier {
         if self.key_over(ev, window, cx) || self.key_on_library(press, cx) {
             return;
         }
-        let first = self.base.nav.onboarding();
-        let asked = command::of_window(press, self.boards.stand.is_seen(&self.base.nav));
+        let first = self.nav.onboarding();
+        let asked = command::of_window(press, self.boards.stand.is_seen(&self.nav));
         // The first screen has no library to act on yet.
         if let Some(asked) = asked.filter(|asked| !first || *asked == Command::PasteOnBoard) {
             if asked != Command::PasteOnBoard || !ev.is_held {
@@ -116,7 +116,7 @@ impl Rosier {
         if command::is_of_no_screen(press) {
             return;
         }
-        let viewing = self.base.nav.in_player();
+        let viewing = self.nav.in_player();
         if viewing && command::is_for_playing(press) && self.viewer.panes.focused_pane().current().is_none() {
             return;
         }
@@ -126,7 +126,7 @@ impl Rosier {
         if let Some(asked) = command::of_both(press) {
             self.run(asked, window, cx);
         } else if viewing {
-            let Some(asked) = command::of_viewer(press, self.viewer.viewing(&self.base.lib)) else { return };
+            let Some(asked) = command::of_viewer(press, self.viewer.viewing(&self.lib)) else { return };
             self.run(asked, window, cx);
         } else if !self.key_on_list(press, window, cx) {
             return;
@@ -138,7 +138,7 @@ impl Rosier {
     /// then "Open".
     fn key_on_first_screen(&mut self, press: Press, cx: &mut Context<Self>) {
         if press.plain && command::of_library(press, false) == Some(Command::Open) {
-            if self.base.ingest.picked_folders().is_empty() {
+            if self.ingest.picked_folders().is_empty() {
                 self.add_folders(cx);
             } else {
                 self.finish_folder_step(cx);
@@ -152,15 +152,15 @@ impl Rosier {
         let press = press_of(ev);
         let asked = command::over_all(press);
         if self.shell.settings_open() && asked != Some(Command::Fullscreen) {
-            self.shell.settings_key(&mut self.base.window, &self.base.home, ev, window, cx);
+            self.shell.settings_key(&mut self.window, &self.home, ev, window, cx);
             return true;
         }
-        let over = self.over();
-        if asked == Some(Command::Search) && self.base.nav.in_library() && over == Over::Nothing {
+        let over = self.overlays().over();
+        if asked == Some(Command::Search) && self.nav.in_library() && over == Over::Nothing {
             self.browser.focus_search(window, cx);
             return true;
         }
-        if ev.is_held && press.acts_once(self.base.nav.in_library()) {
+        if ev.is_held && press.acts_once(self.nav.in_library()) {
             return true;
         }
         if over == Over::Remove {
@@ -188,7 +188,7 @@ impl Rosier {
                 }
             }
             // Esc closes a menu, and only it.
-            Some(Command::Close) if self.close_menus() => cx.notify(),
+            Some(Command::Close) if self.overlays().close_menus() => cx.notify(),
             // The other keys stay with it. They move through the rows of some and pick one.
             _ if over == Over::Folder => self.folder_menu_key(press.key, cx),
             _ if over == Over::Tags => self.tags_key(press.key, window, cx),
@@ -205,7 +205,7 @@ impl Rosier {
     /// Whether `press` went to the sidebar, or picked a tile in view for what acts on
     /// the selection.
     fn key_on_library(&mut self, press: Press, cx: &mut Context<Self>) -> bool {
-        if !self.base.nav.in_library() {
+        if !self.nav.in_library() {
             return false;
         }
         // In the sidebar the arrows, Home, End and Enter move through its rows, and the rest
@@ -228,9 +228,9 @@ impl Rosier {
         let of_picked = !opens && self.browser.tiles.picked_any();
         // A key of a feature turned off does nothing, nor moves the selection.
         let asked = [command::of_library(press, false), command::of_both(press), command::of_window(press, false)];
-        let features = self.base.settings.features();
+        let features = self.settings.features();
         let off = asked.into_iter().flatten().any(|c| c.feature().is_some_and(|f| !features.has(f)));
-        if command::acts_on_selected(press) && !of_picked && !off && self.browser.select_in_view(&self.base.lib) {
+        if command::acts_on_selected(press) && !of_picked && !off && self.browser.select_in_view(&self.lib) {
             cx.notify();
             return true;
         }
@@ -258,23 +258,23 @@ impl Rosier {
     /// Does what a key asked for. In the viewer it is for the chosen pane.
     fn run(&mut self, asked: Command, window: &mut Window, cx: &mut Context<Self>) {
         // A feature turned off has no keys. Those of one on have its proof.
-        let features = self.base.settings.features();
+        let features = self.settings.features();
         if asked.feature().is_some_and(|feature| !features.has(feature)) {
             return;
         }
         let f = self.viewer.panes.focused();
-        let viewing = self.base.nav.in_player();
+        let viewing = self.nav.in_player();
         match asked {
             Command::Fullscreen => {
                 // A menu may have no place in the other layout.
-                self.close_menus();
+                self.overlays().close_menus();
                 window.toggle_fullscreen();
                 cx.notify();
             }
             Command::Help => self.toggle_help(cx),
             Command::Settings => self.open_settings(cx),
             Command::Search => self.browser.focus_search(window, cx),
-            Command::Close => _ = self.close_menus(),
+            Command::Close => _ = self.overlays().close_menus(),
             Command::Stars(stars) => {
                 if let Some(on) = features.stars() {
                     self.marker().rate(on, stars, cx);
@@ -282,15 +282,7 @@ impl Rosier {
             }
             // What was copied elsewhere goes on the board that is seen, whichever has the keys.
             Command::PasteOnBoard => {
-                self.boards.paste(
-                    &self.base.lib,
-                    &self.base.settings,
-                    &mut self.base.ingest,
-                    &self.base.record,
-                    &self.base.home,
-                    None,
-                    cx,
-                );
+                self.boards.paste(&self.lib, &self.settings, &mut self.ingest, &self.record, &self.home, None, cx);
                 // What comes next, such as undoing it, is meant for the board too.
                 self.boards.stand.take_keys(cx);
             }
@@ -313,7 +305,7 @@ impl Rosier {
                 if viewing {
                     self.pane_to_board(on, f, cx);
                 } else if self.browser.tiles.picked_any() {
-                    self.drop_tiles(on, &self.browser.tiles.picked_tiles(&self.base.lib), None, cx);
+                    self.drop_tiles(on, &self.browser.tiles.picked_tiles(&self.lib), None, cx);
                     if !self.boards.stand.is_open() {
                         self.board_place().bring(on, cx);
                     }
@@ -330,12 +322,12 @@ impl Rosier {
                     }
                 }
             }
-            Command::Move(by) => self.browser.step_selection(&self.base.lib, by),
-            Command::MoveRow(by) => self.browser.vertical_selection(&self.base.lib, by),
+            Command::Move(by) => self.browser.step_selection(&self.lib, by),
+            Command::MoveRow(by) => self.browser.vertical_selection(&self.lib, by),
             Command::MovePage(by) => {
-                self.browser.page_selection(&self.base.lib, by * self.browser.grid.page_rows() as isize);
+                self.browser.page_selection(&self.lib, by * self.browser.grid.page_rows() as isize);
             }
-            Command::MoveEnd(last) => self.browser.select_end(&self.base.lib, last),
+            Command::MoveEnd(last) => self.browser.select_end(&self.lib, last),
             Command::Open => {
                 if let Some(i) = self.browser.tiles.selected() {
                     self.open(i, cx);
@@ -347,23 +339,19 @@ impl Rosier {
                 }
             }
             Command::PickNone => self.browser.tiles.pick_no_tiles(),
-            Command::Info => self.viewer.details.toggle_info(&self.viewer.panes, &self.base.lib, cx),
+            Command::Info => self.viewer.details.toggle_info(&self.viewer.panes, &self.lib, cx),
             Command::Clipping => self.viewer.details.toggle_clipping(&mut self.viewer.panes, cx),
-            Command::SyncView => self.viewer.toggle_sync_view(&self.base.lib, &self.base.settings, cx),
-            Command::SyncSettings => self.viewer.toggle_sync_settings(
-                &mut self.base.lib,
-                &self.base.settings,
-                &mut self.base.record,
-                &self.base.nav,
-                cx,
-            ),
+            Command::SyncView => self.viewer.toggle_sync_view(&self.lib, &self.settings, cx),
+            Command::SyncSettings => {
+                self.viewer.toggle_sync_settings(&mut self.lib, &self.settings, &mut self.record, &self.nav, cx);
+            }
             // Up until X is let go.
             Command::Magnifier => self.loupe_at(window.mouse_position(), HeldBy::Key, cx),
             Command::Sphere => drive::sight(f, self).cycle_sphere(cx),
             Command::Library => self.screens().browse(None, cx),
             Command::LeaveScenes => self.leave_scenes(f, cx),
             Command::NextPane => {
-                self.viewer.set_focus(&mut self.base.tagging, &mut self.base.window, (f + 1) % self.viewer.panes.len());
+                self.viewer.set_focus(&mut self.tagging, &mut self.window, (f + 1) % self.viewer.panes.len());
             }
             // A book read right to left turns its pages the other way.
             Command::Step { right } => drive::stepper(f, self).sideways(right, cx),
@@ -391,7 +379,7 @@ impl Rosier {
                 }
             }
             Command::Favorite => {
-                let target = self.viewer.panes.pages(&self.base.lib, f).and_then(|p| p.mark_target());
+                let target = self.viewer.panes.pages(&self.lib, f).and_then(|p| p.mark_target());
                 if let Some((on, i)) = features.favorites().zip(target) {
                     self.marker().toggle_favorite(on, i, cx);
                 }
@@ -406,7 +394,7 @@ impl Rosier {
                 drive::film(f, self).note_volume(cx);
             }
             Command::ColumnWidth { wider } => {
-                if self.viewer.panes.in_column(&self.base.lib, f) {
+                if self.viewer.panes.in_column(&self.lib, f) {
                     drive::strip(f, self).zoom(if wider { 1.15 } else { 1.0 / 1.15 }, cx);
                 }
             }
@@ -457,10 +445,10 @@ pub(crate) fn loupe_follower(cx: &mut Context<Rosier>) -> impl gpui::IntoElement
                     this.viewer.magnifier.moved(
                         &this.viewer.panes,
                         &this.viewer.books,
-                        &this.base.lib,
-                        &this.base.settings,
-                        &this.base.nav,
-                        &this.base.window,
+                        &this.lib,
+                        &this.settings,
+                        &this.nav,
+                        &this.window,
                         ev.position,
                         ev.pressed_button.is_some(),
                         cx,
@@ -479,28 +467,32 @@ pub(crate) fn loupe_follower(cx: &mut Context<Rosier>) -> impl gpui::IntoElement
 impl Marker<'_> {
     /// Gives the file the keys are for `stars`. 0 takes them away.
     fn rate(&mut self, on: On<Stars>, stars: u8, cx: &mut Context<Rosier>) {
-        if !self.base.nav.in_player() && self.browser.tiles.picked_any() {
-            let tiles = self.browser.tiles.tiles_to_mark(&self.base.lib);
-            return self.browser.set_ratings(on, self.base, &tiles, stars, cx);
+        if !self.nav.in_player() && self.browser.tiles.picked_any() {
+            let tiles = self.browser.tiles.tiles_to_mark(self.lib);
+            return self.set_ratings(on, &tiles, stars, cx);
         }
-        let target = match self.base.nav.screen() {
+        let target = match self.nav.screen() {
             Screen::Split => {
-                self.viewer.panes.pages(&self.base.lib, self.viewer.panes.focused()).and_then(|p| p.mark_target())
+                self.viewer.panes.pages(self.lib, self.viewer.panes.focused()).and_then(|p| p.mark_target())
             }
             _ => self.browser.tiles.selected(),
         };
         if let Some(i) = target {
-            let had = self.base.lib.rating(i);
-            self.browser.set_rating(on, self.base, i, stars, cx);
+            let had = self.lib.rating(i);
+            self.set_rating(on, i, stars, cx);
             // Ctrl+0 is also "actual size" elsewhere: say what it did.
             if stars == 0 && had > 0 {
-                let text = match self.base.lib.path(i).and_then(|p| self.base.names().file_name_of(p)) {
+                let text = match self
+                    .lib
+                    .path(i)
+                    .and_then(|p| crate::names::Names { lib: self.lib, settings: self.settings }.file_name_of(p))
+                {
                     Some(name) => i18n::tf("note.unrated", &[("name", name)]),
                     None => i18n::t("note.unrated-unnamed").to_string(),
                 };
-                match self.base.nav.screen() {
+                match self.nav.screen() {
                     Screen::Split => self.viewer.note_key(self.viewer.panes.focused(), text, cx),
-                    _ => self.base.flash_note(text, cx),
+                    _ => crate::app::flash_note(self.ingest, text, cx),
                 }
             }
         }

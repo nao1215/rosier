@@ -109,9 +109,8 @@ impl crate::viewer::panes::Panes {
 impl Rosier {
     /// Has `now` keep what the panes showed before a file only looked at.
     pub(crate) fn keep_panes_before(&mut self, now: &mut Session) {
-        let looked: Vec<bool> =
-            self.viewer.panes.iter().map(|p| self.base.ingest.looking_at(&self.base.lib, p)).collect();
-        let before = looked.contains(&true).then(|| self.base.record.saver().last_session(self.session()));
+        let looked: Vec<bool> = self.viewer.panes.iter().map(|p| self.ingest.looking_at(&self.lib, p)).collect();
+        let before = looked.contains(&true).then(|| self.record.saver().last_session(self.session()));
         match before {
             // Started with a file from outside, with fewer panes than before.
             Some(before) if !self.viewer.panes.split_chosen && before.split != self.viewer.panes.len() => {
@@ -134,31 +133,26 @@ impl Rosier {
     /// Puts the last session's panes back once the library is read, each on the
     /// file it showed if that file is still there.
     pub(crate) fn restore_panes(&mut self, mut just: Option<JustListed>, cx: &mut Context<Self>) {
-        let Some(s) = self.base.ingest.take_last_session() else { return };
+        let Some(s) = self.ingest.take_last_session() else { return };
         if let Scope::Folder(p) = &self.browser.listing().scope
-            && !self.base.lib.sources().iter().any(|src| p.starts_with(&src.path))
+            && !self.lib.sources().iter().any(|src| p.starts_with(&src.path))
         {
-            self.browser.list(Scope::All, self.base.settings.features());
-            just = Some(self.browser.recompute_shown(
-                &self.base.lib,
-                &self.base.settings,
-                &mut self.base.record,
-                &mut self.base.tagging,
-            ));
+            self.browser.list(Scope::All, self.settings.features());
+            just = Some(self.browser.recompute_shown(&self.lib, &self.settings, &mut self.record, &mut self.tagging));
         }
         if let Scope::Folder(dir) = self.browser.listing().scope.clone() {
-            self.browser.sidebar.reveal_folder(&self.base.lib, &dir);
+            self.browser.sidebar.reveal_folder(&self.lib, &dir);
         }
         // Back in the viewer only if a file it showed is still there: one
         // moved or deleted meanwhile (often a picture opened from a file
         // manager) opens the library instead. The index can still list it
         // until the rescan, which left the viewer on "Loading" for good.
-        let still_there = !self.base.ingest.session_files_gone();
+        let still_there = !self.ingest.session_files_gone();
         // Two panes often have the same list. That of the grid was `just` made.
         let grid = just.and_then(|just| self.browser.just_tiled(just));
         let mut made: Vec<(ListOf, Vec<EntryIx>)> =
             grid.map(|(grid, _)| (grid.list.clone(), grid.files())).into_iter().collect();
-        let features = self.base.settings.features();
+        let features = self.settings.features();
         for (ix, state) in s.panes.into_iter().enumerate() {
             let Some(state) = state else { continue };
             if ix >= self.viewer.panes.len() {
@@ -168,19 +162,19 @@ impl Rosier {
             // library lists (restored above with its filter and order), as
             // long as its file is still in it; else through its source.
             // A RAW file that went under its JPEG since is the JPEG there.
-            let file = state.file.as_ref().and_then(|f| self.base.lib.find(f));
+            let file = state.file.as_ref().and_then(|f| self.lib.find(f));
             let place = |items: &[EntryIx], i: EntryIx| items.iter().position(|&k| k == i);
-            let pairs = self.base.settings.raw_with_jpeg;
+            let pairs = self.settings.raw_with_jpeg;
             let at = |items: &[EntryIx]| {
                 file.and_then(|i| {
-                    let jpeg = || self.base.lib.jpeg_beside(i).filter(|_| pairs).and_then(|jpeg| place(items, jpeg));
+                    let jpeg = || self.lib.jpeg_beside(i).filter(|_| pairs).and_then(|jpeg| place(items, jpeg));
                     place(items, i).or_else(jpeg).or_else(|| place(items, self.browser.tiles.tile_of(i)))
                 })
             };
             // Its own list, whatever the library shows. A session of an older version has the
             // library's, but for the favorites with something else there. One of a feature turned
             // off is gone, and the pane goes through its folder.
-            let prompts = self.base.settings.search_prompts;
+            let prompts = self.settings.search_prompts;
             let list = state.list.map(|list| list.into_list(prompts));
             let had = list.is_some();
             let folder = || state.file.as_deref().and_then(Path::parent).map(Path::to_path_buf);
@@ -191,7 +185,7 @@ impl Rosier {
             let list = list.filter(|_| state.listed).map(|list| {
                 let known = made.iter().find(|(of, _)| *of == list).map(|(_, files)| files.clone());
                 let mut files = known.unwrap_or_else(|| {
-                    let files = opened_from(&self.base.lib, &self.base.settings, &list);
+                    let files = opened_from(&self.lib, &self.settings, &list);
                     made.push((list.clone(), files.clone()));
                     files
                 });
@@ -199,7 +193,7 @@ impl Rosier {
                 if prompts && !list.query.is_empty() && at(&files).is_none() {
                     let any = ListOf { query: Default::default(), ..list.clone() };
                     let known: std::collections::HashSet<EntryIx> = files.iter().copied().chain(file).collect();
-                    let mut order = self.base.lib.list(&any);
+                    let mut order = self.lib.list(&any);
                     order.retain(|i| known.contains(i));
                     let mut queue = Queue::default();
                     queue.open(files, 0);
@@ -211,15 +205,15 @@ impl Rosier {
             let list = list.filter(|(_, files)| at(files).is_some());
             let (list, files) = list.unzip();
             let listed = files.is_some();
-            let mut items = files.unwrap_or_else(|| self.base.lib.items_for(&source));
+            let mut items = files.unwrap_or_else(|| self.lib.items_for(&source));
             // Without that list, a file it reached in another folder than the
             // one it began in is in its own folder.
             if !listed
                 && at(&items).is_none()
-                && let Some(folder) = file.and_then(|i| self.base.lib.path(i)?.parent())
+                && let Some(folder) = file.and_then(|i| self.lib.path(i)?.parent())
             {
                 let own = PaneSource::Folder(folder.to_path_buf());
-                let there = self.base.lib.items_for(&own);
+                let there = self.lib.items_for(&own);
                 if at(&there).is_some() {
                     (source, items) = (own, there);
                 }

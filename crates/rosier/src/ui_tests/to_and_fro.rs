@@ -9,8 +9,8 @@ const SINGLE: Layout = Layout { spread: false, rtl: false, vertical: false, cove
 
 /// The files of `trip/` numbered `n`.
 fn trip<const N: usize>(h: &mut Harness, n: [usize; N]) -> [EntryIx; N] {
-    let root = h.read(|r| r.base.lib.sources()[0].path.join("trip"));
-    n.map(|k| h.read(|r| r.base.lib.find(&root.join(format!("img_{k}.jpg"))).unwrap()))
+    let root = h.read(|r| r.lib.sources()[0].path.join("trip"));
+    n.map(|k| h.read(|r| r.lib.find(&root.join(format!("img_{k}.jpg"))).unwrap()))
 }
 
 fn shown_name(h: &mut Harness, ix: usize) -> String {
@@ -20,16 +20,16 @@ fn shown_name(h: &mut Harness, ix: usize) -> String {
 
 /// Opens a comic with `pages` in pane 0, laid out as `layout`.
 fn open_comic(h: &mut Harness, pages: Vec<Vec<u8>>, layout: Layout) -> EntryIx {
-    let path = h.read(|r| r.base.lib.sources()[0].path.join("comics/vol.cbz"));
+    let path = h.read(|r| r.lib.sources()[0].path.join("comics/vol.cbz"));
     comic(&path, pages.into_iter());
-    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    let i = h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.is_reading())).unwrap();
+    h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
+    let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.is_reading())).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].reading.book.is_some().then_some(())).is_some());
     h.update(|r, cx| {
         job::reader(0, r).set_layout(Some(layout), cx);
     });
-    h.read(|r| r.base.lib.find(&path)).unwrap()
+    h.read(|r| r.lib.find(&path)).unwrap()
 }
 
 /// S starts a slideshow on a picture that came back from the last session.
@@ -54,14 +54,14 @@ fn the_new_order_of_the_stars_is_gone_through(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let [a, b, c] = trip(&mut h, [1, 2, 3]);
     h.update(|r, cx| {
-        [a, b, c].into_iter().for_each(|i| r.browser.set_rating(On::test(), &mut r.base, i, 5, cx));
+        [a, b, c].into_iter().for_each(|i| r.marker().set_rating(On::test(), i, 5, cx));
         r.set_scope(Scope::Rated, cx);
     });
     let first = h.read(|r| r.browser.tiles.shown().to_vec());
     h.update(|r, cx| r.open(first[0], cx));
     assert!(h.wait_frame(0));
     h.keys("escape");
-    h.update(|r, cx| r.browser.set_rating(On::test(), &mut r.base, first[1], 4, cx));
+    h.update(|r, cx| r.marker().set_rating(On::test(), first[1], 4, cx));
     assert_eq!(h.read(|r| r.browser.tiles.shown().to_vec()), [first[0], first[2], first[1]]);
     h.update(|r, cx| r.open(first[0], cx));
     h.update(|r, cx| {
@@ -75,7 +75,7 @@ fn the_new_order_of_the_stars_is_gone_through(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_video_replaced_while_closed_starts_over(cx: &mut TestAppContext) {
     let Some((mut h, film)) = beside_a_film(cx) else { return };
-    assert!(ticked(&mut h, |r| r.base.lib.resume_at(r.base.lib.find(&film).unwrap()).is_some()));
+    assert!(ticked(&mut h, |r| r.lib.resume_at(r.lib.find(&film).unwrap()).is_some()));
     h.update(|r, _| {
         r.save_video_places();
         r.save_session();
@@ -87,12 +87,12 @@ fn a_video_replaced_while_closed_starts_over(cx: &mut TestAppContext) {
     assert!(ticked(&mut h, |r| at(r).is_some_and(|at| at > 8.0)), "it goes on where the other was: {:?}", h.read(at));
     h.update(|r, cx| {
         probe::hold_rescans(false);
-        r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx);
+        r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx);
     });
     assert!(ticked(&mut h, |r| !r.is_reading() && at(r).is_some_and(|at| at < 2.0)), "{:?}", h.read(at));
     stand_at(&mut h, 1, 20.0);
     h.update(|r, cx| r.tick(cx));
-    h.update(|r, _| r.viewer.panes.note_video_places(&mut r.base.lib, &mut r.base.record));
+    h.update(|r, _| r.viewer.panes.note_video_places(&mut r.lib, &mut r.record));
     assert!(kept_place(&mut h, &film).is_some_and(|at| at > 15.0), "{:?}", kept_place(&mut h, &film));
 }
 
@@ -103,7 +103,7 @@ fn the_second_half_of_a_page_comes_back_after_a_restart(cx: &mut TestAppContext)
     let pages = [60, 60, 120, 60, 60].map(|w| png(w, 90, 90)).to_vec();
     open_comic(&mut h, pages, SINGLE);
     h.update(|r, cx| {
-        r.viewer.toggle_split_wide(&r.base.lib, &r.base.settings, &r.base.record, &r.base.nav, cx);
+        r.viewer.toggle_split_wide(&r.lib, &r.settings, &r.record, &r.nav, cx);
     });
     h.update(|r, cx| {
         job::reader(0, r).go_to_page(3, cx);
@@ -121,40 +121,40 @@ fn the_second_half_of_a_page_comes_back_after_a_restart(cx: &mut TestAppContext)
 fn a_hidden_picture_does_not_come_back_with_its_folder(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let [a] = trip(&mut h, [1]);
-    let folder = h.read(|r| r.base.lib.sources()[0].path.join("trip"));
+    let folder = h.read(|r| r.lib.sources()[0].path.join("trip"));
     let file = folder.join("img_1.jpg");
     h.update(|r, cx| {
         r.set_scope(Scope::Folder(folder.clone()), cx);
         r.marker().toggle_hidden(a, cx);
     });
-    h.update(|r, cx| r.browser.set_hidden(&mut r.base, folder.clone(), true, cx));
-    assert!(h.wait_for(|r| r.base.lib.find(&file).is_none().then_some(())).is_some());
-    h.update(|r, cx| r.browser.set_hidden(&mut r.base, folder.clone(), false, cx));
-    let a = h.wait_for(|r| r.base.lib.find(&file).filter(|_| !r.is_reading())).unwrap();
-    assert!(h.read(|r| r.base.lib.is_hidden(a) && !r.browser.tiles.shown().contains(&a)));
+    h.update(|r, cx| r.marker().set_hidden(folder.clone(), true, cx));
+    assert!(h.wait_for(|r| r.lib.find(&file).is_none().then_some(())).is_some());
+    h.update(|r, cx| r.marker().set_hidden(folder.clone(), false, cx));
+    let a = h.wait_for(|r| r.lib.find(&file).filter(|_| !r.is_reading())).unwrap();
+    assert!(h.read(|r| r.lib.is_hidden(a) && !r.browser.tiles.shown().contains(&a)));
 }
 
 /// A pane that goes through photos takes in no video, once the library lists every kind.
 #[gpui::test]
 fn a_pane_of_photos_takes_in_no_video(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let folder = h.read(|r| r.base.lib.sources()[0].path.join("trip/day2"));
+    let folder = h.read(|r| r.lib.sources()[0].path.join("trip/day2"));
     h.update(|r, cx| {
         r.set_scope(Scope::Folder(folder.clone()), cx);
         r.browser.filter_kind(KindFilter::Photos);
-        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
+        r.browser.recompute_shown(&r.lib, &r.settings, &mut r.record, &mut r.tagging);
         let first = r.browser.tiles.shown()[0];
         r.open(first, cx);
     });
     h.keys("escape");
     h.update(|r, _| {
         r.browser.filter_kind(KindFilter::All);
-        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
+        r.browser.recompute_shown(&r.lib, &r.settings, &mut r.record, &mut r.tagging);
     });
     let clip = folder.join("a.webm");
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), &clip).unwrap();
-    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    let clip = h.wait_for(|r| r.base.lib.find(&clip).filter(|_| !r.is_reading())).unwrap();
+    h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
+    let clip = h.wait_for(|r| r.lib.find(&clip).filter(|_| !r.is_reading())).unwrap();
     assert!(h.read(|r| r.browser.tiles.shown().contains(&clip)));
     assert!(h.read(|r| !r.viewer.panes[0].items.contains(&clip)), "a video among the photos");
 }
@@ -163,17 +163,17 @@ fn a_pane_of_photos_takes_in_no_video(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_info_panel_follows_a_spread(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let dir = h.read(|r| r.base.lib.sources()[0].path.join("shots"));
+    let dir = h.read(|r| r.lib.sources()[0].path.join("shots"));
     std::fs::create_dir_all(&dir).unwrap();
     for k in 0..2 {
         let jpeg = rosier_media::camera::tests::jpeg_taken_at(&format!("2016:02:0{} 10:33:36", k + 1));
         std::fs::write(dir.join(format!("{k}.jpg")), jpeg).unwrap();
     }
-    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    let [first, second] = [0, 1].map(|k| h.wait_for(|r| r.base.lib.find(&dir.join(format!("{k}.jpg")))).unwrap());
+    h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
+    let [first, second] = [0, 1].map(|k| h.wait_for(|r| r.lib.find(&dir.join(format!("{k}.jpg")))).unwrap());
     h.update(|r, cx| r.play_in_pane(0, second, cx));
     assert!(h.wait_frame(0));
-    h.update(|r, cx| r.viewer.details.toggle_info(&r.viewer.panes, &r.base.lib, cx));
+    h.update(|r, cx| r.viewer.details.toggle_info(&r.viewer.panes, &r.lib, cx));
     let told = |h: &mut Harness, of: EntryIx| {
         h.wait_for(|r| r.viewer.panes[0].info.as_ref().filter(|(at, _)| *at == of).map(|_| ())).is_some()
     };
@@ -211,15 +211,15 @@ fn page_up_to_the_start_is_kept(cx: &mut TestAppContext) {
     let Some((mut h, film)) = beside_a_film(cx) else { return };
     let marks =
         h.wait_for(|r| Some(r.viewer.panes[1].play.video.as_ref()?.chapters()).filter(|c| c.len() > 1)).unwrap();
-    let resume = |r: &Rosier| r.base.lib.resume_at(r.base.lib.find(&film).unwrap());
-    h.update(|r, _| r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 1));
+    let resume = |r: &Rosier| r.lib.resume_at(r.lib.find(&film).unwrap());
+    h.update(|r, _| r.viewer.set_focus(&mut r.tagging, &mut r.window, 1));
     stand_at(&mut h, 1, marks[1] + 1.5);
     assert!(ticked(&mut h, |r| resume(r).is_some()));
     for _ in 0..3 {
         h.keys("pageup");
     }
     assert!(ticked(&mut h, |r| at(r).is_some_and(|at| at < 0.5)), "{:?} {marks:?}", h.read(at));
-    h.update(|r, _| r.viewer.panes.note_video_places(&mut r.base.lib, &mut r.base.record));
+    h.update(|r, _| r.viewer.panes.note_video_places(&mut r.lib, &mut r.record));
     assert_eq!(h.read(resume), None);
 }
 
@@ -228,10 +228,10 @@ fn page_up_to_the_start_is_kept(cx: &mut TestAppContext) {
 fn b_on_a_video_leaves_its_loop(cx: &mut TestAppContext) {
     let Some((mut h, film)) = beside_a_film(cx) else { return };
     picture(&film.with_file_name("a.jpg"), 40, 40, 5);
-    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    assert!(h.wait_for(|r| r.base.lib.find(&film.with_file_name("a.jpg"))).is_some());
+    h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
+    assert!(h.wait_for(|r| r.lib.find(&film.with_file_name("a.jpg"))).is_some());
     h.update(|r, _| {
-        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 1);
+        r.viewer.set_focus(&mut r.tagging, &mut r.window, 1);
         r.viewer.panes[1].state_mut().play.ab = Some((5.0, 15.0));
         r.viewer.panes[1].play.video.as_ref().unwrap().set_ab(Some((5.0, 15.0)));
     });
@@ -247,14 +247,14 @@ fn b_on_a_video_leaves_its_loop(cx: &mut TestAppContext) {
 fn a_hide_after_private_mode_tells_no_place(cx: &mut TestAppContext) {
     let Some((mut h, film)) = beside_a_film(cx) else { return };
     picture(&film.with_file_name("next.jpg"), 40, 40, 5);
-    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    assert!(h.wait_for(|r| r.base.lib.find(&film.with_file_name("next.jpg"))).is_some());
+    h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
+    assert!(h.wait_for(|r| r.lib.find(&film.with_file_name("next.jpg"))).is_some());
     stand_at(&mut h, 1, 10.0);
-    assert!(ticked(&mut h, |r| r.base.lib.resume_at(r.base.lib.find(&film).unwrap()).is_some()));
-    h.update(|r, _| r.viewer.panes.note_video_places(&mut r.base.lib, &mut r.base.record));
+    assert!(ticked(&mut h, |r| r.lib.resume_at(r.lib.find(&film).unwrap()).is_some()));
+    h.update(|r, _| r.viewer.panes.note_video_places(&mut r.lib, &mut r.record));
     let public = kept_place(&mut h, &film);
     h.update(|r, cx| {
-        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 1);
+        r.viewer.set_focus(&mut r.tagging, &mut r.window, 1);
         r.toggle_private(cx);
     });
     stand_at(&mut h, 1, 16.0);
@@ -262,7 +262,7 @@ fn a_hide_after_private_mode_tells_no_place(cx: &mut TestAppContext) {
     h.update(|r, cx| r.marker().hide_shown(1, cx));
     h.keys("secondary-z");
     assert!(ticked(&mut h, |r| at(r).is_some_and(|at| at > 14.0)), "{:?}", h.read(at));
-    h.update(|r, _| r.viewer.panes.note_video_places(&mut r.base.lib, &mut r.base.record));
+    h.update(|r, _| r.viewer.panes.note_video_places(&mut r.lib, &mut r.record));
     assert_eq!(kept_place(&mut h, &film), public);
 }
 
@@ -281,7 +281,7 @@ fn a_favorite_put_back_is_last_in_a_pane_that_was_away(cx: &mut TestAppContext) 
     h.update(|r, cx| r.play_in_pane(1, a, cx));
     assert_eq!(h.read(|r| r.viewer.panes[1].items.clone()), [a, b, c]);
     h.update(|r, cx| {
-        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
+        r.viewer.set_focus(&mut r.tagging, &mut r.window, 0);
         r.set_split(1, cx);
         r.marker().toggle_favorite(On::test(), b, cx);
         r.marker().toggle_favorite(On::test(), b, cx);
@@ -304,12 +304,12 @@ fn a_tall_last_page_ends_a_book_taken_off_continue(cx: &mut TestAppContext) {
         h.update(|r, cx| job::strip(0, r).scroll(20.0, cx));
     }
     h.update(|r, cx| r.tick(cx));
-    assert_eq!(h.read(|r| r.base.lib.resume_page(i)), Some(2));
+    assert_eq!(h.read(|r| r.lib.resume_page(i)), Some(2));
     h.update(|r, cx| r.marker().drop_from_continue(i, cx));
     h.update(|r, cx| r.tick(cx));
-    assert_eq!(h.read(|r| (r.base.lib.resume_page(i), r.base.lib.is_finished(i))), (None, false));
+    assert_eq!(h.read(|r| (r.lib.resume_page(i), r.lib.is_finished(i))), (None, false));
     h.update(|r, cx| job::strip(0, r).scroll(1.0e6, cx));
-    assert!(ticked(&mut h, |r| r.base.lib.is_finished(i)));
+    assert!(ticked(&mut h, |r| r.lib.is_finished(i)));
 }
 
 /// Every pane that goes through the rated files does so in the order they have since the
@@ -319,7 +319,7 @@ fn the_new_order_of_the_stars_is_in_every_pane(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let all = trip(&mut h, [1, 2, 3]);
     h.update(|r, cx| {
-        all.into_iter().for_each(|i| r.browser.set_rating(On::test(), &mut r.base, i, 5, cx));
+        all.into_iter().for_each(|i| r.marker().set_rating(On::test(), i, 5, cx));
         r.set_scope(Scope::Rated, cx);
         r.set_split(2, cx);
     });
@@ -332,7 +332,7 @@ fn the_new_order_of_the_stars_is_in_every_pane(cx: &mut TestAppContext) {
         assert!(h.wait_frame(ix));
     }
     h.keys("escape");
-    h.update(|r, cx| r.browser.set_rating(On::test(), &mut r.base, first[1], 4, cx));
+    h.update(|r, cx| r.marker().set_rating(On::test(), first[1], 4, cx));
     h.update(|r, cx| r.open(first[0], cx));
     let now = [first[0], first[2], first[1]];
     assert_eq!(h.read(|r| r.viewer.panes.iter().map(|p| p.items.clone()).collect::<Vec<_>>()), [now, now]);
@@ -346,15 +346,10 @@ fn a_pane_of_rated_files_takes_in_no_other(cx: &mut TestAppContext) {
     let src = dir.0.join("Pictures");
     ["a.jpg", "c.jpg"].iter().enumerate().for_each(|(k, n)| picture(&src.join(n), 40, 30, k as u8));
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    let src = h.read(|r| r.base.lib.sources()[0].path.clone());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     assert!(h.wait_for(|r| (r.browser.tiles.shown().len() == 2).then_some(())).is_some());
     h.update(|r, cx| {
-        r.browser
-            .tiles
-            .shown()
-            .to_vec()
-            .into_iter()
-            .for_each(|i| r.browser.set_rating(On::test(), &mut r.base, i, 5, cx));
+        r.browser.tiles.shown().to_vec().into_iter().for_each(|i| r.marker().set_rating(On::test(), i, 5, cx));
         r.set_scope(Scope::Rated, cx);
         let first = r.browser.tiles.shown()[0];
         r.open(first, cx);
@@ -363,8 +358,8 @@ fn a_pane_of_rated_files_takes_in_no_other(cx: &mut TestAppContext) {
     h.update(|r, cx| r.set_scope(Scope::All, cx));
     let new = src.join("b.jpg");
     picture(&new, 40, 30, 9);
-    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    let new = h.wait_for(|r| r.base.lib.find(&new).filter(|_| !r.is_reading())).unwrap();
+    h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
+    let new = h.wait_for(|r| r.lib.find(&new).filter(|_| !r.is_reading())).unwrap();
     assert!(h.read(|r| r.browser.tiles.shown().contains(&new) && !r.viewer.panes[0].items.contains(&new)));
 }
 
@@ -396,7 +391,7 @@ fn shuffle_remembers_the_picture_before_the_filmstrip(cx: &mut TestAppContext) {
 #[gpui::test]
 fn shuffle_remembers_while_a_pane_is_away(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let root = h.read(|r| r.base.lib.sources()[0].path.clone());
+    let root = h.read(|r| r.lib.sources()[0].path.clone());
     let [a, b] = trip(&mut h, [0, 2]);
     h.update(|r, cx| {
         r.play_in_pane(0, a, cx);
@@ -412,12 +407,12 @@ fn shuffle_remembers_while_a_pane_is_away(cx: &mut TestAppContext) {
         job::stepper(1, r).advance(Step::by_hand(1), cx);
     });
     h.update(|r, cx| {
-        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
+        r.viewer.set_focus(&mut r.tagging, &mut r.window, 0);
         r.set_split(1, cx);
     });
     picture(&root.join("pngs/new.png"), 30, 30, 7);
-    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    assert!(h.wait_for(|r| r.base.lib.find(&root.join("pngs/new.png"))).is_some());
+    h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
+    assert!(h.wait_for(|r| r.lib.find(&root.join("pngs/new.png"))).is_some());
     h.update(|r, cx| r.set_split(2, cx));
     h.update(|r, cx| {
         job::stepper(1, r).advance(Step::by_hand(-1), cx);
@@ -429,7 +424,7 @@ fn shuffle_remembers_while_a_pane_is_away(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_loop_back_to_the_start_is_kept(cx: &mut TestAppContext) {
     let Some((mut h, film)) = beside_a_film(cx) else { return };
-    let resume = |r: &Rosier| r.base.lib.resume_at(r.base.lib.find(&film).unwrap());
+    let resume = |r: &Rosier| r.lib.resume_at(r.lib.find(&film).unwrap());
     stand_at(&mut h, 1, 12.0);
     assert!(ticked(&mut h, |r| resume(r).is_some()));
     h.update(|r, cx| {
@@ -441,7 +436,7 @@ fn a_loop_back_to_the_start_is_kept(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         job::film(1, r).toggle_ab(cx);
     });
-    h.update(|r, _| r.viewer.panes.note_video_places(&mut r.base.lib, &mut r.base.record));
+    h.update(|r, _| r.viewer.panes.note_video_places(&mut r.lib, &mut r.record));
     assert_eq!(h.read(resume), None);
 }
 
@@ -449,7 +444,7 @@ fn a_loop_back_to_the_start_is_kept(cx: &mut TestAppContext) {
 #[gpui::test]
 fn v_works_on_a_video_after_b(cx: &mut TestAppContext) {
     let Some((mut h, _)) = beside_a_film(cx) else { return };
-    h.update(|r, _| r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 1));
+    h.update(|r, _| r.viewer.set_focus(&mut r.tagging, &mut r.window, 1));
     h.keys("v");
     let mode = |r: &Rosier| r.viewer.panes[1].around.mode;
     let first = h.read(mode);
@@ -467,7 +462,7 @@ fn a_favorite_put_back_keeps_to_the_sort(cx: &mut TestAppContext) {
         all.into_iter().for_each(|i| r.marker().toggle_favorite(On::test(), i, cx));
         r.set_scope(Scope::Favorites, cx);
         r.browser.set_sort(SortBy::Size);
-        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
+        r.browser.recompute_shown(&r.lib, &r.settings, &mut r.record, &mut r.tagging);
         r.set_split(3 - 1, cx);
     });
     let list = h.read(|r| r.browser.tiles.shown().to_vec());
@@ -478,7 +473,7 @@ fn a_favorite_put_back_keeps_to_the_sort(cx: &mut TestAppContext) {
         });
     }
     h.update(|r, cx| {
-        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
+        r.viewer.set_focus(&mut r.tagging, &mut r.window, 0);
         r.set_split(1, cx);
         r.marker().toggle_favorite(On::test(), list[1], cx);
         r.marker().toggle_favorite(On::test(), list[1], cx);
@@ -492,24 +487,24 @@ fn a_favorite_put_back_keeps_to_the_sort(cx: &mut TestAppContext) {
 #[gpui::test]
 fn each_pane_keeps_its_kind_of_file_after_a_restart(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let folder = h.read(|r| r.base.lib.sources()[0].path.join("trip"));
+    let folder = h.read(|r| r.lib.sources()[0].path.join("trip"));
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), folder.join("img_2a.webm")).unwrap();
-    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    assert!(h.wait_for(|r| r.base.lib.find(&folder.join("img_2a.webm"))).is_some());
+    h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
+    assert!(h.wait_for(|r| r.lib.find(&folder.join("img_2a.webm"))).is_some());
     let [a, c] = trip(&mut h, [1, 3]);
     h.update(|r, cx| {
         r.set_scope(Scope::Folder(folder.clone()), cx);
         r.browser.filter_kind(KindFilter::Photos);
-        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
+        r.browser.recompute_shown(&r.lib, &r.settings, &mut r.record, &mut r.tagging);
         r.open(a, cx);
         r.set_split(2, cx);
         r.screens().browse(Some(1), cx);
         r.browser.filter_kind(KindFilter::All);
-        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
+        r.browser.recompute_shown(&r.lib, &r.settings, &mut r.record, &mut r.tagging);
         r.open(c, cx);
     });
     let lists = |r: &Rosier| -> Vec<Vec<PathBuf>> {
-        let of = |p: &crate::pane::Pane| p.items.iter().map(|&i| r.base.lib.path(i).unwrap().to_path_buf()).collect();
+        let of = |p: &crate::pane::Pane| p.items.iter().map(|&i| r.lib.path(i).unwrap().to_path_buf()).collect();
         r.viewer.panes.iter().map(of).collect()
     };
     let before = h.read(lists);
@@ -547,11 +542,11 @@ fn a_motion_is_turned_as_its_photo(cx: &mut TestAppContext) {
         return;
     }
     let mut h = Harness::open(cx, true);
-    let path = h.read(|r| r.base.lib.sources()[0].path.join("PXL_20240101_120000.MP.jpg"));
+    let path = h.read(|r| r.lib.sources()[0].path.join("PXL_20240101_120000.MP.jpg"));
     let mp4 = std::fs::read(rosier_media::test_dir::from_root("tests/fixtures/motion.mp4")).unwrap();
     std::fs::write(&path, rosier_media::motion::tests::pixel_motion_photo(&mp4)).unwrap();
-    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    let i = h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.is_reading())).unwrap();
+    h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
+    let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.is_reading())).unwrap();
     let size = |h: &mut Harness| {
         let of = |r: &Rosier| r.viewer.panes[0].motion.frame.as_ref().map(|f| f.size(0));
         let size = h.wait_for(of).unwrap();
@@ -570,28 +565,28 @@ fn a_motion_is_turned_as_its_photo(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_pane_of_raw_files_keeps_them(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let dir = h.read(|r| r.base.lib.sources()[0].path.join("camera"));
+    let dir = h.read(|r| r.lib.sources()[0].path.join("camera"));
     std::fs::create_dir_all(&dir).unwrap();
     for k in ["a", "c"] {
         picture(&dir.join(format!("{k}.jpg")), 40, 30, 3);
         std::fs::rename(dir.join(format!("{k}.jpg")), dir.join(format!("{k}.CR2"))).unwrap();
     }
-    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    let raw = h.wait_for(|r| r.base.lib.find(&dir.join("a.CR2")).filter(|_| !r.is_reading())).unwrap();
+    h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
+    let raw = h.wait_for(|r| r.lib.find(&dir.join("a.CR2")).filter(|_| !r.is_reading())).unwrap();
     h.update(|r, cx| {
         r.set_scope(Scope::Folder(dir.clone()), cx);
         r.browser.look_for(crate::query::Query::new(".cr2", false));
-        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
+        r.browser.recompute_shown(&r.lib, &r.settings, &mut r.record, &mut r.tagging);
         r.open(raw, cx);
     });
     h.keys("escape");
     h.update(|r, _| {
         r.browser.look_for(crate::query::Query::new("", false));
-        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
+        r.browser.recompute_shown(&r.lib, &r.settings, &mut r.record, &mut r.tagging);
     });
     picture(&dir.join("a.jpg"), 40, 30, 5);
-    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    assert!(h.wait_for(|r| r.base.lib.find(&dir.join("a.jpg")).filter(|_| !r.is_reading())).is_some());
+    h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
+    assert!(h.wait_for(|r| r.lib.find(&dir.join("a.jpg")).filter(|_| !r.is_reading())).is_some());
     assert_eq!(shown_name(&mut h, 0), "a.CR2");
 }
 
@@ -604,7 +599,7 @@ fn picture_in_picture_points_at_the_pane_that_waits(cx: &mut TestAppContext) {
     h.update(|r, cx| r.open(a, cx));
     h.update(|r, cx| {
         r.set_split(4, cx);
-        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
+        r.viewer.set_focus(&mut r.tagging, &mut r.window, 0);
     });
     h.keys("escape");
     assert_eq!(h.read(|r| (r.viewer.picking_for(), r.viewer.panes.focused())), (Some(1), 0));
@@ -620,11 +615,11 @@ fn the_first_direction_and_back_leaves_the_half(cx: &mut TestAppContext) {
     let pages = [60, 60, 120, 60, 60].map(|w| png(w, 90, 90)).to_vec();
     let i = open_comic(&mut h, pages, SINGLE);
     h.update(|r, cx| {
-        let path = r.base.lib.path(i).unwrap().to_path_buf();
-        r.base.lib.layouts_mut().set(&path, None);
+        let path = r.lib.path(i).unwrap().to_path_buf();
+        r.lib.layouts_mut().set(&path, None);
         let first = rosier_media::book::FirstBook { view: rosier_media::book::FirstView::Single, rtl: true };
         r.set_settings(|s| s.first_book = first, cx);
-        r.viewer.toggle_split_wide(&r.base.lib, &r.base.settings, &r.base.record, &r.base.nav, cx);
+        r.viewer.toggle_split_wide(&r.lib, &r.settings, &r.record, &r.nav, cx);
     });
     h.update(|r, cx| {
         job::reader(0, r).go_to_page(3, cx);
@@ -632,7 +627,7 @@ fn the_first_direction_and_back_leaves_the_half(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.viewer.panes[0].reading.book_at()), 2.5);
     for rtl in [false, true] {
         h.update(|r, cx| {
-            let first = rosier_media::book::FirstBook { rtl, ..r.base.settings.first_book };
+            let first = rosier_media::book::FirstBook { rtl, ..r.settings.first_book };
             r.set_settings(|s| s.first_book = first, cx);
         });
     }
@@ -645,10 +640,10 @@ fn a_renamed_tag_is_listed_after_a_restart(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let [a, b] = trip(&mut h, [1, 2]);
     for (i, name) in [(a, "owl"), (b, "bear")] {
-        let id = h.read(|r| r.base.lib.entries()[i].id);
+        let id = h.read(|r| r.lib.entries()[i].id);
         h.update(|r, _| {
-            let marked = r.base.lib.change_tags(crate::tags::Change::Put { id, name: name.into(), on: true });
-            r.base.record.keep(&r.base.lib, marked);
+            let marked = r.lib.change_tags(crate::tags::Change::Put { id, name: name.into(), on: true });
+            r.record.keep(&r.lib, marked);
         });
     }
     h.update(|r, cx| r.set_scope(Scope::Tag(Some("owl".into())), cx));
@@ -669,7 +664,7 @@ fn picture_in_picture_points_at_a_pane_that_waits_later(cx: &mut TestAppContext)
     h.update(|r, cx| r.open(a, cx));
     h.update(|r, cx| {
         r.set_split(2, cx);
-        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
+        r.viewer.set_focus(&mut r.tagging, &mut r.window, 0);
         r.toggle_pip(cx);
     });
     assert!(h.wait_for(|r| r.viewer.pip.window().is_some().then_some(())).is_some());
@@ -696,7 +691,7 @@ fn the_direction_changed_in_another_pane_leaves_the_half(cx: &mut TestAppContext
     let pages = [60, 60, 120, 60, 60].map(|w| png(w, 90, 90)).to_vec();
     let i = open_comic(&mut h, pages, SINGLE);
     h.update(|r, cx| {
-        r.viewer.toggle_split_wide(&r.base.lib, &r.base.settings, &r.base.record, &r.base.nav, cx);
+        r.viewer.toggle_split_wide(&r.lib, &r.settings, &r.record, &r.nav, cx);
         r.set_split(2, cx);
         r.play_in_pane(1, i, cx);
     });
@@ -722,11 +717,11 @@ fn live_shows_the_motion_of_a_zoomed_picture(cx: &mut TestAppContext) {
         return;
     }
     let mut h = Harness::open(cx, true);
-    let path = h.read(|r| r.base.lib.sources()[0].path.join("PXL_20240101_120000.MP.jpg"));
+    let path = h.read(|r| r.lib.sources()[0].path.join("PXL_20240101_120000.MP.jpg"));
     let mp4 = std::fs::read(rosier_media::test_dir::from_root("tests/fixtures/motion.mp4")).unwrap();
     std::fs::write(&path, rosier_media::motion::tests::pixel_motion_photo(&mp4)).unwrap();
-    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    let i = h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.is_reading())).unwrap();
+    h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
+    let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.is_reading())).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     let ended = |r: &Rosier| (r.viewer.panes[0].motion.has && r.viewer.panes[0].motion.video.is_none()).then_some(());
     assert!(h.wait_for(ended).is_some());
@@ -734,7 +729,7 @@ fn live_shows_the_motion_of_a_zoomed_picture(cx: &mut TestAppContext) {
         job::sight(0, r).zoom(2.0, (0.0, 0.0), cx);
     });
     let (x, y, w, _) = h.read(|r| r.viewer.panes[0].view.rect);
-    let top = h.read(|r| r.base.window.titlebar_h()) + y + 52.0 + crate::theme::GUTTER;
+    let top = h.read(|r| r.window.titlebar_h()) + y + 52.0 + crate::theme::GUTTER;
     let live = gpui::point(px(x + w - 40.0), px(top + 10.0));
     h.cx.simulate_mouse_move(live, None, Modifiers::none());
     h.cx.simulate_click(live, Modifiers::none());
@@ -747,14 +742,14 @@ fn live_shows_the_motion_of_a_zoomed_picture(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_speed_menu_does_not_come_back(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let dir = h.read(|r| r.base.lib.sources()[0].path.join("anim"));
+    let dir = h.read(|r| r.lib.sources()[0].path.join("anim"));
     std::fs::create_dir_all(&dir).unwrap();
     for name in ["a.gif", "c.gif"] {
         std::fs::write(dir.join(name), rosier_media::anim::tests::gif(5, 40, 30, 4)).unwrap();
     }
     picture(&dir.join("b.jpg"), 40, 30, 3);
-    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    let a = h.wait_for(|r| r.base.lib.find(&dir.join("a.gif")).filter(|_| !r.is_reading())).unwrap();
+    h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
+    let a = h.wait_for(|r| r.lib.find(&dir.join("a.gif")).filter(|_| !r.is_reading())).unwrap();
     h.update(|r, cx| r.play_in_pane(0, a, cx));
     let moves = |r: &Rosier| r.viewer.panes[0].is_animation().then_some(());
     assert!(h.wait_for(moves).is_some());

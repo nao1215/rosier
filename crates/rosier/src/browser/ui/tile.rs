@@ -57,7 +57,7 @@ fn on_file(
     move |_, _, cx| {
         cx.stop_propagation();
         let _ = view.update(cx, |this, cx| {
-            if let Some(i) = this.base.lib.find(&file) {
+            if let Some(i) = this.lib.find(&file) {
                 what(this, i, cx);
             }
         });
@@ -148,7 +148,7 @@ fn star_buttons(
             .cursor_pointer()
             .on_hover(move |hovered: &bool, _, cx| {
                 let _ = hover.update(cx, |this, cx| {
-                    this.base.input.stars_mut().hover(Row::Tile(i), n, *hovered);
+                    this.input.stars_mut().hover(Row::Tile(i), n, *hovered);
                     cx.notify();
                 });
             })
@@ -156,9 +156,8 @@ fn star_buttons(
             .on_click(on_file(file, view, move |this, i, cx| {
                 // As the heart's, its tile becomes the selected one.
                 this.browser.select(i);
-                let to = after_click(this.base.lib.rating(i), n);
-                let marker = this.marker();
-                marker.browser.set_rating(on, marker.base, i, to, cx);
+                let to = after_click(this.lib.rating(i), n);
+                this.marker().set_rating(on, i, to, cx);
             }))
     };
     star_row().children((1..=5).map(star))
@@ -270,10 +269,10 @@ impl crate::pictures::Pictures {
         let own = file.clone();
         d.on_drag(TileDrag { own: file.to_path_buf() }, move |tile, _, window, app| {
             let dragged = view.update(app, |this, cx| {
-                let all = this.browser.tiles.dragged_with(&this.base.lib, &tile.own);
+                let all = this.browser.tiles.dragged_with(&this.lib, &tile.own);
                 let many = all.len();
                 // With the boards turned off, there is nothing to take it to.
-                if this.base.settings.features().boards().is_some() {
+                if this.settings.features().boards().is_some() {
                     this.boards.carried.drag(all, image.clone());
                 }
                 cx.notify();
@@ -286,7 +285,7 @@ impl crate::pictures::Pictures {
         .on_drop(cx.listener(move |this, tile: &TileDrag, window, cx| {
             this.boards.carried.let_go();
             cx.notify();
-            let by = window.mouse_position() - this.base.input.tile_pressed_at();
+            let by = window.mouse_position() - this.input.tile_pressed_at();
             if *tile.own == *own && f32::from(by.x).hypot(f32::from(by.y)) < SLIP {
                 this.tile_clicked(&own, window.modifiers(), cx);
             }
@@ -313,7 +312,7 @@ fn finished_check(
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
-                if let Some(i) = this.base.lib.find(&file) {
+                if let Some(i) = this.lib.find(&file) {
                     this.marker().unfinish(i, cx);
                 }
             }))
@@ -463,7 +462,7 @@ impl Rosier {
     /// thumbnail cropped to fill it, name and size on hover, a ring when
     /// selected and a heart when it is a favorite.
     pub(super) fn tile(&self, i: EntryIx, cx: &mut Context<Self>) -> AnyElement {
-        let entry = &self.base.lib.entries()[i];
+        let entry = &self.lib.entries()[i];
         // What a click acts on. A rescan can land after the tiles were drawn
         // and before the click is delivered, which leaves `i` to another
         // file, so the listeners look the file up again.
@@ -472,12 +471,12 @@ impl Rosier {
         let (tile_w, px_size) = self.browser.grid.tile_size_of(i);
         // Heart and eye: always shown on a favorite and on a hidden file, else on
         // hover, with the name and size.
-        let features = self.base.settings.features();
-        let (favorites, stars) = (features.favorites(), features.stars().map(|on| (on, self.base.lib.rating(i))));
-        let (is_fav, is_hidden) = (favorites.is_some() && self.base.lib.is_favorite(i), self.base.lib.is_hidden(i));
+        let features = self.settings.features();
+        let (favorites, stars) = (features.favorites(), features.stars().map(|on| (on, self.lib.rating(i))));
+        let (is_fav, is_hidden) = (favorites.is_some() && self.lib.is_favorite(i), self.lib.is_hidden(i));
         // Too small a tile has no room for them.
         let stars = stars.filter(|_| tile_w >= STARS_FROM);
-        let over_star = self.base.input.stars().at(crate::stars::Row::Tile(i));
+        let over_star = self.input.stars().at(crate::stars::Row::Tile(i));
         let view = cx.entity().downgrade();
         let board = self.boards.stand.is_open().then(|| self.tile_on_board(i));
         let always = [
@@ -487,7 +486,7 @@ impl Rosier {
         // The name and size under the pointer, under all that is clicked on the tile.
         let info = crate::ui::under_pointer({
             let file = file.clone();
-            let (named, size, over_stars) = (!self.base.settings.hide_file_names, entry.size, stars.is_some());
+            let (named, size, over_stars) = (!self.settings.hide_file_names, entry.size, stars.is_some());
             move || name_and_size(&file, named, size, over_stars).into_any_element()
         });
         let over = crate::ui::under_pointer({
@@ -524,20 +523,12 @@ impl Rosier {
             .rounded(px(theme::R_TILE))
             .bg(theme::raised())
             .cursor_pointer()
-            .child(self.browser.tile_picture(
-                &self.base.lib,
-                &self.base.settings,
-                &self.base.nav,
-                &self.base.pictures,
-                i,
-                tile_w,
-                side,
-            ))
+            .child(self.browser.tile_picture(&self.lib, &self.settings, &self.nav, &self.pictures, i, tile_w, side))
             .children(veil)
-            .children(self.browser.tiles.tile_mark(&self.base.lib, i, &file, tile_w, cx))
-            .children(tile_progress(&self.base.lib, i, tile_w))
+            .children(self.browser.tiles.tile_mark(&self.lib, i, &file, tile_w, cx))
+            .children(tile_progress(&self.lib, i, tile_w))
             .child(info)
-            .children(features.stars().and_then(|_| tile_stars(&self.base.lib, i, tile_w)))
+            .children(features.stars().and_then(|_| tile_stars(&self.lib, i, tile_w)))
             .children(always.into_iter().flatten())
             .children((board == Some(true)).then(|| board_mark(i)))
             .children(picked.then(|| {
@@ -573,23 +564,11 @@ impl Rosier {
                     move |this, hovered: &bool, _, cx| {
                         if *hovered {
                             this.browser
-                                .tile_player(
-                                    &this.base.lib,
-                                    &this.base.settings,
-                                    &this.base.nav,
-                                    &this.base.window,
-                                    &this.base.pictures,
-                                )
+                                .tile_player(&this.lib, &this.settings, &this.nav, &this.window, &this.pictures)
                                 .hover(Some(i), px_size, cx);
                         } else if this.browser.plays.pointed.tile == Some(i) {
                             this.browser
-                                .tile_player(
-                                    &this.base.lib,
-                                    &this.base.settings,
-                                    &this.base.nav,
-                                    &this.base.window,
-                                    &this.base.pictures,
-                                )
+                                .tile_player(&this.lib, &this.settings, &this.nav, &this.window, &this.pictures)
                                 .hover(None, (0, 0), cx);
                         }
                     },
@@ -598,11 +577,11 @@ impl Rosier {
             .on_mouse_down(
                 gpui::MouseButton::Left,
                 cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
-                    this.base.input.tile_pressed(ev.position);
-                    this.viewer.press_picture(&this.base.lib, i, cx);
+                    this.input.tile_pressed(ev.position);
+                    this.viewer.press_picture(&this.lib, i, cx);
                 }),
             )
-            .when(board.is_some(), |d| self.base.pictures.tile_drag(d, i, &file, cx))
+            .when(board.is_some(), |d| self.pictures.tile_drag(d, i, &file, cx))
             .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| this.tile_clicked(&file, ev.modifiers(), cx)))
             .into_any_element()
     }
@@ -610,8 +589,8 @@ impl Rosier {
     /// Picks the tile that was clicked, or plays it in the pane being picked for, or else in the
     /// focused one.
     fn tile_clicked(&mut self, file: &Path, m: gpui::Modifiers, cx: &mut Context<Self>) {
-        if !self.browser.tiles.pick_tile(&self.base.lib, file, m) {
-            let Some(i) = self.base.lib.find(file) else { return };
+        if !self.browser.tiles.pick_tile(&self.lib, file, m) {
+            let Some(i) = self.lib.find(file) else { return };
             self.browser.tiles.choose(i);
             self.browser.sidebar.give_keys_back();
             self.open(i, cx);

@@ -34,25 +34,24 @@ impl Rosier {
             multiple: true,
             prompt: Some(i18n::t("onboard.folders.add").into()),
         };
-        let origin = self.base.record.private().origin();
+        let origin = self.record.private().origin();
         jobs::pick(cx, folders, move |this, paths, cx| this.folders_picked(paths, origin, cx));
     }
 
     /// Folders picked in the dialog, in private mode or not as `origin` says. In it
     /// they go with it, as a folder dropped then does.
     pub(crate) fn folders_picked(&mut self, paths: Vec<PathBuf>, origin: Origin, cx: &mut Context<Self>) {
-        if self.base.nav.onboarding() {
+        if self.nav.onboarding() {
             for p in paths {
-                if !self.base.ingest.pending_sources.contains(&p) {
-                    self.base.ingest.pending_sources.push(p);
+                if !self.ingest.pending_sources.contains(&p) {
+                    self.ingest.pending_sources.push(p);
                 }
             }
             cx.notify();
         } else if !origin.is_public() {
             self.take_dropped(crate::app::Dropped::of_folders(paths).asked_in(origin), None, false, cx);
         } else {
-            self.base
-                .record
+            self.record
                 .private_mut()
                 .files_mut()
                 .keep(paths.iter().map(|p| rosier_media::media::canonical_or_original(p)).collect());
@@ -62,8 +61,8 @@ impl Rosier {
 
     /// Onboarding: register the picked folders and start indexing.
     pub(crate) fn finish_folder_step(&mut self, cx: &mut Context<Self>) {
-        let add = std::mem::take(&mut self.base.ingest.pending_sources);
-        if self.base.window.registers_app() && desktop::supported() {
+        let add = std::mem::take(&mut self.ingest.pending_sources);
+        if self.window.registers_app() && desktop::supported() {
             // Off the UI thread: Windows starts PowerShell for the shortcut.
             std::thread::spawn(|| {
                 if let Err(e) = desktop::install() {
@@ -99,15 +98,15 @@ impl Browser {
         let gone = move |this: &mut Rosier, files: Vec<rosier_media::media::Entry>| {
             let ids: HashSet<i64> = files.iter().map(|e| e.id).collect();
             crate::thumb::forget_all(files);
-            this.base.lib.source_removed(&ids);
+            this.lib.source_removed(&ids);
             if let Some(dir) = &dir {
-                this.base.lib.forget_opened_under(dir, crate::app::now_ms());
-                if this.base.record.private_mut().files_mut().added().contains(dir) {
+                this.lib.forget_opened_under(dir, crate::app::now_ms());
+                if this.record.private_mut().files_mut().added().contains(dir) {
                     rosier_media::turn::forget_in(dir);
                 }
-                this.base.record.private_mut().files_mut().retain_kept(|k| !k.starts_with(dir));
+                this.record.private_mut().files_mut().retain_kept(|k| !k.starts_with(dir));
             }
-            this.base.record.forget_files(&ids);
+            this.record.forget_files(&ids);
         };
         crate::app::marks::change_db(home, record, move |conn| db::remove_source(conn, id), gone, cx);
     }

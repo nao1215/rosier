@@ -27,14 +27,14 @@ fn touch(h: &mut Harness, at: gpui::Point<gpui::Pixels>, pixels: f32, modifiers:
 
 /// The middle of pane `ix` in the window.
 fn middle_of(h: &mut Harness, ix: usize) -> gpui::Point<gpui::Pixels> {
-    let ((x, y, w, ph), top) = h.read(|r| (r.viewer.panes[ix].view.rect, r.base.window.titlebar_h()));
+    let ((x, y, w, ph), top) = h.read(|r| (r.viewer.panes[ix].view.rect, r.window.titlebar_h()));
     point(px(x + w / 2.0), px(top + y + ph / 2.0))
 }
 
 /// Has the key held come again at once, however slow the machine is.
 fn again(h: &mut Harness, key: &'static str) {
     // Not `Harness::update`, which waits for what is under way.
-    h.cx.update(|_, cx| h.view.update(cx, |r, _| r.base.input.key_down_mut().unwrap().1 = Instant::now()));
+    h.cx.update(|_, cx| h.view.update(cx, |r, _| r.input.key_down_mut().unwrap().1 = Instant::now()));
     down(h, key);
 }
 
@@ -44,13 +44,12 @@ fn again(h: &mut Harness, key: &'static str) {
 fn a_key_held_on_x11_acts_once(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("enter");
-    assert!(h.wait_for(|r| r.viewer.panes.pages(&r.base.lib, 0).and_then(|p| p.mark_target())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes.pages(&r.lib, 0).and_then(|p| p.mark_target())).is_some());
     up(&mut h, "enter");
-    let hidden =
-        |h: &mut Harness| h.read(|r| r.base.lib.entries().numbers().filter(|&i| r.base.lib.is_hidden(i)).count());
+    let hidden = |h: &mut Harness| h.read(|r| r.lib.entries().numbers().filter(|&i| r.lib.is_hidden(i)).count());
     down(&mut h, "delete");
     for _ in 0..3 {
-        assert!(h.wait_for(|r| r.viewer.panes.pages(&r.base.lib, 0).and_then(|p| p.mark_target())).is_some());
+        assert!(h.wait_for(|r| r.viewer.panes.pages(&r.lib, 0).and_then(|p| p.mark_target())).is_some());
         again(&mut h, "delete");
     }
     assert_eq!(hidden(&mut h), 1);
@@ -79,7 +78,7 @@ fn a_key_not_heard_to_go_up_works_again(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.boards.stand.is_open()));
     down(&mut h, "g");
     assert!(h.read(|r| r.boards.stand.is_open()), "held, it does not close");
-    h.update(|r, _| r.base.input.key_down_mut().unwrap().1 -= Duration::from_secs(1));
+    h.update(|r, _| r.input.key_down_mut().unwrap().1 -= Duration::from_secs(1));
     down(&mut h, "g");
     assert!(!h.read(|r| r.boards.stand.is_open()));
 }
@@ -213,7 +212,7 @@ fn the_fit_menus_keys_work_in_it(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     open_named(&mut h, "img_1.jpg");
     assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
-    let path = h.read(|r| r.base.lib.path(r.viewer.panes[0].current().unwrap()).unwrap().to_path_buf());
+    let path = h.read(|r| r.lib.path(r.viewer.panes[0].current().unwrap()).unwrap().to_path_buf());
     h.update(|r, _| r.viewer.controls.open_menu(0, PaneMenu::Fit));
     h.keys("ctrl-r");
     assert_eq!(rosier_media::turn::of(&path), 1);

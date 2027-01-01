@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use gpui::Context;
 
+use crate::app::Marker;
 use crate::app::Rosier;
-use crate::both::Marker;
 use crate::browser::Browser;
 use crate::ingest::Ingest;
 use crate::jobs;
@@ -206,11 +206,11 @@ impl crate::ingest::Ingest {
         let (watch, changed, attributes) = watch::Watch::start(dirs, away);
         self.watch = Some(watch);
         jobs::listen(cx, changed, |this: &mut Rosier, (), cx| {
-            this.base.ingest.rescan(&this.base.lib, &mut this.base.record, &this.base.home, cx);
+            this.ingest.rescan(&this.lib, &mut this.record, &this.home, cx);
             true
         });
         jobs::listen(cx, attributes, move |this, changed, cx| {
-            this.browser.colors.attributes_changed(&this.base.settings, &this.base.lib, &this.base.home, changed, cx);
+            this.browser.colors.attributes_changed(&this.settings, &this.lib, &this.home, changed, cx);
             true
         });
     }
@@ -307,21 +307,21 @@ impl Rosier {
         // The file waiting to open goes in first, so it shows without
         // waiting for the scan of its folder.
         let files: Vec<Vec<PathBuf>> =
-            self.base.ingest.opening.iter().filter(|o| o.looking.is_none()).map(|o| o.files.clone()).collect();
-        self.viewer.let_go_of_looked(&self.base.lib, &mut self.base.ingest, &files.concat());
-        self.base.ingest.index.added.extend(add.iter().map(|p| rosier_media::media::canonical_or_original(p)));
+            self.ingest.opening.iter().filter(|o| o.looking.is_none()).map(|o| o.files.clone()).collect();
+        self.viewer.let_go_of_looked(&self.lib, &mut self.ingest, &files.concat());
+        self.ingest.index.added.extend(add.iter().map(|p| rosier_media::media::canonical_or_original(p)));
         // The folders added are scanned next, even if the library cannot be read after that.
-        self.base.ingest.index.again |= !add.is_empty();
-        self.base.record.begin_read();
+        self.ingest.index.again |= !add.is_empty();
+        self.record.begin_read();
         let (looks, gate) = (crate::probe::gate("library looks"), crate::probe::gate("library"));
         let read = Reading {
-            db_path: self.base.home.db().to_path_buf(),
+            db_path: self.home.db().to_path_buf(),
             add,
-            own: self.base.record.private_mut().files_mut().added().to_vec(),
-            own_tags: self.base.record.private().tags().to_vec(),
+            own: self.record.private_mut().files_mut().added().to_vec(),
+            own_tags: self.record.private().tags().to_vec(),
             files: files.clone(),
-            looked: self.base.ingest.looked.clone(),
-            saved: self.base.record.given().saved(),
+            looked: self.ingest.looked.clone(),
+            saved: self.record.given().saved(),
         };
         // A picture waiting to open shows before the rest of the library is
         // read: in a library of a few hundred thousand files that read takes
@@ -347,13 +347,13 @@ impl Rosier {
         // Known at once, so a rescan that ends before self read
         // does not drop the folder's files (see `rescan`).
         if let Some(looked) = looked {
-            self.base.ingest.looked = self.base.ingest.looked.union(&looked);
+            self.ingest.looked = self.ingest.looked.union(&looked);
         }
         // Not while a pane shows something (a picture dropped on
         // the second pane): with only the picture in the
         // library, the other panes would lose what they show, and
         // those set aside what they are to come back with.
-        if self.base.ingest.opening.iter().any(|o| o.looking.is_none()) && self.viewer.panes.is_bare() {
+        if self.ingest.opening.iter().any(|o| o.looking.is_none()) && self.viewer.panes.is_bare() {
             self.replace_library(Fresh::Early { sources, index, favorites: favs, excluded }, None, cx);
         }
     }
@@ -364,62 +364,62 @@ impl Rosier {
         if let Ok((snapshot, moment, looked, _)) = &mut read {
             // What a later look at the database gave is on screen. All of it is read once more, with
             // what this one was to open.
-            if self.base.ingest.index.latest > moment.nth {
-                self.base.ingest.looked = looked.union(&self.base.ingest.looked);
-                self.base.record.end_read();
+            if self.ingest.index.latest > moment.nth {
+                self.ingest.looked = looked.union(&self.ingest.looked);
+                self.record.end_read();
                 return self.load_library(Vec::new(), cx);
             }
-            self.base.ingest.index.latest = moment.nth;
+            self.ingest.index.latest = moment.nth;
             // A tag made or renamed here during the read is not another rosier's.
             let others = std::mem::take(&mut snapshot.private_tags);
-            let own = self.base.record.private().tags();
+            let own = self.record.private().tags();
             snapshot.tags.retain(|name, _| !others.contains(name) || own.contains(name));
             // While this read still counts as under way, as saved marks go once none is.
-            self.browser.save_watch(&mut self.base);
-            self.base.record.given().complete(snapshot, *moment);
+            self.browser.save_watch(&mut self.lib, &self.settings, &mut self.record, &mut self.tagging);
+            self.record.given().complete(snapshot, *moment);
         }
-        self.base.record.end_read();
-        for o in self.base.ingest.opening.iter_mut().filter(|o| files.contains(&o.files)) {
+        self.record.end_read();
+        for o in self.ingest.opening.iter_mut().filter(|o| files.contains(&o.files)) {
             o.read = true;
         }
-        let first = !std::mem::replace(&mut self.base.ingest.loaded, true);
+        let first = !std::mem::replace(&mut self.ingest.loaded, true);
         if first {
             // Once the start is over, as it takes a while for a large library.
-            jobs::later(cx, CLEAN_AFTER, |this, _| this.base.record.clean());
+            jobs::later(cx, CLEAN_AFTER, |this, _| this.record.clean());
         }
         match read {
             Ok((mut snapshot, _, looked, stamp)) => {
-                self.base.ingest.index.stamp = Some(stamp);
+                self.ingest.index.stamp = Some(stamp);
                 // Another file was opened from outside while self
                 // read ran. Its folder's files go in too, or a pane
                 // showing one would lose it.
-                let all = self.base.ingest.looked.union(&looked);
-                if !looked.covers(&self.base.ingest.looked) {
+                let all = self.ingest.looked.union(&looked);
+                if !looked.covers(&self.ingest.looked) {
                     let items = std::mem::take(&mut snapshot.index).into_entries();
                     snapshot.index = Index::build(&snapshot.sources, crate::library::with_visit(items, all.entries()));
                 }
-                self.base.ingest.looked = all;
-                let board = self.base.ingest.restore.as_ref().filter(|_| first).map(|s| (s.board, s.board_side));
+                self.ingest.looked = all;
+                let board = self.ingest.restore.as_ref().filter(|_| first).map(|s| (s.board, s.board_side));
                 // Also when the first time could not read the library.
-                if let Some(on) = self.base.settings.features().boards() {
-                    self.boards.list_boards(on, &self.base.record, &self.base.home, cx);
+                if let Some(on) = self.settings.features().boards() {
+                    self.boards.list_boards(on, &self.record, &self.home, cx);
                 }
                 // With nothing in the library and no file opened, the
                 // first screen shows.
-                if first && snapshot.sources.is_empty() && !self.base.nav.in_player() {
+                if first && snapshot.sources.is_empty() && !self.nav.in_player() {
                     self.screens().go(crate::navigation::To::FirstRun, cx);
-                    self.base.ingest.restore = None;
+                    self.ingest.restore = None;
                 }
-                let early = marks_on_looked_at(&self.base.lib, self.base.record.private());
-                let_go_of_private(&mut self.base.lib, &early, &snapshot.index);
+                let early = marks_on_looked_at(&self.lib, self.record.private());
+                let_go_of_private(&mut self.lib, &early, &snapshot.index);
                 let just = self.replace_library(Fresh::Read(Box::new(snapshot)), None, cx);
                 // They may bring a file into the list or move it.
                 let just = early.is_empty().then_some(just);
                 // Another rosier may have taken the private folder out.
-                self.base.record.private_mut().files_mut().retain_kept(|k| self.base.lib.source_of(k).is_some());
+                self.record.private_mut().files_mut().retain_kept(|k| self.lib.source_of(k).is_some());
                 self.marker().mark_again(early, cx);
                 // The boards turned off leave the board of the last session where it is.
-                if let Some(on) = self.base.settings.features().boards() {
+                if let Some(on) = self.settings.features().boards() {
                     match board {
                         Some((Some(at), _)) => self.board_place().restore(on, at, cx),
                         Some((None, side)) if side.open && !side.apart => self.board_place().open_after_lock(on, cx),
@@ -431,12 +431,12 @@ impl Rosier {
                 // The lists of the panes may need more of the files than that of the grid.
                 self.queues().read_prompts(cx);
                 self.queues().read_shapes(cx);
-                self.base.ingest.watch_sources(&self.base.lib, cx);
-                self.base.ingest.rescan(&self.base.lib, &mut self.base.record, &self.base.home, cx);
+                self.ingest.watch_sources(&self.lib, cx);
+                self.ingest.rescan(&self.lib, &mut self.record, &self.home, cx);
             }
             Err(e) => {
-                self.base.ingest.say(index_error(&e));
-                self.base.ingest.rescan_if_asked(&self.base.lib, &mut self.base.record, &self.base.home, cx);
+                self.ingest.say(index_error(&e));
+                self.ingest.rescan_if_asked(&self.lib, &mut self.record, &self.home, cx);
                 cx.notify();
             }
         }
@@ -452,7 +452,7 @@ impl Marker<'_> {
         for MarksOf { file, stars, favorite, tags, turn, private } in marks {
             // Another file may have its name by now.
             let same = |now: &Entry| crate::library::kept(now.id) && now.same_version(&file);
-            let Some(i) = self.base.lib.find(&file.path).filter(|&i| same(&self.base.lib.entries()[i])) else {
+            let Some(i) = self.lib.find(&file.path).filter(|&i| same(&self.lib.entries()[i])) else {
                 continue;
             };
             if private {
@@ -462,24 +462,24 @@ impl Marker<'_> {
                 continue;
             }
             // The turn it was given here, saved, upright too. One only opened has the library's.
-            if let Some(given) = self.base.lib.take_turned(&file) {
+            if let Some(given) = self.lib.take_turned(&file) {
                 let by = rosier_media::turn::between(rosier_media::turn::of(&file.path), given);
-                let marked = self.base.lib.turn(i, by);
-                self.base.record.keep(&self.base.lib, marked);
+                let marked = self.lib.turn(i, by);
+                self.record.keep(self.lib, marked);
                 if by != 0 {
                     self.show_turned(i, cx);
                 }
             }
             if stars > 0 {
-                self.browser.rate_again(self.base, &[i], stars, cx);
+                self.rate_again(&[i], stars, cx);
             }
-            if favorite && !self.base.lib.is_favorite(i) {
+            if favorite && !self.lib.is_favorite(i) {
                 self.favor_again(&[i], true, cx);
             }
-            let id = self.base.lib.entries()[i].id;
+            let id = self.lib.entries()[i].id;
             for name in tags {
-                let marked = self.base.lib.change_tags(crate::tags::Change::Put { id, name, on: true });
-                self.base.record.keep(&self.base.lib, marked);
+                let marked = self.lib.change_tags(crate::tags::Change::Put { id, name, on: true });
+                self.record.keep(self.lib, marked);
             }
         }
     }

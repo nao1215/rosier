@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use gpui::{Context, ListAlignment, ListOffset, ListState, Window, px};
 
 use super::tile_play::TILE_FRAME_MAX;
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::entries::EntryIx;
 use crate::jobs;
 use crate::library::{Library, Replaced, Revisions, Scope, Subfolders};
@@ -635,11 +635,11 @@ impl super::Browser {
 impl Rosier {
     pub(crate) fn set_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
         // Nor to the list of a feature turned off.
-        let scope = self.base.settings.features().list(scope);
+        let scope = self.settings.features().list(scope);
         // Also when it is shown already, so a folder dropped again opens the
         // sidebar folders above it if they were closed since.
         if let Scope::Folder(dir) = &scope {
-            self.browser.sidebar.reveal_folder(&self.base.lib, dir);
+            self.browser.sidebar.reveal_folder(&self.lib, dir);
         }
         // A row clicked while the sidebar has the keys takes the cursor.
         if self.browser.sidebar.cursor.is_some() {
@@ -650,19 +650,14 @@ impl Rosier {
             if self.browser.listing.scope == Scope::Boards {
                 self.boards.gallery.leave();
             }
-            self.browser.list(scope, self.base.settings.features());
+            self.browser.list(scope, self.settings.features());
             self.browser.list_subfolders(Subfolders::Included);
-            if !self.base.record.private().on() {
-                self.base.record.private_mut().forget_public_scope();
+            if !self.record.private().on() {
+                self.record.private_mut().forget_public_scope();
             }
             // Files hidden or shown again on the last list leave it now.
-            self.viewer.settle_hidden(&mut self.base.lib, &self.base.settings, &self.base.record, &self.base.nav, cx);
-            self.browser.recompute_shown(
-                &self.base.lib,
-                &self.base.settings,
-                &mut self.base.record,
-                &mut self.base.tagging,
-            );
+            self.viewer.settle_hidden(&mut self.lib, &self.settings, &self.record, &self.nav, cx);
+            self.browser.recompute_shown(&self.lib, &self.settings, &mut self.record, &mut self.tagging);
             // The month was the last list's.
             self.browser.grid.month_shown = (None, None);
             self.browser.grid.list.scroll_to(ListOffset { item_ix: 0, offset_in_item: px(0.0) });
@@ -674,12 +669,7 @@ impl Rosier {
 
     /// Lists the files again after the kind or orientation filter changed.
     pub(crate) fn filters_changed(&mut self, cx: &mut Context<Self>) {
-        self.browser.recompute_shown(
-            &self.base.lib,
-            &self.base.settings,
-            &mut self.base.record,
-            &mut self.base.tagging,
-        );
+        self.browser.recompute_shown(&self.lib, &self.settings, &mut self.record, &mut self.tagging);
         // A tile that is left out now is selected no more. Enter would still open it.
         let tiles = &mut self.browser.tiles;
         tiles.selected.take_if(|i| !tiles.shown.contains(i));
@@ -697,7 +687,7 @@ impl Rosier {
     /// Down was held, though all were made. Then hundreds at once stopped the
     /// window for up to 0.4 s.
     pub(crate) fn take_thumbs(&mut self, first: Option<thumbpool::Done>, cx: &mut Context<Self>) -> bool {
-        let Base { pictures, lib, window, .. } = &mut self.base;
+        let (pictures, lib, window) = (&mut self.pictures, &mut self.lib, &mut self.window);
         let grid = &mut self.browser.grid;
         let any = pictures.receive(first, |i, whole| {
             // A whole picture says its shape, for files whose header did not.
@@ -706,7 +696,7 @@ impl Rosier {
             }
             window.backdrop_may_be_made(lib, i);
         });
-        if self.base.settings.save_memory {
+        if self.settings.save_memory {
             self.viewer.panes.iter_mut().for_each(|p| p.ahead_mut().clear());
         }
         any

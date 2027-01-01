@@ -99,7 +99,7 @@ impl BoardView {
         match writing {
             Writing::Name(input) if keep && here => {
                 let name = input.read(cx).written();
-                self.rosier.update(cx, |r, cx| r.boards.rename_board(&r.base.record, &name, cx));
+                self.rosier.update(cx, |r, cx| r.boards.rename_board(&r.record, &name, cx));
             }
             Writing::Note(of, input) if keep && here => {
                 // Kept already when the board or its window went away.
@@ -107,7 +107,7 @@ impl BoardView {
                 self.rosier.update(cx, |r, cx| {
                     if r.boards.desk.draft.is_some() {
                         r.boards.desk.draft = Some(draft);
-                        r.boards.keep_draft(&mut r.base.ingest, &r.base.record, cx);
+                        r.boards.keep_draft(&mut r.ingest, &r.record, cx);
                     }
                 });
             }

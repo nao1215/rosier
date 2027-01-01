@@ -759,11 +759,11 @@ impl Rosier {
     /// comes back with the end of the mode.
     pub(crate) fn board_goes_private(&mut self, cx: &mut Context<Self>) {
         self.boards.carried.drop_all();
-        if self.base.record.private().on() {
+        if self.record.private().on() {
             if self.browser.listing().scope == Scope::Boards {
                 self.set_scope(Scope::All, cx);
             }
-            self.boards.flush(&mut self.base.ingest, &self.base.record, cx);
+            self.boards.flush(&mut self.ingest, &self.record, cx);
             if let Some(id) = self.boards.desk.id {
                 self.boards.put_by();
                 self.boards.shelf.aside = self.boards.shelf.kept.remove(&id).map(|put| (id, put));
@@ -780,11 +780,11 @@ impl Rosier {
                 None => {
                     self.boards.shelf.loaded = false;
                     if self.boards.stand.is_open() {
-                        self.boards.have_board(&self.base.record, &self.base.home);
+                        self.boards.have_board(&self.record, &self.home);
                     }
                     // A list that was read during the mode was thrown away.
-                    if let Some(on) = self.base.settings.features().boards() {
-                        self.boards.list_boards(on, &self.base.record, &self.base.home, cx);
+                    if let Some(on) = self.settings.features().boards() {
+                        self.boards.list_boards(on, &self.record, &self.home, cx);
                     }
                 }
             }

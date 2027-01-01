@@ -21,7 +21,7 @@ pub(crate) fn know_a_growing_file(pane: &Pane, file: Entry, cx: &mut Context<Ros
     run_for(pane, cx, read, |this, ix, tail, cx| {
         this.viewer.panes[ix].play_mut().keep_tail(tail);
         // It may have grown by now, and a rescan found it.
-        follow_a_growing_file(&mut this.viewer.panes[ix], &this.base.lib, cx);
+        follow_a_growing_file(&mut this.viewer.panes[ix], &this.lib, cx);
     });
 }
 
@@ -44,7 +44,7 @@ pub(crate) fn follow_a_growing_file(p: &mut Pane, lib: &Library, cx: &mut Contex
     run_for(p, cx, gate.hold(async move { rosier_media::media::tail(&path, tail.size) }), move |this, ix, same, _| {
         // It grew more since, and a later look says how that is. Renamed since, it is the
         // same file by its new name.
-        let lib = &this.base.lib;
+        let lib = &this.lib;
         let now = this.viewer.panes[ix].current().and_then(|i| lib.entries().get(i));
         let Some(now) = now.filter(|now| now.id == grew.id && now.same_version(&grew)).cloned() else {
             return;
@@ -58,6 +58,6 @@ pub(crate) fn follow_a_growing_file(p: &mut Pane, lib: &Library, cx: &mut Contex
         // The scan let go of the loop and the place noted before. In the
         // library nothing notes them again.
         drive::film(ix, this).keep_loop();
-        this.viewer.panes.note_video_place(&mut this.base.lib, &mut this.base.record, ix, crate::app::now_secs());
+        this.viewer.panes.note_video_place(&mut this.lib, &mut this.record, ix, crate::app::now_secs());
     });
 }

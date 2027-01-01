@@ -27,13 +27,13 @@ pub(crate) struct OnScreen {
 impl Rosier {
     fn on_screen(&self) -> OnScreen {
         OnScreen {
-            screen: self.base.nav.screen(),
+            screen: self.nav.screen(),
             panes: self.viewer.panes.iter().map(|p| p.source.is_none()).collect(),
             side_by_side: self.viewer.look().side_by_side,
             open: self.shell.open_now(),
             over_panes: (self.viewer.controls.open_now(), self.viewer.recent.menu_open()),
             details: self.viewer.details.info_open(),
-            lists: self.browser.open_now(&self.base.tagging),
+            lists: self.browser.open_now(&self.tagging),
             recent: self.viewer.recent.len(),
         }
     }
@@ -55,9 +55,9 @@ pub(crate) fn second_press(cx: &mut Context<crate::app::Rosier>) -> impl gpui::I
             let dropped = view.update(app, |this, _| {
                 if ev.click_count < 2 {
                     this.viewer.recent.forget_click();
-                    this.base.input.click_begins(this.on_screen());
+                    this.input.click_begins(this.on_screen());
                 }
-                ev.click_count >= 2 && this.base.input.began_elsewhere(&this.on_screen())
+                ev.click_count >= 2 && this.input.began_elsewhere(&this.on_screen())
             });
             if dropped.unwrap_or(false) {
                 app.stop_propagation();

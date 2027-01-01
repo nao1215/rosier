@@ -410,9 +410,9 @@ impl Magnifier {
                 this.viewer.magnifier.update(
                     &this.viewer.panes,
                     &this.viewer.books,
-                    &this.base.lib,
-                    &this.base.settings,
-                    &this.base.nav,
+                    &this.lib,
+                    &this.settings,
+                    &this.nav,
                     cx,
                 );
             });
@@ -439,9 +439,9 @@ impl Magnifier {
                 this.viewer.magnifier.update(
                     &this.viewer.panes,
                     &this.viewer.books,
-                    &this.base.lib,
-                    &this.base.settings,
-                    &this.base.nav,
+                    &this.lib,
+                    &this.settings,
+                    &this.nav,
                     cx,
                 );
             }
@@ -455,18 +455,13 @@ impl Rosier {
     /// pane's corner), if it shows a still picture or pages.
     fn loupe_up(&mut self, ix: usize, at: (f32, f32), held_by: HeldBy, cx: &mut Context<Self>) {
         if self.viewer.magnifier.loupe.is_some()
-            || !self.base.nav.in_player()
+            || !self.nav.in_player()
             || self.shell.dialog_open()
-            || self.menu_open()
+            || self.overlays().menu_open()
         {
             return;
         }
-        if self
-            .viewer
-            .panes
-            .get(ix)
-            .and_then(|p| parts(p, &self.viewer.books, &self.base.lib))
-            .is_none_or(|p| p.is_empty())
+        if self.viewer.panes.get(ix).and_then(|p| parts(p, &self.viewer.books, &self.lib)).is_none_or(|p| p.is_empty())
         {
             return;
         }
@@ -480,20 +475,13 @@ impl Rosier {
             cut_for: None,
             making: Making::default(),
         });
-        self.viewer.magnifier.update(
-            &self.viewer.panes,
-            &self.viewer.books,
-            &self.base.lib,
-            &self.base.settings,
-            &self.base.nav,
-            cx,
-        );
+        self.viewer.magnifier.update(&self.viewer.panes, &self.viewer.books, &self.lib, &self.settings, &self.nav, cx);
         cx.notify();
     }
 
     /// As `loupe_up`, in the pane under `at` (window coordinates).
     pub(crate) fn loupe_at(&mut self, at: gpui::Point<gpui::Pixels>, held_by: HeldBy, cx: &mut Context<Self>) {
-        let (x, y) = (f32::from(at.x), f32::from(at.y) - self.base.window.titlebar_h());
+        let (x, y) = (f32::from(at.x), f32::from(at.y) - self.window.titlebar_h());
         let inside = |r: Rect| (r.0..r.0 + r.2).contains(&x) && (r.1..r.1 + r.3).contains(&y);
         if let Some(ix) = self.viewer.panes.iter().position(|p| inside(p.view.rect)) {
             let (px, py, ..) = self.viewer.panes[ix].view.rect;

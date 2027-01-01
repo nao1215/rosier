@@ -16,43 +16,37 @@ use rosier_media::video::Msg;
 
 /// The `Strip` of pane `ix`.
 pub(crate) fn strip(ix: usize, app: &mut Rosier) -> Strip<'_> {
-    let b = &app.base;
-    app.viewer.strip_of(&b.lib, &b.settings, &b.record, &b.nav, ix)
+    app.viewer.strip_of(&app.lib, &app.settings, &app.record, &app.nav, ix)
 }
 
 /// The `Reader` of pane `ix`.
 pub(crate) fn reader(ix: usize, app: &mut Rosier) -> Reader<'_> {
-    let b = &mut app.base;
-    app.viewer.reader_of(&mut b.lib, &b.settings, &mut b.record, &b.nav, ix)
+    app.viewer.reader_of(&mut app.lib, &app.settings, &mut app.record, &app.nav, ix)
 }
 
 /// The `Sight` of pane `ix`.
 pub(crate) fn sight(ix: usize, app: &mut Rosier) -> Sight<'_> {
-    app.viewer.sight_of(&app.base.lib, &app.base.settings, ix)
+    app.viewer.sight_of(&app.lib, &app.settings, ix)
 }
 
 /// The `Stepper` of pane `ix`.
 pub(crate) fn stepper(ix: usize, app: &mut Rosier) -> Stepper<'_> {
-    let b = &mut app.base;
-    app.viewer.stepper_of(&mut b.lib, &b.settings, &mut b.record, &b.nav, ix)
+    app.viewer.stepper_of(&mut app.lib, &app.settings, &mut app.record, &app.nav, ix)
 }
 
 /// The `Opener` of pane `ix`.
 pub(crate) fn opener(ix: usize, app: &mut Rosier) -> Opener<'_> {
-    let b = &app.base;
-    app.viewer.opener_of(&b.lib, &b.settings, &b.record, &b.nav, ix)
+    app.viewer.opener_of(&app.lib, &app.settings, &app.record, &app.nav, ix)
 }
 
 /// The `Film` of pane `ix`.
 pub(crate) fn film(ix: usize, app: &mut Rosier) -> Film<'_> {
-    let b = &mut app.base;
-    app.viewer.film_of(&mut b.lib, &b.settings, &mut b.record, &mut b.tagging, ix)
+    app.viewer.film_of(&mut app.lib, &app.settings, &mut app.record, &mut app.tagging, ix)
 }
 
 /// The `Follower` of pane `ix`.
 pub(crate) fn follower(ix: usize, app: &mut Rosier) -> Follower<'_> {
-    let b = &app.base;
-    app.viewer.follower_of(&b.lib, &b.settings, &b.record, &b.nav, ix)
+    app.viewer.follower_of(&app.lib, &app.settings, &app.record, &app.nav, ix)
 }
 
 /// Puts the page `read` in the column of pane `ix` it was read for. One turned while it was read is
@@ -67,7 +61,7 @@ pub(super) fn column_page_read(
 ) {
     if turn != rosier_media::turn::of(&read.path) {
         app.viewer.panes[ix].reading_mut().column_mut().loading.retain(|q| *q != read.path);
-        fill_column(&mut app.viewer, &app.base.lib, &app.base.settings, ix, cx);
+        fill_column(&mut app.viewer, &app.lib, &app.settings, ix, cx);
         return;
     }
     strip(ix, app).take_page(read, page, cx);
@@ -82,7 +76,7 @@ pub(crate) fn zoom_under(
     at: gpui::Point<gpui::Pixels>,
     cx: &mut Context<Rosier>,
 ) {
-    let titlebar_h = app.base.window.titlebar_h();
+    let titlebar_h = app.window.titlebar_h();
     if !sight(ix, app).zoom_under(factor, at, titlebar_h, cx) {
         strip(ix, app).zoom(factor, cx);
     }
@@ -97,13 +91,12 @@ pub(super) fn open_failed(
     failure: Failure,
     cx: &mut Context<Rosier>,
 ) -> bool {
-    let recovery = app.viewer.recovery_from(&app.base.lib, ix, path, failure);
+    let recovery = app.viewer.recovery_from(&app.lib, ix, path, failure);
     if matches!(recovery, Recovery::Reported) {
         return false;
     }
     // The library catches up in the background.
-    let b = &mut app.base;
-    b.ingest.rescan(&b.lib, &mut b.record, &b.home, cx);
+    app.ingest.rescan(&app.lib, &mut app.record, &app.home, cx);
     match recovery {
         Recovery::Reported | Recovery::Rescan => false,
         Recovery::RescanAndBrowseIfEmpty(error) => {
@@ -129,8 +122,7 @@ pub(super) fn open_failed(
 /// Moves the column of pane `ix` on by one frame of a slideshow in vertical scroll. Returns whether
 /// it moved.
 pub(crate) fn glide(ix: usize, app: &mut Rosier, cx: &mut Context<Rosier>) -> bool {
-    let b = &app.base;
-    app.viewer.strip_of(&b.lib, &b.settings, &b.record, &b.nav, ix).glide(&b.tagging, cx)
+    app.viewer.strip_of(&app.lib, &app.settings, &app.record, &app.nav, ix).glide(&app.tagging, cx)
 }
 
 /// Hands `msg` to the video of the pane that plays `generation`'s item, as a message from mpv comes
@@ -145,7 +137,7 @@ pub(crate) fn on_video(generation: u64, app: &mut Rosier, msg: Msg, cx: &mut Con
             #[cfg(feature = "devtools")]
             epoch,
         } => {
-            app.base.tagging.plays_on(app.viewer.panes[ix].generation);
+            app.tagging.plays_on(app.viewer.panes[ix].generation);
             sight(ix, app).show_frame(
                 image,
                 strip,
@@ -176,7 +168,7 @@ pub(crate) fn on_video(generation: u64, app: &mut Rosier, msg: Msg, cx: &mut Con
 
 /// Has the video that ended under its tags go on, now that they are closed.
 pub(crate) fn go_on_after_tags(app: &mut Rosier, cx: &mut Context<Rosier>) {
-    let ended = app.base.tagging.take_ended().and_then(|generation| app.viewer.panes.pane_of(generation));
+    let ended = app.tagging.take_ended().and_then(|generation| app.viewer.panes.pane_of(generation));
     if let Some(ix) = ended {
         // They may have been opened since.
         film(ix, app).close_its_controls();
@@ -199,7 +191,7 @@ pub(crate) fn scroll_a_little(ix: usize, app: &mut Rosier, down: bool, cx: &mut 
 /// Has the video in pane `ix`, at its end, go on to the next item. A video that was paused, by the
 /// lock or as the library came up too, stays at its end.
 fn go_on_after_end(ix: usize, app: &mut Rosier, cx: &mut Context<Rosier>) {
-    let away = !app.viewer.panes_show(&app.base.nav);
+    let away = !app.viewer.panes_show(&app.nav);
     let paused = away || app.viewer.panes[ix].play.paused;
     let mut stepper = stepper(ix, app);
     if paused {

@@ -21,8 +21,8 @@ fn two_boards(cx: &mut TestAppContext) -> Harness {
     b.keys("escape n");
     b.board.simulate_input("light");
     b.keys("escape escape");
-    b.h.update(|r, cx| r.boards.rename_board(&r.base.record, "Owls", cx));
-    b.h.update(|r, cx| r.boards.new_board(&mut r.base.ingest, &r.base.record, &r.base.home, cx));
+    b.h.update(|r, cx| r.boards.rename_board(&r.record, "Owls", cx));
+    b.h.update(|r, cx| r.boards.new_board(&mut r.ingest, &r.record, &r.home, cx));
     b.put(&["trip/img_2.jpg"]);
     let Open { mut h, view, board } = b;
     drop((view, board));
@@ -46,12 +46,12 @@ fn boards_are_listed_as_they_are_laid_out(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| (r.boards.desk.id(), r.boards.name().to_owned())), (Some(ids[0]), "Owls".into()));
     assert!(h.read(|r| r.boards.dock().is_some() && r.browser.listing().scope == Scope::Boards));
     assert_eq!(h.read(|r| r.boards.shelf.listed().iter().map(|b| b.id).collect::<Vec<_>>()), ids, "none moves");
-    h.update(|r, cx| r.boards.change(&mut r.base.ingest, &r.base.record, |b| b.board_mut().undo(), cx));
+    h.update(|r, cx| r.boards.change(&mut r.ingest, &r.record, |b| b.board_mut().undo(), cx));
     wait_faces(&mut h, &[(2, 2), (1, 1)]);
     h.click("board-tile-new");
     h.settle();
     wait_faces(&mut h, &[(2, 2), (1, 1), (0, 0)]);
-    h.update(|r, cx| r.boards.delete_board(&mut r.base.ingest, &r.base.record, &r.base.home, &mut r.base.undo, cx));
+    h.update(|r, cx| r.boards.delete_board(&mut r.ingest, &r.record, &r.home, &mut r.undo, cx));
     wait_faces(&mut h, &[(2, 2), (1, 1)]);
     h.click("side-all");
     assert!(h.read(|r| r.boards.faces().is_empty() && !r.browser.tiles.shown().is_empty()));
@@ -99,8 +99,8 @@ fn a_board_made_before_the_list_is_read_is_one_more(cx: &mut TestAppContext) {
     // Another is opened and one is made in one go, before anything is saved.
     let last = h.update(|r, cx| {
         let other = r.boards.shelf.listed()[0].id;
-        r.boards.open_board(On::test(), &mut r.base.ingest, &r.base.record, &r.base.home, other, cx);
-        r.boards.new_board(&mut r.base.ingest, &r.base.record, &r.base.home, cx);
+        r.boards.open_board(On::test(), &mut r.ingest, &r.record, &r.home, other, cx);
+        r.boards.new_board(&mut r.ingest, &r.record, &r.home, cx);
         r.boards.desk.id()
     });
     assert_ne!(last, made);
@@ -129,7 +129,7 @@ fn boards_read_during_private_mode_are_listed_after_it(cx: &mut TestAppContext) 
 #[gpui::test]
 fn the_list_shows_nothing_hidden(cx: &mut TestAppContext) {
     let mut h = two_boards(cx);
-    let i = h.read(|r| r.base.lib.entries().named("trip/img_2.jpg").unwrap());
+    let i = h.read(|r| r.lib.entries().named("trip/img_2.jpg").unwrap());
     h.update(|r, cx| r.marker().toggle_hidden(i, cx));
     h.click("side-boards");
     wait_faces(&mut h, &[(3, 2), (1, 0)]);
@@ -200,7 +200,7 @@ fn a_board_clicked_in_the_list_has_the_keys(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_list_follows_what_is_hidden_and_the_viewer(cx: &mut TestAppContext) {
     let mut h = two_boards(cx);
-    let i = h.read(|r| r.base.lib.entries().named("trip/img_2.jpg").unwrap());
+    let i = h.read(|r| r.lib.entries().named("trip/img_2.jpg").unwrap());
     h.update(|r, cx| r.marker().toggle_hidden(i, cx));
     h.click("side-boards");
     wait_faces(&mut h, &[(3, 2), (1, 0)]);
@@ -211,7 +211,7 @@ fn the_list_follows_what_is_hidden_and_the_viewer(cx: &mut TestAppContext) {
     assert!(at.is_some());
     h.update(|r, cx| r.go_split(cx));
     h.settle();
-    assert!(h.read(|r| r.base.nav.in_player() && r.boards.faces().is_empty()));
+    assert!(h.read(|r| r.nav.in_player() && r.boards.faces().is_empty()));
     h.update(|r, cx| r.screens().browse(None, cx));
     h.settle();
     wait_faces(&mut h, &[(3, 2), (1, 1)]);
@@ -225,10 +225,10 @@ fn escape_takes_back_the_choice_over_the_list(cx: &mut TestAppContext) {
     h.update(|r, cx| r.screens().browse(Some(0), cx));
     h.settle();
     h.click("side-boards");
-    assert!(h.read(|r| r.base.nav.in_library() && r.viewer.picking_for().is_some() && r.viewer.pick_asked()));
+    assert!(h.read(|r| r.nav.in_library() && r.viewer.picking_for().is_some() && r.viewer.pick_asked()));
     h.keys("escape");
     h.settle();
-    assert!(h.read(|r| r.base.nav.in_player() && r.viewer.picking_for().is_none()));
+    assert!(h.read(|r| r.nav.in_player() && r.viewer.picking_for().is_none()));
 }
 
 /// After a start, before a board was opened, a picture of a folder that is no longer in the
@@ -240,16 +240,9 @@ fn the_list_shows_nothing_of_a_removed_folder(cx: &mut TestAppContext) {
     picture(&other.join("a.png"), 20, 30, 1);
     let other = other.canonicalize().unwrap();
     b.h.update(|r, cx| {
-        r.viewer.dropped(
-            r.base.record.private(),
-            &mut r.base.input,
-            &mut r.base.ingest,
-            std::slice::from_ref(&other),
-            None,
-            cx,
-        );
+        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&other), None, cx);
     });
-    assert!(b.h.wait_for(|r| (r.base.lib.sources().len() == 2 && !r.is_reading()).then_some(())).is_some());
+    assert!(b.h.wait_for(|r| (r.lib.sources().len() == 2 && !r.is_reading()).then_some(())).is_some());
     let file = other.join("a.png");
     b.put(&[file.to_str().unwrap()]);
     let Open { mut h, view, board } = b;
@@ -257,16 +250,16 @@ fn the_list_shows_nothing_of_a_removed_folder(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.set_board_apart(false, cx);
         r.toggle_board(cx);
-        let id = r.base.lib.sources().iter().find(|s| s.path == other).unwrap().id;
-        r.browser.remove_source(&mut r.base.lib, &r.base.settings, &r.base.record, &r.base.home, id, cx);
+        let id = r.lib.sources().iter().find(|s| s.path == other).unwrap().id;
+        r.browser.remove_source(&mut r.lib, &r.settings, &r.record, &r.home, id, cx);
         r.set_scope(Scope::Boards, cx);
     });
-    assert!(h.wait_for(|r| (r.base.lib.sources().len() == 1 && !r.is_reading()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.lib.sources().len() == 1 && !r.is_reading()).then_some(())).is_some());
     let mut h = h.restart(cx);
     assert!(h.wait_for(|r| (!r.is_reading() && !r.boards.faces().is_empty()).then_some(())).is_some());
     let blank = |r: &Rosier| {
         let item = r.boards.faces().values().next().unwrap().items.first().cloned();
-        item.map(|i| r.boards.hidden_on_board(&r.base.lib, &r.base.ingest, i.source.as_ref().unwrap()))
+        item.map(|i| r.boards.hidden_on_board(&r.lib, &r.ingest, i.source.as_ref().unwrap()))
     };
     assert_eq!(h.wait_for(blank), Some(true));
     assert!(!h.read(|r| r.boards.shelf.is_loaded()), "no board was opened");
@@ -281,8 +274,8 @@ fn the_boards_are_blurred_with_the_thumbnails(cx: &mut TestAppContext) {
     image::RgbImage::from_fn(256, 256, |x, _| image::Rgb([if x / 8 % 2 == 0 { 0 } else { 255 }; 3]))
         .save(&bars)
         .unwrap();
-    b.h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    assert!(b.h.wait_for(|r| r.base.lib.find(&bars).filter(|_| !r.is_reading())).is_some());
+    b.h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
+    assert!(b.h.wait_for(|r| r.lib.find(&bars).filter(|_| !r.is_reading())).is_some());
     b.put(&["trip/bars.png"]);
     let face = |r: &Rosier| {
         let f = r.boards.faces().values().next()?;
@@ -294,11 +287,11 @@ fn the_boards_are_blurred_with_the_thumbnails(cx: &mut TestAppContext) {
     };
     b.h.update(|r, cx| {
         r.set_scope(Scope::Boards, cx);
-        r.boards.read_tiny_boards(&r.base.lib, &r.base.settings, &r.base.home, cx);
+        r.boards.read_tiny_boards(&r.lib, &r.settings, &r.home, cx);
     });
     let sharp = (b.h.wait_for(face).unwrap(), b.h.wait_for(tiny).unwrap());
     b.h.update(|r, cx| {
-        r.base.settings.blur_thumbs = true;
+        r.settings.blur_thumbs = true;
         cx.notify();
     });
     b.settle();
@@ -318,8 +311,8 @@ fn the_list_reads_pictures_as_large_as_they_are_drawn(cx: &mut TestAppContext) {
     b.put(&["trip/big_1.png", "trip/big_2.png"]);
     b.h.update(|r, cx| {
         r.boards.change(
-            &mut r.base.ingest,
-            &r.base.record,
+            &mut r.ingest,
+            &r.record,
             |b| {
                 b.board_mut().drag_began();
                 b.board_mut().drag_to(&HashSet::from([2]), (4000.0, 0.0));
@@ -338,7 +331,7 @@ fn the_list_reads_pictures_as_large_as_they_are_drawn(cx: &mut TestAppContext) {
     let two = b.h.wait_for(sizes).unwrap();
     assert!(two.iter().all(|w| (16..=64).contains(w)), "{two:?}");
     b.h.update(|r, cx| {
-        r.boards.change(&mut r.base.ingest, &r.base.record, |b| b.board_mut().take_off(&HashSet::from([2])), cx);
+        r.boards.change(&mut r.ingest, &r.record, |b| b.board_mut().take_off(&HashSet::from([2])), cx);
     });
     assert!(b.h.wait_for(|r| sizes(r).filter(|all| all.len() == 1 && all[0] >= 400)).is_some(), "it is read anew");
 }

@@ -159,13 +159,13 @@ impl Rosier {
         // One clicked takes the keys from the sidebar.
         self.browser.sidebar.give_keys_back();
         let Some(list) = self.browser.scenes.pick(k) else { return };
-        let there = |s: &Scene| self.base.lib.find_id(s.item);
+        let there = |s: &Scene| self.lib.find_id(s.item);
         let scenes: Vec<Scene> = list.scenes.iter().copied().filter(|s| there(s).is_some()).collect();
         let mut videos: Vec<EntryIx> = scenes.iter().filter_map(there).collect();
         videos.dedup();
-        debug_assert!(videos.iter().all(|&i| self.base.lib.entries()[i].kind == Kind::Video));
+        debug_assert!(videos.iter().all(|&i| self.lib.entries()[i].kind == Kind::Video));
         let Some(reel) = Reel::new(scenes) else { return };
-        let versions = videos.iter().map(|&i| &self.base.lib.entries()[i]).map(|e| (e.id, e.version())).collect();
+        let versions = videos.iter().map(|&i| &self.lib.entries()[i]).map(|e| (e.id, e.version())).collect();
         let ix = self.viewer.pane_to_fill();
         self.play(ix, Asked::Scenes { videos, playing: Box::new(Playing::new(reel, versions)) }, cx);
         cx.notify();

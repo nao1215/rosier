@@ -53,7 +53,7 @@ impl Rosier {
             let now = stamp_now(&source.path);
             let same = item.stamp.is_none_or(|was| now.is_some_and(|now| same_stamp(was, now)));
             let there = matches!(shows, Shows::Nothing | Shows::Picture) && source.path.is_file() && same;
-            (there && !self.boards.hidden_on_board(&self.base.lib, &self.base.ingest, &source)).then_some(source)
+            (there && !self.boards.hidden_on_board(&self.lib, &self.ingest, &source)).then_some(source)
         };
         let sources: Vec<Source> = self.boards.desk.picked_pictures().iter().filter_map(shows).collect();
         if sources.is_empty() || sources.len() > 4 || self.shell.lock.covers() {
@@ -62,13 +62,12 @@ impl Rosier {
         // Taken out while the panes change, which would end it otherwise.
         let before = if let Some(before) = self.boards.before.take() {
             self.empty_lent_panes(cx);
-            Before { private: before.private || self.base.record.private().on(), shown: sources.len(), ..before }
+            Before { private: before.private || self.record.private().on(), shown: sources.len(), ..before }
         } else {
             self.save_session();
-            let (in_player, picking) =
-                (self.base.nav.in_player(), (self.viewer.picking_for(), self.viewer.pick_asked()));
+            let (in_player, picking) = (self.nav.in_player(), (self.viewer.picking_for(), self.viewer.pick_asked()));
             let lent = self.lend_panes(cx);
-            Before { lent, in_player, picking, private: self.base.record.private().on(), shown: sources.len() }
+            Before { lent, in_player, picking, private: self.record.private().on(), shown: sources.len() }
         };
         self.viewer.panes.put_side_by_side(sources.len() == 2 || self.viewer.look().side_by_side);
         self.set_split(if sources.len() > 2 { 4 } else { sources.len() }, cx);
@@ -80,8 +79,8 @@ impl Rosier {
             self.take_dropped(crate::app::Dropped::look(&[path]).compared(compared), Some(ix), true, cx);
         }
         self.boards.before = Some(before);
-        self.viewer.set_focus(&mut self.base.tagging, &mut self.base.window, 0);
-        self.base.window.to_front(cx);
+        self.viewer.set_focus(&mut self.tagging, &mut self.window, 0);
+        self.window.to_front(cx);
         cx.notify();
         true
     }
@@ -96,14 +95,14 @@ impl Rosier {
         }
         // Picture in picture shows them over the library too.
         if before.in_player || self.viewer.pip.is_open() {
-            self.viewer.load_waiting_panes(&self.base.lib, &self.base.settings, &self.base.record, &self.base.nav, cx);
+            self.viewer.load_waiting_panes(&self.lib, &self.settings, &self.record, &self.nav, cx);
             self.viewer.resume_videos(self.shell.lock.unlocked());
         }
         // To the board as well, which the main window may cover. It has the keys again.
-        if let Some(on) = self.base.settings.features().boards().filter(|_| self.boards.stand.is_open()) {
+        if let Some(on) = self.settings.features().boards().filter(|_| self.boards.stand.is_open()) {
             self.board_place().open(on, cx);
         }
-        if let Some(dock) = self.boards.stand.dock.clone().filter(|_| self.base.nav.in_library()) {
+        if let Some(dock) = self.boards.stand.dock.clone().filter(|_| self.nav.in_library()) {
             cx.defer(move |app| dock.update(app, |board, cx| board.wants_keys(cx)));
         }
         cx.notify();
@@ -116,26 +115,21 @@ impl Rosier {
         if !self.browser.tiles.shows(i) {
             self.browser.filter_kind(crate::library::KindFilter::All);
             self.browser.filter_orientation(crate::library::Orientation::All);
-            let hidden = self.base.lib.is_hidden(i);
+            let hidden = self.lib.is_hidden(i);
             self.set_scope(if hidden { Scope::Hidden } else { Scope::All }, cx);
             // The box is emptied after. What it says of that is no news then, which
             // would select nothing.
             self.browser.look_for(crate::query::Query::new("", false));
-            if let (Some(main), search) = (self.base.window.main(), self.browser.search.input().clone()) {
+            if let (Some(main), search) = (self.window.main(), self.browser.search.input().clone()) {
                 cx.defer(move |app| {
                     let _ = main.update(app, |_, window, app| search.update(app, |s, cx| s.search_for("", window, cx)));
                 });
             }
         }
-        self.browser.recompute_shown(
-            &self.base.lib,
-            &self.base.settings,
-            &mut self.base.record,
-            &mut self.base.tagging,
-        );
+        self.browser.recompute_shown(&self.lib, &self.settings, &mut self.record, &mut self.tagging);
         // The tile of a burst that the search left out has the photo now.
         self.browser.select(self.browser.tiles.tile_of(i));
-        self.base.window.to_front(cx);
+        self.window.to_front(cx);
         cx.notify();
     }
 
@@ -144,7 +138,7 @@ impl Rosier {
         let picked = self.boards.desk.picked_pictures();
         let [id] = picked[..] else { return None };
         let path = &self.boards.desk.board.item(id)?.source.as_ref()?.path;
-        let i = self.base.lib.find(path).filter(|&i| crate::library::kept(self.base.lib.entries()[i].id))?;
+        let i = self.lib.find(path).filter(|&i| crate::library::kept(self.lib.entries()[i].id))?;
         Some(self.browser.tiles.tile_of(i))
     }
 }

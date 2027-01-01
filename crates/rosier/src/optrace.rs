@@ -288,7 +288,7 @@ fn settled(r: &Rosier) -> bool {
     // ahead, or are the filmstrip's, and nobody waits for them. Counted in,
     // steps in the player read 65 ms slower than they are, and the wheel over
     // a long list 140 ms.
-    if !r.base.ingest.is_loaded()
+    if !r.ingest.is_loaded()
         || r.busy_reason().is_some_and(|why| why != "thumbnails")
         // Those `busy_reason` names after the thumbnails.
         || r.viewer.magnifier.is_busy()
@@ -297,10 +297,10 @@ fn settled(r: &Rosier) -> bool {
     {
         return false;
     }
-    if r.base.nav.in_library()
+    if r.nav.in_library()
         && (r.browser.grid.is_to_pack()
-            || (!r.browser.tiles.shown().is_empty() && r.base.pictures.grid().visible.is_empty())
-            || r.base.pictures.grid().visible.iter().any(|&i| r.base.pictures.grid().needs(i)))
+            || (!r.browser.tiles.shown().is_empty() && r.pictures.grid().visible.is_empty())
+            || r.pictures.grid().visible.iter().any(|&i| r.pictures.grid().needs(i)))
     {
         return false;
     }
@@ -310,7 +310,7 @@ fn settled(r: &Rosier) -> bool {
             || p.sharp.making.again
             || p.sharp.loading.is_some()
             || p.screen.fades()
-            || r.viewer.gliding(&r.base.lib, &r.base.tagging, ix)
+            || r.viewer.gliding(&r.lib, &r.tagging, ix)
         {
             return false;
         }
@@ -320,7 +320,7 @@ fn settled(r: &Rosier) -> bool {
         if p.notes.error.is_some() {
             return false;
         } // Failed media must not produce fast success samples.
-        if let Some((_, pages)) = r.viewer.panes.pages(&r.base.lib, ix).and_then(|p| p.column().visible()) {
+        if let Some((_, pages)) = r.viewer.panes.pages(&r.lib, ix).and_then(|p| p.column().visible()) {
             return !pages.is_empty()
                 && pages.iter().all(|(_, _, w, h, image)| {
                     let Some(image) = image else {
@@ -334,16 +334,16 @@ fn settled(r: &Rosier) -> bool {
                         >= (w.max(*h) * scale).ceil().min(source.full.0.max(source.full.1) as f32) as u32
                 });
         }
-        if let Some((pages, rtl)) = r.viewer.panes[ix].pages(&r.base.lib).view() {
+        if let Some((pages, rtl)) = r.viewer.panes[ix].pages(&r.lib).view() {
             let key = crate::viewer::pages::book_key(
                 &pages,
                 rtl,
                 crate::viewer::page_long(p, pages.len()),
-                r.viewer.books.crops(&r.base.lib, &r.viewer.panes[ix]),
+                r.viewer.books.crops(&r.lib, &r.viewer.panes[ix]),
             );
             return spread_ready(p, &key);
         }
-        match r.base.lib.entries()[i].kind {
+        match r.lib.entries()[i].kind {
             Kind::Image => picture_ready(p),
             Kind::Book => false,
             Kind::Video => {

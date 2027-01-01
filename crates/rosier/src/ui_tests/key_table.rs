@@ -90,10 +90,10 @@ pub(super) fn state(h: &mut Harness) -> BTreeMap<String, String> {
         let mut s = BTreeMap::new();
         let mut put = |k: &str, v: String| _ = s.insert(k.to_string(), v);
         let name = |i: Option<EntryIx>| {
-            let path = i.and_then(|i| r.base.lib.path(i)).and_then(|p| p.file_name());
+            let path = i.and_then(|i| r.lib.path(i)).and_then(|p| p.file_name());
             path.map_or_else(|| "-".into(), |n| n.to_string_lossy().into_owned())
         };
-        put("screen", format!("{:?}", r.base.nav.screen()));
+        put("screen", format!("{:?}", r.nav.screen()));
         put("full screen", full.to_string());
         put("search has the keys", searched.to_string());
         put("lists", r.browser.tiles.shown().iter().map(|&i| name(Some(nr(i.row())))).collect::<Vec<_>>().join(" "));
@@ -129,21 +129,21 @@ pub(super) fn state(h: &mut Harness) -> BTreeMap<String, String> {
         put("remove dialog", r.shell.asks_to_remove().to_string());
         put("folder menu", format!("{:?}", r.shell.menus.folder_menu().map(|m| (m.top, m.colors, m.cursor))));
         put("filter menu", r.shell.menus.filter_menu().is_some().to_string());
-        put("tags", format!("{} {}", r.base.tagging.open.is_some(), r.base.tagging.menu.is_some()));
+        put("tags", format!("{} {}", r.tagging.open.is_some(), r.tagging.menu.is_some()));
         put("pane menu", format!("{:?}", r.viewer.controls.menu()));
         put("layout menu", r.viewer.controls.layouts.to_string());
         put("more menu", r.viewer.controls.more.to_string());
         put("locked", r.shell.lock.covers().to_string());
-        put("private", r.base.record.private().on().to_string());
+        put("private", r.record.private().on().to_string());
         put("info", format!("{} clipping {}", r.viewer.details.info_open(), r.viewer.details.show_clipping()));
         put("in sync", format!("{} settings {}", r.viewer.panes.sync_view(), r.viewer.panes.sync_settings()));
         put("magnifier", r.viewer.magnifier.loupe().is_some().to_string());
         put("board", r.boards.stand.is_open().to_string());
         put("on the board", r.boards.board().items().len().to_string());
         put("little window", (r.viewer.pip.window().is_some() || r.viewer.pip.opening()).to_string());
-        put("ratings", r.base.lib.ratings().values().map(|&n| usize::from(n)).sum::<usize>().to_string());
-        put("favorites", r.base.lib.favorites().len().to_string());
-        put("hidden", r.base.lib.entries().numbers().filter(|&i| r.base.lib.is_hidden(i)).count().to_string());
+        put("ratings", r.lib.ratings().values().map(|&n| usize::from(n)).sum::<usize>().to_string());
+        put("favorites", r.lib.favorites().len().to_string());
+        put("hidden", r.lib.entries().numbers().filter(|&i| r.lib.is_hidden(i)).count().to_string());
         put("turned", format!("{:?}", r.viewer.panes.iter().map(|p| p.turning.is_some()).collect::<Vec<_>>()));
         for (k, p) in r.viewer.panes.iter().enumerate() {
             let mut put = |what: &str, v: String| put(&format!("pane {k} {what}"), v);
@@ -252,7 +252,7 @@ fn keys_with_tiles_picked(cx: &mut TestAppContext) {
         let mut h = library_open(cx);
         h.update(|r, _| {
             let two: Vec<_> =
-                r.browser.tiles.shown()[1..3].iter().map(|&i| r.base.lib.path(i).unwrap().to_path_buf()).collect();
+                r.browser.tiles.shown()[1..3].iter().map(|&i| r.lib.path(i).unwrap().to_path_buf()).collect();
             r.browser.picks_mut().files.extend(two);
         });
         h
@@ -269,7 +269,7 @@ fn keys_on_an_empty_pane(cx: &mut TestAppContext) {
     check(cx, "empty", |cx| {
         let mut h = viewer_open(cx);
         h.keys("2");
-        h.update(|r, _| r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 1));
+        h.update(|r, _| r.viewer.set_focus(&mut r.tagging, &mut r.window, 1));
         h
     });
 }
@@ -278,10 +278,10 @@ fn keys_on_an_empty_pane(cx: &mut TestAppContext) {
 fn keys_on_a_book(cx: &mut TestAppContext) {
     check(cx, "book", |cx| {
         let mut h = library_open(cx);
-        let path = h.read(|r| r.base.lib.sources()[0].path.join("comics/vol.cbz"));
+        let path = h.read(|r| r.lib.sources()[0].path.join("comics/vol.cbz"));
         comic(&path, (0..9).map(|k| png(60, 90, k * 20)));
-        h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-        let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
+        h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
+        let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
         h.update(|r, cx| r.play_in_pane(0, i, cx));
         assert!(
             h.wait_for(|r| (r.viewer.panes[0].on_screen() && r.viewer.panes[0].reading.resumed).then_some(()))
@@ -300,7 +300,7 @@ fn keys_under_the_tags(cx: &mut TestAppContext) {
     check(cx, "library-tags", |cx| {
         let mut h = library_open(cx);
         h.keys("t");
-        assert!(h.read(|r| r.base.tagging.open.is_some()));
+        assert!(h.read(|r| r.tagging.open.is_some()));
         h
     });
 }
@@ -331,9 +331,9 @@ macro_rules! under {
 
 under! {
     keys_under_the_help, "library-help", library_open, |r, cx| r.toggle_help(cx);
-    keys_under_the_remove_dialog, "library-remove", library_open, |r, _| r.shell.ask_to_remove(r.base.lib.sources()[0].clone());
+    keys_under_the_remove_dialog, "library-remove", library_open, |r, _| r.shell.ask_to_remove(r.lib.sources()[0].clone());
     keys_under_the_folder_menu, "library-folder-menu", library_open, |r, cx| {
-        let dir = r.base.lib.sources()[0].path.clone();
+        let dir = r.lib.sources()[0].path.clone();
         r.open_folder_menu(dir, point(px(40.0), px(200.0)), cx);
     };
     keys_under_the_filter_menu, "library-filter-menu", library_open, |r, _| r.shell.menus.open_filter_menu(crate::shell::Filter::Kind);

@@ -56,13 +56,13 @@ impl Rosier {
         let is_given = several.is_some();
         // Chosen after a file dropped from outside, so that one, still
         // being read, does not take the pane when it is.
-        self.base.ingest.chosen_in(ix, from_outside);
+        self.ingest.chosen_in(ix, from_outside);
         // The favorites leave out one that is hidden or only looked at.
-        let picked = !from_outside && self.browser.listing().scope == Scope::Favorites && self.base.lib.is_favorite(i);
-        let source = if picked && self.base.lib.favorite_entries().contains(&i) {
+        let picked = !from_outside && self.browser.listing().scope == Scope::Favorites && self.lib.is_favorite(i);
+        let source = if picked && self.lib.favorite_entries().contains(&i) {
             PaneSource::Favorites
         } else {
-            match self.base.lib.path(i).and_then(|p| p.parent()) {
+            match self.lib.path(i).and_then(|p| p.parent()) {
                 Some(p) => PaneSource::Folder(p.to_path_buf()),
                 None => return,
             }
@@ -72,12 +72,12 @@ impl Rosier {
         // next picture is the next tile. The favorites too: with only photos
         // shown, a favorite video does not come next. Otherwise the
         // picture's folder.
-        let from_grid = !from_outside && self.base.nav.in_library() && self.browser.tiles.shows(i);
+        let from_grid = !from_outside && self.nav.in_library() && self.browser.tiles.shows(i);
         let own_list = from_grid || several.is_some();
         let mut items = match several {
             Some(given) => given,
             None if from_grid => self.browser.tiles.files_listed(),
-            None => self.base.lib.items_for(&source),
+            None => self.lib.items_for(&source),
         };
         let mut asked = None;
         // A hidden file opened from outside: its folder's list leaves it
@@ -87,17 +87,17 @@ impl Rosier {
             && let Err(at) = items.binary_search(&i)
             && matches!(source, PaneSource::Folder(_))
         {
-            asked = self.base.lib.path(i).map(PathBuf::from);
+            asked = self.lib.path(i).map(PathBuf::from);
             items.insert(at, i);
         }
         let pos = items.iter().position(|&k| k == i).unwrap_or(0);
         // What was hidden from the list before does not come back into this one.
-        if let Some(hidden) = self.base.undo.hidden_mut() {
+        if let Some(hidden) = self.undo.hidden_mut() {
             hidden.leave(&self.viewer.panes[ix]);
         }
         // The folder's remembered book view, if it has one; else the pane
         // keeps the one it reads in.
-        let remembered = self.base.lib.path(i).and_then(|p| p.parent()).and_then(|d| self.base.lib.kept.layout_of(d));
+        let remembered = self.lib.path(i).and_then(|p| p.parent()).and_then(|d| self.lib.kept.layout_of(d));
         let pane = &mut self.viewer.panes[ix];
         if remembered.is_some() {
             pane.reading_mut().read_folders_as(remembered);
@@ -110,7 +110,7 @@ impl Rosier {
             listed: own_list,
             given: is_given,
             opened_from: from_grid.then(|| self.browser.listing().clone()),
-            private_list: self.base.record.private().on() || from_grid && self.browser.search.is_of_private_mode(),
+            private_list: self.record.private().on() || from_grid && self.browser.search.is_of_private_mode(),
             asked,
             compared,
             reel,
@@ -123,22 +123,15 @@ impl Rosier {
         if self.viewer.pip.window.is_none() {
             self.screens().go(crate::navigation::To::Player(crate::navigation::Enter::Opening), cx);
         }
-        self.viewer.set_focus(&mut self.base.tagging, &mut self.base.window, ix);
+        self.viewer.set_focus(&mut self.tagging, &mut self.window, ix);
         self.viewer.resume_videos(self.shell.lock.unlocked());
         drive::opener(ix, self).load(cx);
         // The others too, not shown since rosier started in the library.
-        if self.base.nav.in_player() {
-            self.viewer.load_waiting_beside(
-                &self.base.lib,
-                &self.base.settings,
-                &self.base.record,
-                &self.base.nav,
-                Some(ix),
-                cx,
-            );
+        if self.nav.in_player() {
+            self.viewer.load_waiting_beside(&self.lib, &self.settings, &self.record, &self.nav, Some(ix), cx);
         }
         if !compared_or_scenes {
-            self.viewer.note_opened(&mut self.base.lib, &mut self.base.record, ix);
+            self.viewer.note_opened(&mut self.lib, &mut self.record, ix);
             self.keep_what_opened();
         }
         cx.notify();
@@ -157,7 +150,7 @@ impl Rosier {
             == Some(i);
         // Nor is a file in it that was hidden since and is gone from the library.
         let hidden = |p: &crate::pane::Pane| {
-            p.items.iter().any(|&k| self.base.lib.is_hidden(k) && !self.browser.tiles.listed_tile_of(k).is_some())
+            p.items.iter().any(|&k| self.lib.is_hidden(k) && !self.browser.tiles.listed_tile_of(k).is_some())
         };
         let there = there && !self.viewer.panes.iter().any(|p| p.listed && hidden(p));
         // Nor one that left the list since (its stars, say), which the pane still goes through.
@@ -170,10 +163,10 @@ impl Rosier {
         if there
             && self.viewer.pip.window.is_none()
             && !self.viewer.pick_asked
-            && self.browser.was_left_at(self.base.lib.entries()[i].id)
+            && self.browser.was_left_at(self.lib.entries()[i].id)
         {
             // Chosen after what was dropped and is still looked at, as in `play`.
-            self.base.ingest.chosen_in(self.viewer.panes.focused, false);
+            self.ingest.chosen_in(self.viewer.panes.focused, false);
             self.queues().go_on_as_listed(cx);
             self.go_split(cx);
             return;

@@ -148,7 +148,7 @@ impl SettingsWindow {
                     cx.notify();
                 }
             }
-            SearchEvent::Leave => this.shell.settings_back(&mut this.base.window, &this.base.home, cx),
+            SearchEvent::Leave => this.shell.settings_back(&mut this.window, &this.home, cx),
             _ => {}
         })
         .detach();
@@ -319,7 +319,7 @@ pub(super) fn about_page(cx: &mut Context<Rosier>) -> Div {
         })),
         row("about-licenses", t("about.licenses"), Icon::Chevron).on_click(cx.listener(|this, _, _, cx| {
             if let Some(settings) = &mut this.shell.settings_window {
-                settings.open_licenses(this.base.window.focus().clone(), cx);
+                settings.open_licenses(this.window.focus().clone(), cx);
             }
         })),
     ];

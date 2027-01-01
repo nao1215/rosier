@@ -66,8 +66,8 @@ impl crate::pictures::Pictures {
         let _ = this.update(cx, |this, cx| {
             // Let go of meanwhile, it is made again when it is asked for. That of a book
             // written over since is not the page's.
-            let old = this.base.lib.rewritten(&page);
-            let pages = &mut this.base.pictures.menu_pages.0;
+            let old = this.lib.rewritten(&page);
+            let pages = &mut this.pictures.menu_pages.0;
             if let Some(place) = pages.get_mut(&page.path).filter(|p| p.is_none() && !old) {
                 *place = image;
             }

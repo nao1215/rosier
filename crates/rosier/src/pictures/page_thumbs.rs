@@ -148,21 +148,21 @@ impl crate::pictures::Pictures {
             jobs::steps(cx, async move |this, cx| {
                 loop {
                     let next = this.update(cx, |this, cx| {
-                        let next = this.base.pictures.page_thumbs.next();
+                        let next = this.pictures.page_thumbs.next();
                         if next.is_none() {
-                            this.base.pictures.page_thumbs.workers -= 1;
+                            this.pictures.page_thumbs.workers -= 1;
                             cx.notify();
                         }
-                        next.map(|next| (this.base.pictures.page_thumbs.epoch, next))
+                        next.map(|next| (this.pictures.page_thumbs.epoch, next))
                     });
                     let Ok(Some((epoch, (book, long, page)))) = next else { return };
                     let name = page.0.clone();
                     let made = cx.background_executor().spawn(async move { make(&book, &name, long) }).await;
                     let _ = this.update(cx, |this, cx| {
-                        if !this.base.pictures.page_thumbs.arrived(epoch, &page) {
+                        if !this.pictures.page_thumbs.arrived(epoch, &page) {
                             return;
                         }
-                        this.base.pictures.page_thumbs.keep(page, made.and_then(to_render_image));
+                        this.pictures.page_thumbs.keep(page, made.and_then(to_render_image));
                         cx.notify();
                     });
                 }

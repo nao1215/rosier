@@ -138,7 +138,17 @@ impl Rosier {
 
     /// Whether the database or the folders are being read.
     fn is_reading(&self) -> bool {
-        self.base.ingest.is_reading(self.base.record.reads_library())
+        self.ingest.is_reading(self.record.reads_library())
+    }
+
+    /// Whether a menu that has the keys is open.
+    fn menu_open(&self) -> bool {
+        crate::app::menu_open(&self.viewer, &self.settings, &self.shell, &self.tagging, &self.browser)
+    }
+
+    /// What files and folders are called on the screen now.
+    fn names(&self) -> crate::names::Names<'_> {
+        crate::names::Names { lib: &self.lib, settings: &self.settings }
     }
 }
 
@@ -165,9 +175,7 @@ impl Harness {
         if let Some(pip) = view.update(&mut old, |r, _| r.viewer.pip.take()) {
             let _ = pip.update(&mut old, |_, window, _| window.remove_window());
         }
-        if let Some(board) =
-            view.update(&mut old, |r, cx| r.boards.ends(&mut r.base.ingest, &r.base.record, &mut r.base.undo, cx))
-        {
+        if let Some(board) = view.update(&mut old, |r, cx| r.boards.ends(&mut r.ingest, &r.record, &mut r.undo, cx)) {
             let _ = board.update(&mut old, |_, window, _| window.remove_window());
         }
         drop(view);
@@ -195,15 +203,15 @@ impl Harness {
         let db_path = dir.0.join("data/rosier.db");
         let window = cx.add_window(|_, cx| {
             let mut r = Rosier::new(db_path, initial, None, cx);
-            if r.base.window.registers_app() {
-                r.base.window.toggle_registering();
+            if r.window.registers_app() {
+                r.window.toggle_registering();
             }
             r
         });
         let view = window.root(cx).unwrap();
         let mut vcx = VisualTestContext::from_window(window.into(), cx);
         vcx.update(|window, cx| {
-            let focus = view.read(cx).base.window.focus().clone();
+            let focus = view.read(cx).window.focus().clone();
             window.focus(&focus, cx);
         });
         Harness { view, cx: vcx, _dir: dir }
@@ -215,7 +223,7 @@ impl Harness {
             self.cx.run_until_parked();
             self.cx.update(|window, _| window.refresh());
             self.cx.run_until_parked();
-            let busy = self.read(|r| r.is_reading() || r.base.pictures.grid().pending > 0);
+            let busy = self.read(|r| r.is_reading() || r.pictures.grid().pending > 0);
             if !busy {
                 break;
             }
@@ -309,7 +317,7 @@ impl Harness {
 
     fn name(&mut self, i: Option<EntryIx>) -> String {
         self.read(|r| {
-            i.and_then(|i| r.base.lib.path(i)).and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned())
+            i.and_then(|i| r.lib.path(i)).and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned())
         })
         .unwrap_or_default()
     }
@@ -354,8 +362,8 @@ fn frame_changed(r: &Rosier, before: Option<(i32, i32)>) -> bool {
 
 /// Opens `name` of the library in the focused pane, through its folder.
 fn open_named(h: &mut Harness, name: &str) {
-    let i = h.wait_for(|r| r.base.lib.entries().named(name)).unwrap();
-    let dir = h.read(|r| r.base.lib.entries()[i].path.parent().unwrap().to_path_buf());
+    let i = h.wait_for(|r| r.lib.entries().named(name)).unwrap();
+    let dir = h.read(|r| r.lib.entries()[i].path.parent().unwrap().to_path_buf());
     h.update(|r, cx| r.set_scope(Scope::Folder(dir), cx));
     h.update(|r, cx| r.open(i, cx));
     let f = h.read(|r| r.viewer.panes.focused());
@@ -399,7 +407,7 @@ fn over_the_strip(h: &mut Harness) -> gpui::Point<gpui::Pixels> {
         h.read(|r| (r.viewer.panes[0].view.rect, r.viewer.panes[0].pos, r.viewer.panes[0].items.len()));
     let slots = crate::viewer::ui::filmstrip::strip_slots(w, n);
     let (centre, _, _) = crate::viewer::ui::filmstrip::strip_window(pos, n, slots, 0.0);
-    let top = h.read(|r| r.base.window.titlebar_h());
+    let top = h.read(|r| r.window.titlebar_h());
     point(px(x0 + w / 2.0 + ((pos + 2) as f32 - centre) * 62.0), px(top + y0 + ph - 108.0))
 }
 
@@ -417,7 +425,7 @@ impl Harness {
     /// magnifier to have all it shows.
     fn magnify(&mut self) -> (f32, f32) {
         let (x, y, w, h) = self.read(|r| r.viewer.panes[0].view.rect);
-        let at = (x + w / 2.0, y + h / 2.0 + self.read(|r| r.base.window.titlebar_h()));
+        let at = (x + w / 2.0, y + h / 2.0 + self.read(|r| r.window.titlebar_h()));
         self.cx.simulate_mouse_move(point(px(at.0), px(at.1)), None, Modifiers::none());
         self.cx.simulate_mouse_down(point(px(at.0), px(at.1)), gpui::MouseButton::Right, Modifiers::none());
         assert!(self.loupe_done(), "the magnifier is up");
@@ -459,7 +467,7 @@ fn four_panes(h: &mut Harness) {
             r.play_in_pane(ix, items[ix + 1], cx);
             r.viewer.panes[ix].state_mut().view.fit = fit;
         }
-        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 2);
+        r.viewer.set_focus(&mut r.tagging, &mut r.window, 2);
     });
     for ix in 0..4 {
         assert!(h.wait_frame(ix));
@@ -470,7 +478,7 @@ fn four_panes(h: &mut Harness) {
 fn on_panes(h: &mut Harness) -> Vec<(String, crate::pane::Fit)> {
     h.read(|r| {
         let name = |p: &crate::pane::Pane| {
-            let file = p.current().and_then(|i| r.base.lib.path(i)).and_then(|p| p.file_name());
+            let file = p.current().and_then(|i| r.lib.path(i)).and_then(|p| p.file_name());
             file.map_or_default(|n| n.to_string_lossy().into_owned())
         };
         r.viewer.panes.iter().map(|p| (name(p), p.view.fit)).collect()
@@ -484,7 +492,7 @@ fn a_comic_and_a_picture(cx: &mut TestAppContext) -> Harness {
     let page = std::fs::read(src.join("pngs/shot_0.png")).unwrap();
     comic(&src.join("books/one.cbz"), std::iter::repeat_n(page, 6));
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    let find = |h: &mut Harness, name: &str| h.read(|r| r.base.lib.entries().named(name));
+    let find = |h: &mut Harness, name: &str| h.read(|r| r.lib.entries().named(name));
     let (book, other) = (find(&mut h, "one.cbz").unwrap(), find(&mut h, "img_1.jpg").unwrap());
     h.update(|r, cx| {
         r.set_split(2, cx);
@@ -538,12 +546,12 @@ fn video_frame(width: u32) -> rosier_media::video::Msg {
 
 /// Gives the library `files` in place of those it has, as a rescan does.
 fn relist(r: &mut Rosier, files: Vec<rosier_media::media::Entry>, cx: &mut gpui::Context<Rosier>) {
-    let index = crate::library::Index::build(r.base.lib.sources(), files);
+    let index = crate::library::Index::build(r.lib.sources(), files);
     r.replace_library(crate::library::Fresh::Files(index), None, cx);
 }
 
 fn remove_from_library(r: &mut Rosier, path: &Path, cx: &mut gpui::Context<Rosier>) {
-    let left = r.base.lib.entries().iter().filter(|e| e.path != path).cloned().collect();
+    let left = r.lib.entries().iter().filter(|e| e.path != path).cloned().collect();
     relist(r, left, cx);
 }
 
@@ -587,7 +595,7 @@ fn click_across_a_rescan(h: &mut Harness, at: gpui::Point<gpui::Pixels>, gone: i
     let view = h.view.clone();
     h.cx.update(|window, cx| {
         view.update(cx, |r, cx| {
-            let left = r.base.lib.entries().iter().filter(|e| e.id != gone).cloned().collect();
+            let left = r.lib.entries().iter().filter(|e| e.id != gone).cloned().collect();
             relist(r, left, cx);
         });
         let up = gpui::MouseUpEvent {
@@ -604,7 +612,7 @@ fn click_across_a_rescan(h: &mut Harness, at: gpui::Point<gpui::Pixels>, gone: i
 /// A right-click on the sidebar folder opens its menu, and the pointer on
 /// "Color ▸" shows its colors.
 fn open_color_menu(h: &mut Harness) {
-    let src = h.read(|r| r.base.lib.sources()[0].path.clone());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     let row = crate::ui::drawn_bounds("side-src-0").expect("the folder's row").center();
     h.cx.simulate_mouse_down(row, gpui::MouseButton::Right, Modifiers::none());
     h.cx.simulate_mouse_up(row, gpui::MouseButton::Right, Modifiers::none());

@@ -74,8 +74,8 @@ impl super::Menus {
 impl Rosier {
     /// Opens the menu of the folder `dir` where a right-click asked for it.
     pub(crate) fn open_folder_menu(&mut self, dir: PathBuf, at: Point<Pixels>, cx: &mut Context<Self>) {
-        self.close_menus();
-        let with_colors = self.base.settings.features().folder_colors().is_some();
+        self.overlays().close_menus();
+        let with_colors = self.settings.features().folder_colors().is_some();
         let menu = FolderMenu { dir, at: Some(at), top: true, colors: false, cursor: None, with_colors };
         self.shell.menus.folder_menu = Some(menu);
         cx.notify();
@@ -84,10 +84,10 @@ impl Rosier {
     /// Opens the colors of the folder `dir` alone, for the keys, which
     /// start on the first color.
     pub(crate) fn open_color_menu(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
-        if self.base.settings.features().folder_colors().is_none() {
+        if self.settings.features().folder_colors().is_none() {
             return;
         }
-        self.close_menus();
+        self.overlays().close_menus();
         let menu = FolderMenu { dir, at: None, top: false, colors: true, cursor: Some(0), with_colors: true };
         self.shell.menus.folder_menu = Some(menu);
         cx.notify();
@@ -126,9 +126,9 @@ impl Rosier {
     /// `row` says.
     pub(crate) fn pick_color_menu_row(&mut self, row: usize, cx: &mut Context<Self>) {
         let Some(menu) = self.shell.menus.folder_menu.take() else { return };
-        let Some(on) = self.base.settings.features().folder_colors() else { return };
+        let Some(on) = self.settings.features().folder_colors() else { return };
         let change = FolderMenu::picked(row);
-        self.browser.colors.change(on, &self.base.home, menu.dir, change, cx);
+        self.browser.colors.change(on, &self.home, menu.dir, change, cx);
         cx.notify();
     }
 }

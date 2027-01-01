@@ -42,7 +42,7 @@ impl Choice {
 impl Rosier {
     pub(crate) fn filter_buttons(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         // The one for books only in a library that has some, or while it is on.
-        let books = self.base.lib.has_books() || self.browser.listing.kind == KindFilter::Books;
+        let books = self.lib.has_books() || self.browser.listing.kind == KindFilter::Books;
         let kinds = [KindFilter::All, KindFilter::Photos, KindFilter::Videos].into_iter();
         let kinds = kinds.chain(books.then_some(KindFilter::Books)).map(Choice::Kind).collect();
         let orientations = [Orientation::All, Orientation::Tall, Orientation::Wide, Orientation::Square];
@@ -92,9 +92,9 @@ impl Rosier {
             .when(self.shell.menus.filter_menu().is_none(), |d| d.tooltip(crate::ui::tip(t(name))))
             .child(icon(now.face().0, 15.0, color))
             .on_click(cx.listener(move |this, ev, _, cx| {
-                let closed = this.base.input.click_closed(ev, id);
+                let closed = this.input.click_closed(ev, id);
                 let opens = !closed && this.shell.menus.filter_menu() != Some(filter);
-                this.close_menus();
+                this.overlays().close_menus();
                 if opens {
                     this.shell.menus.open_filter_menu(filter);
                 }
@@ -112,7 +112,7 @@ impl Rosier {
                 .flex_col()
                 .keeps_presses()
                 .on_mouse_down_out(cx.listener(move |this, ev, _, cx| {
-                    this.base.input.menu_closed_by(ev, id);
+                    this.input.menu_closed_by(ev, id);
                     this.shell.menus.close_filter_menu();
                     // The buttons hear it. The other one opens its own menu.
                     if !this.browser.over_filters {

@@ -85,35 +85,35 @@ impl Rosier {
         // without a new frame of its own: it waits only while it has none.
         // Only in the player: a pane restored with the library on screen
         // loads its picture when the player opens.
-        let waiting_pane = self.base.nav.in_player()
+        let waiting_pane = self.nav.in_player()
             && self.viewer.panes.iter().enumerate().any(|(ix, p)| {
                 p.current().is_some()
                     && !p.on_screen()
-                    && (p.screen.frame.is_none() || !self.viewer.panes.in_column(&self.base.lib, ix))
+                    && (p.screen.frame.is_none() || !self.viewer.panes.in_column(&self.lib, ix))
             });
         // The selected tile is on show with its thumbnail, but not yet its
         // backdrop (a selection the filters hide gets none).
         let backdrop = !no_backdrop()
             && self.browser.tiles.selected().is_some_and(|i| {
-                self.base.nav.in_library()
-                    && !self.base.window.has_backdrop_of(&self.base.lib, i)
-                    && !self.base.pictures.grid().failed(i)
+                self.nav.in_library()
+                    && !self.window.has_backdrop_of(&self.lib, i)
+                    && !self.pictures.grid().failed(i)
                     && self.browser.tiles.shows(i)
             });
         // A book tile under the resting pointer, before its first page
         // shows: a shot taken then would have the still cover or the page,
         // depending on the moment. It flips once the pointer has moved.
         let flip_pending = self.browser.plays.pointed_tile().is_some_and(|i| {
-            (self.base.nav.in_library() || self.viewer.recent.flips(&self.base.lib, &self.base.nav, i)) && {
-                self.base.lib.entries().get(i).is_some_and(|e| e.kind == Kind::Book)
-                    && self.browser.plays.frame(&self.base.settings, &self.base.nav, i).is_none()
+            (self.nav.in_library() || self.viewer.recent.flips(&self.lib, &self.nav, i)) && {
+                self.lib.entries().get(i).is_some_and(|e| e.kind == Kind::Book)
+                    && self.browser.plays.frame(&self.settings, &self.nav, i).is_none()
             }
         });
         let rest = [
             (self.browser.colors.busy(), "folder colors"),
-            (self.base.window.making_backdrop() || backdrop, "backdrop"),
-            (self.base.pictures.making(), "thumbnails"),
-            (self.base.pictures.page_thumbs().busy(), "pages in the filmstrip"),
+            (self.window.making_backdrop() || backdrop, "backdrop"),
+            (self.pictures.making(), "thumbnails"),
+            (self.pictures.page_thumbs().busy(), "pages in the filmstrip"),
             (flip_pending, "book flip"),
             (waiting_pane, "pane picture"),
             (self.viewer.panes.iter().any(|p| p.sharp.making.busy || p.sharp.loading.is_some()), "full resolution"),
@@ -127,6 +127,6 @@ impl Rosier {
             (self.boards.busy(), "board"),
             (self.shell.settings_loading(), "settings"),
         ];
-        self.base.ingest.busy_with(self.base.record.reads_library()).chain(rest).find_map(|(on, why)| on.then_some(why))
+        self.ingest.busy_with(self.record.reads_library()).chain(rest).find_map(|(on, why)| on.then_some(why))
     }
 }

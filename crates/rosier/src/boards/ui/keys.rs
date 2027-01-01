@@ -17,7 +17,7 @@ impl BoardView {
         if self.writing.is_some() || self.docked && self.rosier.read(cx).shell.dialog_open() {
             return;
         }
-        let held = self.rosier.read(cx).base.input.repeats_now();
+        let held = self.rosier.read(cx).input.repeats_now();
         if crate::shell::lock_screen::is_lock_key(&ev.keystroke) && !held {
             self.rosier.update(cx, |r, cx| r.lock(cx));
             // The library around it would take the same press for the one that unlocks.
@@ -106,7 +106,7 @@ impl BoardView {
         let over = (0.0..w).contains(&x) && (0.0..h).contains(&y);
         let at = over.then(|| self.view(cx).on_board((x, y)));
         self.rosier.update(cx, |r, cx| {
-            r.boards.paste(&r.base.lib, &r.base.settings, &mut r.base.ingest, &r.base.record, &r.base.home, at, cx);
+            r.boards.paste(&r.lib, &r.settings, &mut r.ingest, &r.record, &r.home, at, cx);
         });
     }
 
@@ -115,12 +115,8 @@ impl BoardView {
         let b = &self.rosier.read(cx).boards;
         let ids = b.desk.looking.map_or_else(|| b.desk.picked_pictures(), |id| vec![id]);
         self.rosier.update(cx, |r, cx| {
-            for id in ids
-                .into_iter()
-                .filter(|id| r.boards.plays_on_board(&r.base.lib, &r.base.ingest, *id))
-                .collect::<Vec<_>>()
-            {
-                r.boards.play_on_board(&r.base.lib, &r.base.ingest, id, cx);
+            for id in ids.into_iter().filter(|id| r.boards.plays_on_board(&r.lib, &r.ingest, *id)).collect::<Vec<_>>() {
+                r.boards.play_on_board(&r.lib, &r.ingest, id, cx);
             }
         });
     }
@@ -150,7 +146,7 @@ impl BoardView {
         // Rosier waits for it, as the board may move to another window meanwhile.
         self.rosier.update(cx, |_, cx| {
             jobs::pick(cx, file, move |r, paths, cx| {
-                r.boards.file_found(&r.base.lib, &mut r.base.ingest, &r.base.record, of, &paths[0], cx);
+                r.boards.file_found(&r.lib, &mut r.ingest, &r.record, of, &paths[0], cx);
             });
         });
     }

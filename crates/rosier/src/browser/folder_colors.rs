@@ -118,7 +118,7 @@ impl Colors {
             // A change made while the folders were still being registered
             // would be missed if the pass had already read its folder. The
             // watch is asked for here, as a load starts it after this pass.
-            let watch_ready = this.update(cx, |this, _| this.base.ingest.watch_ready());
+            let watch_ready = this.update(cx, |this, _| this.ingest.watch_ready());
             if let Ok(Some(ready)) = watch_ready {
                 let _ = ready.recv().await;
             }
@@ -127,17 +127,17 @@ impl Colors {
                 // Without the folders that left the sidebar meanwhile.
                 let still_listed = this.browser.colors.reading.take().unwrap_or_default();
                 // Turned off meanwhile, they are read again once they are on.
-                let on = this.base.settings.features().folder_colors().is_some();
+                let on = this.settings.features().folder_colors().is_some();
                 match read {
                     Ok(_) if !on => {}
                     Ok(colors) => {
                         let listed = colors.into_iter().filter(|(folder, _)| still_listed.contains(folder));
-                        this.base.lib.learned.learn_colors(listed);
+                        this.lib.learned.learn_colors(listed);
                     }
                     Err(e) => log::warn!("could not read the folder colors: {e:#}"),
                 }
                 let queued = this.browser.colors.queued.drain().collect();
-                this.browser.colors.read(&this.base.home, queued, cx);
+                this.browser.colors.read(&this.home, queued, cx);
                 cx.notify();
             });
         });
@@ -219,9 +219,8 @@ pub(crate) fn start_color_writer(cx: &mut Context<Rosier>) -> async_channel::Sen
         })
         .detach();
     jobs::listen(cx, saved_rx, move |this, (dir, saved), cx| {
-        let base = &mut this.base;
-        let (lib, settings, home) = (&base.lib, &base.settings, &base.home);
-        this.browser.colors_saved(lib, settings, &mut base.record, &mut base.ingest, home, dir, saved, cx);
+        let (lib, settings, home) = (&this.lib, &this.settings, &this.home);
+        this.browser.colors_saved(lib, settings, &mut this.record, &mut this.ingest, home, dir, saved, cx);
         true
     });
     crate::app::wait_at_quit(tx.clone(), stopped_rx, cx);

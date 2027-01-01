@@ -355,7 +355,7 @@ impl Rosier {
     /// In the library they are the library's. In the viewer they are those of what the
     /// focused pane shows, a picture, an animation or a video. The first screen has two keys.
     pub(crate) fn help_groups(&self) -> Vec<(Option<&'static str>, Rows)> {
-        let groups = match self.base.nav.screen() {
+        let groups = match self.nav.screen() {
             Screen::Onboarding => vec![(None, ONBOARDING.to_vec())],
             Screen::Browse => {
                 let mut groups = named(BROWSE);
@@ -384,25 +384,23 @@ impl Rosier {
                     .collect();
                 let mut groups = named(&groups);
                 for (_, rows) in &mut groups {
-                    *rows = rows
-                        .iter()
-                        .filter_map(|&row| self.viewer.help_row(&self.base.lib, &self.base.settings, row))
-                        .collect();
+                    *rows =
+                        rows.iter().filter_map(|&row| self.viewer.help_row(&self.lib, &self.settings, row)).collect();
                 }
                 groups.retain(|(_, rows)| !rows.is_empty());
                 groups
             }
         };
-        without_features_off(groups, self.base.settings.features())
+        without_features_off(groups, self.settings.features())
     }
 
     /// Opens the shortcut sheet at its top, or closes it.
     pub(crate) fn toggle_help(&mut self, cx: &mut Context<Self>) {
         self.shell.show_help = !self.shell.show_help;
         if self.shell.show_help {
-            self.shell.close_settings(&mut self.base.window, cx);
+            self.shell.close_settings(&mut self.window, cx);
             self.shell.help_scroll.set_offset(gpui::point(px(0.0), px(0.0)));
-            self.close_menus();
+            self.overlays().close_menus();
         }
         cx.notify();
     }

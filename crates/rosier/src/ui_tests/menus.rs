@@ -9,7 +9,7 @@ use rosier_media::book::Layout;
 fn over_the_comic(cx: &mut TestAppContext) -> Harness {
     let mut h = a_comic_and_a_picture(cx);
     h.cx.simulate_resize(gpui::size(px(1600.0), px(900.0)));
-    h.update(|r, _| r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0));
+    h.update(|r, _| r.viewer.set_focus(&mut r.tagging, &mut r.window, 0));
     over_pane(&mut h, 0);
     h
 }
@@ -33,9 +33,8 @@ fn the_book_menu_sets_the_direction_and_the_pairs(cx: &mut TestAppContext) {
     let other = h.read(|r| r.viewer.panes[1].reading.layout);
     let start = h.read(|r| r.viewer.panes[0].reading.layout).expect("a book has a layout");
     assert_eq!((start.spread, start.rtl, start.cover), (true, true, true));
-    let pages = |h: &mut Harness| {
-        h.read(|r| r.viewer.panes[0].pages(&r.base.lib).view().map(|(pages, rtl)| (pages.len(), rtl)))
-    };
+    let pages =
+        |h: &mut Harness| h.read(|r| r.viewer.panes[0].pages(&r.lib).view().map(|(pages, rtl)| (pages.len(), rtl)));
 
     in_book_menu(&mut h, "book.ltr-0");
     assert_eq!(h.read(|r| r.viewer.panes[0].reading.layout), Some(Layout { rtl: false, ..start }));
@@ -45,10 +44,7 @@ fn the_book_menu_sets_the_direction_and_the_pairs(cx: &mut TestAppContext) {
 
     in_book_menu(&mut h, "book.rtl-0");
     assert_eq!(
-        h.read(|r| (
-            r.viewer.panes[0].reading.page,
-            r.viewer.panes.pages(&r.base.lib, 0).is_some_and(|p| p.reads_rtl())
-        )),
+        h.read(|r| (r.viewer.panes[0].reading.page, r.viewer.panes.pages(&r.lib, 0).is_some_and(|p| p.reads_rtl()))),
         (1, true)
     );
     h.keys("right");
@@ -90,11 +86,7 @@ fn a_bookmarks_cross_takes_it_away_and_stays_on_the_page(cx: &mut TestAppContext
     }
     let marks = |h: &mut Harness| {
         h.read(|r| {
-            r.viewer
-                .panes
-                .pages(&r.base.lib, 0)
-                .and_then(|p| p.bookmarks())
-                .map(|m| m.iter().copied().collect::<Vec<_>>())
+            r.viewer.panes.pages(&r.lib, 0).and_then(|p| p.bookmarks()).map(|m| m.iter().copied().collect::<Vec<_>>())
         })
     };
     assert_eq!((h.read(|r| r.viewer.panes[0].reading.page), marks(&mut h)), (3, Some(vec![1, 3])));
@@ -132,7 +124,7 @@ fn the_star_clicked_again_takes_the_rating_away(cx: &mut TestAppContext) {
             h.settle();
         }
         h.click(&format!("star-0-{star}"));
-        assert_eq!(h.read(|r| r.base.lib.rating(i)), want);
+        assert_eq!(h.read(|r| r.lib.rating(i)), want);
     }
     assert_eq!(h.read(|r| r.viewer.panes[0].current()), Some(i), "nothing else was pressed");
 }
@@ -158,8 +150,8 @@ fn a_click_copies_the_whole_prompt(cx: &mut TestAppContext) {
     }
     let path = path.canonicalize().unwrap();
     h.cx.simulate_resize(gpui::size(px(1600.0), px(1200.0)));
-    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     h.keys("i");
@@ -180,9 +172,9 @@ fn a_click_copies_the_whole_prompt(cx: &mut TestAppContext) {
     let prompt_y = || middle("info.prompt-0").y;
     let before = prompt_y();
     h.click("info-histogram-0");
-    assert!(h.read(|r| !r.base.settings.histogram) && prompt_y() < before);
+    assert!(h.read(|r| !r.settings.histogram) && prompt_y() < before);
     let mut h = h.restart(cx);
-    assert!(h.read(|r| !r.base.settings.histogram), "it stays closed");
+    assert!(h.read(|r| !r.settings.histogram), "it stays closed");
 }
 
 /// The layouts picked by mouse, and the row under them that keeps the panes'
@@ -222,7 +214,7 @@ fn the_layout_menu_sets_the_panes(cx: &mut TestAppContext) {
 fn the_buttons_in_the_narrow_menu_work(cx: &mut TestAppContext) {
     let mut h = a_comic_and_a_picture(cx);
     h.cx.simulate_resize(gpui::size(px(560.0), px(700.0)));
-    h.update(|r, _| r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 1));
+    h.update(|r, _| r.viewer.set_focus(&mut r.tagging, &mut r.window, 1));
     over_pane(&mut h, 1);
     let before = h.read(|r| (r.viewer.panes[0].current(), r.viewer.panes[1].current(), r.viewer.panes.sync_view()));
     assert!(drawn_bounds("split-sync").is_none(), "not in the bar");

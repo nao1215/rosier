@@ -18,14 +18,14 @@ fn rosier_writes_only_what_its_home_says(cx: &mut TestAppContext) {
     let mut b = board::open(cx);
     b.put(&["trip/img_0.jpg"]);
     let mut h = b.h;
-    let picture = h.read(|r| r.base.lib.sources()[0].path.join("trip/img_1.jpg"));
+    let picture = h.read(|r| r.lib.sources()[0].path.join("trip/img_1.jpg"));
     h.update(|r, cx| {
-        r.base.window.set_language(1, &r.base.home, cx);
-        r.shell.lock.set_password(&r.base.home, Some(Password::new("1234").unwrap())).unwrap();
-        crate::lock::keep_picture(&r.base.home, &crate::lock::picture_of(&picture).unwrap(), &picture).unwrap();
+        r.window.set_language(1, &r.home, cx);
+        r.shell.lock.set_password(&r.home, Some(Password::new("1234").unwrap())).unwrap();
+        crate::lock::keep_picture(&r.home, &crate::lock::picture_of(&picture).unwrap(), &picture).unwrap();
     });
     h.settle();
-    let home = h.read(|r| r.base.home.clone());
+    let home = h.read(|r| r.home.clone());
     let dir = h.close();
     let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
     let known: Vec<PathBuf> = home.all().iter().map(|p| real(p)).collect();

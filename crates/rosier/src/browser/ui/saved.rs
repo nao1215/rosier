@@ -71,10 +71,10 @@ impl crate::browser::saved::SearchBox {
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                 // A name half written is kept, as a tag's is.
                 this.browser.finish_search_name(
-                    &mut this.base.lib,
-                    &mut this.base.record,
-                    &mut this.base.ingest,
-                    &mut this.base.window,
+                    &mut this.lib,
+                    &mut this.record,
+                    &mut this.ingest,
+                    &mut this.window,
                     true,
                     cx,
                 );
@@ -132,13 +132,13 @@ impl crate::browser::saved::SearchBox {
             .child(end.flex_none().hover(|s| s.bg(theme::raised_active())).on_click(cx.listener(
                 move |this, _, _, cx| {
                     cx.stop_propagation();
-                    this.browser.delete_search(&mut this.base.lib, &mut this.base.record, &delete, cx);
+                    this.browser.delete_search(&mut this.lib, &mut this.record, &delete, cx);
                 },
             )))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, _, window, cx| {
-                    this.browser.search.write_name(&this.base.window, Some(rename.clone()), window, cx);
+                    this.browser.search.write_name(&this.window, Some(rename.clone()), window, cx);
                 }),
             )
             .on_click(cx.listener(move |this, _, window, cx| this.run_search(&run, window, cx)))

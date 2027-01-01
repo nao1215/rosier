@@ -169,7 +169,7 @@ impl crate::boards::window::Stand {
 impl Rosier {
     /// Whether what tile `i` stands for is on the board.
     pub(crate) fn tile_on_board(&self, i: EntryIx) -> bool {
-        let sources = self.browser.tiles.sources_of(&self.base.lib, i);
+        let sources = self.browser.tiles.sources_of(&self.lib, i);
         // A book is there at any of its pages.
         let there = |s: &Source| match s.page {
             Some(_) => {
@@ -189,27 +189,15 @@ impl Rosier {
         at: Option<(f32, f32)>,
         cx: &mut Context<Self>,
     ) {
-        let tiles: Vec<EntryIx> = paths.iter().filter_map(|p| self.base.lib.find(p)).collect();
+        let tiles: Vec<EntryIx> = paths.iter().filter_map(|p| self.lib.find(p)).collect();
         if tiles.len() < paths.len() {
             // Renamed or deleted while they were dragged.
-            self.boards.say(&mut self.base.ingest, "board.unreadable", cx);
+            self.boards.say(&mut self.ingest, "board.unreadable", cx);
         }
-        let sources = tiles
-            .into_iter()
-            .flat_map(|i| self.browser.tiles.sources_of(&self.base.lib, i))
-            .map(Incoming::There)
-            .collect();
+        let sources =
+            tiles.into_iter().flat_map(|i| self.browser.tiles.sources_of(&self.lib, i)).map(Incoming::There).collect();
         self.browser.tiles.unpick();
-        self.boards.put_there(
-            on,
-            &self.base.lib,
-            &mut self.base.ingest,
-            &self.base.record,
-            &self.base.home,
-            sources,
-            at,
-            cx,
-        );
+        self.boards.put_there(on, &self.lib, &mut self.ingest, &self.record, &self.home, sources, at, cx);
     }
 
     /// The tile dragged was let go of at `at` of the main window, which lies at `main`.
@@ -224,12 +212,12 @@ impl Rosier {
     ) -> bool {
         (self.boards.carried.over, self.boards.carried.above) = (None, false);
         let Some((paths, _)) = self.boards.carried.dragged.clone() else { return false };
-        let Some(on) = self.base.settings.features().boards() else { return false };
+        let Some(on) = self.settings.features().boards() else { return false };
         let outside = !Bounds { origin: Default::default(), size: main.size }.contains(&at);
         let place = if cx.compositor_name() == "Wayland" {
             (outside && self.boards.stand.window.is_some()).then_some(None)
         } else {
-            let on = self.boards.stand.under(&self.base.window, at, main, cx);
+            let on = self.boards.stand.under(&self.window, at, main, cx);
             on.map(|(x, y)| Some(self.boards.desk.board.view.on_board((x, y - ui::BAR))))
         };
         let Some(place) = place else { return false };
@@ -240,17 +228,8 @@ impl Rosier {
 
     /// Puts tile `i` on the board (Shift+G), and opens the window.
     pub(crate) fn tile_to_board(&mut self, on: On<features::Boards>, i: EntryIx, cx: &mut Context<Self>) {
-        let sources = self.browser.tiles.sources_of(&self.base.lib, i);
-        self.boards.put(
-            on,
-            &self.base.lib,
-            &self.base.nav,
-            &mut self.base.ingest,
-            &self.base.record,
-            &self.base.home,
-            sources,
-            cx,
-        );
+        let sources = self.browser.tiles.sources_of(&self.lib, i);
+        self.boards.put(on, &self.lib, &self.nav, &mut self.ingest, &self.record, &self.home, sources, cx);
         if !self.boards.stand.is_open() {
             self.board_place().bring(on, cx);
         }
@@ -258,20 +237,11 @@ impl Rosier {
 
     /// Puts what pane `ix` shows on the board (Shift+G), a spread as both its pages.
     pub(crate) fn pane_to_board(&mut self, on: On<features::Boards>, ix: usize, cx: &mut Context<Self>) {
-        let sources = self.viewer.sources_of_pane(&self.base.lib, ix);
+        let sources = self.viewer.sources_of_pane(&self.lib, ix);
         if sources.is_empty() {
             return;
         }
-        self.boards.put(
-            on,
-            &self.base.lib,
-            &self.base.nav,
-            &mut self.base.ingest,
-            &self.base.record,
-            &self.base.home,
-            sources,
-            cx,
-        );
+        self.boards.put(on, &self.lib, &self.nav, &mut self.ingest, &self.record, &self.home, sources, cx);
         if !self.boards.stand.is_open() {
             self.board_place().bring(on, cx);
         }
@@ -280,18 +250,9 @@ impl Rosier {
     /// Puts what every pane shows on the board.
     pub(crate) fn panes_to_board(&mut self, on: On<features::Boards>, cx: &mut Context<Self>) {
         let all: Vec<Source> =
-            (0..self.viewer.panes.len()).flat_map(|ix| self.viewer.sources_of_pane(&self.base.lib, ix)).collect();
+            (0..self.viewer.panes.len()).flat_map(|ix| self.viewer.sources_of_pane(&self.lib, ix)).collect();
         if !all.is_empty() {
-            self.boards.put(
-                on,
-                &self.base.lib,
-                &self.base.nav,
-                &mut self.base.ingest,
-                &self.base.record,
-                &self.base.home,
-                all,
-                cx,
-            );
+            self.boards.put(on, &self.lib, &self.nav, &mut self.ingest, &self.record, &self.home, all, cx);
         }
         if !self.boards.stand.is_open() {
             self.board_place().bring(on, cx);
@@ -392,10 +353,10 @@ impl crate::boards::Boards {
                 this.boards.work.measuring -= 1;
                 this.boards.work.coming.retain(|c| !Arc::ptr_eq(c, &coming));
                 // The boards turned off meanwhile take nothing.
-                if this.base.settings.features().boards().is_none() {
+                if this.settings.features().boards().is_none() {
                     return cx.notify();
                 }
-                let came = this.boards.came(&mut this.base.ingest, &this.base.record, &mut this.base.undo, &coming, cx);
+                let came = this.boards.came(&mut this.ingest, &this.record, &mut this.undo, &coming, cx);
                 let why = if coming.lost.load(std::sync::atomic::Ordering::Relaxed) {
                     Some("board.not-kept")
                 } else if private {
@@ -406,7 +367,7 @@ impl crate::boards::Boards {
                     left_out.then_some("board.many")
                 };
                 if let Some(why) = why {
-                    this.boards.say(&mut this.base.ingest, why, cx);
+                    this.boards.say(&mut this.ingest, why, cx);
                 }
                 cx.notify();
             },

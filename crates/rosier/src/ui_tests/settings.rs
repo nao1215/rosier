@@ -29,7 +29,7 @@ fn scroll_down(h: &mut Harness) {
 
 fn session_text(h: &mut Harness) -> String {
     h.update(|r, _| r.save_session());
-    let file = h.read(|r| r.base.home.session());
+    let file = h.read(|r| r.home.session());
     std::fs::read_to_string(file).unwrap()
 }
 
@@ -42,7 +42,7 @@ fn the_settings_open_from_the_sidebar_and_with_the_keys(cx: &mut TestAppContext)
     let beside = point(px(400.0), drawn_bounds("settings-window").unwrap().top() - px(6.0));
     h.cx.simulate_click(beside, Modifiers::none());
     h.settle();
-    assert_eq!((page(&mut h), h.read(|r| r.base.nav.screen())), (None, Screen::Browse));
+    assert_eq!((page(&mut h), h.read(|r| r.nav.screen())), (None, Screen::Browse));
     // With the sidebar closed, and while the search box has the keys.
     h.keys("ctrl-b ctrl-,");
     assert_eq!(page(&mut h), Some(Page::General));
@@ -53,9 +53,9 @@ fn the_settings_open_from_the_sidebar_and_with_the_keys(cx: &mut TestAppContext)
     h.keys("right enter");
     assert!(h.wait_frame(0));
     h.keys("ctrl-,");
-    assert_eq!((page(&mut h), h.read(|r| r.base.nav.screen())), (Some(Page::General), Screen::Split));
+    assert_eq!((page(&mut h), h.read(|r| r.nav.screen())), (Some(Page::General), Screen::Split));
     h.keys("escape");
-    assert_eq!((page(&mut h), h.read(|r| r.base.nav.screen())), (None, Screen::Split));
+    assert_eq!((page(&mut h), h.read(|r| r.nav.screen())), (None, Screen::Split));
     // The shortcuts take its place, and it takes theirs.
     h.keys("ctrl-,");
     h.update(|r, cx| r.toggle_help(cx));
@@ -69,7 +69,7 @@ fn the_settings_open_from_the_sidebar_and_with_the_keys(cx: &mut TestAppContext)
 fn the_first_screen_opens_no_settings(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, false);
     h.keys("ctrl-,");
-    assert_eq!((page(&mut h), h.read(|r| r.base.nav.screen())), (None, Screen::Onboarding));
+    assert_eq!((page(&mut h), h.read(|r| r.nav.screen())), (None, Screen::Onboarding));
 }
 
 /// The keys and the presses stay with the settings, over the library and over
@@ -85,11 +85,11 @@ fn nothing_behind_the_settings_hears_a_key_or_a_press(cx: &mut TestAppContext) {
                 r.browser.tiles.selected(),
                 r.browser.listing().scope.clone(),
                 r.browser.sidebar().visible,
-                r.base.lib.ratings().len(),
-                r.base.record.private().on(),
+                r.lib.ratings().len(),
+                r.record.private().on(),
             );
             (
-                r.base.nav.screen(),
+                r.nav.screen(),
                 r.viewer.panes.len(),
                 shown,
                 library,
@@ -164,16 +164,13 @@ fn the_language_is_chosen_from_its_list(cx: &mut TestAppContext) {
     let ja = crate::i18n::LANGS.iter().position(|l| l.0 == "ja").unwrap();
     h.click("settings-language");
     h.click(&format!("lang-{ja}"));
-    assert_eq!(
-        (open(&mut h), crate::i18n::current(), h.read(|r| r.base.window.lang_system())),
-        (Some(false), ja, false)
-    );
+    assert_eq!((open(&mut h), crate::i18n::current(), h.read(|r| r.window.lang_system())), (Some(false), ja, false));
     let saved = h._dir.0.join("data/lang");
     assert_eq!(std::fs::read_to_string(&saved).unwrap(), "ja");
     // Following the system again forgets the choice.
     h.click("settings-language");
     h.click("lang-system");
-    assert!(!saved.exists() && h.read(|r| r.base.window.lang_system()));
+    assert!(!saved.exists() && h.read(|r| r.window.lang_system()));
     assert_eq!(crate::i18n::current(), crate::i18n::system_language());
     crate::i18n::set(0);
 }
@@ -184,18 +181,18 @@ fn the_language_is_chosen_from_its_list(cx: &mut TestAppContext) {
 fn the_appearance_chosen_stays(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let line = |h: &mut Harness| session_text(h).lines().find(|l| l.starts_with("scheme ")).map(str::to_owned);
-    assert_eq!((h.read(|r| r.base.window.scheme()), line(&mut h)), (None, None));
+    assert_eq!((h.read(|r| r.window.scheme()), line(&mut h)), (None, None));
     h.keys("ctrl-,");
     h.click("settings-scheme-1");
-    assert_eq!((h.read(|r| r.base.window.scheme()), line(&mut h)), (Some(true), Some("scheme light".into())));
+    assert_eq!((h.read(|r| r.window.scheme()), line(&mut h)), (Some(true), Some("scheme light".into())));
     let mut h = h.restart(cx);
     h.update(|_, cx| cx.notify());
-    assert_eq!(h.read(|r| r.base.window.scheme()), Some(true));
+    assert_eq!(h.read(|r| r.window.scheme()), Some(true));
     h.keys("ctrl-,");
     h.click("settings-scheme-2");
-    assert_eq!((h.read(|r| r.base.window.scheme()), line(&mut h)), (Some(false), Some("scheme dark".into())));
+    assert_eq!((h.read(|r| r.window.scheme()), line(&mut h)), (Some(false), Some("scheme dark".into())));
     h.click("settings-scheme-0");
-    assert_eq!((h.read(|r| r.base.window.scheme()), line(&mut h)), (None, None));
+    assert_eq!((h.read(|r| r.window.scheme()), line(&mut h)), (None, None));
 }
 
 /// rosier closed in the player starts there again, or in the library when that
@@ -207,16 +204,14 @@ fn rosier_can_start_in_the_library(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     session_text(&mut h);
     let mut h = h.restart(cx);
-    assert!(h.wait_for(|r| (r.base.nav.in_player()).then_some(())).is_some(), "where it was");
+    assert!(h.wait_for(|r| (r.nav.in_player()).then_some(())).is_some(), "where it was");
     h.keys("ctrl-,");
     h.click("settings-start-1");
     h.keys("escape");
     session_text(&mut h);
     let mut h = h.restart(cx);
-    assert!(
-        h.wait_for(|r| (r.base.ingest.is_loaded() && r.base.ingest.last_session().is_none()).then_some(())).is_some()
-    );
-    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Browse);
+    assert!(h.wait_for(|r| (r.ingest.is_loaded() && r.ingest.last_session().is_none()).then_some(())).is_some());
+    assert_eq!(h.read(|r| r.nav.screen()), Screen::Browse);
     assert!(h.read(|r| r.viewer.panes[0].source.is_some()), "Esc still goes back to it");
 }
 
@@ -233,7 +228,7 @@ fn memory_can_come_before_speed(cx: &mut TestAppContext) {
     let ahead = probe::at_gate("prefetch").1;
     h.keys("ctrl-,");
     h.click("settings-memory-1");
-    assert!(h.read(|r| r.base.settings.save_memory && r.viewer.panes[0].ahead.ready.is_empty()));
+    assert!(h.read(|r| r.settings.save_memory && r.viewer.panes[0].ahead.ready.is_empty()));
     h.keys("escape right");
     assert!(h.wait_for(|r| (r.viewer.panes[0].screen.shown == r.viewer.panes[0].current()).then_some(())).is_some());
     h.keys("right");
@@ -241,10 +236,8 @@ fn memory_can_come_before_speed(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| (probe::at_gate("prefetch").1, r.viewer.panes[0].ahead.ready.len())), (ahead, 0));
     session_text(&mut h);
     let mut h = h.restart(cx);
-    assert!(
-        h.wait_for(|r| (r.base.ingest.is_loaded() && r.base.ingest.last_session().is_none()).then_some(())).is_some()
-    );
-    assert!(h.read(|r| r.base.settings.save_memory && r.base.pictures.grid().small), "kept for the next start");
+    assert!(h.wait_for(|r| (r.ingest.is_loaded() && r.ingest.last_session().is_none()).then_some(())).is_some());
+    assert!(h.read(|r| r.settings.save_memory && r.pictures.grid().small), "kept for the next start");
     h.keys("ctrl-,");
     h.click("settings-memory-0");
     h.keys("escape left");
@@ -282,7 +275,7 @@ fn the_wheel_can_zoom(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     open_named(&mut h, "img_2.jpg");
     let (x, y, w, ph) = h.read(|r| r.viewer.panes[0].view.rect);
-    let at = point(px(x + w / 2.0), px(y + ph / 3.0 + h.read(|r| r.base.window.titlebar_h())));
+    let at = point(px(x + w / 2.0), px(y + ph / 3.0 + h.read(|r| r.window.titlebar_h())));
     let state = |h: &mut Harness| h.read(|r| (r.viewer.panes[0].pos, r.viewer.panes[0].view.zoom > 1.0));
     let wheel_help = |h: &mut Harness| {
         h.read(|r| {
@@ -302,9 +295,9 @@ fn the_wheel_can_zoom(cx: &mut TestAppContext) {
     // Setting either sets the other the other way.
     h.click("settings-Viewer");
     h.click("settings-ctrl-wheel-0");
-    assert!(h.read(|r| r.base.settings.wheel_zooms));
+    assert!(h.read(|r| r.settings.wheel_zooms));
     h.click("settings-ctrl-wheel-1");
-    assert!(!h.read(|r| r.base.settings.wheel_zooms));
+    assert!(!h.read(|r| r.settings.wheel_zooms));
     h.click("settings-wheel-1");
     h.keys("escape");
     assert_eq!(wheel_help(&mut h), ["help.zoom", "help.prevnext"]);
@@ -322,10 +315,10 @@ fn the_wheel_can_zoom(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         job::reader(0, r).set_layout(Some(COLUMN), cx);
     });
-    assert!(!h.read(|r| r.viewer.wheel_zooms(&r.base.lib, &r.base.settings, 0)));
+    assert!(!h.read(|r| r.viewer.wheel_zooms(&r.lib, &r.settings, 0)));
     session_text(&mut h);
     let mut h = h.restart(cx);
-    assert!(h.read(|r| r.base.settings.wheel_zooms));
+    assert!(h.read(|r| r.settings.wheel_zooms));
 }
 
 #[gpui::test]
@@ -336,19 +329,16 @@ fn tiles_move_under_the_pointer_unless_turned_off(cx: &mut TestAppContext) {
     std::fs::copy(fixtures.join("clip.webm"), src.join("clip.webm")).unwrap();
     comic(&src.join("a.cbz"), (0..2u8).map(|k| png(60, 90, k * 40)));
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    let find = |h: &mut Harness, name: &str| h.read(|r| r.base.lib.entries().named(name));
+    let find = |h: &mut Harness, name: &str| h.read(|r| r.lib.entries().named(name));
     let (video, book) = (find(&mut h, "clip.webm").unwrap(), find(&mut h, "a.cbz").unwrap());
-    let hovered =
-        |h: &mut Harness, i| {
-            h.update(|r, cx| {
-                r.browser
-                    .tile_player(&r.base.lib, &r.base.settings, &r.base.nav, &r.base.window, &r.base.pictures)
-                    .hover(Some(i), (96, 96), cx);
-                r.browser.pointed().tile
-            })
-        };
+    let hovered = |h: &mut Harness, i| {
+        h.update(|r, cx| {
+            r.browser.tile_player(&r.lib, &r.settings, &r.nav, &r.window, &r.pictures).hover(Some(i), (96, 96), cx);
+            r.browser.pointed().tile
+        })
+    };
     assert_eq!(hovered(&mut h, video), Some(video));
-    let set = |h: &mut Harness| h.read(|r| (r.base.settings.video_tiles, r.base.settings.book_tiles));
+    let set = |h: &mut Harness| h.read(|r| (r.settings.video_tiles, r.settings.book_tiles));
     open_page(&mut h, Page::Library);
     h.click("settings-video-tiles-0");
     assert_eq!((set(&mut h), h.read(|r| r.browser.pointed().tile)), ((TileMotion::Never, TileMotion::Pointed), None));
@@ -391,12 +381,12 @@ fn the_drawings_move_only_while_their_page_is_open(cx: &mut TestAppContext) {
         h.settle();
         assert!((1..12).contains(&frame(&mut h).unwrap()), "{:?}", frame(&mut h));
         // Not in a window out of sight.
-        h.update(|r, _| r.base.window.seen(false));
+        h.update(|r, _| r.window.seen(false));
         let held = frame(&mut h);
         h.cx.executor().advance_clock(Duration::from_millis(500));
         h.settle();
         assert_eq!(frame(&mut h), held);
-        h.update(|r, _| r.base.window.seen(true));
+        h.update(|r, _| r.window.seen(true));
         leave(&mut h);
         assert_eq!(frame(&mut h), None);
     }
@@ -462,7 +452,7 @@ fn books_open_as_set_unless_something_else_decides(cx: &mut TestAppContext) {
     h.click("settings-split-0");
     assert!(h.read(|r| r.viewer.books.crop_margins() && r.viewer.books.split_wide()));
     h.keys("escape");
-    assert_eq!(h.read(|r| r.base.lib.layouts().len()), 1, "it is chosen for no book");
+    assert_eq!(h.read(|r| r.lib.layouts().len()), 1, "it is chosen for no book");
     open_named(&mut h, "chosen.cbz");
     assert_eq!(layout(&mut h), Some((false, true, false)), "the book's own choice");
     open_named(&mut h, "says.cbz");
@@ -474,7 +464,7 @@ fn books_open_as_set_unless_something_else_decides(cx: &mut TestAppContext) {
     session_text(&mut h);
     let mut h = h.restart(cx);
     let first = FirstBook { rtl: false, view: FirstView::Spread };
-    assert_eq!(h.read(|r| *r.base.settings), Settings { first_book: first, ..Settings::default() });
+    assert_eq!(h.read(|r| *r.settings), Settings { first_book: first, ..Settings::default() });
 }
 
 /// The switch is the private mode of Ctrl+Shift+N. A setting changed in it
@@ -485,7 +475,7 @@ fn settings_changed_in_private_mode_are_kept(cx: &mut TestAppContext) {
     open_page(&mut h, Page::Privacy);
     scroll_down(&mut h);
     h.click("settings-private");
-    assert!(h.read(|r| r.base.record.private().on() && !r.base.pictures.grid().keep));
+    assert!(h.read(|r| r.record.private().on() && !r.pictures.grid().keep));
     h.click("settings-Viewer");
     h.click("settings-wheel-1");
     h.keys("escape");
@@ -494,7 +484,7 @@ fn settings_changed_in_private_mode_are_kept(cx: &mut TestAppContext) {
     assert!(text.contains("wheel zoom\n") && !text.contains("img_3") && !text.contains("trip"), "{text}");
     let mut h = h.restart(cx);
     assert_eq!(
-        h.read(|r| (r.base.settings.wheel_zooms, r.base.record.private().on(), r.base.nav.screen())),
+        h.read(|r| (r.settings.wheel_zooms, r.record.private().on(), r.nav.screen())),
         (true, false, Screen::Browse)
     );
 }
@@ -734,11 +724,11 @@ fn the_size_of_the_magnifier_is_set(cx: &mut TestAppContext) {
     let bar = drawn_bounds("settings-magnifier").unwrap();
     h.cx.simulate_click(gpui::point(bar.right() - px(0.5), bar.center().y), Modifiers::none());
     h.settle();
-    assert_eq!(h.read(|r| (r.base.settings.magnifier, r.base.settings.magnifier_scale())), (100, 2.0));
+    assert_eq!(h.read(|r| (r.settings.magnifier, r.settings.magnifier_scale())), (100, 2.0));
     assert!((drawn() - usual * 2.0).abs() < 1.5, "{} from {usual}", drawn());
     h.update(|r, _| r.save_session());
     let mut h = h.restart(cx);
-    assert_eq!(h.read(|r| r.base.settings.magnifier), 100);
+    assert_eq!(h.read(|r| r.settings.magnifier), 100);
 }
 
 /// A page goes back to how rosier comes, and forth again. The other pages, the
@@ -753,17 +743,17 @@ fn a_page_is_put_back_to_how_rosier_comes(cx: &mut TestAppContext) {
         assert!(!button(), "nothing to put back on {page:?}");
     }
     let changed = h.update(|r, cx| {
-        let s = &mut r.base.settings;
+        let s = &mut r.settings;
         (s.wheel_zooms, s.magnifier, s.filmstrip, s.filmstrip_size) = (true, 90, false, 10);
         (s.start_in_library, s.search_prompts, s.blur_thumbs, s.blur_strength) = (true, true, true, 90);
         (s.video_tiles, s.background) = (crate::prefs::TileMotion::All, crate::prefs::Background::Mist);
         s.first_book.rtl ^= true;
-        r.base.window.choose_scheme(Some(true));
-        r.viewer.toggle_crop(&r.base.lib, &r.base.settings, &r.base.record, &r.base.nav, cx);
-        r.base.settings
+        r.window.choose_scheme(Some(true));
+        r.viewer.toggle_crop(&r.lib, &r.settings, &r.record, &r.nav, cx);
+        r.settings
     });
     let password = crate::lock::Password::new("fox-1").unwrap();
-    h.update(|r, _| r.shell.lock.set_password(&r.base.home, Some(password)).unwrap());
+    h.update(|r, _| r.shell.lock.set_password(&r.home, Some(password)).unwrap());
     let usual = crate::prefs::Settings::default();
     for page in [Page::Search, Page::Support, Page::About] {
         h.click(&format!("settings-{page:?}"));
@@ -772,24 +762,24 @@ fn a_page_is_put_back_to_how_rosier_comes(cx: &mut TestAppContext) {
     h.click("settings-Viewer");
     h.click("settings-reset");
     let viewer = |s: &crate::prefs::Settings| (s.wheel_zooms, s.magnifier, s.filmstrip, s.filmstrip_size);
-    assert_eq!(h.read(|r| viewer(&r.base.settings)), viewer(&usual));
-    assert_eq!(h.read(|r| (r.base.settings.blur_strength, r.base.settings.video_tiles)), (90, changed.video_tiles));
+    assert_eq!(h.read(|r| viewer(&r.settings)), viewer(&usual));
+    assert_eq!(h.read(|r| (r.settings.blur_strength, r.settings.video_tiles)), (90, changed.video_tiles));
     // The same button takes it back, once.
     h.click("settings-reset");
-    assert_eq!(h.read(|r| r.base.settings), changed);
+    assert_eq!(h.read(|r| r.settings), changed);
     h.click("settings-reset");
     // Gone after another page, as it is all as it comes.
     h.click("settings-Books");
     h.click("settings-reset");
-    assert!(h.read(|r| !r.viewer.books.crop_margins() && r.base.settings.first_book == usual.first_book));
+    assert!(h.read(|r| !r.viewer.books.crop_margins() && r.settings.first_book == usual.first_book));
     h.click("settings-Viewer");
     assert!(!button());
     for page in ["General", "Library", "Privacy"] {
         h.click(&format!("settings-{page}"));
         h.click("settings-reset");
     }
-    assert_eq!(h.read(|r| (r.base.settings.search_prompts, r.base.window.scheme())), (true, None));
-    assert_eq!(h.read(|r| crate::prefs::Settings { search_prompts: false, ..*r.base.settings }), usual);
+    assert_eq!(h.read(|r| (r.settings.search_prompts, r.window.scheme())), (true, None));
+    assert_eq!(h.read(|r| crate::prefs::Settings { search_prompts: false, ..*r.settings }), usual);
     assert!(h.read(|r| r.shell.lock.has_password()));
 }
 
@@ -798,15 +788,13 @@ fn a_page_is_put_back_to_how_rosier_comes(cx: &mut TestAppContext) {
 #[gpui::test]
 fn hidden_names_are_nowhere(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let root = h.read(|r| r.base.lib.sources()[0].path.clone());
+    let root = h.read(|r| r.lib.sources()[0].path.clone());
     let trip = root.join("trip");
     let words = |h: &mut Harness| {
         h.read(|r| {
             (
-                r.browser
-                    .status_meta(&r.base.lib, &r.base.settings, &r.base.record, &r.base.ingest, &r.base.pictures)
-                    .join(" "),
-                r.base.names().folder_title(&trip),
+                r.browser.status_meta(&r.lib, &r.settings, &r.record, &r.ingest, &r.pictures).join(" "),
+                r.names().folder_title(&trip),
             )
         })
     };
@@ -816,32 +804,32 @@ fn hidden_names_are_nowhere(cx: &mut TestAppContext) {
     assert!(before.1.ends_with("trip"));
     open_page(&mut h, Page::Privacy);
     h.update(|r, cx| {
-        r.base.settings.hide_file_names = true;
-        r.base.settings.hide_folder_names = true;
+        r.settings.hide_file_names = true;
+        r.settings.hide_folder_names = true;
         cx.notify();
     });
     h.keys("escape");
     let after = words(&mut h);
     assert!(!after.0.contains(".jpg") && !after.0.contains(".png"), "{after:?}");
     // The library folder is 1, and those in it follow in the sidebar's order.
-    let folders = h.read(|r| r.base.lib.side_folders()[0].iter().map(|f| f.path.clone()).collect::<Vec<_>>());
+    let folders = h.read(|r| r.lib.side_folders()[0].iter().map(|f| f.path.clone()).collect::<Vec<_>>());
     for (k, dir) in std::iter::once(&root).chain(&folders).enumerate() {
         let n = crate::i18n::tf("names.folder", &[("n", (k + 1).to_string())]);
-        assert_eq!(h.read(|r| r.base.names().folder_title(dir)), n);
-        assert_eq!(h.read(|r| r.base.names().row_alias(0, k.checked_sub(1))), Some(n));
+        assert_eq!(h.read(|r| r.names().folder_title(dir)), n);
+        assert_eq!(h.read(|r| r.names().row_alias(0, k.checked_sub(1))), Some(n));
     }
     // So has the question before one leaves the library.
     let first = crate::i18n::tf("names.folder", &[("n", "1".into())]);
-    assert_eq!(h.read(|r| r.base.names().source_words(&r.base.lib.sources()[0])), (first, None));
+    assert_eq!(h.read(|r| r.names().source_words(&r.lib.sources()[0])), (first, None));
     open_named(&mut h, "img_2.jpg");
-    let title = h.read(|r| r.viewer.title(&r.base.lib, &r.base.settings, &r.base.nav)).unwrap();
-    assert_eq!(title, (h.read(|r| r.viewer.panes[0].pages(&r.base.lib).counter()), None), "the place alone");
+    let title = h.read(|r| r.viewer.title(&r.lib, &r.settings, &r.nav)).unwrap();
+    assert_eq!(title, (h.read(|r| r.viewer.panes[0].pages(&r.lib).counter()), None), "the place alone");
     let text = session_text(&mut h);
     assert!(text.contains("hide-file-names 1") && text.contains("hide-folder-names 1"));
     open_page(&mut h, Page::Privacy);
     h.click("settings-reset");
-    assert!(h.read(|r| !r.base.settings.hide_file_names && !r.base.settings.hide_folder_names));
-    assert_eq!(h.read(|r| r.viewer.title(&r.base.lib, &r.base.settings, &r.base.nav)).unwrap().0, "img_2.jpg");
+    assert!(h.read(|r| !r.settings.hide_file_names && !r.settings.hide_folder_names));
+    assert_eq!(h.read(|r| r.viewer.title(&r.lib, &r.settings, &r.nav)).unwrap().0, "img_2.jpg");
 }
 
 /// The cards of the page set each.
@@ -849,11 +837,11 @@ fn hidden_names_are_nowhere(cx: &mut TestAppContext) {
 fn names_are_hidden_with_the_cards(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     open_page(&mut h, Page::Privacy);
-    let now = |h: &mut Harness| h.read(|r| (r.base.settings.hide_file_names, r.base.settings.hide_folder_names));
+    let now = |h: &mut Harness| h.read(|r| (r.settings.hide_file_names, r.settings.hide_folder_names));
     assert_eq!(now(&mut h), (false, false));
-    h.update(|r, _| r.base.ingest.say("Took the stars off beach.jpg".into()));
+    h.update(|r, _| r.ingest.say("Took the stars off beach.jpg".into()));
     h.click("settings-file-names-1");
-    assert_eq!(h.read(|r| r.base.ingest.note().cloned()), None, "a name said before goes too");
+    assert_eq!(h.read(|r| r.ingest.note().cloned()), None, "a name said before goes too");
     assert_eq!(now(&mut h), (true, false));
     scroll_down(&mut h);
     h.click("settings-folder-names-1");
@@ -870,13 +858,13 @@ fn the_way_to_a_numbered_folder_has_each_number_once(cx: &mut TestAppContext) {
     let src = dir.0.join("Pictures");
     picture(&src.join("a/b/c/x.png"), 16, 16, 1);
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    let c = h.wait_for(|r| r.base.lib.side_folders().first()?.last().map(|f| f.path.clone())).unwrap();
+    let c = h.wait_for(|r| r.lib.side_folders().first()?.last().map(|f| f.path.clone())).unwrap();
     h.update(|r, cx| {
-        r.base.settings.hide_folder_names = true;
+        r.settings.hide_folder_names = true;
         r.set_scope(Scope::Folder(c.clone()), cx);
     });
     assert!(c.ends_with("c"));
-    assert_eq!(h.read(|r| (r.base.names().numbered(&c), r.base.names().numbered(c.parent().unwrap()))), (true, false));
+    assert_eq!(h.read(|r| (r.names().numbered(&c), r.names().numbered(c.parent().unwrap()))), (true, false));
     assert!(drawn_bounds("crumb-1").is_some() && drawn_bounds("crumb-2").is_none());
 }
 
@@ -893,7 +881,7 @@ fn the_window_opens_where_the_settings_say(cx: &mut TestAppContext) {
     // The last of the page, which may be under what fits.
     h.keys("end");
     h.click("settings-window-place-1");
-    assert!(h.read(|r| r.base.settings.center_window), "set");
+    assert!(h.read(|r| r.settings.center_window), "set");
     h.keys("escape");
     let text = session_text(&mut h);
     assert!(text.contains("center-window 1\n") && crate::session::last_window(&text).is_none(), "{text}");

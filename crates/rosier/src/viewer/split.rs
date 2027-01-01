@@ -268,31 +268,31 @@ impl Rosier {
         let f = self.viewer.panes.focused;
         if n == 1 && f > 0 && self.viewer.panes.get(f).is_some_and(|p| p.source.is_some()) {
             self.viewer.panes.swap(0, f);
-            self.forget_over_panes();
-            self.base.ingest.first_is_now(f);
-            self.viewer.set_focus(&mut self.base.tagging, &mut self.base.window, 0);
+            self.overlays().forget_over_panes();
+            self.ingest.first_is_now(f);
+            self.viewer.set_focus(&mut self.tagging, &mut self.window, 0);
         }
-        self.viewer.close_over_panes(&mut self.base.tagging, &mut self.base.window, |ix| ix >= n);
+        self.viewer.close_over_panes(&mut self.tagging, &mut self.window, |ix| ix >= n);
         self.viewer.picking_for.take_if(|ix| *ix >= n);
         self.viewer.controls.pane.take_if(|ix| *ix >= n);
         self.viewer.controls.interval.take_if(|(ix, _, _)| *ix >= n);
-        self.base.ingest.panes_are_now(|ix| (ix < n).then_some(ix));
-        if n < self.viewer.panes.len() && self.viewer.panes_show(&self.base.nav) {
+        self.ingest.panes_are_now(|ix| (ix < n).then_some(ix));
+        if n < self.viewer.panes.len() && self.viewer.panes_show(&self.nav) {
             // Where their videos and books are, for Continue watching. From
             // the library they were saved on the way out (see
             // `save_video_places`).
-            self.viewer.panes.note_video_places(&mut self.base.lib, &mut self.base.record);
+            self.viewer.panes.note_video_places(&mut self.lib, &mut self.record);
         }
-        self.viewer.panes.shrink(&self.base.lib, &self.base.record, n);
+        self.viewer.panes.shrink(&self.lib, &self.record, n);
         if self.viewer.panes.len() < n {
             self.more_panes(n);
         }
         if self.viewer.panes.focused >= n {
-            self.viewer.set_focus(&mut self.base.tagging, &mut self.base.window, 0);
+            self.viewer.set_focus(&mut self.tagging, &mut self.window, 0);
         }
         // Point at the first empty pane so the next pick fills it.
         if let Some(empty) = self.viewer.panes.iter().position(|p| p.source.is_none()) {
-            self.viewer.set_focus(&mut self.base.tagging, &mut self.base.window, empty);
+            self.viewer.set_focus(&mut self.tagging, &mut self.window, empty);
         }
         self.keep_what_opened();
         self.show_panes(cx);
@@ -303,40 +303,40 @@ impl Rosier {
     /// had taken away.
     pub(crate) fn lend_panes(&mut self, cx: &mut Context<Self>) -> Lent {
         self.viewer.magnifier.close(cx);
-        self.forget_over_panes();
+        self.overlays().forget_over_panes();
         self.viewer.stop_picking();
-        if self.viewer.panes_show(&self.base.nav) {
-            self.viewer.panes.note_video_places(&mut self.base.lib, &mut self.base.record);
+        if self.viewer.panes_show(&self.nav) {
+            self.viewer.panes.note_video_places(&mut self.lib, &mut self.record);
         }
-        self.base.ingest.forget_given();
-        let lent = self.viewer.panes.lend(&self.base.lib, &self.base.record);
-        self.viewer.set_focus(&mut self.base.tagging, &mut self.base.window, 0);
+        self.ingest.forget_given();
+        let lent = self.viewer.panes.lend(&self.lib, &self.record);
+        self.viewer.set_focus(&mut self.tagging, &mut self.window, 0);
         lent
     }
 
     /// Empties the panes that are lent, for other pictures of the board.
     pub(crate) fn empty_lent_panes(&mut self, cx: &mut Context<Self>) {
         self.viewer.magnifier.close(cx);
-        self.forget_over_panes();
+        self.overlays().forget_over_panes();
         self.viewer.stop_picking();
-        self.base.ingest.forget_given();
+        self.ingest.forget_given();
         self.viewer.panes.empty_lent();
-        self.viewer.set_focus(&mut self.base.tagging, &mut self.base.window, 0);
+        self.viewer.set_focus(&mut self.tagging, &mut self.window, 0);
     }
 
     /// Puts the panes back as they were when they were lent.
     pub(crate) fn panes_back(&mut self, lent: Lent, cx: &mut Context<Self>) {
         self.empty_lent_panes(cx);
         let focused = lent.focused;
-        self.viewer.panes.take_back(lent, &self.base.lib, &self.base.settings, &self.base.record);
-        self.viewer.set_focus(&mut self.base.tagging, &mut self.base.window, focused.min(self.viewer.panes.len() - 1));
+        self.viewer.panes.take_back(lent, &self.lib, &self.settings, &self.record);
+        self.viewer.set_focus(&mut self.tagging, &mut self.window, focused.min(self.viewer.panes.len() - 1));
     }
 
     /// Lets go of what the panes had before they were lent, as something else was
     /// opened in them since. Private mode gives them back at its end whatever is there.
     pub(crate) fn keep_what_opened(&mut self) {
         let Some(before) = self.boards.lent_panes() else { return };
-        let compares = self.viewer.panes.iter().any(|p| p.reading.compared.is_some()) || self.base.ingest.compares();
+        let compares = self.viewer.panes.iter().any(|p| p.reading.compared.is_some()) || self.ingest.compares();
         if compares || before.private() {
             return;
         }
@@ -349,13 +349,13 @@ impl Rosier {
     fn more_panes(&mut self, n: usize) {
         let focused = self.viewer.panes.get(self.viewer.panes.focused).map(|p| p.generation);
         let before: Vec<u64> = self.viewer.panes.iter().map(|p| p.generation).collect();
-        self.viewer.panes.grow(n, &self.base.lib, &self.base.settings, &self.base.record);
-        self.base.ingest.panes_are_now(|ix| self.viewer.panes.pane_of(*before.get(ix)?));
+        self.viewer.panes.grow(n, &self.lib, &self.settings, &self.record);
+        self.ingest.panes_are_now(|ix| self.viewer.panes.pane_of(*before.get(ix)?));
         if let Some(ix) = focused.and_then(|generation| self.viewer.panes.pane_of(generation))
             && ix != self.viewer.panes.focused
         {
-            self.forget_over_panes();
-            self.viewer.set_focus(&mut self.base.tagging, &mut self.base.window, ix);
+            self.overlays().forget_over_panes();
+            self.viewer.set_focus(&mut self.tagging, &mut self.window, ix);
         }
     }
 }

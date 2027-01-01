@@ -190,11 +190,11 @@ fn a_button_of_the_board_gives_it_the_keys(cx: &mut TestAppContext) {
         h.settle();
         // The library has the keys, with the picture still picked.
         h.update(|r, cx| {
-            r.base.window.give_keys_back();
+            r.window.give_keys_back();
             cx.notify();
         });
         h.settle();
-        let entries = h.read(|r| r.base.lib.entries().len());
+        let entries = h.read(|r| r.lib.entries().len());
         assert!(!h.cx.update(|w, app| h.view.read(app).boards.dock().cloned().unwrap().read(app).has_keys(w, app)));
         h.cx.simulate_mouse_move(at, None, Modifiers::none());
         h.settle();
@@ -206,7 +206,7 @@ fn a_button_of_the_board_gives_it_the_keys(cx: &mut TestAppContext) {
         );
         h.keys("escape");
         h.keys("ctrl-z");
-        assert_eq!(h.read(|r| r.base.lib.entries().len()), entries);
+        assert_eq!(h.read(|r| r.lib.entries().len()), entries);
         h.close();
     }
 }
@@ -284,7 +284,7 @@ fn a_note_that_ends_leaves_the_keys_where_they_are(cx: &mut TestAppContext) {
     h.cx.simulate_click(middle("search"), Modifiers::none());
     h.settle();
     h.cx.simulate_input("a");
-    h.update(|r, cx| r.boards.new_board(&mut r.base.ingest, &r.base.record, &r.base.home, cx));
+    h.update(|r, cx| r.boards.new_board(&mut r.ingest, &r.record, &r.home, cx));
     h.settle();
     h.cx.simulate_input("b");
     assert_eq!(h.cx.update(|_, app| h.view.read(app).browser.search.input().read(app).written()), "ab");
@@ -298,7 +298,7 @@ fn the_chooser_of_a_file_holds_nothing(cx: &mut TestAppContext) {
     b.put(&TWO);
     let path = b.root().join("Pictures/trip/img_0.jpg");
     std::fs::remove_file(path).unwrap();
-    b.h.update(|r, cx| r.boards.look_after_board(&r.base.record, &r.base.home, cx));
+    b.h.update(|r, cx| r.boards.look_after_board(&r.record, &r.home, cx));
     assert!(
         b.h.wait_for(|r| (r.boards.pictures().get(&1)?.shows == crate::boards::Shows::Missing).then_some(())).is_some()
     );
@@ -312,7 +312,7 @@ fn a_button_is_not_pressed_through_a_picture(cx: &mut TestAppContext) {
     let mut b = open(cx);
     b.put(&TWO);
     std::fs::remove_file(b.root().join("Pictures/trip/img_0.jpg")).unwrap();
-    b.h.update(|r, cx| r.boards.look_after_board(&r.base.record, &r.base.home, cx));
+    b.h.update(|r, cx| r.boards.look_after_board(&r.record, &r.home, cx));
     let lost = |r: &Rosier| (r.boards.pictures().get(&1)?.shows == crate::boards::Shows::Missing).then_some(());
     assert!(b.h.wait_for(lost).is_some());
     b.draw();
@@ -365,7 +365,7 @@ fn comparing_is_one_key_and_comes_back_to_the_board(cx: &mut TestAppContext) {
     h.keys("ctrl-a");
     h.keys("p");
     h.settle();
-    assert!(h.read(|r| r.boards.lent_panes().is_some() && r.base.nav.in_player()));
+    assert!(h.read(|r| r.boards.lent_panes().is_some() && r.nav.in_player()));
     assert!(h.read(|r| r.viewer.pip.window().is_none() && !r.viewer.pip.opening()), "P opened picture in picture too");
     h.update(|r, cx| r.back_from_board(cx));
     h.settle();
@@ -387,11 +387,11 @@ fn a_late_picture_leaves_what_is_picked(cx: &mut TestAppContext) {
         b.h.view.update(app, |r, cx| {
             r.boards.put(
                 On::test(),
-                &r.base.lib,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.record,
-                &r.base.home,
+                &r.lib,
+                &r.nav,
+                &mut r.ingest,
+                &r.record,
+                &r.home,
                 vec![Source { path, page: None }],
                 cx,
             );
@@ -414,19 +414,19 @@ fn a_late_picture_comes_to_a_deleted_board(cx: &mut TestAppContext) {
         b.h.view.update(app, |r, cx| {
             r.boards.put(
                 On::test(),
-                &r.base.lib,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.record,
-                &r.base.home,
+                &r.lib,
+                &r.nav,
+                &mut r.ingest,
+                &r.record,
+                &r.home,
                 vec![Source { path, page: None }],
                 cx,
             );
-            r.boards.delete_board(&mut r.base.ingest, &r.base.record, &r.base.home, &mut r.base.undo, cx);
+            r.boards.delete_board(&mut r.ingest, &r.record, &r.home, &mut r.undo, cx);
         });
     });
     assert!(b.h.wait_for(|r| (!r.boards.busy()).then_some(())).is_some());
-    b.h.update(|r, cx| r.boards.bring_board_back(&mut r.base.ingest, &r.base.record, &mut r.base.undo, cx));
+    b.h.update(|r, cx| r.boards.bring_board_back(&mut r.ingest, &r.record, &mut r.undo, cx));
     assert_eq!(b.items().len(), 3);
 }
 
@@ -435,25 +435,25 @@ fn a_late_picture_comes_to_a_deleted_board(cx: &mut TestAppContext) {
 fn what_comes_follows_a_rename(cx: &mut TestAppContext) {
     let mut b = open(cx);
     let (shut, gate) = async_channel::bounded::<()>(1);
-    let dir = b.h.read(|r| r.base.lib.sources()[0].path.join("trip"));
+    let dir = b.h.read(|r| r.lib.sources()[0].path.join("trip"));
     let (was, now) = (dir.join("img_0.jpg"), dir.join("renamed.jpg"));
     b.h.update(|r, cx| {
         probe::close_gate("board", gate);
         r.boards.put(
             On::test(),
-            &r.base.lib,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.record,
-            &r.base.home,
+            &r.lib,
+            &r.nav,
+            &mut r.ingest,
+            &r.record,
+            &r.home,
             vec![Source { path: was.clone(), page: None }],
             cx,
         );
     });
     assert!(b.h.wait_for(|r| (r.boards.work.came_so_far() == 1).then_some(())).is_some());
     std::fs::rename(&was, &now).unwrap();
-    b.h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    assert!(b.h.wait_for(|r| r.base.lib.find(&now)).is_some());
+    b.h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
+    assert!(b.h.wait_for(|r| r.lib.find(&now)).is_some());
     drop(shut);
     assert!(b.h.wait_for(|r| (!r.boards.busy()).then_some(())).is_some());
     assert_eq!(b.items()[0].source.as_ref().map(|s| s.path.clone()), Some(now));
@@ -470,11 +470,11 @@ fn what_comes_as_rosier_ends_is_kept(cx: &mut TestAppContext) {
         probe::close_gate("board", gate);
         r.boards.put(
             On::test(),
-            &r.base.lib,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.record,
-            &r.base.home,
+            &r.lib,
+            &r.nav,
+            &mut r.ingest,
+            &r.record,
+            &r.home,
             (0..4).map(|k| Source { path: dir.join(format!("img_{k}.jpg")), page: None }).collect(),
             cx,
         );
@@ -494,7 +494,7 @@ fn what_comes_after_the_boards_are_turned_off_goes_nowhere(cx: &mut TestAppConte
     b.h.update(|r, cx| {
         probe::close_gate("board", gate);
         let all = (0..2).map(|k| Source { path: dir.join(format!("img_{k}.jpg")), page: None }).collect();
-        r.boards.put(On::test(), &r.base.lib, &r.base.nav, &mut r.base.ingest, &r.base.record, &r.base.home, all, cx);
+        r.boards.put(On::test(), &r.lib, &r.nav, &mut r.ingest, &r.record, &r.home, all, cx);
     });
     assert!(b.h.wait_for(|r| (r.boards.work.came_so_far() == 2).then_some(())).is_some());
     b.h.update(|r, cx| r.set_settings(|s| s.boards = false, cx));
@@ -510,10 +510,10 @@ fn the_board_shown_last_comes_back(cx: &mut TestAppContext) {
     let mut b = open(cx);
     b.put(&TWO);
     let first = b.h.read(|r| r.boards.desk.id().unwrap());
-    b.h.update(|r, cx| r.boards.new_board(&mut r.base.ingest, &r.base.record, &r.base.home, cx));
-    let conn = crate::db::open(&b.h.read(|r| r.base.home.db().to_path_buf())).unwrap();
+    b.h.update(|r, cx| r.boards.new_board(&mut r.ingest, &r.record, &r.home, cx));
+    let conn = crate::db::open(&b.h.read(|r| r.home.db().to_path_buf())).unwrap();
     conn.execute("UPDATE board SET used = used + 1000000 WHERE id <> ?1", [first]).unwrap();
-    b.h.update(|r, cx| r.boards.open_board(On::test(), &mut r.base.ingest, &r.base.record, &r.base.home, first, cx));
+    b.h.update(|r, cx| r.boards.open_board(On::test(), &mut r.ingest, &r.record, &r.home, first, cx));
     let mut b = b.restart(cx);
     assert_eq!(b.h.read(|r| r.boards.desk.id()), Some(first));
 }
@@ -526,8 +526,8 @@ fn what_is_asked_for_is_seen_in_a_narrower_board(cx: &mut TestAppContext) {
     let wide = h.read(|r| r.boards.plane().unwrap().0);
     h.update(|r, cx| {
         r.boards.change(
-            &mut r.base.ingest,
-            &r.base.record,
+            &mut r.ingest,
+            &r.record,
             |b| {
                 b.board_mut().drag_began();
                 b.board_mut().drag_to(&HashSet::from([1]), (wide - 170.0, 0.0));
@@ -699,7 +699,7 @@ impl Rough {
         // Whatever ended the writing, the text is on the board. Another may have come there
         // with the next step.
         if let Some(text) = written.filter(|_| self.h.read(|r| r.boards.draft().is_none())) {
-            let there = self.h.read(|r| r.boards.all_notes(&r.base.undo).contains(&text));
+            let there = self.h.read(|r| r.boards.all_notes(&r.undo).contains(&text));
             assert!(there, "{text:?} is lost\n{}", self.done.join("\n"));
         }
         self.sound();
@@ -763,11 +763,11 @@ impl Rough {
                 self.h.update(|r, cx| {
                     r.boards.put(
                         On::test(),
-                        &r.base.lib,
-                        &r.base.nav,
-                        &mut r.base.ingest,
-                        &r.base.record,
-                        &r.base.home,
+                        &r.lib,
+                        &r.nav,
+                        &mut r.ingest,
+                        &r.record,
+                        &r.home,
                         vec![Source { path, page }],
                         cx,
                     );
@@ -830,18 +830,18 @@ impl Rough {
                 for (a, b) in [(&from, &away), (&to, &from), (&away, &to)] {
                     _ = std::fs::rename(a, b);
                 }
-                self.h.update(|r, cx| r.boards.look_after_board(&r.base.record, &r.base.home, cx));
+                self.h.update(|r, cx| r.boards.look_after_board(&r.record, &r.home, cx));
                 format!("files {k} and the next change names")
             }
             3 => {
-                self.h.update(|r, cx| r.boards.new_board(&mut r.base.ingest, &r.base.record, &r.base.home, cx));
+                self.h.update(|r, cx| r.boards.new_board(&mut r.ingest, &r.record, &r.home, cx));
                 "new board".into()
             }
             4 => {
                 self.h.update(|r, cx| {
                     let last = r.boards.list().last().map(|b| b.id);
                     last.into_iter().for_each(|id| {
-                        r.boards.open_board(On::test(), &mut r.base.ingest, &r.base.record, &r.base.home, id, cx);
+                        r.boards.open_board(On::test(), &mut r.ingest, &r.record, &r.home, id, cx);
                     });
                 });
                 "the last board".into()
@@ -849,9 +849,9 @@ impl Rough {
             5 => {
                 self.h.update(|r, cx| {
                     if k == 0 {
-                        r.boards.delete_board(&mut r.base.ingest, &r.base.record, &r.base.home, &mut r.base.undo, cx);
+                        r.boards.delete_board(&mut r.ingest, &r.record, &r.home, &mut r.undo, cx);
                     } else {
-                        r.boards.bring_board_back(&mut r.base.ingest, &r.base.record, &mut r.base.undo, cx);
+                        r.boards.bring_board_back(&mut r.ingest, &r.record, &mut r.undo, cx);
                     }
                 });
                 format!("deleted or brought back {k}")
@@ -897,7 +897,7 @@ impl Rough {
         if self.held.is_empty() {
             self.go(self.at);
         }
-        if self.h.read(|r| r.boards.window().is_none() && !r.base.nav.in_library()) {
+        if self.h.read(|r| r.boards.window().is_none() && !r.nav.in_library()) {
             return;
         }
         let lost = self.there(|cx| cx.update(|window, app| board.read(app).loses_keys(window)));
@@ -925,7 +925,7 @@ impl Rough {
             let sources: Vec<_> = b.board().items().iter().filter_map(|i| i.source.as_ref()).collect();
             assert_eq!(sources.iter().collect::<HashSet<_>>().len(), sources.len(), "one is there twice\n{done}");
             let own = b.folder().unwrap_or_default();
-            for s in sources.iter().filter(|s| !r.base.lib.holds(&s.path) && !r.boards.private()) {
+            for s in sources.iter().filter(|s| !r.lib.holds(&s.path) && !r.boards.private()) {
                 // What the library had may have left it since.
                 let copy = s.path.components().any(|c| c.as_os_str() == "boards" || c.as_os_str() == "away");
                 assert!(!copy || s.path.starts_with(&own), "{:?} is not in {own:?}\n{done}", s.path);
@@ -951,13 +951,7 @@ impl Rough {
         });
         let opens = self.h.wait_for(|r| r.boards.window()).is_some();
         let state = self.h.read(|r| {
-            (
-                r.shell.lock.covers(),
-                r.boards.unread(),
-                r.base.nav.screen(),
-                r.base.lib.sources().len(),
-                r.shell.dialog_open(),
-            )
+            (r.shell.lock.covers(), r.boards.unread(), r.nav.screen(), r.lib.sources().len(), r.shell.dialog_open())
         });
         assert!(opens, "the board does not open, {state:?}\n{}", self.done.join("\n"));
         of(self.h, cx)
@@ -984,7 +978,7 @@ fn the_board_survives_rough_hands(cx: &mut TestAppContext) {
         let mut h = Harness::open_in(cx, dir, vec![src]);
         assert!(h.wait_for(|r| (!r.is_reading() && !r.browser.tiles.shown().is_empty()).then_some(())).is_some());
         h.keys("g");
-        let dir = h.read(|r| r.base.lib.sources()[0].path.clone());
+        let dir = h.read(|r| r.lib.sources()[0].path.clone());
         let mut b = Rough {
             h,
             dir,
@@ -1004,15 +998,15 @@ fn the_board_survives_rough_hands(cx: &mut TestAppContext) {
         let mut steps = 0;
         while b.h.read(|r| r.boards.board().can_undo()) {
             let before = b.items();
-            b.h.update(|r, cx| r.boards.change(&mut r.base.ingest, &r.base.record, |b| b.board_mut().undo(), cx));
+            b.h.update(|r, cx| r.boards.change(&mut r.ingest, &r.record, |b| b.board_mut().undo(), cx));
             assert_ne!(b.items(), before, "a step of nothing\n{done}");
             steps += 1;
         }
         for _ in 0..steps {
-            b.h.update(|r, cx| r.boards.change(&mut r.base.ingest, &r.base.record, |b| b.board_mut().redo(), cx));
+            b.h.update(|r, cx| r.boards.change(&mut r.ingest, &r.record, |b| b.board_mut().redo(), cx));
         }
         assert_eq!(b.items(), end, "undone and redone it is another\n{done}");
-        let private = b.h.read(|r| r.base.record.private().on());
+        let private = b.h.read(|r| r.record.private().on());
         let (end, view) = (b.items(), b.h.read(|r| r.boards.board().view));
         let b = if private {
             b

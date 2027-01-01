@@ -263,12 +263,7 @@ impl crate::boards::Boards {
                     let pixels = (i32::from(s.width).max(1) as u32, i32::from(s.height).max(1) as u32);
                     // As they are in the file.
                     let pixels = rosier_media::turn::size(pixels, turn);
-                    this.boards.change(
-                        &mut this.base.ingest,
-                        &this.base.record,
-                        |b| b.desk.board.shape_as(id, &of, pixels),
-                        cx,
-                    );
+                    this.boards.change(&mut this.ingest, &this.record, |b| b.desk.board.shape_as(id, &of, pixels), cx);
                 }
                 if !plays {
                     this.boards.plays.end(|p| p.id == id, cx);
@@ -371,11 +366,11 @@ impl crate::boards::Boards {
                 if this.boards.desk.turn != turn || now != Some(&was) || !latest {
                     return;
                 }
-                let Some(found) = found else { return this.boards.say(&mut this.base.ingest, "board.unreadable", cx) };
+                let Some(found) = found else { return this.boards.say(&mut this.ingest, "board.unreadable", cx) };
                 if this.boards.desk.board.find(&found.source).is_some_and(|k| k != id) {
-                    return this.boards.say(&mut this.base.ingest, "board.there", cx);
+                    return this.boards.say(&mut this.ingest, "board.there", cx);
                 }
-                this.boards.change(&mut this.base.ingest, &this.base.record, |b| b.desk.board.relink(id, found), cx);
+                this.boards.change(&mut this.ingest, &this.record, |b| b.desk.board.relink(id, found), cx);
                 // Read anew also when it is what was there before.
                 if let Some(p) = this.boards.desk.pictures.get_mut(&id) {
                     (p.long, p.shows) = (0, Shows::Nothing);

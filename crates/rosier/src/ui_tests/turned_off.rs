@@ -30,7 +30,7 @@ fn the_stars_of_a_tile_rate_its_file(cx: &mut TestAppContext) {
     for (n, then) in [(4, 4), (5, 5), (5, 0), (2, 2)] {
         over(&mut h, i);
         click(&mut h, &format!("tile-star-{i}-{n}"));
-        assert_eq!(h.read(|r| (r.base.lib.rating(i), r.browser.tiles.selected())), (then, Some(i)), "{n}");
+        assert_eq!(h.read(|r| (r.lib.rating(i), r.browser.tiles.selected())), (then, Some(i)), "{n}");
     }
 }
 
@@ -55,7 +55,7 @@ fn features_turned_off_leave_the_screen_and_the_keys(cx: &mut TestAppContext) {
     let i = h.read(|r| r.browser.tiles.shown()[2]);
     h.update(|r, cx| {
         r.marker().toggle_favorite(On::test(), i, cx);
-        r.browser.set_rating(On::test(), &mut r.base, i, 3, cx);
+        r.marker().set_rating(On::test(), i, 3, cx);
         r.set_scope(Scope::Rated, cx);
     });
     h.update(|r, cx| r.set_settings(|s| (s.favorites, s.stars, s.tags, s.boards) = (false, false, false, false), cx));
@@ -70,13 +70,13 @@ fn features_turned_off_leave_the_screen_and_the_keys(cx: &mut TestAppContext) {
     assert!(shown("tile-fav-").is_empty() && shown("tile-star-").is_empty());
     h.update(|r, _| r.browser.select(i));
     h.keys("f ctrl-5 g");
-    let state = h.read(|r| (r.base.lib.is_favorite(i), r.base.lib.rating(i), r.boards.stand.is_open()));
+    let state = h.read(|r| (r.lib.is_favorite(i), r.lib.rating(i), r.boards.stand.is_open()));
     assert_eq!(state, (true, 3, false), "the keys do nothing, and what the file had stays");
     let help = h.read(|r| r.help_groups().into_iter().flat_map(|(_, rows)| rows).map(|row| row.1).collect::<Vec<_>>());
     assert!(!help.iter().any(|l| ["help.fav", "help.rate", "side.tags", "board.open"].contains(l)), "{help:?}");
     h.update(|r, cx| r.set_settings(|s| (s.favorites, s.stars) = (true, true), cx));
     h.keys("ctrl-5");
-    assert_eq!(h.read(|r| r.base.lib.rating(i)), 5);
+    assert_eq!(h.read(|r| r.lib.rating(i)), 5);
 }
 
 /// The boards turned off put the board away.
@@ -93,7 +93,7 @@ fn the_boards_turned_off_put_the_board_away(cx: &mut TestAppContext) {
 #[gpui::test]
 fn folder_colors_turned_off_have_no_menu(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let dir = h.read(|r| r.base.lib.sources()[0].path.clone());
+    let dir = h.read(|r| r.lib.sources()[0].path.clone());
     h.update(|r, cx| r.set_settings(|s| s.folder_colors = false, cx));
     h.update(|r, cx| r.open_color_menu(dir.clone(), cx));
     assert!(h.read(|r| r.shell.menus.folder_menu().is_none()));
@@ -114,11 +114,11 @@ fn a_start_after_features_turned_off_shows_neither(cx: &mut TestAppContext) {
     });
     assert!(h.wait_for(|r| r.boards.stand.is_open().then_some(())).is_some());
     h.update(|r, _| r.save_session());
-    let file = h.read(|r| r.base.home.session());
+    let file = h.read(|r| r.home.session());
     let text = std::fs::read_to_string(&file).unwrap();
     std::fs::write(&file, format!("{text}stars 0\nboards 0\n")).unwrap();
     let mut h = h.restart(cx);
-    assert!(h.wait_for(|r| r.base.ingest.is_loaded().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.ingest.is_loaded().then_some(())).is_some());
     h.settle();
     assert_eq!(h.read(|r| (r.browser.listing().scope.clone(), r.boards.stand.is_open())), (Scope::All, false));
 }
@@ -138,18 +138,9 @@ fn the_boards_turned_off_open_from_nowhere(cx: &mut TestAppContext) {
     h.keys("g shift-g");
     h.settle();
     assert!(!h.read(|r| r.boards.stand.is_open()));
-    let file = h.read(|r| r.base.lib.entries().iter().next().unwrap().path.clone());
+    let file = h.read(|r| r.lib.entries().iter().next().unwrap().path.clone());
     h.update(|r, cx| {
-        r.boards.drop_files(
-            &r.base.lib,
-            &r.base.settings,
-            &mut r.base.ingest,
-            &r.base.record,
-            &r.base.home,
-            &[file],
-            (10.0, 10.0),
-            cx,
-        );
+        r.boards.drop_files(&r.lib, &r.settings, &mut r.ingest, &r.record, &r.home, &[file], (10.0, 10.0), cx);
     });
     h.settle();
     assert_eq!(h.read(|r| r.boards.board().items().len()), 0);
@@ -186,7 +177,7 @@ fn the_stars_and_the_heart_of_a_tile_are_at_its_bottom(cx: &mut TestAppContext) 
     picture(&src.join("a.png"), 32, 32, 3);
     let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
     let book = src.canonicalize().unwrap().join("vol.cbz");
-    let i = h.wait_for(|r| r.base.lib.find(&book).filter(|_| !r.is_reading())).unwrap();
+    let i = h.wait_for(|r| r.lib.find(&book).filter(|_| !r.is_reading())).unwrap();
     h.update(|r, _| r.browser.set_tile_size(200.0));
     h.settle();
     over(&mut h, i);
@@ -211,7 +202,7 @@ fn a_pane_of_the_stars_turned_off_starts_on_its_folder(cx: &mut TestAppContext) 
     let (a, b) = two_of_a_trip(&mut h);
     h.update(|r, cx| {
         for i in [a, b] {
-            r.browser.set_rating(On::test(), &mut r.base, i, 5, cx);
+            r.marker().set_rating(On::test(), i, 5, cx);
         }
         r.set_scope(Scope::Rated, cx);
         r.open(a, cx);
@@ -219,12 +210,12 @@ fn a_pane_of_the_stars_turned_off_starts_on_its_folder(cx: &mut TestAppContext) 
     assert!(h.wait_for(|r| r.viewer.panes[0].current()).is_some());
     assert_eq!(h.read(|r| r.viewer.panes[0].items.len()), 2);
     h.update(|r, _| r.save_session());
-    let file = h.read(|r| r.base.home.session());
+    let file = h.read(|r| r.home.session());
     let text = std::fs::read_to_string(&file).unwrap();
     std::fs::write(&file, format!("{text}stars 0\n")).unwrap();
     let mut h = h.restart(cx);
     assert!(h.wait_for(|r| r.viewer.panes[0].current()).is_some());
-    assert!(h.wait_for(|r| r.base.ingest.is_loaded().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.ingest.is_loaded().then_some(())).is_some());
     h.settle();
     assert!(h.read(|r| r.viewer.panes[0].items.len()) > 2, "the pane is not on the list of stars");
 }
@@ -235,12 +226,12 @@ fn a_pane_of_the_stars_turned_off_starts_on_its_folder(cx: &mut TestAppContext) 
 fn the_hearts_turned_off_read_no_folder_colors(cx: &mut TestAppContext) {
     use crate::folder_colors::{Change, Color};
     let mut h = Harness::open(cx, true);
-    assert!(h.wait_for(|r| (r.base.ingest.is_loaded() && !r.browser.colors.busy()).then_some(())).is_some());
-    let src = h.read(|r| r.base.lib.sources()[0].path.clone());
+    assert!(h.wait_for(|r| (r.ingest.is_loaded() && !r.browser.colors.busy()).then_some(())).is_some());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     // Behind rosier's back, where it hears nothing of it.
-    let db = h.read(|r| r.base.home.db().to_path_buf());
+    let db = h.read(|r| r.home.db().to_path_buf());
     crate::folder_colors::change(&db, &src, Change::Put(Color::Red))().unwrap();
-    let colors = |h: &mut Harness| h.read(|r| r.base.lib.learned.colors_of(&src).to_vec());
+    let colors = |h: &mut Harness| h.read(|r| r.lib.learned.colors_of(&src).to_vec());
     for on in [false, true] {
         h.update(|r, cx| r.set_settings(|s| s.favorites = on, cx));
         h.settle();
@@ -254,7 +245,7 @@ fn the_hearts_turned_off_read_no_folder_colors(cx: &mut TestAppContext) {
 
 /// Two files of the folder of the trip, which has six.
 fn two_of_a_trip(h: &mut Harness) -> (EntryIx, EntryIx) {
-    let of = |r: &Rosier, n: u8| r.base.lib.find(&r.base.lib.sources()[0].path.join(format!("trip/img_{n}.jpg")));
+    let of = |r: &Rosier, n: u8| r.lib.find(&r.lib.sources()[0].path.join(format!("trip/img_{n}.jpg")));
     h.read(|r| of(r, 0).zip(of(r, 1))).unwrap()
 }
 
@@ -264,12 +255,12 @@ fn list_of(h: &mut Harness, feature: crate::features::Feature, (a, b): (EntryIx,
     h.update(|r, cx| {
         for i in [a, b] {
             match feature {
-                Feature::Stars => r.browser.set_rating(On::test(), &mut r.base, i, 5, cx),
+                Feature::Stars => r.marker().set_rating(On::test(), i, 5, cx),
                 Feature::Favorites => r.marker().toggle_favorite(On::test(), i, cx),
                 Feature::Tags => {
-                    let id = r.base.lib.entries()[i].id;
-                    let marked = r.base.lib.change_tags(crate::tags::Change::Put { id, name: "owl".into(), on: true });
-                    r.base.record.keep(&r.base.lib, marked);
+                    let id = r.lib.entries()[i].id;
+                    let marked = r.lib.change_tags(crate::tags::Change::Put { id, name: "owl".into(), on: true });
+                    r.record.keep(&r.lib, marked);
                 }
                 Feature::FolderColors | Feature::Boards | Feature::SeekFrames => unreachable!(),
             }
@@ -325,11 +316,11 @@ fn a_pane_of_the_hearts_turned_off_starts_on_its_folder(cx: &mut TestAppContext)
     h.update(|r, cx| r.open(a, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].current()).is_some());
     h.update(|r, _| r.save_session());
-    let file = h.read(|r| r.base.home.session());
+    let file = h.read(|r| r.home.session());
     let text = std::fs::read_to_string(&file).unwrap();
     std::fs::write(&file, format!("{text}favorites 0\n")).unwrap();
     let mut h = h.restart(cx);
-    assert!(h.wait_for(|r| r.base.ingest.is_loaded().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.ingest.is_loaded().then_some(())).is_some());
     h.settle();
     let pane = h.read(|r| (r.viewer.panes[0].items.len() > 2, r.viewer.panes[0].source.clone()));
     assert!(pane.0 && pane.1.as_ref().is_some_and(|s| *s != crate::library::PaneSource::Favorites), "{pane:?}");
@@ -340,11 +331,11 @@ fn a_pane_of_the_hearts_turned_off_starts_on_its_folder(cx: &mut TestAppContext)
 fn the_boards_turned_off_are_not_listed(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.update(|r, _| r.save_session());
-    let file = h.read(|r| r.base.home.session());
+    let file = h.read(|r| r.home.session());
     let text = std::fs::read_to_string(&file).unwrap();
     std::fs::write(&file, format!("{text}boards 0\n")).unwrap();
     let mut h = h.restart(cx);
-    assert!(h.wait_for(|r| r.base.ingest.is_loaded().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.ingest.is_loaded().then_some(())).is_some());
     h.settle();
     assert_eq!(probe::gate_log().lock().unwrap().get("boards").copied(), None);
     // On again, they are.
@@ -361,10 +352,10 @@ fn what_is_open_of_a_feature_closes_as_it_is_turned_off(cx: &mut TestAppContext)
     let (i, _) = two_of_a_trip(&mut h);
     h.update(|r, _| r.browser.select(i));
     h.keys("t");
-    assert!(h.read(|r| r.base.tagging.is_open() && r.base.tagging.writing.is_some()), "a name for the first");
+    assert!(h.read(|r| r.tagging.is_open() && r.tagging.writing.is_some()), "a name for the first");
     h.update(|r, cx| r.set_settings(|s| s.tags = false, cx));
-    assert!(h.read(|r| !r.base.tagging.is_open() && r.base.tagging.writing.is_none()));
-    let dir = h.read(|r| r.base.lib.sources()[0].path.clone());
+    assert!(h.read(|r| !r.tagging.is_open() && r.tagging.writing.is_none()));
+    let dir = h.read(|r| r.lib.sources()[0].path.clone());
     h.update(|r, cx| r.open_folder_menu(dir, gpui::point(px(40.0), px(200.0)), cx));
     h.update(|r, cx| r.set_settings(|s| s.folder_colors = false, cx));
     assert!(h.read(|r| r.shell.menus.folder_menu().is_none()));
@@ -391,8 +382,8 @@ fn the_stars_of_a_tile_light_up_under_the_pointer(cx: &mut TestAppContext) {
     let third = star(3).center();
     h.cx.simulate_mouse_move(third, None, Modifiers::none());
     h.settle();
-    assert_eq!(h.read(|r| r.base.input.stars().at(crate::stars::Row::Tile(i))), Some(3));
+    assert_eq!(h.read(|r| r.input.stars().at(crate::stars::Row::Tile(i))), Some(3));
     h.cx.simulate_click(third, Modifiers::none());
     h.settle();
-    assert_eq!(h.read(|r| r.base.lib.rating(i)), 3);
+    assert_eq!(h.read(|r| r.lib.rating(i)), 3);
 }

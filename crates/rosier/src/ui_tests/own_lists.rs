@@ -16,9 +16,9 @@ fn library(cx: &mut TestAppContext, files: &[&str]) -> (Harness, PathBuf) {
     std::fs::create_dir_all(&src).unwrap();
     files.iter().enumerate().for_each(|(k, name)| put(&src.join(name), 9 - k as u32));
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    let all = |r: &Rosier| (r.base.lib.entries().len() == files.len() && !r.is_reading()).then_some(());
+    let all = |r: &Rosier| (r.lib.entries().len() == files.len() && !r.is_reading()).then_some(());
     assert!(h.wait_for(all).is_some());
-    let src = h.read(|r| r.base.lib.sources()[0].path.clone());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     (h, src)
 }
 
@@ -34,7 +34,7 @@ fn put(path: &Path, size: u32) {
 }
 
 fn at(h: &mut Harness, dir: &Path, name: &str) -> EntryIx {
-    h.read(|r| r.base.lib.find(&dir.join(name))).unwrap()
+    h.read(|r| r.lib.find(&dir.join(name))).unwrap()
 }
 
 /// Opens `i` from the list `scope` in pane `ix`.
@@ -50,14 +50,14 @@ fn open(h: &mut Harness, ix: usize, scope: Scope, i: EntryIx) {
 fn sort(h: &mut Harness, by: SortBy) {
     h.update(|r, _| {
         r.browser.set_sort(by);
-        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
+        r.browser.recompute_shown(&r.lib, &r.settings, &mut r.record, &mut r.tagging);
     });
 }
 
 fn look_for(h: &mut Harness, text: &str) {
     h.update(|r, _| {
         r.browser.look_for(Query::new(text, false));
-        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
+        r.browser.recompute_shown(&r.lib, &r.settings, &mut r.record, &mut r.tagging);
     });
 }
 
@@ -74,13 +74,13 @@ fn another_picture_opened_brings_the_new_order_of_the_stars_too(cx: &mut TestApp
     let (mut h, dir) = library(cx, &["a.jpg", "b.jpg", "c.jpg", "d.jpg"]);
     let [a, b, c, d] = ["a.jpg", "b.jpg", "c.jpg", "d.jpg"].map(|n| at(&mut h, &dir, n));
     h.update(|r, cx| {
-        [a, b, c, d].into_iter().for_each(|i| r.browser.set_rating(On::test(), &mut r.base, i, 5, cx));
+        [a, b, c, d].into_iter().for_each(|i| r.marker().set_rating(On::test(), i, 5, cx));
         r.set_split(2, cx);
     });
     open(&mut h, 0, Scope::Rated, b);
     open(&mut h, 1, Scope::Rated, a);
     h.keys("escape");
-    h.update(|r, cx| r.browser.set_rating(On::test(), &mut r.base, c, 4, cx));
+    h.update(|r, cx| r.marker().set_rating(On::test(), c, 4, cx));
     h.update(|r, cx| r.open(b, cx));
     assert_eq!([list(&mut h, 0), list(&mut h, 1)], [["a.jpg", "b.jpg", "d.jpg", "c.jpg"]; 2]);
 }
@@ -212,10 +212,10 @@ fn hidden_pictures_leave_a_pane_that_is_on_one_of_them(cx: &mut TestAppContext) 
         let mut scope = Scope::All;
         if by_tag {
             for i in all {
-                let id = h.read(|r| r.base.lib.entries()[i].id);
+                let id = h.read(|r| r.lib.entries()[i].id);
                 h.update(|r, _| {
-                    let marked = r.base.lib.change_tags(crate::tags::Change::Put { id, name: "owl".into(), on: true });
-                    r.base.record.keep(&r.base.lib, marked);
+                    let marked = r.lib.change_tags(crate::tags::Change::Put { id, name: "owl".into(), on: true });
+                    r.record.keep(&r.lib, marked);
                 });
             }
             scope = Scope::Tag(Some("owl".into()));
@@ -246,14 +246,14 @@ fn a_hide_undone_after_another_list_was_shown_is_in_its_place(cx: &mut TestAppCo
 #[gpui::test]
 fn a_new_photo_is_where_its_date_puts_it(cx: &mut TestAppContext) {
     let mut h = taken(cx, &[("a.jpg", "2024:01:01 10:00:00"), ("c.jpg", "2022:01:01 10:00:00")]);
-    let dir = h.read(|r| r.base.lib.sources()[0].path.clone());
+    let dir = h.read(|r| r.lib.sources()[0].path.clone());
     sort(&mut h, SortBy::Taken);
     let a = at(&mut h, &dir, "a.jpg");
     h.update(|r, cx| r.open(a, cx));
     let new = dir.join("b.jpg");
     std::fs::write(&new, rosier_media::camera::tests::jpeg_taken_at("2023:01:01 10:00:00")).unwrap();
     read_again(&mut h);
-    let known = |r: &Rosier| r.base.lib.learned.taken(r.base.lib.entries()[r.base.lib.find(&new)?].id);
+    let known = |r: &Rosier| r.lib.learned.taken(r.lib.entries()[r.lib.find(&new)?].id);
     assert!(h.wait_for(known).is_some());
     h.settle();
     assert_eq!(names(&mut h, |r| r.browser.tiles.shown().to_vec()), ["a.jpg", "b.jpg", "c.jpg"]);
@@ -267,14 +267,14 @@ fn a_picture_made_with_a_word_searched_away_leaves_the_pane(cx: &mut TestAppCont
     std::fs::create_dir_all(&src).unwrap();
     ["a.png", "c.png"].iter().for_each(|n| prompted(&src.join(n), "saffron fields"));
     let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
-    assert!(h.wait_for(|r| (r.base.lib.entries().len() == 2).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.lib.entries().len() == 2).then_some(())).is_some());
     h.update(|r, cx| r.set_settings(|s| s.search_prompts ^= true, cx));
     assert_eq!(found(&mut h, ".png -fox"), ["a.png", "c.png"]);
     h.update(|r, cx| r.open(r.browser.tiles.shown()[0], cx));
     prompted(&src.join("b.png"), "a fox");
     prompted(&src.join("d.png"), "a whale");
     read_again(&mut h);
-    assert!(h.wait_for(|r| (r.base.ingest.prompts_left().is_none()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.ingest.prompts_left().is_none()).then_some(())).is_some());
     h.settle();
     assert_eq!(list(&mut h, 0), ["a.png", "c.png", "d.png"]);
 }
@@ -290,14 +290,14 @@ fn a_prompt_read_later_joins_a_list_that_is_not_shown(cx: &mut TestAppContext) {
     prompted(&src.join("in/fox.png"), "a whale");
     prompted(&src.join("other.png"), "a whale");
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    assert!(h.wait_for(|r| (r.base.lib.entries().len() == 3).then_some(())).is_some());
-    let folder = h.read(|r| r.base.lib.sources()[0].path.join("in"));
+    assert!(h.wait_for(|r| (r.lib.entries().len() == 3).then_some(())).is_some());
+    let folder = h.read(|r| r.lib.sources()[0].path.join("in"));
     let fox = at(&mut h, &folder, "fox.png");
     h.update(|r, cx| {
         r.set_settings(|s| s.search_prompts ^= true, cx);
         r.set_scope(Scope::Folder(folder.clone()), cx);
         r.browser.look_for(Query::new("fox", true));
-        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
+        r.browser.recompute_shown(&r.lib, &r.settings, &mut r.record, &mut r.tagging);
         r.open(fox, cx);
         r.screens().browse(None, cx);
         r.set_scope(Scope::All, cx);
@@ -324,17 +324,17 @@ fn a_hide_undone_follows_the_new_order_of_the_dates(cx: &mut TestAppContext) {
     let day = |d: u32| format!("2024:01:0{d} 10:00:00");
     let (a, b, c) = (day(1), day(2), day(3));
     let mut h = taken(cx, &[("a.jpg", &a), ("b.jpg", &b), ("c.jpg", &c)]);
-    let dir = h.read(|r| r.base.lib.sources()[0].path.clone());
+    let dir = h.read(|r| r.lib.sources()[0].path.clone());
     sort(&mut h, SortBy::Taken);
     let [first, middle] = ["a.jpg", "b.jpg"].map(|n| at(&mut h, &dir, n));
     open(&mut h, 0, Scope::All, middle);
     h.update(|r, cx| r.marker().hide_shown(0, cx));
     assert_eq!(list(&mut h, 0), ["c.jpg", "a.jpg"]);
     h.update(|r, cx| {
-        let id = r.base.lib.entries()[first].id;
-        let late = r.base.lib.learned.taken(id).unwrap() + 9 * 86_400;
-        r.base.lib.learned.learn_taken(id, late);
-        r.browser.reshow(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
+        let id = r.lib.entries()[first].id;
+        let late = r.lib.learned.taken(id).unwrap() + 9 * 86_400;
+        r.lib.learned.learn_taken(id, late);
+        r.browser.reshow(&r.lib, &r.settings, &mut r.record, &mut r.tagging);
         r.queues().order(|_| true, None, cx);
         r.marker().unhide_last(cx);
     });
@@ -379,7 +379,7 @@ fn a_search_of_private_mode_is_not_kept(cx: &mut TestAppContext) {
     });
     h.settle();
     h.update(|r, _| r.save_session());
-    let session = h.read(|r| std::fs::read_to_string(r.base.home.session()).unwrap());
+    let session = h.read(|r| std::fs::read_to_string(r.home.session()).unwrap());
     assert!(session.contains("b.jpg") && !session.contains("pane-search"), "{session}");
     let mut h = h.restart(cx);
     assert!(h.wait_frame(0));
@@ -394,13 +394,13 @@ fn a_search_typed_in_private_mode_is_not_kept_later(cx: &mut TestAppContext) {
     let session = |h: &mut Harness, text: &str| {
         h.update(|r, cx| r.browser.search.input().update(cx, |s, cx| s.set_text(text, cx)));
         h.settle();
-        if h.read(|r| r.base.record.private().on()) {
+        if h.read(|r| r.record.private().on()) {
             h.update(|r, cx| r.toggle_private(cx));
         }
         open(h, 0, Scope::All, a);
         h.settle();
         h.update(|r, _| r.save_session());
-        h.read(|r| std::fs::read_to_string(r.base.home.session()).unwrap())
+        h.read(|r| std::fs::read_to_string(r.home.session()).unwrap())
     };
     h.update(|r, cx| r.toggle_private(cx));
     let hushed = session(&mut h, ".jpg");
@@ -426,20 +426,20 @@ fn a_new_wide_picture_joins_a_list_of_wide_ones_that_is_not_shown(cx: &mut TestA
     ["a.jpg", "c.jpg"].iter().for_each(|n| picture(&src.join(n), 60, 30, 1));
     picture(&src.join("tall.jpg"), 30, 60, 1);
     let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
-    assert!(h.wait_for(|r| (r.base.lib.entries().len() == 3).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.lib.entries().len() == 3).then_some(())).is_some());
     h.update(|r, cx| {
         r.browser.filter_orientation(crate::library::Orientation::Wide);
         r.queues().read_shapes(cx);
     });
-    let wide = |r: &Rosier| r.base.lib.list(r.browser.listing()).len() == 2;
+    let wide = |r: &Rosier| r.lib.list(r.browser.listing()).len() == 2;
     assert!(h.wait_for(|r| wide(r).then_some(())).is_some());
-    h.update(|r, _| r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging));
+    h.update(|r, _| r.browser.recompute_shown(&r.lib, &r.settings, &mut r.record, &mut r.tagging));
     h.update(|r, cx| r.open(r.browser.tiles.shown()[0], cx));
     assert_eq!(list(&mut h, 0), ["a.jpg", "c.jpg"]);
     h.keys("escape");
     h.update(|r, _| {
         r.browser.filter_orientation(crate::library::Orientation::All);
-        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
+        r.browser.recompute_shown(&r.lib, &r.settings, &mut r.record, &mut r.tagging);
     });
     picture(&src.join("b.jpg"), 60, 30, 1);
     read_again(&mut h);
@@ -455,7 +455,7 @@ fn a_new_prompt_joins_a_search_that_is_not_shown(cx: &mut TestAppContext) {
     std::fs::create_dir_all(&src).unwrap();
     ["a.png", "c.png"].iter().for_each(|n| prompted(&src.join(n), "a fox"));
     let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
-    assert!(h.wait_for(|r| (r.base.lib.entries().len() == 2).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.lib.entries().len() == 2).then_some(())).is_some());
     h.update(|r, cx| r.set_settings(|s| s.search_prompts ^= true, cx));
     assert_eq!(found(&mut h, "fox"), ["a.png", "c.png"]);
     h.update(|r, cx| r.open(r.browser.tiles.shown()[0], cx));
@@ -479,7 +479,7 @@ fn favorites_changed_while_a_pane_is_away_are_in_order(cx: &mut TestAppContext) 
     open(&mut h, 1, Scope::Favorites, a);
     assert_eq!(list(&mut h, 1), ["a.jpg", "b.jpg", "c.jpg"]);
     h.update(|r, cx| {
-        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
+        r.viewer.set_focus(&mut r.tagging, &mut r.window, 0);
         r.set_split(1, cx);
     });
     favor(&mut h, &[b]);
@@ -513,14 +513,7 @@ fn a_hidden_picture_asked_for_stays_as_it_is_renamed(cx: &mut TestAppContext) {
     h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
     h.update(|r, cx| r.set_scope(Scope::All, cx));
     h.update(|r, cx| {
-        r.viewer.dropped(
-            r.base.record.private(),
-            &mut r.base.input,
-            &mut r.base.ingest,
-            &[dir.join("b.jpg")],
-            None,
-            cx,
-        );
+        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, &[dir.join("b.jpg")], None, cx);
     });
     assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
     assert_eq!(list(&mut h, 0), ["a.jpg", "b.jpg", "c.jpg"]);
@@ -539,8 +532,8 @@ fn a_new_picture_in_a_renamed_folder_joins_its_list(cx: &mut TestAppContext) {
         .enumerate()
         .for_each(|(k, n)| picture(&src.join(n), 30 + k as u32, 30, 1));
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    assert!(h.wait_for(|r| (r.base.lib.entries().len() == 3).then_some(())).is_some());
-    let root = h.read(|r| r.base.lib.sources()[0].path.clone());
+    assert!(h.wait_for(|r| (r.lib.entries().len() == 3).then_some(())).is_some());
+    let root = h.read(|r| r.lib.sources()[0].path.clone());
     let a = at(&mut h, &root.join("in"), "a.jpg");
     open(&mut h, 0, Scope::Folder(root.join("in")), a);
     h.keys("escape");
@@ -561,7 +554,7 @@ fn the_way_back_goes_to_the_raw_file_of_a_deleted_jpeg(cx: &mut TestAppContext) 
         open(&mut h, 0, Scope::All, a);
         open(&mut h, 1, Scope::All, b);
         h.update(|r, cx| {
-            r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 1);
+            r.viewer.set_focus(&mut r.tagging, &mut r.window, 1);
             while !r.viewer.panes[1].shuffled() {
                 job::stepper(1, r).cycle_play_order(cx);
             }
@@ -574,7 +567,7 @@ fn the_way_back_goes_to_the_raw_file_of_a_deleted_jpeg(cx: &mut TestAppContext) 
         });
         if away {
             h.update(|r, cx| {
-                r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
+                r.viewer.set_focus(&mut r.tagging, &mut r.window, 0);
                 r.set_split(1, cx);
             });
         }
@@ -601,11 +594,11 @@ fn the_way_back_goes_to_the_raw_file_of_a_deleted_jpeg(cx: &mut TestAppContext) 
 fn a_lent_pane_keeps_an_order_that_is_not_its_lists(cx: &mut TestAppContext) {
     let (mut h, dir) = library(cx, &["a.jpg", "b.jpg", "c.jpg", "d.jpg"]);
     let [a, b, c, d] = ["a.jpg", "b.jpg", "c.jpg", "d.jpg"].map(|n| at(&mut h, &dir, n));
-    h.update(|r, cx| [a, b, c].into_iter().for_each(|i| r.browser.set_rating(On::test(), &mut r.base, i, 5, cx)));
+    h.update(|r, cx| [a, b, c].into_iter().for_each(|i| r.marker().set_rating(On::test(), i, 5, cx)));
     open(&mut h, 0, Scope::Rated, a);
     h.keys("escape");
     // The list goes on without the pane.
-    h.update(|r, cx| r.browser.set_rating(On::test(), &mut r.base, b, 3, cx));
+    h.update(|r, cx| r.marker().set_rating(On::test(), b, 3, cx));
     assert_eq!(list(&mut h, 0), ["a.jpg", "b.jpg", "c.jpg"]);
     let mut b = super::board::open_of(h, cx);
     b.put(&["c.jpg", "d.jpg"]);
@@ -628,21 +621,21 @@ fn a_prompt_known_before_other_files_came_still_leaves_the_pane(cx: &mut TestApp
     std::fs::create_dir_all(&src).unwrap();
     ["a.png", "b.png", "c.png"].iter().for_each(|n| prompted(&src.join(n), "saffron fields"));
     let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
-    assert!(h.wait_for(|r| (r.base.lib.entries().len() == 3).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.lib.entries().len() == 3).then_some(())).is_some());
     h.update(|r, cx| r.set_settings(|s| s.search_prompts ^= true, cx));
     assert_eq!(found(&mut h, ".png -fox"), ["a.png", "b.png", "c.png"]);
     h.update(|r, cx| r.open(r.browser.tiles.shown()[0], cx));
     h.keys("escape");
     h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
     // Read by now, and not listed yet.
-    let b = h.read(|r| r.base.lib.entries().named("b.png").unwrap());
+    let b = h.read(|r| r.lib.entries().named("b.png").unwrap());
     h.update(|r, _| {
-        let id = r.base.lib.entries()[b].id;
-        r.base.lib.learned.learn_prompt(id, crate::query::fold("a fox"));
+        let id = r.lib.entries()[b].id;
+        r.lib.learned.learn_prompt(id, crate::query::fold("a fox"));
     });
     prompted(&src.join("d.png"), "a whale");
     read_again(&mut h);
-    assert!(h.wait_for(|r| r.base.ingest.prompts_left().is_none().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.ingest.prompts_left().is_none().then_some(())).is_some());
     h.settle();
     assert_eq!(list(&mut h, 0), ["a.png", "c.png", "d.png"]);
 }
@@ -679,9 +672,9 @@ fn made(cx: &mut TestAppContext, files: &[(&str, &str)]) -> (Harness, PathBuf) {
     std::fs::create_dir_all(&src).unwrap();
     files.iter().for_each(|(name, prompt)| prompted(&src.join(name), prompt));
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    assert!(h.wait_for(|r| (r.base.lib.entries().len() == files.len()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.lib.entries().len() == files.len()).then_some(())).is_some());
     h.update(|r, cx| r.set_settings(|s| s.search_prompts ^= true, cx));
-    let src = h.read(|r| r.base.lib.sources()[0].path.clone());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     (h, src)
 }
 
@@ -710,7 +703,7 @@ fn prompts_no_longer_searched_are_settled(cx: &mut TestAppContext) {
     assert_eq!(found(&mut h, "").len(), 2);
     h.update(|r, cx| r.set_settings(|s| s.search_prompts ^= true, cx));
     let a = at(&mut h, &dir, "a.png");
-    assert!(!h.read(|r| r.base.lib.learned_of(a)));
+    assert!(!h.read(|r| r.lib.learned_of(a)));
 }
 
 /// The search box is empty by then, and the picture shown is found by its prompt alone.
@@ -725,7 +718,7 @@ fn a_search_in_prompts_is_back_after_a_restart(cx: &mut TestAppContext) {
     h.update(|r, _| r.save_session());
     let mut h = h.restart(cx);
     assert!(h.wait_for(|r| r.viewer.panes[0].current()).is_some());
-    assert!(h.wait_for(|r| r.base.ingest.prompts_left().is_none().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.ingest.prompts_left().is_none().then_some(())).is_some());
     h.settle();
     assert_eq!(list(&mut h, 0), ["b.png", "fox.png"]);
     prompted(&dir.join("d.png"), "a fox");
@@ -760,22 +753,22 @@ fn a_shape_read_last_joins_a_list_that_is_not_shown(cx: &mut TestAppContext) {
     ["a.jpg", "c.jpg"].iter().for_each(|n| picture(&src.join(n), 60, 30, 1));
     picture(&src.join("b.jpg"), 30, 60, 1);
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    assert!(h.wait_for(|r| (r.base.lib.entries().len() == 3).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.lib.entries().len() == 3).then_some(())).is_some());
     h.update(|r, cx| {
         r.browser.filter_orientation(crate::library::Orientation::Wide);
         r.queues().read_shapes(cx);
     });
-    let wide = |r: &Rosier| r.base.lib.list(r.browser.listing()).len() == 2;
+    let wide = |r: &Rosier| r.lib.list(r.browser.listing()).len() == 2;
     assert!(h.wait_for(|r| wide(r).then_some(())).is_some());
     h.settle();
     h.update(|r, cx| {
         r.open(r.browser.tiles.shown()[0], cx);
         r.screens().browse(None, cx);
         r.browser.filter_orientation(crate::library::Orientation::All);
-        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
-        let b = r.base.lib.entries().named("b.jpg").unwrap();
-        let b = r.base.lib.entries()[b].clone();
-        r.base.lib.learned.learn_size(&b, (60, 30));
+        r.browser.recompute_shown(&r.lib, &r.settings, &mut r.record, &mut r.tagging);
+        let b = r.lib.entries().named("b.jpg").unwrap();
+        let b = r.lib.entries()[b].clone();
+        r.lib.learned.learn_size(&b, (60, 30));
         r.queues().read_shapes(cx);
     });
     assert_eq!(list(&mut h, 0), ["a.jpg", "b.jpg", "c.jpg"]);
@@ -792,18 +785,11 @@ fn a_hidden_picture_asked_for_is_renamed_while_its_pane_is_away(cx: &mut TestApp
     });
     open(&mut h, 0, Scope::All, a);
     h.update(|r, cx| {
-        r.viewer.dropped(
-            r.base.record.private(),
-            &mut r.base.input,
-            &mut r.base.ingest,
-            &[dir.join("b.jpg")],
-            Some(1),
-            cx,
-        );
+        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, &[dir.join("b.jpg")], Some(1), cx);
     });
     assert!(h.wait_for(|r| r.viewer.panes[1].on_screen().then_some(())).is_some());
     h.update(|r, cx| {
-        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
+        r.viewer.set_focus(&mut r.tagging, &mut r.window, 0);
         r.set_split(1, cx);
     });
     std::fs::rename(dir.join("b.jpg"), dir.join("bb.jpg")).unwrap();
@@ -827,13 +813,13 @@ fn a_pane_of_favorites_comes_back_as_it_was_put_away(cx: &mut TestAppContext) {
     open(&mut h, 1, Scope::Favorites, d);
     let split = |h: &mut Harness, n: usize| {
         h.update(|r, cx| {
-            r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
+            r.viewer.set_focus(&mut r.tagging, &mut r.window, 0);
             r.set_split(n, cx);
         });
     };
     let own = ["a.jpg", "c.jpg", "b.jpg", "d.jpg", "e.jpg"];
     h.update(|r, _| {
-        let order = own.map(|n| r.base.lib.find(&dir.join(n)).unwrap());
+        let order = own.map(|n| r.lib.find(&dir.join(n)).unwrap());
         r.viewer.panes[1].list_mut().queue_mut().keep_order(&order);
         r.viewer.panes[1].list_mut().queue_mut().unshuffled = None;
     });
@@ -869,7 +855,7 @@ fn a_favorite_jpeg_takes_the_place_of_its_raw_file(cx: &mut TestAppContext) {
             h.update(|r, cx| {
                 r.screens().browse(None, cx);
                 r.set_scope(Scope::All, cx);
-                r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
+                r.viewer.set_focus(&mut r.tagging, &mut r.window, 0);
                 r.set_split(if away { 1 } else { 2 }, cx);
             });
             look_for(&mut h, search);
@@ -902,7 +888,7 @@ fn a_jpeg_stands_for_no_raw_file_of_a_tile_of_its_own(cx: &mut TestAppContext) {
             favor(&mut h, &[jpeg]);
             assert_eq!((list(&mut h, 0), on(&mut h)), (vec!["b.CR2".into()], vec!["b.CR2".into()]));
         } else {
-            h.update(|r, _| r.base.settings.raw_with_jpeg = false);
+            h.update(|r, _| r.settings.raw_with_jpeg = false);
             favor(&mut h, &[raw, a, jpeg]);
             open(&mut h, 0, Scope::Favorites, raw);
             favor(&mut h, &[raw]);
@@ -917,10 +903,10 @@ fn a_renamed_tag_brings_its_order_to_the_other_panes(cx: &mut TestAppContext) {
     let (mut h, dir) = library(cx, &["a.jpg", "b.jpg", "c.jpg"]);
     let all = ["a.jpg", "b.jpg", "c.jpg"].map(|n| at(&mut h, &dir, n));
     for i in all {
-        let id = h.read(|r| r.base.lib.entries()[i].id);
+        let id = h.read(|r| r.lib.entries()[i].id);
         h.update(|r, _| {
-            let marked = r.base.lib.change_tags(crate::tags::Change::Put { id, name: "owl".into(), on: true });
-            r.base.record.keep(&r.base.lib, marked);
+            let marked = r.lib.change_tags(crate::tags::Change::Put { id, name: "owl".into(), on: true });
+            r.record.keep(&r.lib, marked);
         });
     }
     h.update(|r, cx| r.set_split(2, cx));
@@ -945,8 +931,8 @@ fn a_new_picture_joins_a_renamed_folder_that_shows_later(cx: &mut TestAppContext
         picture(file, 30 + k as u32, 30, 1);
     }
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    assert!(h.wait_for(|r| (r.base.lib.entries().len() == 3).then_some(())).is_some());
-    let root = h.read(|r| r.base.lib.sources()[0].path.clone());
+    assert!(h.wait_for(|r| (r.lib.entries().len() == 3).then_some(())).is_some());
+    let root = h.read(|r| r.lib.sources()[0].path.clone());
     let a = at(&mut h, &root.join("in"), "a.jpg");
     h.update(|r, cx| r.set_split(2, cx));
     open(&mut h, 0, Scope::Folder(root.join("in")), a);
@@ -958,13 +944,13 @@ fn a_new_picture_joins_a_renamed_folder_that_shows_later(cx: &mut TestAppContext
     let (library, read) = async_channel::bounded(1);
     h.update(|r, cx| {
         probe::close_gate("folders", scanned);
-        r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx);
+        r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx);
     });
     assert!(h.wait_for(|_| (probe::at_gate("folders").0 > 0).then_some(())).is_some());
     // The folder is looked at from now on, which the scan that waits does not know.
     h.update(|r, cx| {
         probe::close_gate("library", read);
-        r.viewer.dropped(r.base.record.private(), &mut r.base.input, &mut r.base.ingest, &[other], Some(1), cx);
+        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, &[other], Some(1), cx);
     });
     assert!(h.wait_for(|_| (probe::at_gate("library").0 > 0).then_some(())).is_some());
     drop(scan);
@@ -973,9 +959,9 @@ fn a_new_picture_joins_a_renamed_folder_that_shows_later(cx: &mut TestAppContext
         (*list == Scope::Folder(root.join("out"))).then_some(())
     };
     assert!(h.wait_for(renamed).is_some());
-    assert!(h.read(|r| r.base.lib.entries().named("b.jpg").is_none()), "the case this is about");
+    assert!(h.read(|r| r.lib.entries().named("b.jpg").is_none()), "the case this is about");
     drop(library);
-    let there = |r: &Rosier| r.base.lib.entries().named("b.jpg").filter(|_| !r.is_reading());
+    let there = |r: &Rosier| r.lib.entries().named("b.jpg").filter(|_| !r.is_reading());
     assert!(h.wait_for(there).is_some());
     h.settle();
     assert_eq!(list(&mut h, 0), ["a.jpg", "b.jpg", "c.jpg"]);

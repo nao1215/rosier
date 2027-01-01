@@ -49,7 +49,7 @@ impl Rosier {
     /// the window go on.
     pub(crate) fn dock_takes_key(&self, press: Press, window: &Window, cx: &App) -> bool {
         let Some(board) = &self.boards.stand.dock else { return false };
-        self.base.nav.in_library()
+        self.nav.in_library()
             && !self.shell.dialog_open()
             && board.read(cx).has_keys(window, cx)
             && !command::passes_board(press, board.read(cx).writes())

@@ -344,10 +344,10 @@ impl Rosier {
     pub(crate) fn open_settings(&mut self, cx: &mut Context<Self>) {
         let covered =
             self.shell.settings_window.is_some() || self.shell.confirm_remove.is_some() || self.shell.lock.covers();
-        if covered || self.base.nav.onboarding() {
+        if covered || self.nav.onboarding() {
             return;
         }
-        self.close_menus();
+        self.overlays().close_menus();
         self.viewer.magnifier.close(cx);
         self.shell.close_help();
         self.shell.settings_window = Some(SettingsWindow::new());
@@ -356,8 +356,8 @@ impl Rosier {
 
     pub(crate) fn render_settings(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let settings = self.shell.settings_window.as_ref()?;
-        let (page, base, bars) = (settings.page, &self.base, &self.shell.bars);
-        let reset = settings.reset_button(self.viewer.kept(&base.window, &base.settings), cx);
+        let (page, bars) = (settings.page, &self.shell.bars);
+        let reset = settings.reset_button(self.viewer.kept(&self.window, &self.settings), cx);
         let narrow = f32::from(window.viewport_size().width) < NARROW_W;
         let nav_w = if narrow { NAV_ICONS_W } else { NAV_W };
         // Inside the window's margins, the edge and the line beside the pages.
@@ -370,12 +370,12 @@ impl Rosier {
             (Page::Support, _) => settings.render_support(content_w, cx),
             _ => {
                 let body = match page {
-                    Page::General => settings.general_page(&base.settings, &base.window, cx),
-                    Page::Viewer => settings.viewer_page(&base.settings, cx),
-                    Page::Books => settings.books_page(&base.settings, self.viewer.look(), cx),
-                    Page::Library => settings.library_page(&base.settings, content_w - 2.0 * PAD, cx),
-                    Page::Search => settings.search_page(&base.settings, cx),
-                    Page::Privacy => settings.privacy_page(&base.settings, base.record.private(), &self.shell.lock, cx),
+                    Page::General => settings.general_page(&self.settings, &self.window, cx),
+                    Page::Viewer => settings.viewer_page(&self.settings, cx),
+                    Page::Books => settings.books_page(&self.settings, self.viewer.look(), cx),
+                    Page::Library => settings.library_page(&self.settings, content_w - 2.0 * PAD, cx),
+                    Page::Search => settings.search_page(&self.settings, cx),
+                    Page::Privacy => settings.privacy_page(&self.settings, self.record.private(), &self.shell.lock, cx),
                     _ => about::about_page(cx),
                 };
                 div()
@@ -413,14 +413,14 @@ impl Rosier {
             )
             .children(Page::ALL.into_iter().map(|p| {
                 nav_row(p, p == page, narrow).on_click(cx.listener(move |this, _, _, cx| {
-                    this.shell.show_settings_page(&mut this.base.window, &this.base.home, p, cx);
+                    this.shell.show_settings_page(&mut this.window, &this.home, p, cx);
                 }))
             }));
         Some(
             modal_backdrop("settings")
                 .p(px(MARGIN))
                 .overflow_hidden()
-                .on_click(cx.listener(|this, _, _, cx| this.shell.close_settings(&mut this.base.window, cx)))
+                .on_click(cx.listener(|this, _, _, cx| this.shell.close_settings(&mut this.window, cx)))
                 .child(
                     glass(theme::R_PANEL)
                         .drawn_as(|| "settings-window".into())
@@ -471,9 +471,7 @@ fn header(
                     icon(Icon::Chevron, 18.0, theme::text_dim())
                         .with_transformation(gpui::Transformation::rotate(gpui::percentage(0.5))),
                 )
-                .on_click(
-                    cx.listener(|this, _, _, cx| this.shell.settings_back(&mut this.base.window, &this.base.home, cx)),
-                )
+                .on_click(cx.listener(|this, _, _, cx| this.shell.settings_back(&mut this.window, &this.home, cx)))
         }))
         .child(
             div().flex_1().min_w_0().truncate().text_size(px(18.0)).font_weight(gpui::FontWeight::MEDIUM).child(name),
@@ -486,7 +484,7 @@ fn close_button(color: gpui::Rgba, cx: &mut Context<Rosier>) -> Stateful<Div> {
     round_button("settings-close", 28.0)
         .hover(|s| s.bg(theme::raised_hover()))
         .child(icon(Icon::Close, 18.0, color))
-        .on_click(cx.listener(|this, _, _, cx| this.shell.close_settings(&mut this.base.window, cx)))
+        .on_click(cx.listener(|this, _, _, cx| this.shell.close_settings(&mut this.window, cx)))
 }
 
 /// The choices of one setting as cards side by side, each with a drawing of

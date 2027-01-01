@@ -128,18 +128,18 @@ impl SearchBox {
             }
             match ev {
                 SearchEvent::Confirm => this.browser.finish_search_name(
-                    &mut this.base.lib,
-                    &mut this.base.record,
-                    &mut this.base.ingest,
-                    &mut this.base.window,
+                    &mut this.lib,
+                    &mut this.record,
+                    &mut this.ingest,
+                    &mut this.window,
                     true,
                     cx,
                 ),
                 SearchEvent::Leave => this.browser.finish_search_name(
-                    &mut this.base.lib,
-                    &mut this.base.record,
-                    &mut this.base.ingest,
-                    &mut this.base.window,
+                    &mut this.lib,
+                    &mut this.record,
+                    &mut this.ingest,
+                    &mut this.window,
                     false,
                     cx,
                 ),
@@ -192,42 +192,40 @@ impl Rosier {
         match self.browser.search.next.take() {
             Some(Next::Run(name)) => self.run_search(&name, window, cx),
             Some(Next::Keep) => {
-                self.browser.search.keep(&self.base.lib, &self.base.window, &self.browser.listing, window, cx);
+                self.browser.search.keep(&self.lib, &self.window, &self.browser.listing, window, cx);
             }
             None => {}
         }
-        if !self.base.nav.in_library() {
+        if !self.nav.in_library() {
             self.browser.search.close();
         }
-        let keys = self.base.nav.in_library() && self.browser.search.input.read(cx).is_focused(window);
+        let keys = self.nav.in_library() && self.browser.search.input.read(cx).is_focused(window);
         self.browser.search.open = keys || self.browser.search.open && self.browser.search.pressed;
         // The arrows go through the list only while nothing is typed, or Down could not go on
         // to the tiles.
         let lists = self.browser.search.open
             && self.browser.search.input.read(cx).text().is_empty()
-            && !self.base.lib.kept.searches().is_empty();
-        let kept = self.browser.search.kept(&self.base.lib, self.base.record.private(), &self.browser.listing, cx);
+            && !self.lib.kept.searches().is_empty();
+        let kept = self.browser.search.kept(&self.lib, self.record.private(), &self.browser.listing, cx);
         self.browser.search.input.update(cx, |s, _| s.keeps(kept, lists));
     }
 
     /// Runs the kept search `name` over the whole library.
     pub(crate) fn run_search(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(s) = self.base.lib.kept.searches().iter().find(|s| s.name == name).cloned() else { return };
+        let Some(s) = self.lib.kept.searches().iter().find(|s| s.name == name).cloned() else { return };
         self.browser.search.close();
         self.browser.filter_kind(s.kind);
         self.browser.filter_orientation(s.orientation);
         self.set_scope(Scope::All, cx);
         // It has the list made anew as it hears of the text, unless that is the same.
         self.browser.search.input.update(cx, |input, cx| input.search_for(&s.text, window, cx));
-        self.browser.search.private = self.base.record.private().on() && !s.text.is_empty();
+        self.browser.search.private = self.record.private().on() && !s.text.is_empty();
         self.filters_changed(cx);
-        self.base.window.give_keys_back();
-        if !self.base.record.private().on() {
-            let marked = self
-                .base
-                .lib
-                .change_searches(Change::Used(s, self.base.lib.kept.search_used_at(crate::app::now_secs() * 1000)));
-            self.base.record.keep(&self.base.lib, [marked]);
+        self.window.give_keys_back();
+        if !self.record.private().on() {
+            let marked =
+                self.lib.change_searches(Change::Used(s, self.lib.kept.search_used_at(crate::app::now_secs() * 1000)));
+            self.record.keep(&self.lib, [marked]);
         }
         cx.notify();
     }

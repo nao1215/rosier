@@ -190,17 +190,6 @@ impl crate::viewer::Viewer {
     }
 }
 
-impl crate::app::Base {
-    /// Turns the sharp enlarging of photos, or of the pages of books, on or off.
-    pub(crate) fn toggle_sharp(&mut self, pages: bool, cx: &mut Context<Rosier>) {
-        self.settings.change_alone(|s| {
-            let on = if pages { &mut s.sharp_books } else { &mut s.sharp_photos };
-            *on ^= true;
-        });
-        cx.notify();
-    }
-}
-
 impl crate::viewer::Viewer {
     /// The sharp picture for `image` in pane `ix`, or `image` itself.
     pub(crate) fn crisp<'a>(&'a self, settings: &Settings, ix: usize, image: &'a Drawable) -> &'a Drawable {

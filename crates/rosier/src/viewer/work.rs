@@ -46,7 +46,7 @@ pub(crate) fn wait_for_file<T: 'static>(
     wait_for(pane, cx, until, move |this, ix, came, cx| {
         // A rescan may have moved the file in the list.
         let Some(at) = this.viewer.panes[ix].current() else { return };
-        let Some(now) = this.base.lib.entries().get(at).filter(|now| now.path == file.path || now.id == file.id) else {
+        let Some(now) = this.lib.entries().get(at).filter(|now| now.path == file.path || now.id == file.id) else {
             return;
         };
         let as_read = now.same_version(&file) && now.path == file.path;

@@ -41,7 +41,7 @@ fn volume_column(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) -> AnyEle
         .flex()
         .justify_center()
         .on_scroll(cx.listener(move |this, ev, _, cx| {
-            wheel_volume(&mut this.viewer, &mut this.base.input, ix, ev, cx);
+            wheel_volume(&mut this.viewer, &mut this.input, ix, ev, cx);
         }))
         .child(slider_along(
             Slider::Volume(ix),
@@ -83,7 +83,7 @@ pub(super) fn speaker(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) -> A
             }
         }))
         .on_scroll(cx.listener(move |this, ev, _, cx| {
-            wheel_volume(&mut this.viewer, &mut this.base.input, ix, ev, cx);
+            wheel_volume(&mut this.viewer, &mut this.input, ix, ev, cx);
         }))
         .child(
             bar_toggle(
