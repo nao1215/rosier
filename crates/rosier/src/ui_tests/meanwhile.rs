@@ -560,7 +560,7 @@ fn a_file_made_under_an_old_name_keeps_it_on_the_board(cx: &mut TestAppContext) 
     picture(&old, 30, 20, 9);
     let read = hold(&mut b.h, "board");
     b.h.update(|r, cx| {
-        r.boards.put(On::test(), &mut r.base, vec![crate::board::Source { path: old.clone(), page: None }], cx)
+        r.boards.put(On::test(), &mut r.base, vec![crate::board::Source { path: old.clone(), page: None }], cx);
     });
     assert!(b.h.wait_for(|r| (r.boards.work.came_so_far() == 1).then_some(())).is_some(), "the new file is read");
     drop(shown);

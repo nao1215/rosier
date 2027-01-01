@@ -177,10 +177,6 @@ impl Features {
         self.0 & feature.bit() != 0
     }
 
-    pub fn is_empty(self) -> bool {
-        self.0 == 0
-    }
-
     /// Those on here that are not in `other`.
     pub fn without(self, other: Features) -> Features {
         Features(self.0 & !other.0)
