@@ -138,7 +138,7 @@ impl Rosier {
             );
         }
         if !compared_or_scenes {
-            self.viewer.note_opened(&mut self.base.lib, &mut self.base.record, &self.base.ingest, ix);
+            self.viewer.note_opened(&mut self.base.lib, &mut self.base.record, ix);
             self.keep_what_opened();
         }
         cx.notify();

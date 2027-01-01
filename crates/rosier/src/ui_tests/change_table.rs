@@ -118,7 +118,7 @@ fn open_after_a_change(cx: &mut TestAppContext, dir: TempDir) -> Harness {
     let mut h = Harness::begin_in(cx, dir, Vec::new());
     h.cx.run_until_parked();
     drop(open_library);
-    assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.is_reading()).then_some(())).is_some());
     probe::open_gates();
     drop(open_pictures);
     h
@@ -139,10 +139,7 @@ fn check_when(cx: &mut TestAppContext, table: &str, when: When, open: impl Fn(&m
         let mut h = Harness::open_in(cx, dir, vec![src]);
         let trip = trip.canonicalize().unwrap();
         assert!(
-            h.wait_for(
-                |r| (!r.base.ingest.is_reading() && r.base.lib.find(&trip.join("f.jpg")).is_some()).then_some(())
-            )
-            .is_some()
+            h.wait_for(|r| (!r.is_reading() && r.base.lib.find(&trip.join("f.jpg")).is_some()).then_some(())).is_some()
         );
         h.update(|r, cx| r.set_scope(Scope::Folder(trip.clone()), cx));
         let c = h.read(|r| r.base.lib.find(&trip.join("c.jpg"))).unwrap();
@@ -163,7 +160,7 @@ fn check_when(cx: &mut TestAppContext, table: &str, when: When, open: impl Fn(&m
                 r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx);
             });
         }
-        assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
+        assert!(h.wait_for(|r| (!r.is_reading()).then_some(())).is_some());
         // What the change has read again. In the library the panes wait to be looked at.
         let is_read = |p: &crate::pane::Pane| p.current().is_none() || p.on_screen();
         let all_read = |r: &Rosier| !r.base.nav.in_player() || r.viewer.panes.iter().all(is_read);
@@ -331,8 +328,7 @@ fn changes_under_a_raw_file_with_its_jpeg(cx: &mut TestAppContext) {
         }
         h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
         assert!(
-            h.wait_for(|r| (!r.base.ingest.is_reading() && r.base.lib.entries().named("c.dng").is_some()).then_some(()))
-                .is_some()
+            h.wait_for(|r| (!r.is_reading() && r.base.lib.entries().named("c.dng").is_some()).then_some(())).is_some()
         );
         mark(h, dir);
         play(h, 0, &dir.join("c.jpg"));

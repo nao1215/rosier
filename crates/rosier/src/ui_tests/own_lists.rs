@@ -16,7 +16,7 @@ fn library(cx: &mut TestAppContext, files: &[&str]) -> (Harness, PathBuf) {
     std::fs::create_dir_all(&src).unwrap();
     files.iter().enumerate().for_each(|(k, name)| put(&src.join(name), 9 - k as u32));
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    let all = |r: &Rosier| (r.base.lib.entries().len() == files.len() && !r.base.ingest.is_reading()).then_some(());
+    let all = |r: &Rosier| (r.base.lib.entries().len() == files.len() && !r.is_reading()).then_some(());
     assert!(h.wait_for(all).is_some());
     let src = h.read(|r| r.base.lib.sources()[0].path.clone());
     (h, src)
@@ -215,7 +215,7 @@ fn hidden_pictures_leave_a_pane_that_is_on_one_of_them(cx: &mut TestAppContext) 
                 let id = h.read(|r| r.base.lib.entries()[i].id);
                 h.update(|r, _| {
                     let marked = r.base.lib.change_tags(crate::tags::Change::Put { id, name: "owl".into(), on: true });
-                    r.base.keep(marked);
+                    r.base.record.keep(&r.base.lib, marked);
                 });
             }
             scope = Scope::Tag(Some("owl".into()));
@@ -920,7 +920,7 @@ fn a_renamed_tag_brings_its_order_to_the_other_panes(cx: &mut TestAppContext) {
         let id = h.read(|r| r.base.lib.entries()[i].id);
         h.update(|r, _| {
             let marked = r.base.lib.change_tags(crate::tags::Change::Put { id, name: "owl".into(), on: true });
-            r.base.keep(marked);
+            r.base.record.keep(&r.base.lib, marked);
         });
     }
     h.update(|r, cx| r.set_split(2, cx));
@@ -975,7 +975,7 @@ fn a_new_picture_joins_a_renamed_folder_that_shows_later(cx: &mut TestAppContext
     assert!(h.wait_for(renamed).is_some());
     assert!(h.read(|r| r.base.lib.entries().named("b.jpg").is_none()), "the case this is about");
     drop(library);
-    let there = |r: &Rosier| r.base.lib.entries().named("b.jpg").filter(|_| !r.base.ingest.is_reading());
+    let there = |r: &Rosier| r.base.lib.entries().named("b.jpg").filter(|_| !r.is_reading());
     assert!(h.wait_for(there).is_some());
     h.settle();
     assert_eq!(list(&mut h, 0), ["a.jpg", "b.jpg", "c.jpg"]);

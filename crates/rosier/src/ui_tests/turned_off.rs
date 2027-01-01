@@ -186,7 +186,7 @@ fn the_stars_and_the_heart_of_a_tile_are_at_its_bottom(cx: &mut TestAppContext) 
     picture(&src.join("a.png"), 32, 32, 3);
     let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
     let book = src.canonicalize().unwrap().join("vol.cbz");
-    let i = h.wait_for(|r| r.base.lib.find(&book).filter(|_| !r.base.ingest.is_reading())).unwrap();
+    let i = h.wait_for(|r| r.base.lib.find(&book).filter(|_| !r.is_reading())).unwrap();
     h.update(|r, _| r.browser.set_tile_size(200.0));
     h.settle();
     over(&mut h, i);
@@ -269,7 +269,7 @@ fn list_of(h: &mut Harness, feature: crate::features::Feature, (a, b): (EntryIx,
                 Feature::Tags => {
                     let id = r.base.lib.entries()[i].id;
                     let marked = r.base.lib.change_tags(crate::tags::Change::Put { id, name: "owl".into(), on: true });
-                    r.base.keep(marked);
+                    r.base.record.keep(&r.base.lib, marked);
                 }
                 Feature::FolderColors | Feature::Boards | Feature::SeekFrames => unreachable!(),
             }

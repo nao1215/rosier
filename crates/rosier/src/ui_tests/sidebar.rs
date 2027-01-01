@@ -658,9 +658,7 @@ fn the_keys_leave_a_folder_that_is_hidden(cx: &mut TestAppContext) {
     h.keys("tab");
     assert_eq!(h.read(|r| r.browser.sidebar().cursor.clone()), Some(Scope::Folder(trip.clone())));
     h.update(|r, cx| r.browser.set_hidden(&mut r.base, trip.clone(), true, cx));
-    assert!(
-        h.wait_for(|r| (!r.base.ingest.is_reading() && r.base.lib.excluded().contains(&trip)).then_some(())).is_some()
-    );
+    assert!(h.wait_for(|r| (!r.is_reading() && r.base.lib.excluded().contains(&trip)).then_some(())).is_some());
     h.settle();
     assert!(
         h.read(|r| r.side_rows().iter().any(|row| Some(&row.scope) == r.browser.sidebar().cursor.as_ref())),
@@ -679,7 +677,7 @@ fn removing_a_folder_leaves_it_when_added_again(cx: &mut TestAppContext) {
     crate::db::add_source(&conn, &path).unwrap();
     h.update(|r, cx| r.browser.remove_source(&mut r.base.lib, &r.base.settings, &r.base.record, &r.base.home, id, cx));
     h.settle();
-    assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.is_reading()).then_some(())).is_some());
     assert_eq!(crate::db::sources(&conn).unwrap().len(), 1);
 }
 
@@ -729,7 +727,7 @@ fn the_lists_go_from_the_chosen_to_the_unfinished_and_the_hidden(cx: &mut TestAp
         r.marker().toggle_hidden(i, cx);
         {
             let marked = r.base.lib.change_tags(crate::tags::Change::New { name: "owl".into(), private: false });
-            r.base.keep(marked);
+            r.base.record.keep(&r.base.lib, marked);
         }
         r.browser.list(Scope::Continue, r.base.settings.features());
         r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);

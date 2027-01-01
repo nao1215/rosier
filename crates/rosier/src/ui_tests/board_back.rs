@@ -60,7 +60,7 @@ fn comic_on_board(b: &mut Open, name: &str, sizes: &[(u32, u32)], manga: Option<
     let files: Vec<(&str, &[u8])> = files.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
     rosier_media::book::tests::zip_of(&path, &files);
     b.h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    assert!(b.h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).is_some());
+    assert!(b.h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.is_reading())).is_some());
     b.h.update(|r, cx| {
         r.boards.put(
             On::test(),
@@ -228,7 +228,7 @@ fn undoing_a_hide_after_the_lent_pane_is_back_goes_list_by_list(cx: &mut TestApp
     }
     std::fs::copy(src.join("c.jpg"), src.join("c.cr2")).unwrap();
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    assert!(h.wait_for(|r| (r.base.lib.entries().len() == 5 && !r.base.ingest.is_reading()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.base.lib.entries().len() == 5 && !r.is_reading()).then_some(())).is_some());
     let root = h.read(|r| r.base.lib.sources()[0].path.clone());
     let mut b = super::board::open_of(h, cx);
     let names = |h: &mut Harness| -> (Vec<String>, String) {

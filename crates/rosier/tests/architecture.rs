@@ -293,7 +293,6 @@ const JOB_OWNERS: [(&str, &[&str]); 7] = [
             "lib: &mut Library",
             "settings: &Settings",
             "record: &mut Record",
-            "ingest: &Ingest",
             "tagging: &mut Tagging",
             "ix: usize",
         ],
@@ -306,14 +305,13 @@ const OWNERS_OF_WHAT_OPENS: [&str; 6] =
     ["viewer: &mut Viewer", "lib: &Library", "settings: &Settings", "record: &Record", "nav: &Navigation", "ix: usize"];
 
 /// What a job that keeps what the user did with the book or the list borrows: the library and the
-/// record to change, and whether the library is read, which the record asks before it keeps.
-const OWNERS_OF_WHAT_KEEPS: [&str; 7] = [
+/// record to change.
+const OWNERS_OF_WHAT_KEEPS: [&str; 6] = [
     "viewer: &mut Viewer",
     "lib: &mut Library",
     "settings: &Settings",
     "record: &mut Record",
     "nav: &Navigation",
-    "ingest: &Ingest",
     "ix: usize",
 ];
 

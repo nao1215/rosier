@@ -312,7 +312,7 @@ impl Rosier {
         self.base.ingest.index.added.extend(add.iter().map(|p| rosier_media::media::canonical_or_original(p)));
         // The folders added are scanned next, even if the library cannot be read after that.
         self.base.ingest.index.again |= !add.is_empty();
-        self.base.ingest.begin_read();
+        self.base.record.begin_read();
         let (looks, gate) = (crate::probe::gate("library looks"), crate::probe::gate("library"));
         let read = Reading {
             db_path: self.base.home.db().to_path_buf(),
@@ -366,7 +366,7 @@ impl Rosier {
             // what this one was to open.
             if self.base.ingest.index.latest > moment.nth {
                 self.base.ingest.looked = looked.union(&self.base.ingest.looked);
-                self.base.end_read();
+                self.base.record.end_read();
                 return self.load_library(Vec::new(), cx);
             }
             self.base.ingest.index.latest = moment.nth;
@@ -378,7 +378,7 @@ impl Rosier {
             self.browser.save_watch(&mut self.base);
             self.base.record.given().complete(snapshot, *moment);
         }
-        self.base.end_read();
+        self.base.record.end_read();
         for o in self.base.ingest.opening.iter_mut().filter(|o| files.contains(&o.files)) {
             o.read = true;
         }
@@ -465,7 +465,7 @@ impl Marker<'_> {
             if let Some(given) = self.base.lib.take_turned(&file) {
                 let by = rosier_media::turn::between(rosier_media::turn::of(&file.path), given);
                 let marked = self.base.lib.turn(i, by);
-                self.base.keep(marked);
+                self.base.record.keep(&self.base.lib, marked);
                 if by != 0 {
                     self.show_turned(i, cx);
                 }
@@ -479,7 +479,7 @@ impl Marker<'_> {
             let id = self.base.lib.entries()[i].id;
             for name in tags {
                 let marked = self.base.lib.change_tags(crate::tags::Change::Put { id, name, on: true });
-                self.base.keep(marked);
+                self.base.record.keep(&self.base.lib, marked);
             }
         }
     }

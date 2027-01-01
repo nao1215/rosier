@@ -207,7 +207,7 @@ impl Ingest {
         home: &Home,
         cx: &mut Context<Rosier>,
     ) {
-        if !self.is_reading() && std::mem::take(&mut self.index.again) {
+        if !self.is_reading(record.reads_library()) && std::mem::take(&mut self.index.again) {
             self.rescan(lib, record, home, cx);
         }
     }
@@ -218,7 +218,7 @@ impl Ingest {
         if crate::probe::holds_rescans() {
             return;
         }
-        if self.is_reading() {
+        if self.is_reading(record.reads_library()) {
             self.index.again = true;
             return;
         }

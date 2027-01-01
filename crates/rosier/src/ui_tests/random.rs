@@ -218,7 +218,6 @@ fn tag_step(h: &mut Harness, rng: &mut Rng) -> String {
                     &r.base.settings,
                     &mut r.base.record,
                     &mut r.base.tagging,
-                    &r.base.ingest,
                     name,
                     on,
                     cx,
@@ -244,7 +243,7 @@ fn tag_step(h: &mut Harness, rng: &mut Rng) -> String {
                 if r.base.lib.marks.tags().has(name) && !r.base.lib.marks.tags().has(to) {
                     {
                         let marked = r.base.lib.change_tags(Change::Rename { from: name.into(), to: to.into() });
-                        r.base.keep(marked);
+                        r.base.record.keep(&r.base.lib, marked);
                     }
                     r.marker().leave_gone_tag(cx);
                 }
@@ -274,7 +273,7 @@ fn scenes(h: &mut Harness, rng: &mut Rng) -> String {
             let ab = (r.base.lib.loop_of(i).is_none() && crate::library::kept(r.base.lib.entries()[i].id))
                 .then_some((0.2, 0.5));
             let marked = r.base.lib.set_loop(i, ab);
-            r.base.keep(marked);
+            r.base.record.keep(&r.base.lib, marked);
             return format!("the loop of {:?} is {ab:?}", r.base.lib.path(i));
         }
         r.set_settings(|s| s.scenes = crate::prefs::ScenesOf::Both, cx);
@@ -313,13 +312,13 @@ fn right_pictures(h: &mut Harness) {
         let p = &r.viewer.panes[ix];
         p.current().is_none() || p.on_screen() || p.reading.layout.is_some_and(|l| l.vertical)
     };
-    let settled = |r: &Rosier| (0..r.viewer.panes.len()).all(|ix| ready(r, ix)) && !r.base.ingest.is_reading();
+    let settled = |r: &Rosier| (0..r.viewer.panes.len()).all(|ix| ready(r, ix)) && !r.is_reading();
     if h.read(|r| !r.base.nav.in_player()) {
         return;
     }
     if h.wait_for(|r| settled(r).then_some(())).is_none() {
         let waits = h.read(|r| (0..r.viewer.panes.len()).filter(|&ix| !ready(r, ix)).collect::<Vec<_>>());
-        panic!("panes {waits:?} go on loading, reading the library: {}", h.read(|r| r.base.ingest.is_reading()));
+        panic!("panes {waits:?} go on loading, reading the library: {}", h.read(|r| r.is_reading()));
     }
     let shown = h.read(|r| {
         let one = |ix: usize| {
@@ -573,7 +572,7 @@ fn in_a_series(r: &Rosier, ix: usize) -> bool {
 /// Quits and starts again, and checks that what was on screen is back.
 fn restart(mut h: Harness, cx: &mut TestAppContext, pages: bool) -> Harness {
     // A file deleted just before is found gone first.
-    h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(()));
+    h.wait_for(|r| (!r.is_reading()).then_some(()));
     // A paused video just sought past its end goes on to the next file, which mpv
     // tells a moment later.
     let films = |r: &Rosier| r.viewer.panes.iter().any(|p| p.play.paused && p.play.video.is_some());
@@ -596,7 +595,7 @@ fn restart(mut h: Harness, cx: &mut TestAppContext, pages: bool) -> Harness {
     let mut h = h.restart(cx);
     probe::hold_glides(true);
     // Nothing is saved before the library is read.
-    h.wait_for(|r| (!r.base.ingest.is_reading() && r.base.ingest.is_loaded()).then_some(()));
+    h.wait_for(|r| (!r.is_reading() && r.base.ingest.is_loaded()).then_some(()));
     let Some(before) = before else { return h };
     let browse = h.read(|r| r.base.nav.in_library());
     // A book opens with its pane, which waits in the library.
@@ -1375,7 +1374,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                 r.base
                     .lib
                     .find(&a.was)
-                    .filter(|_| !r.base.ingest.is_reading())
+                    .filter(|_| !r.is_reading())
                     .map(|i| (r.base.lib.is_favorite(i), stars_of(r, nr(i.row()))))
             });
             if h.read(|r| !r.base.lib.sources().is_empty()) {
@@ -1558,7 +1557,7 @@ fn no_trace_of(kept: &TempDir, dir: &Path) {
 /// Checks that the grid lists what it would if it was listed anew now.
 fn the_list_is_up_to_date(h: &mut Harness) {
     h.settle();
-    if h.read(|r| r.base.ingest.is_reading() || !r.base.nav.in_library()) {
+    if h.read(|r| r.is_reading() || !r.base.nav.in_library()) {
         return;
     }
     let names = |r: &Rosier| -> Vec<String> {

@@ -395,7 +395,7 @@ fn pages_another_rosier_set_alone_come_in_with_a_read(cx: &mut TestAppContext) {
         |pages: &[usize]| crate::library::BookShift { pages: pages.iter().copied().collect(), ..Default::default() };
     h.update(|r, cx| {
         r.base.lib.shifts_mut().set(&book, Some(alone(&[1])));
-        r.base.save(crate::library::Mark::Shift(book.clone(), alone(&[]), alone(&[1])));
+        r.base.record.save(&r.base.lib, crate::library::Mark::Shift(book.clone(), alone(&[]), alone(&[1])));
         cx.notify();
     });
     h.settle();
@@ -433,12 +433,7 @@ fn a_mark_let_go_before_the_length_is_known_keeps_the_loop(cx: &mut TestAppConte
 fn the_pane_chosen_for_picture_in_picture_takes_the_next_picture(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let i = h
-        .wait_for(|r| {
-            r.base
-                .lib
-                .find(&r.base.lib.sources()[0].path.join("trip/img_1.jpg"))
-                .filter(|_| !r.base.ingest.is_reading())
-        })
+        .wait_for(|r| r.base.lib.find(&r.base.lib.sources()[0].path.join("trip/img_1.jpg")).filter(|_| !r.is_reading()))
         .unwrap();
     h.update(|r, cx| r.open(i, cx));
     h.keys("2 escape");
@@ -457,12 +452,7 @@ fn the_pane_chosen_for_picture_in_picture_takes_the_next_picture(cx: &mut TestAp
 fn picture_in_picture_closes_with_the_main_window(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let i = h
-        .wait_for(|r| {
-            r.base
-                .lib
-                .find(&r.base.lib.sources()[0].path.join("trip/img_1.jpg"))
-                .filter(|_| !r.base.ingest.is_reading())
-        })
+        .wait_for(|r| r.base.lib.find(&r.base.lib.sources()[0].path.join("trip/img_1.jpg")).filter(|_| !r.is_reading()))
         .unwrap();
     let view = h.view.clone();
     h.cx.update(|window, cx| crate::pip::closes_with(&view, window, cx));
@@ -587,10 +577,10 @@ fn shuffle_leaves_the_film_on_screen_as_it_is(cx: &mut TestAppContext) {
     // Set in the pane beside it with the settings in sync too.
     h.update(|r, cx| {
         r.viewer.panes.set_sync_settings(true);
-        r.viewer.share_settings(&mut r.base.lib, &r.base.settings, &mut r.base.record, &r.base.nav, &r.base.ingest, cx);
+        r.viewer.share_settings(&mut r.base.lib, &r.base.settings, &mut r.base.record, &r.base.nav, cx);
         r.viewer.panes[0].state_mut().list.order = if !was { PlayOrder::Shuffle } else { PlayOrder::Loop };
         r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
-        r.viewer.share_settings(&mut r.base.lib, &r.base.settings, &mut r.base.record, &r.base.nav, &r.base.ingest, cx);
+        r.viewer.share_settings(&mut r.base.lib, &r.base.settings, &mut r.base.record, &r.base.nav, cx);
     });
     h.settle();
     assert!(ticked(&mut h, |r| at(r).is_some() && !r.viewer.panes[1].play.tracks.is_empty()));
@@ -807,8 +797,7 @@ fn the_finished_mark_goes_alone(cx: &mut TestAppContext) {
     rosier_media::book::tests::zip_of(&path, &[("1.png", &png(60, 90, 90)[..])]);
     h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     // Read to the end, as what that finds takes the place of the marks here.
-    let i =
-        h.wait_for(|r| r.base.lib.find(&path.canonicalize().ok()?).filter(|_| !r.base.ingest.is_reading())).unwrap();
+    let i = h.wait_for(|r| r.base.lib.find(&path.canonicalize().ok()?).filter(|_| !r.is_reading())).unwrap();
     let id = h.read(|r| r.base.lib.entries()[i].id);
     // Its one page may be counted meanwhile.
     let read = crate::db::Watch { duration: Some(1.0), position: 0.0, at: 5, finished: true };

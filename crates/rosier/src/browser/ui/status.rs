@@ -14,7 +14,7 @@ use crate::library::{Library, ListOf, Scope, SortBy, Subfolders};
 use crate::names::Names;
 use crate::pictures::Pictures;
 use crate::prefs::Settings;
-use crate::private_mode::PrivateMode;
+use crate::record::Record;
 use crate::tagging::Tagging;
 use crate::theme;
 use crate::ui::{icon, segment, segmented};
@@ -205,13 +205,13 @@ impl Browser {
         &self,
         lib: &Library,
         settings: &Settings,
-        private: &PrivateMode,
+        record: &Record,
         ingest: &Ingest,
         pictures: &Pictures,
     ) -> Vec<String> {
         let mut meta =
             vec![crate::i18n::tn("grid.items", self.tiles.shown.len(), &[("n", thousands(self.tiles.shown.len()))])];
-        if private.on() {
+        if record.private().on() {
             meta.insert(0, t("status.private").into());
         }
         // The selected file, so the keys need no pointer to say what is
@@ -224,7 +224,7 @@ impl Browser {
             );
         }
         // Folders being read: added ones show up as they are found.
-        if ingest.is_reading() && ingest.is_loaded() {
+        if ingest.is_reading(record.reads_library()) && ingest.is_loaded() {
             meta.push(t("status.scanning").into());
         }
         if let Some(n) = ingest.prompts_left().filter(|&n| n > 0) {
@@ -278,7 +278,7 @@ impl Browser {
         &mut self,
         lib: &Library,
         settings: &Settings,
-        private: &PrivateMode,
+        record: &Record,
         tagging: &Tagging,
         ingest: &Ingest,
         input: &Input,
@@ -311,7 +311,7 @@ impl Browser {
                 .into_any_element();
         }
         let files = !matches!(self.listing.scope, Scope::Boards | Scope::Scenes);
-        let meta = if !files { Vec::new() } else { self.status_meta(lib, settings, private, ingest, pictures) };
+        let meta = if !files { Vec::new() } else { self.status_meta(lib, settings, record, ingest, pictures) };
         bar.child(status_crumbs(&self.listing.scope, lib, settings, cx))
             // A long file name gives way (cut with "…"), not the controls.
             .child(div().flex_shrink_1().min_w_0().truncate().text_color(theme::text_faint()).child(meta.join(" · ")))

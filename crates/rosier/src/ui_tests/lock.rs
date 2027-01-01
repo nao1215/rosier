@@ -102,7 +102,7 @@ fn a_video_stops_and_stays_stopped(cx: &mut TestAppContext) {
     let clip = h.read(|r| r.base.lib.sources()[0].path.join("trip/a_clip.mp4"));
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/motion.mp4"), &clip).unwrap();
     h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    let video = h.wait_for(|r| r.base.lib.find(&clip).filter(|_| !r.base.ingest.is_reading())).unwrap();
+    let video = h.wait_for(|r| r.base.lib.find(&clip).filter(|_| !r.is_reading())).unwrap();
     // Over and over: it is a second long, and once over the next file shows.
     h.update(|r, _| r.viewer.panes[0].state_mut().list.order = PlayOrder::RepeatOne);
     h.update(|r, cx| r.open(video, cx));
@@ -455,7 +455,7 @@ fn blurred_thumbnails_stay_blurred_until_a_file_is_open(cx: &mut TestAppContext)
         .save(&bars)
         .unwrap();
     h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    assert!(h.wait_for(|r| r.base.lib.find(&bars).filter(|_| !r.base.ingest.is_reading())).is_some());
+    assert!(h.wait_for(|r| r.base.lib.find(&bars).filter(|_| !r.is_reading())).is_some());
     let sharp = detail(&mut h, "bars.png").unwrap();
     assert!(sharp > 2000, "{sharp}");
     open_privacy(&mut h);
@@ -687,7 +687,7 @@ fn a_video_puts_the_lock_off_while_it_plays(cx: &mut TestAppContext) {
     let clip = h.read(|r| r.base.lib.sources()[0].path.join("trip/a_clip.mp4"));
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/motion.mp4"), &clip).unwrap();
     h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    let video = h.wait_for(|r| r.base.lib.find(&clip).filter(|_| !r.base.ingest.is_reading())).unwrap();
+    let video = h.wait_for(|r| r.base.lib.find(&clip).filter(|_| !r.is_reading())).unwrap();
     h.update(|r, cx| {
         r.base.settings.lock_after = 5;
         r.viewer.panes[0].state_mut().list.order = PlayOrder::RepeatOne;

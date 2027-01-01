@@ -18,7 +18,7 @@ fn a_pane_opened_from_the_library_follows_its_list_when_files_change(cx: &mut Te
     std::fs::remove_file(root.join("trip/img_2.jpg")).unwrap();
     h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&root.join("pngs/shot_9.png"))).is_some());
-    h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(()));
+    h.wait_for(|r| (!r.is_reading()).then_some(()));
     let (items, new) =
         h.read(|r| (r.viewer.panes[0].items.clone(), r.base.lib.find(&root.join("pngs/shot_9.png")).unwrap()));
     assert_eq!((items.len(), items.contains(&new)), (before, true), "less the deleted file, and with the new one");

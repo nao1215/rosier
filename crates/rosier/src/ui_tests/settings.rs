@@ -804,13 +804,7 @@ fn hidden_names_are_nowhere(cx: &mut TestAppContext) {
         h.read(|r| {
             (
                 r.browser
-                    .status_meta(
-                        &r.base.lib,
-                        &r.base.settings,
-                        r.base.record.private(),
-                        &r.base.ingest,
-                        &r.base.pictures,
-                    )
+                    .status_meta(&r.base.lib, &r.base.settings, &r.base.record, &r.base.ingest, &r.base.pictures)
                     .join(" "),
                 r.base.names().folder_title(&trip),
             )

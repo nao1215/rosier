@@ -164,7 +164,6 @@ impl Rosier {
                     &this.base.settings,
                     &mut this.base.record,
                     &this.base.nav,
-                    &this.base.ingest,
                     cx,
                 );
             });

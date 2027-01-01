@@ -157,14 +157,13 @@ impl Viewer {
         &mut self,
         lib: &mut crate::library::Library,
         record: &mut crate::record::Record,
-        ingest: &crate::ingest::Ingest,
         ix: usize,
     ) {
         let Some(p) = self.panes.get(ix).filter(|p| !record.private().on() && !p.opened_private) else {
             return;
         };
         let marked = p.current().and_then(|i| lib.opened(i, crate::app::now_ms()));
-        record.keep(lib, marked, ingest.reads_library());
+        record.keep(lib, marked);
     }
 }
 
@@ -174,12 +173,11 @@ impl Viewer {
         &mut self,
         lib: &mut crate::library::Library,
         record: &mut crate::record::Record,
-        ingest: &crate::ingest::Ingest,
         path: &Path,
         cx: &mut Context<Rosier>,
     ) {
         let marked = lib.forget_opened(path, crate::app::now_ms());
-        record.keep(lib, [marked.erasing()], ingest.reads_library());
+        record.keep(lib, [marked.erasing()]);
         if let Some(row) = &mut self.recent.row {
             row.opened.retain(|p| p != path);
             row.items.retain(|p| p != path);

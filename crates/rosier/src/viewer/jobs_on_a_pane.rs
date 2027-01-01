@@ -3,7 +3,6 @@
 //! the menus.
 
 use super::Viewer;
-use crate::ingest::Ingest;
 use crate::library::Library;
 use crate::navigation::Navigation;
 use crate::pane::{Pages, Pane};
@@ -68,7 +67,6 @@ job!(
         settings: &'a Settings,
         record: &'a mut Record,
         nav: &'a Navigation,
-        ingest: &'a Ingest,
     }
 );
 
@@ -91,7 +89,6 @@ job!(
         settings: &'a Settings,
         record: &'a mut Record,
         nav: &'a Navigation,
-        ingest: &'a Ingest,
     }
 );
 
@@ -115,7 +112,6 @@ job!(
         lib: &'a mut Library,
         settings: &'a Settings,
         record: &'a mut Record,
-        ingest: &'a Ingest,
         tagging: &'a mut Tagging,
     }
 );

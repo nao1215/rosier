@@ -135,6 +135,11 @@ impl Rosier {
     fn play_in_pane(&mut self, ix: usize, i: EntryIx, cx: &mut gpui::Context<Self>) {
         self.play(ix, crate::viewer::Asked::File(i), cx);
     }
+
+    /// Whether the database or the folders are being read.
+    fn is_reading(&self) -> bool {
+        self.base.ingest.is_reading(self.base.record.reads_library())
+    }
 }
 
 impl Harness {
@@ -210,7 +215,7 @@ impl Harness {
             self.cx.run_until_parked();
             self.cx.update(|window, _| window.refresh());
             self.cx.run_until_parked();
-            let busy = self.read(|r| r.base.ingest.is_reading() || r.base.pictures.grid().pending > 0);
+            let busy = self.read(|r| r.is_reading() || r.base.pictures.grid().pending > 0);
             if !busy {
                 break;
             }

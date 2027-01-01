@@ -160,7 +160,6 @@ pub(super) fn slider_along(
                                 &this.base.settings,
                                 &mut this.base.record,
                                 &this.base.nav,
-                                &this.base.ingest,
                                 cx,
                             );
                         },

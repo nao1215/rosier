@@ -355,7 +355,6 @@ impl Rosier {
                 &self.base.settings,
                 &mut self.base.record,
                 &self.base.nav,
-                &self.base.ingest,
                 cx,
             ),
             // Up until X is let go.

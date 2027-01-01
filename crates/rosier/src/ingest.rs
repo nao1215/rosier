@@ -20,8 +20,6 @@ pub(crate) use sources::name_in_log;
 pub(crate) struct Ingest {
     /// True once the index has been read the first time.
     loaded: bool,
-    /// How many reads of the database are under way.
-    reads: usize,
     /// The folders are being read. It goes on when a read of the database ends.
     scanning: bool,
     /// The folders are not watched, for a test that says when they are read.
@@ -76,10 +74,10 @@ impl Ingest {
         self.watch = None;
     }
 
-    /// How many reads of the database are under way, and whether the folders are read.
+    /// Whether the folders are read.
     #[cfg(test)]
-    pub(crate) fn under_way(&self) -> (usize, bool) {
-        (self.reads, self.scanning)
+    pub(crate) fn scanning(&self) -> bool {
+        self.scanning
     }
 
     #[cfg(test)]
@@ -87,23 +85,10 @@ impl Ingest {
         self.restore.as_ref()
     }
 
-    /// Whether the database or the folders are being read.
-    pub(crate) fn is_reading(&self) -> bool {
-        self.reads_library() || self.scanning
-    }
-
-    /// Whether the library is being read from the database.
-    pub(crate) fn reads_library(&self) -> bool {
-        self.reads > 0
-    }
-
-    /// A read of the database begins.
-    pub(crate) fn begin_read(&mut self) {
-        self.reads += 1;
-    }
-
-    pub(crate) fn end_read(&mut self) {
-        self.reads = self.reads.saturating_sub(1);
+    /// Whether the database or the folders are being read, `reads_library` being whether the
+    /// database is (see `Record::reads_library`).
+    pub(crate) fn is_reading(&self, reads_library: bool) -> bool {
+        reads_library || self.scanning
     }
 
     /// Takes the files that the library has now. The others wait on.
@@ -189,7 +174,6 @@ impl Ingest {
     pub(crate) fn new() -> Self {
         Self {
             loaded: false,
-            reads: 0,
             scanning: false,
             #[cfg(test)]
             unwatched: false,

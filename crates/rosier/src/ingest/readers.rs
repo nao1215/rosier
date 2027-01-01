@@ -268,11 +268,16 @@ impl crate::app::Ingest {
     }
 
     /// What is being read, for the E2E tests.
+    #[cfg(feature = "devtools")]
+    pub(crate) fn busy_with(&self, reads_library: bool) -> impl Iterator<Item = (bool, &'static str)> {
+        [(self.is_reading(reads_library), "indexing")].into_iter().chain(self.reads_files())
+    }
+
+    /// What is being read from the files.
     #[cfg(any(test, feature = "devtools"))]
-    pub(crate) fn busy_with(&self) -> [(bool, &'static str); 7] {
+    fn reads_files(&self) -> [(bool, &'static str); 6] {
         let r = &self.reading;
         [
-            (self.is_reading(), "indexing"),
             (self.looks_at_drops(), "what was dropped"),
             (r.lengths, "video lengths"),
             (r.taken, "dates taken"),
@@ -284,7 +289,7 @@ impl crate::app::Ingest {
 
     #[cfg(test)]
     pub(crate) fn reads(&self, what: &str) -> bool {
-        self.busy_with().iter().any(|(on, name)| *on && *name == what)
+        self.reads_files().iter().any(|(on, name)| *on && *name == what)
     }
 
     /// Whether the length of the video `e` is still to be read.

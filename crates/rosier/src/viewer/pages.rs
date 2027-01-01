@@ -247,7 +247,7 @@ impl Reader<'_> {
         let before: Vec<bool> = self.viewer.panes.iter().map(|p| self.viewer.books.crops(self.lib, p)).collect();
         let crop = !self.viewer.books.crops(self.lib, &self.viewer.panes[self.ix]);
         let marked = self.lib.set_crop(book, crop);
-        self.record.keep(self.lib, marked, self.ingest.reads_library());
+        self.record.keep(self.lib, marked);
         self.viewer.show_cropped(self.lib, self.settings, self.record, self.nav, &before, cx);
     }
 
@@ -279,7 +279,7 @@ impl Reader<'_> {
         // Through the one writer: in order, so a bookmark set and taken
         // away in quick succession does not come back after a restart.
         let marked = self.lib.bookmark(b, changes);
-        self.record.keep(self.lib, marked, self.ingest.reads_library());
+        self.record.keep(self.lib, marked);
         cx.notify();
     }
 
@@ -289,7 +289,7 @@ impl Reader<'_> {
             return;
         };
         let marked = self.lib.bookmark(b, vec![(page, false)]);
-        self.record.keep(self.lib, marked, self.ingest.reads_library());
+        self.record.keep(self.lib, marked);
         cx.notify();
     }
 
@@ -349,7 +349,7 @@ impl Reader<'_> {
                 self.viewer.panes[k].also_seen_in(self.record.private().on());
             }
         }
-        self.record.keep(self.lib, marked, self.ingest.reads_library());
+        self.record.keep(self.lib, marked);
     }
 
     /// Goes to the book's own page `orig` (a bookmark), whichever way its
@@ -397,7 +397,7 @@ impl Reader<'_> {
                 self.viewer.opener_of(self.lib, self.settings, self.record, self.nav, k).reload(cx);
             }
         }
-        self.record.keep(self.lib, marked, self.ingest.reads_library());
+        self.record.keep(self.lib, marked);
         self.viewer.opener_of(self.lib, self.settings, self.record, self.nav, self.ix).reload(cx);
     }
 
@@ -433,7 +433,7 @@ impl Reader<'_> {
             self.pane().reading_mut().read_as(layout);
             split_pages(self.viewer, self.lib, self.settings, self.ix);
         }
-        self.record.keep(self.lib, marked, self.ingest.reads_library());
+        self.record.keep(self.lib, marked);
         // A video has no pages, and started again it lost its tracks and its A-B loop.
         let p = &mut self.viewer.panes[self.ix];
         if p.play.video.is_some() && !in_book {

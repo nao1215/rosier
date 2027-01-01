@@ -30,7 +30,7 @@ fn pictures(cx: &mut TestAppContext, tag: &str, n: u8, (w, h): (u32, u32)) -> (H
         picture(&src.join(format!("p{k}.png")), w, h, k.wrapping_mul(20));
     }
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.is_reading()).then_some(())).is_some());
     let src = h.read(|r| r.base.lib.sources()[0].path.clone());
     (h, src)
 }
@@ -47,7 +47,7 @@ fn open_file(h: &mut Harness, ix: usize, path: &Path) {
 fn the_question_about_a_folder_is_not_about_it_when_added_again(cx: &mut TestAppContext) {
     for again in [true, false] {
         let mut h = Harness::open(cx, true);
-        assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
+        assert!(h.wait_for(|r| (!r.is_reading()).then_some(())).is_some());
         let id = h.read(|r| r.base.lib.sources()[0].id);
         let asked = h.read(|r| r.base.lib.sources()[0].clone());
         h.update(|r, _| r.shell.ask_to_remove(asked.clone()));
@@ -57,20 +57,17 @@ fn the_question_about_a_folder_is_not_about_it_when_added_again(cx: &mut TestApp
             crate::db::add_source(&conn, &asked.path).unwrap();
         }
         h.update(|r, cx| r.load_library(Vec::new(), cx));
-        assert!(
-            h.wait_for(|r| { (r.base.lib.source(id).is_none() && !r.base.ingest.is_reading()).then_some(()) })
-                .is_some()
-        );
+        assert!(h.wait_for(|r| { (r.base.lib.source(id).is_none() && !r.is_reading()).then_some(()) }).is_some());
         assert!(!h.read(|r| r.shell.asks_to_remove()), "still asks, though that folder is gone");
         h.keys("enter");
         h.settle();
-        assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
+        assert!(h.wait_for(|r| (!r.is_reading()).then_some(())).is_some());
         assert_eq!(crate::db::sources(&conn).unwrap().len(), usize::from(again));
         // Nor when a row drawn before that asks about it again.
         h.update(|r, _| r.shell.ask_to_remove(asked));
         h.update(|r, cx| r.confirm_remove_source(cx));
         h.settle();
-        assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
+        assert!(h.wait_for(|r| (!r.is_reading()).then_some(())).is_some());
         assert_eq!(crate::db::sources(&conn).unwrap().len(), usize::from(again));
     }
 }
@@ -82,7 +79,7 @@ fn d_marks_no_page_of_a_column_before_it_shows(cx: &mut TestAppContext) {
     let path = h.read(|r| r.base.lib.sources()[0].path.join("long.cbz"));
     comic(&path, std::iter::repeat_n(png(60, 90, 90), 60));
     h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    assert!(h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).is_some());
+    assert!(h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.is_reading())).is_some());
     open_file(&mut h, 0, &path);
     h.update(|r, cx| {
         job::reader(0, r).set_layout(Some(COLUMN), cx);
@@ -128,7 +125,7 @@ fn pages_not_seen_yet_do_not_go_on_the_board(cx: &mut TestAppContext) {
         let path = h.read(|r| r.base.lib.sources()[0].path.join("long.cbz"));
         comic(&path, std::iter::repeat_n(png(60, 90, 90), 60));
         h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-        assert!(h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).is_some());
+        assert!(h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.is_reading())).is_some());
         open_file(&mut h, 0, &path);
         h.update(|r, cx| {
             job::reader(0, r).set_layout(Some(layout), cx);
@@ -228,7 +225,7 @@ fn a_column_after_a_video_comes_back_where_it_was(cx: &mut TestAppContext) {
     }
     h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let second = dir.join("p1.png");
-    assert!(h.wait_for(|r| r.base.lib.find(&second).filter(|_| !r.base.ingest.is_reading())).is_some());
+    assert!(h.wait_for(|r| r.base.lib.find(&second).filter(|_| !r.is_reading())).is_some());
     open_file(&mut h, 0, &second);
     h.update(|r, cx| {
         job::reader(0, r).set_layout(Some(COLUMN), cx);
@@ -454,7 +451,7 @@ fn a_video_copied_to_its_end_plays_though_it_failed_before(cx: &mut TestAppConte
     std::fs::write(&film, &whole[..64]).unwrap();
     let mut h = Harness::open_in(cx, dir, vec![src]);
     let film = film.canonicalize().unwrap();
-    let i = h.wait_for(|r| r.base.lib.find(&film).filter(|_| !r.base.ingest.is_reading())).unwrap();
+    let i = h.wait_for(|r| r.base.lib.find(&film).filter(|_| !r.is_reading())).unwrap();
     let open = hold("failure");
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_for(|_| (probe::at_gate("failure").0 == 1).then_some(())).is_some());
@@ -482,7 +479,7 @@ fn a_rename_shown_late_takes_no_bookmark_of_the_next_book(cx: &mut TestAppContex
     let conn = &mut crate::db::open(&h.read(|r| r.base.home.db().to_path_buf())).unwrap();
     crate::db::set_bookmark(conn, &a, 1, true).unwrap();
     h.update(|r, cx| r.load_library(Vec::new(), cx));
-    assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some(), "the library is read");
+    assert!(h.wait_for(|r| (!r.is_reading()).then_some(())).is_some(), "the library is read");
     let shown = hold("folders");
     std::fs::rename(&a, &b).unwrap();
     // Nothing waits for it, as it is held.
@@ -506,7 +503,7 @@ fn a_rename_shown_late_takes_no_bookmark_of_the_next_book(cx: &mut TestAppContex
         std::thread::sleep(Duration::from_millis(5));
     }
     drop(shown);
-    assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some(), "the held scan is shown");
+    assert!(h.wait_for(|r| (!r.is_reading()).then_some(())).is_some(), "the held scan is shown");
     let pages = |r: &Rosier, path: &Path| r.base.lib.bookmarks_of(r.base.lib.find(path).unwrap()).cloned();
     assert_eq!(h.read(|r| (pages(r, &a), pages(r, &b))), (Some([3].into()), Some([1].into())));
 }
@@ -543,7 +540,7 @@ fn a_rename_shown_late_still_moves_the_picture_on_the_board(cx: &mut TestAppCont
         std::thread::sleep(Duration::from_millis(5));
     }
     drop(shown);
-    assert!(b.h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some(), "the held scan is shown");
+    assert!(b.h.wait_for(|r| (!r.is_reading()).then_some(())).is_some(), "the held scan is shown");
     assert_eq!(b.items()[0].source.as_ref().map(|s| s.path.clone()), Some(new));
 }
 
@@ -585,7 +582,7 @@ fn a_file_made_under_an_old_name_keeps_it_on_the_board(cx: &mut TestAppContext) 
     });
     assert!(b.h.wait_for(|r| (r.boards.work.came_so_far() == 1).then_some(())).is_some(), "the new file is read");
     drop(shown);
-    assert!(b.h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some(), "the held scan is shown");
+    assert!(b.h.wait_for(|r| (!r.is_reading()).then_some(())).is_some(), "the held scan is shown");
     drop(read);
     assert!(b.h.wait_for(|r| (!r.boards.busy()).then_some(())).is_some());
     let paths: Vec<_> = b.items().iter().filter_map(|i| i.source.as_ref().map(|s| s.path.clone())).collect();
@@ -597,16 +594,16 @@ fn a_file_made_under_an_old_name_keeps_it_on_the_board(cx: &mut TestAppContext) 
 fn marks_saved_during_a_read_go_when_it_ends(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.update(|r, _| {
-        r.base.ingest.begin_read();
+        r.base.record.begin_read();
         let id = r.base.lib.entries().iter().next().unwrap().id;
         let marked = r.base.lib.as_marked(crate::library::Mark::Rating(id, 3));
-        r.base.keep([marked]);
+        r.base.record.keep(&r.base.lib, [marked]);
     });
     h.settle();
     let done = h.update(|r, _| r.base.record.saver().saved());
     h.settle();
     assert_eq!(done.try_recv(), Ok(true));
     assert_eq!(h.update(|r, _| r.base.record.given().held()), 1, "the read under way needs it");
-    h.update(|r, _| r.base.end_read());
+    h.update(|r, _| r.base.record.end_read());
     assert_eq!(h.update(|r, _| r.base.record.given().held()), 0);
 }

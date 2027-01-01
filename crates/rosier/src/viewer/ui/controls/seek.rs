@@ -199,7 +199,7 @@ fn ab_marks(ix: usize, a: f32, b: f32, cx: &mut Context<Rosier>) -> AnyElement {
                         },
                         move |this, cx| {
                             this.viewer.controls.let_go_of_slider();
-                            this.viewer.settle_scenes(&mut this.base.lib, &this.base.settings, &mut this.base.record, &this.base.nav, &this.base.ingest, cx);
+                            this.viewer.settle_scenes(&mut this.base.lib, &this.base.settings, &mut this.base.record, &this.base.nav, cx);
                             drive::film(ix, this).ab_dropped(cx);
                         },
                     );

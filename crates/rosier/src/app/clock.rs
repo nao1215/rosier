@@ -69,18 +69,10 @@ impl Rosier {
             &mut self.base.lib,
             &self.base.settings,
             &mut self.base.record,
-            &self.base.ingest,
             &mut self.base.tagging,
             cx,
         );
-        self.viewer.settle_scenes(
-            &mut self.base.lib,
-            &self.base.settings,
-            &mut self.base.record,
-            &self.base.nav,
-            &self.base.ingest,
-            cx,
-        );
+        self.viewer.settle_scenes(&mut self.base.lib, &self.base.settings, &mut self.base.record, &self.base.nav, cx);
         self.viewer.open_scenes_ahead(&self.base.lib);
         if away {
             return;
@@ -117,14 +109,7 @@ impl Rosier {
             }
         }
         crate::viewer::drive::go_on_after_tags(self, cx);
-        self.viewer.move_slides_on(
-            &mut self.base.lib,
-            &self.base.settings,
-            &mut self.base.record,
-            &self.base.nav,
-            &self.base.ingest,
-            cx,
-        );
+        self.viewer.move_slides_on(&mut self.base.lib, &self.base.settings, &mut self.base.record, &self.base.nav, cx);
         if self.viewer.controls.are_over() {
             changed = true;
         }

@@ -143,7 +143,7 @@ impl crate::viewer::recent::Recent {
         let (path, at) = self.menu.clone()?;
         let forget = crate::viewer::ui::menus::menu_row("recent-forget".into(), t("recent.forget").to_string(), false)
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.viewer.forget_recent(&mut this.base.lib, &mut this.base.record, &this.base.ingest, &path, cx);
+                this.viewer.forget_recent(&mut this.base.lib, &mut this.base.record, &path, cx);
             }));
         let menu =
             crate::ui::menu_surface().id("recent-menu").occlude().w(px(240.0)).p_1().child(forget).on_mouse_down_out(

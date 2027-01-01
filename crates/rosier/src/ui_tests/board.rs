@@ -16,7 +16,7 @@ pub(super) struct Open {
 
 pub(super) fn open(cx: &mut TestAppContext) -> Open {
     let mut h = Harness::open(cx, true);
-    assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.is_reading()).then_some(())).is_some());
     h.update(|r, cx| r.set_board_apart(true, cx));
     of(h, cx)
 }
@@ -117,7 +117,7 @@ impl Open {
 
     pub(super) fn hide_folder(&mut self, dir: PathBuf) {
         self.h.update(|r, cx| r.browser.set_hidden(&mut r.base, dir.clone(), true, cx));
-        let hidden = |r: &Rosier| (r.base.lib.excluded().contains(&dir) && !r.base.ingest.is_reading()).then_some(());
+        let hidden = |r: &Rosier| (r.base.lib.excluded().contains(&dir) && !r.is_reading()).then_some(());
         assert!(self.h.wait_for(hidden).is_some());
         self.settle();
     }
@@ -392,9 +392,7 @@ fn a_comic_is_turned_on_the_board(cx: &mut TestAppContext) {
 /// The library with the board beside it.
 pub(super) fn docked(cx: &mut TestAppContext) -> Harness {
     let mut h = Harness::open(cx, true);
-    assert!(
-        h.wait_for(|r| (!r.base.ingest.is_reading() && !r.browser.tiles.shown().is_empty()).then_some(())).is_some()
-    );
+    assert!(h.wait_for(|r| (!r.is_reading() && !r.browser.tiles.shown().is_empty()).then_some(())).is_some());
     h.keys("g");
     h.settle();
     assert!(h.read(|r| r.boards.dock().is_some() && r.boards.window().is_none()));
@@ -709,7 +707,7 @@ fn a_picture_from_elsewhere_is_copied(cx: &mut TestAppContext) {
             cx,
         );
     });
-    assert!(b.h.wait_for(|r| (r.base.lib.sources().len() == 2 && !r.base.ingest.is_reading()).then_some(())).is_some());
+    assert!(b.h.wait_for(|r| (r.base.lib.sources().len() == 2 && !r.is_reading()).then_some(())).is_some());
     b.h.update(|r, cx| {
         r.boards.put(
             On::test(),
@@ -780,7 +778,7 @@ fn pages_of_a_book_lie_side_by_side(cx: &mut TestAppContext) {
     let names: Vec<String> = (0..30).map(|k| format!("{k:02}.pgm")).collect();
     rosier_media::book::tests::zip_of(&book, &names.iter().map(|n| (n.as_str(), PAGE)).collect::<Vec<_>>());
     b.h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    assert!(b.h.wait_for(|r| r.base.lib.find(&book).filter(|_| !r.base.ingest.is_reading())).is_some());
+    assert!(b.h.wait_for(|r| r.base.lib.find(&book).filter(|_| !r.is_reading())).is_some());
     let page = |page| Source { path: book.clone(), page: Some(page) };
     b.h.update(|r, cx| {
         r.boards.put(
@@ -860,7 +858,7 @@ fn private_mode_has_a_board_of_its_own(cx: &mut TestAppContext) {
             cx,
         );
     });
-    assert!(b.h.wait_for(|r| r.base.lib.find(&secret.join("s.png")).filter(|_| !r.base.ingest.is_reading())).is_some());
+    assert!(b.h.wait_for(|r| r.base.lib.find(&secret.join("s.png")).filter(|_| !r.is_reading())).is_some());
     b.h.keys("ctrl-shift-n");
     b.h.update(|r, cx| {
         r.boards.put(
@@ -1082,7 +1080,7 @@ fn a_name_given_in_private_mode_is_on_no_board(cx: &mut TestAppContext) {
     let (old, new) = (out.join("a.png"), out.join("secret.png"));
     picture(&old, 40, 30, 1);
     b.h.update(|r, cx| r.folders_picked(vec![out.clone()], r.base.record.private().origin(), cx));
-    assert!(b.h.wait_for(|r| r.base.lib.find(&old).filter(|_| !r.base.ingest.is_reading())).is_some());
+    assert!(b.h.wait_for(|r| r.base.lib.find(&old).filter(|_| !r.is_reading())).is_some());
     b.h.update(|r, cx| {
         r.boards.put(
             On::test(),
@@ -1101,7 +1099,7 @@ fn a_name_given_in_private_mode_is_on_no_board(cx: &mut TestAppContext) {
         let id = r.base.lib.sources().iter().find(|s| s.path == out).unwrap().id;
         r.browser.remove_source(&mut r.base.lib, &r.base.settings, &r.base.record, &r.base.home, id, cx);
     });
-    assert!(b.h.wait_for(|r| (!r.base.ingest.is_reading() && r.base.lib.find(&old).is_none()).then_some(())).is_some());
+    assert!(b.h.wait_for(|r| (!r.is_reading() && r.base.lib.find(&old).is_none()).then_some(())).is_some());
     b.h.update(|r, cx| {
         r.toggle_private(cx);
         r.viewer.dropped(
@@ -1113,10 +1111,10 @@ fn a_name_given_in_private_mode_is_on_no_board(cx: &mut TestAppContext) {
             cx,
         );
     });
-    assert!(b.h.wait_for(|r| r.base.lib.find(&old).filter(|_| !r.base.ingest.is_reading())).is_some());
+    assert!(b.h.wait_for(|r| r.base.lib.find(&old).filter(|_| !r.is_reading())).is_some());
     std::fs::rename(&old, &new).unwrap();
     b.h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    assert!(b.h.wait_for(|r| r.base.lib.find(&new).filter(|_| !r.base.ingest.is_reading())).is_some());
+    assert!(b.h.wait_for(|r| r.base.lib.find(&new).filter(|_| !r.is_reading())).is_some());
     b.h.update(|r, cx| r.toggle_private(cx));
     assert_eq!(b.h.wait_for(of), Some(old));
 }
@@ -1130,7 +1128,7 @@ fn what_comes_to_a_kept_board_takes_no_private_name(cx: &mut TestAppContext) {
     let (old, new) = (out.join("a.png"), out.join("secret.png"));
     picture(&old, 40, 30, 1);
     b.h.update(|r, cx| r.folders_picked(vec![out.clone()], r.base.record.private().origin(), cx));
-    assert!(b.h.wait_for(|r| r.base.lib.find(&old).filter(|_| !r.base.ingest.is_reading())).is_some());
+    assert!(b.h.wait_for(|r| r.base.lib.find(&old).filter(|_| !r.is_reading())).is_some());
     let (shut, gate) = async_channel::bounded::<()>(1);
     b.h.update(|r, cx| {
         probe::close_gate("board", gate);
@@ -1150,7 +1148,7 @@ fn what_comes_to_a_kept_board_takes_no_private_name(cx: &mut TestAppContext) {
         let id = r.base.lib.sources().iter().find(|s| s.path == out).unwrap().id;
         r.browser.remove_source(&mut r.base.lib, &r.base.settings, &r.base.record, &r.base.home, id, cx);
     });
-    assert!(b.h.wait_for(|r| (!r.base.ingest.is_reading() && r.base.lib.find(&old).is_none()).then_some(())).is_some());
+    assert!(b.h.wait_for(|r| (!r.is_reading() && r.base.lib.find(&old).is_none()).then_some(())).is_some());
     b.h.update(|r, cx| {
         r.toggle_private(cx);
         r.viewer.dropped(
@@ -1162,10 +1160,10 @@ fn what_comes_to_a_kept_board_takes_no_private_name(cx: &mut TestAppContext) {
             cx,
         );
     });
-    assert!(b.h.wait_for(|r| r.base.lib.find(&old).filter(|_| !r.base.ingest.is_reading())).is_some());
+    assert!(b.h.wait_for(|r| r.base.lib.find(&old).filter(|_| !r.is_reading())).is_some());
     std::fs::rename(&old, &new).unwrap();
     b.h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    assert!(b.h.wait_for(|r| r.base.lib.find(&new).filter(|_| !r.base.ingest.is_reading())).is_some());
+    assert!(b.h.wait_for(|r| r.base.lib.find(&new).filter(|_| !r.is_reading())).is_some());
     drop(shut);
     assert!(b.h.wait_for(|r| (!r.boards.busy()).then_some(())).is_some());
     b.h.update(|r, cx| r.toggle_private(cx));
@@ -1310,9 +1308,7 @@ pub(super) fn more(b: &mut Open) {
     }
     picture(&dir.join("other.png"), 50, 40, 7);
     b.h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    assert!(
-        b.h.wait_for(|r| r.base.lib.find(&dir.join("other.png")).filter(|_| !r.base.ingest.is_reading())).is_some()
-    );
+    assert!(b.h.wait_for(|r| r.base.lib.find(&dir.join("other.png")).filter(|_| !r.is_reading())).is_some());
 }
 
 pub(super) fn put_pages(b: &mut Open, name: &str, pages: &[usize]) -> std::path::PathBuf {
@@ -1320,7 +1316,7 @@ pub(super) fn put_pages(b: &mut Open, name: &str, pages: &[usize]) -> std::path:
     let names: Vec<String> = (0..30).map(|k| format!("{k:02}.pgm")).collect();
     rosier_media::book::tests::zip_of(&book, &names.iter().map(|n| (n.as_str(), PAGE)).collect::<Vec<_>>());
     b.h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    assert!(b.h.wait_for(|r| r.base.lib.find(&book).filter(|_| !r.base.ingest.is_reading())).is_some());
+    assert!(b.h.wait_for(|r| r.base.lib.find(&book).filter(|_| !r.is_reading())).is_some());
     let sources: Vec<Source> = pages.iter().map(|&p| Source { path: book.clone(), page: Some(p) }).collect();
     let n = b.items().len() + pages.len();
     b.h.update(|r, cx| {
@@ -1719,7 +1715,7 @@ fn the_board_follows_its_files(cx: &mut TestAppContext) {
 #[gpui::test]
 fn one_rosier_at_a_time_has_the_boards(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.is_reading()).then_some(())).is_some());
     let db = h.read(|r| r.base.home.db().to_path_buf());
     let other = crate::db::boards::hold(&db).unwrap();
     h.update(|r, cx| r.set_board_apart(true, cx));
@@ -1836,10 +1832,8 @@ fn comparing_a_video_to_its_end_leaves_its_place(cx: &mut TestAppContext) {
     std::fs::copy(fixture, &movie).unwrap();
     b.h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i =
-        b.h.wait_for(|r| {
-            r.base.lib.find(&movie).filter(|&i| !r.base.ingest.is_reading() && r.base.lib.duration(i).is_some())
-        })
-        .unwrap();
+        b.h.wait_for(|r| r.base.lib.find(&movie).filter(|&i| !r.is_reading() && r.base.lib.duration(i).is_some()))
+            .unwrap();
     b.h.update(|r, _| r.base.lib.record(i, 12.0, 30.0, false, 1));
     b.put(&["movie.mkv", "trip/img_0.jpg"]);
     b.h.update(|r, _| r.boards.pick(HashSet::from([1, 2])));
@@ -1946,7 +1940,7 @@ fn no_private_comparison_outlives_the_mode(cx: &mut TestAppContext) {
         r.toggle_private(cx);
     });
     b.settle();
-    assert!(b.h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
+    assert!(b.h.wait_for(|r| (!r.is_reading()).then_some(())).is_some());
     b.h.update(|r, cx| r.set_split(4, cx));
     wait_panes(&mut b, &[&["img_3.jpg"], &[], &[], &[]]);
     b.h.update(|r, _| r.save_session());
@@ -2087,7 +2081,7 @@ fn another_rosiers_boards_are_left_alone(cx: &mut TestAppContext) {
     let dir = h.close();
     let other = crate::db::boards::hold(&db).unwrap();
     let mut h = Harness::open_in(cx, dir, Vec::new());
-    assert!(h.wait_for(|r| (r.base.ingest.is_loaded() && !r.base.ingest.is_reading()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.base.ingest.is_loaded() && !r.is_reading()).then_some(())).is_some());
     assert!(h.read(|r| r.boards.window().is_none()));
     h.update(|r, _| {
         r.browser.sidebar_mut().width += 5.0;
@@ -2286,10 +2280,7 @@ fn time_of_a_frame(cx: &mut TestAppContext) {
     let dir = TempDir::new("frames");
     if let Some(many) = std::env::var_os("ROSIER_MANY") {
         let mut h = Harness::open_in(cx, dir, vec![many.into()]);
-        assert!(
-            h.wait_for(|r| (!r.base.ingest.is_reading() && r.browser.tiles.shown().len() > 200).then_some(()))
-                .is_some()
-        );
+        assert!(h.wait_for(|r| (!r.is_reading() && r.browser.tiles.shown().len() > 200).then_some(())).is_some());
         for (what, board) in [("alone", false), ("with the board", true)] {
             if board {
                 h.keys("g");
@@ -2314,9 +2305,7 @@ fn time_of_a_frame(cx: &mut TestAppContext) {
         picture(&src.join(format!("many/{k:03}.png")), 60 + k % 7 * 9, 48, k as u8);
     }
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    assert!(
-        h.wait_for(|r| (!r.base.ingest.is_reading() && r.browser.tiles.shown().len() > 200).then_some(())).is_some()
-    );
+    assert!(h.wait_for(|r| (!r.is_reading() && r.browser.tiles.shown().len() > 200).then_some(())).is_some());
     h.update(|r, _| r.browser.set_tile_size(90.0));
     let timed = |h: &mut Harness, what: &str, each: &dyn Fn(&mut Harness, usize)| {
         let began = Instant::now();
@@ -2541,10 +2530,8 @@ fn a_file_given_leaves_the_boards_window_for_later(cx: &mut TestAppContext) {
         Harness::open_in(cx, dir, vec![file])
     };
     assert!(
-        h.wait_for(
-            |r| (r.base.nav.in_player() && r.base.ingest.is_loaded() && !r.base.ingest.is_reading()).then_some(())
-        )
-        .is_some()
+        h.wait_for(|r| (r.base.nav.in_player() && r.base.ingest.is_loaded() && !r.is_reading()).then_some(()))
+            .is_some()
     );
     h.settle();
     assert!(h.read(|r| r.boards.window().is_none() && r.boards.dock().is_none()));
@@ -2561,10 +2548,8 @@ fn a_file_given_leaves_the_boards_window_for_later(cx: &mut TestAppContext) {
         Harness::open_in(cx, dir, vec![file])
     };
     assert!(
-        h.wait_for(
-            |r| (r.base.nav.in_player() && r.base.ingest.is_loaded() && !r.base.ingest.is_reading()).then_some(())
-        )
-        .is_some()
+        h.wait_for(|r| (r.base.nav.in_player() && r.base.ingest.is_loaded() && !r.is_reading()).then_some(()))
+            .is_some()
     );
     h.keys("escape g");
     h.settle();
@@ -3074,7 +3059,7 @@ fn a_comic_renamed_while_compared_is_not_read(cx: &mut TestAppContext) {
     let now = book.with_file_name("other.cbz");
     std::fs::rename(&book, &now).unwrap();
     b.h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    assert!(b.h.wait_for(|r| r.base.lib.find(&now).filter(|_| !r.base.ingest.is_reading())).is_some());
+    assert!(b.h.wait_for(|r| r.base.lib.find(&now).filter(|_| !r.is_reading())).is_some());
     wait_panes(&mut b, &[&["other.cbz#7"]]);
     b.h.update(|r, _| {
         r.viewer.panes.note_book_pages(&mut r.base.lib, &mut r.base.record, super::super::app::now_secs())

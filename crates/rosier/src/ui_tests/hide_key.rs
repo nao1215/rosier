@@ -59,7 +59,7 @@ fn renamed_while_hidden(cx: &mut TestAppContext, scan: bool) {
             r.load_library(Vec::new(), cx);
         }
     });
-    let i = h.wait_for(|r| r.base.lib.find(&new).filter(|_| !r.base.ingest.is_reading())).unwrap();
+    let i = h.wait_for(|r| r.base.lib.find(&new).filter(|_| !r.is_reading())).unwrap();
     assert!(h.read(|r| r.base.lib.is_hidden(i)));
     h.keys("secondary-z");
     assert!(h.read(|r| !r.base.lib.is_hidden(r.base.lib.find(&new).unwrap())));
@@ -168,7 +168,7 @@ fn undo_leaves_the_next_file_of_the_name_hidden(cx: &mut TestAppContext) {
     let (first, second) = (of(&mut h, &a), of(&mut h, &b));
     h.update(|r, _| {
         let marked = r.base.lib.toggle_hidden(second);
-        r.base.keep(marked);
+        r.base.record.keep(&r.base.lib, marked);
     });
     h.update(|r, cx| r.play_in_pane(0, first, cx));
     assert!(h.wait_frame(0));

@@ -47,9 +47,7 @@ fn a_session_whose_file_moved_opens_the_library(cx: &mut TestAppContext) {
     )
     .unwrap();
     let mut h = Harness::open_in(cx, dir, Vec::new());
-    assert!(
-        h.wait_for(|r| (!r.base.ingest.is_reading() && r.base.ingest.last_session().is_none()).then_some(())).is_some()
-    );
+    assert!(h.wait_for(|r| (!r.is_reading() && r.base.ingest.last_session().is_none()).then_some(())).is_some());
     assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Browse);
 }
 
@@ -76,9 +74,7 @@ fn a_session_with_no_file_reopens_the_viewer(cx: &mut TestAppContext) {
     std::fs::write(crate::home::Home::at(db_path).session(), format!("player 1\npane-folder {}\n", folder.display()))
         .unwrap();
     let mut h = Harness::open_in(cx, dir, Vec::new());
-    assert!(
-        h.wait_for(|r| (!r.base.ingest.is_reading() && r.base.ingest.last_session().is_none()).then_some(())).is_some()
-    );
+    assert!(h.wait_for(|r| (!r.is_reading() && r.base.ingest.last_session().is_none()).then_some(())).is_some());
     h.settle();
     assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Split);
 }
@@ -531,7 +527,7 @@ fn a_comic_reached_through_the_library_comes_back_without_its_list(cx: &mut Test
     comic(&books.join("one.cbz"), (1..=3).map(|k| png(60, 90, k * 20)));
     h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let path = books.join("one.cbz");
-    assert!(h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).is_some());
+    assert!(h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.is_reading())).is_some());
     h.keys("end left enter");
     for _ in 0..20 {
         if h.read(|r| r.viewer.panes[0].current().and_then(|i| r.base.lib.path(i)) == Some(path.as_path())) {
@@ -562,7 +558,7 @@ fn the_other_panes_load_as_a_picture_is_opened_from_the_library(cx: &mut TestApp
     let trip = h.read(|r| r.base.lib.sources()[0].path.join("trip"));
     let find = |h: &mut Harness, name: &str| {
         let path = trip.join(name);
-        h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).unwrap()
+        h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.is_reading())).unwrap()
     };
     h.keys("2");
     for (ix, name) in ["img_1.jpg", "img_2.jpg"].into_iter().enumerate() {
@@ -587,7 +583,7 @@ fn the_other_panes_load_as_a_picture_is_opened_from_the_library(cx: &mut TestApp
 fn a_picture_opened_is_read_once(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let path = h.read(|r| r.base.lib.sources()[0].path.join("trip/img_1.jpg"));
-    let i = h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).unwrap();
+    let i = h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.is_reading())).unwrap();
     h.update(|r, cx| r.open(i, cx));
     assert!(h.wait_frame(0));
     h.settle();

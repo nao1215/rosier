@@ -132,13 +132,7 @@ impl crate::browser::saved::SearchBox {
             .child(end.flex_none().hover(|s| s.bg(theme::raised_active())).on_click(cx.listener(
                 move |this, _, _, cx| {
                     cx.stop_propagation();
-                    this.browser.delete_search(
-                        &mut this.base.lib,
-                        &mut this.base.record,
-                        &this.base.ingest,
-                        &delete,
-                        cx,
-                    );
+                    this.browser.delete_search(&mut this.base.lib, &mut this.base.record, &delete, cx);
                 },
             )))
             .on_mouse_down(

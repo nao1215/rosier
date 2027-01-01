@@ -51,7 +51,6 @@ fn put_tag(h: &mut Harness, path: &Path, name: &str) {
             &r.base.settings,
             &mut r.base.record,
             &mut r.base.tagging,
-            &r.base.ingest,
             name,
             true,
             cx,
@@ -72,7 +71,7 @@ fn mark(h: &mut Harness, path: &Path, stars: u8, quarters: u8) {
         r.browser.set_rating(On::test(), &mut r.base, i, stars, cx);
         r.marker().toggle_favorite(On::test(), i, cx);
         let turned = r.base.lib.turn(i, quarters);
-        r.base.keep(turned);
+        r.base.record.keep(&r.base.lib, turned);
     });
 }
 
@@ -158,7 +157,7 @@ fn private_mode_leaves_no_word_behind(cx: &mut TestAppContext) {
     let seen_book = src.join(format!("books/{SEEN}.cbz"));
     let seen_film = src.join(format!("films/{SEEN}.webm"));
     let listed = |h: &mut Harness, p: &Path| {
-        let there = h.wait_for(|r| r.base.lib.find(p).filter(|_| !r.base.ingest.is_reading()).map(|_| ()));
+        let there = h.wait_for(|r| r.base.lib.find(p).filter(|_| !r.is_reading()).map(|_| ()));
         assert!(there.is_some(), "{} is listed", p.display());
     };
     listed(&mut h, &seen_book);
@@ -246,7 +245,7 @@ fn private_mode_leaves_no_word_behind(cx: &mut TestAppContext) {
             used,
         };
         let marked = r.base.lib.change_searches(crate::saved::Change::New(search));
-        r.base.keep([marked]);
+        r.base.record.keep(&r.base.lib, [marked]);
     });
     h.update(|r, cx| {
         r.tick(cx);
@@ -262,7 +261,7 @@ fn private_mode_leaves_no_word_behind(cx: &mut TestAppContext) {
         [&seen_book].into_iter().chain(films).map(|p| id(r, p)).collect()
     });
     let mut h = h.restart(cx);
-    assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.is_reading()).then_some(())).is_some());
     assert!(!h.read(|r| r.base.record.private().on()));
     let dir = h.close();
     let home = crate::home::Home::at(dir.0.join("data/rosier.db"));
