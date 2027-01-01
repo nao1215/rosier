@@ -56,7 +56,11 @@ pub fn first_run_in_background(path: &Path) -> Result<()> {
     *MAKING.lock().unwrap_or_else(|e| e.into_inner()) = true;
     let path = path.to_path_buf();
     std::thread::spawn(move || {
-        if let Err(e) = initialize(&path) {
+        // Another rosier started at the same time may have made it: that one is as good.
+        if let Err(e) = initialize(&path)
+            && !path.exists()
+        {
+            // The viewer still shows what it was given; the library says why it is empty.
             eprintln!("rosier: could not make the library at {}: {e:#}", path.display());
         }
         *MAKING.lock().unwrap_or_else(|e| e.into_inner()) = false;
