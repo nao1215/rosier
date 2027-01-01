@@ -1,12 +1,12 @@
 //! The panes, the tiles and the selection follow their files when the library
 //! changes.
 
+use crate::viewer::growing::follow_a_growing_file;
 use crate::viewer::prefetch::prefetch_picture;
 use std::path::{Path, PathBuf};
 
 use gpui::Context;
 
-use super::work::run_for;
 use crate::app::{Base, Rosier};
 use crate::both::Queues;
 use crate::entries::Entries;
@@ -176,94 +176,6 @@ impl Follower<'_> {
         p.reading_mut().column_mut().pages.retain(|s| !s.path.starts_with(&was));
     }
 
-    /// Takes note of what there is of `file`, the video that now plays, when it
-    /// was written to in the last minutes and may still be growing.
-    pub(crate) fn know_a_growing_file(&mut self, file: Entry, cx: &mut Context<Rosier>) {
-        if crate::app::now_secs() - file.mtime as i64 > 600 {
-            return;
-        }
-        let read = async move { rosier_media::media::tail(&file.path, file.size) };
-        run_for(&self.viewer.panes[self.ix], cx, read, |this, ix, tail, cx| {
-            this.viewer.panes[ix].play_mut().keep_tail(tail);
-            // It may have grown by now, and a rescan found it.
-            this.viewer
-                .follower_of(
-                    &mut this.base.lib,
-                    &this.base.settings,
-                    &mut this.base.record,
-                    &this.base.nav,
-                    &mut this.base.ingest,
-                    &this.base.home,
-                    &mut this.base.window,
-                    &mut this.base.tagging,
-                    ix,
-                )
-                .follow_a_growing_file(cx);
-        });
-    }
-
-    /// Has the video count as the file listed now, if that is the
-    /// same one with more written to it (copied or recorded while it plays).
-    fn follow_a_growing_file(&mut self, cx: &mut Context<Rosier>) {
-        let lib = &self.lib;
-        let p = &mut self.viewer.panes[self.ix];
-        let now = p.current().and_then(|i| lib.entries().get(i));
-        let (Some(was), Some(now), Some(tail)) = (&p.play.video_of, now, p.play.video_tail) else { return };
-        if was.same_version(now) {
-            return;
-        }
-        // Renamed in case only and written over at once, it counts as another.
-        if was.path != now.path || now.size < tail.size {
-            p.play_mut().forget_ab_marks();
-            return;
-        }
-        let grew = now.clone();
-        let gate = crate::probe::gate("growing");
-        let path = grew.path.clone();
-        run_for(
-            &self.viewer.panes[self.ix],
-            cx,
-            gate.hold(async move { rosier_media::media::tail(&path, tail.size) }),
-            move |this, ix, same, _| {
-                // It grew more since, and a later look says how that is. Renamed since, it is the
-                // same file by its new name.
-                let lib = &this.base.lib;
-                let now = this.viewer.panes[ix].current().and_then(|i| lib.entries().get(i));
-                let Some(now) = now.filter(|now| now.id == grew.id && now.same_version(&grew)).cloned() else {
-                    return;
-                };
-                let p = &mut this.viewer.panes[ix];
-                if same != Some(tail) {
-                    p.play_mut().forget_ab_marks();
-                    return;
-                }
-                p.video_grew(now);
-                // The scan let go of the loop and the place noted before. In the
-                // library nothing notes them again.
-                this.viewer
-                    .film_of(
-                        &mut this.base.lib,
-                        &this.base.settings,
-                        &mut this.base.record,
-                        &this.base.nav,
-                        &mut this.base.ingest,
-                        &this.base.home,
-                        &mut this.base.window,
-                        &mut this.base.tagging,
-                        &mut this.base.input,
-                        ix,
-                    )
-                    .keep_loop();
-                this.viewer.panes.note_video_place(
-                    &mut this.base.lib,
-                    &mut this.base.record,
-                    ix,
-                    crate::app::now_secs(),
-                );
-            },
-        );
-    }
-
     /// Has the pane follow its files after the library changed from `old`. A file
     /// that went gives way to the next, and one written over is read again.
     fn follow(&mut self, old: &Before, was: PaneBefore, cx: &mut Context<Rosier>) {
@@ -314,7 +226,7 @@ impl Follower<'_> {
         if let Some(now) = p.current().and_then(|i| self.lib.entries().get(i)) {
             p.play_mut().video_is_of(now);
         }
-        self.follow_a_growing_file(cx);
+        follow_a_growing_file(&mut self.viewer.panes[self.ix], self.lib, cx);
         self.drop_rewritten_pages(old);
         let p = &mut self.viewer.panes[self.ix];
         // The picture shown was written over (another size or time): the

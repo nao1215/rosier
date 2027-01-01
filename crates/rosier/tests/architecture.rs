@@ -324,9 +324,9 @@ const OWNERS_OF_A_JOB_WITH_INPUT: [&str; 11] = [
 /// shrinks: what one job does for another goes to a function that borrows what that work needs.
 const JOBS_BUILT_BY_JOBS: [(&str, &[&str]); 8] = [
     ("Film", &["Opener", "Sight", "Stepper"]),
-    ("Follower", &["Film", "Opener", "Reader", "Strip"]),
+    ("Follower", &["Opener", "Reader", "Strip"]),
     ("Hand", &["Sight", "Stepper", "Strip"]),
-    ("Opener", &["Follower", "Reader", "Sight", "Strip"]),
+    ("Opener", &["Reader", "Sight", "Strip"]),
     ("Reader", &["Opener", "Strip"]),
     ("Sight", &["Strip"]),
     ("Stepper", &["Opener", "Reader", "Strip"]),

@@ -4,6 +4,7 @@
 use crate::both::Marker;
 use crate::library::Library;
 use crate::viewer::Viewer;
+use crate::viewer::growing::know_a_growing_file;
 use crate::viewer::jobs_on_a_pane::{Opener, Sight};
 use crate::viewer::prefetch::prefetch_picture;
 use std::path::{Path, PathBuf};
@@ -721,19 +722,7 @@ impl Opener<'_> {
                         cx,
                     )
                 });
-                self.viewer
-                    .follower_of(
-                        self.lib,
-                        self.settings,
-                        self.record,
-                        self.nav,
-                        self.ingest,
-                        self.home,
-                        self.window,
-                        self.tagging,
-                        self.ix,
-                    )
-                    .know_a_growing_file(of, cx);
+                know_a_growing_file(&self.viewer.panes[self.ix], of, cx);
             }
             Err(_) => {
                 let path = entry.path.clone();
