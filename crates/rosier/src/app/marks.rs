@@ -108,7 +108,7 @@ impl Base {
         // folder that was taken out.
         let saved = self.saver.saved();
         let change = async move {
-            anyhow::ensure!(saved.recv().await != Ok(false), "earlier changes wait to be saved");
+            crate::saver::all_saved(saved.recv().await)?;
             change(&db::open(&db_path)?)
         };
         jobs::run(cx, change, |this: &mut crate::app::Rosier, res, cx| {
