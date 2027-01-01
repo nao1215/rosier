@@ -1031,7 +1031,7 @@ fn a_private_drop_dropped_again_in_public_stays(cx: &mut TestAppContext) {
 }
 
 /// What the library's database has, once all given to be saved is in it.
-fn saved<T>(h: &mut Harness, read: impl Fn(&rusqlite::Connection) -> T) -> T {
+fn saved<T>(h: &mut Harness, read: impl Fn(&crate::db::Store) -> T) -> T {
     h.settle();
     let done = h.update(|r, _| r.record.saver().saved());
     h.settle();

@@ -9,10 +9,11 @@ use anyhow::{Context, Result};
 
 use crate::db;
 
-pub const COMMANDS: &[&str] = &["add", "remove", "list", "scan", "info", "install-desktop"];
+pub const COMMANDS: &[&str] = &["init", "add", "remove", "list", "scan", "info", "install-desktop"];
 pub const USAGE: &str = "\
 Usage:
   rosier [PATH...]                   open the viewer
+  rosier init                        create a new library at ROSIER_DB or the default path
   rosier add PATH...                 add folders to the library (no scan)
   rosier remove [--dry-run] PATH...  take folders out of the library (files stay)
   rosier list [--json]               folders in the library, with file counts
@@ -56,13 +57,8 @@ fn exit_code(error: &anyhow::Error) -> u8 {
         if let Some(e) = cause.downcast_ref::<Failure>() {
             return e.code;
         }
-        if let Some(rusqlite::Error::SqliteFailure(e, _)) = cause.downcast_ref::<rusqlite::Error>()
-            && matches!(e.code, rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
-        {
-            return 4;
-        }
     }
-    1
+    if rosier_store::busy(error) { 4 } else { 1 }
 }
 
 pub fn parse(name: &str, args: &[OsString]) -> Result<Command> {
@@ -82,7 +78,7 @@ pub fn parse(name: &str, args: &[OsString]) -> Result<Command> {
     if matches!(name, "add" | "remove") && command.paths.is_empty() {
         return Err(argument(format!("{name} requires PATH")));
     }
-    if matches!(name, "list" | "info" | "install-desktop") && !command.paths.is_empty() {
+    if matches!(name, "init" | "list" | "info" | "install-desktop") && !command.paths.is_empty() {
         return Err(argument(format!("{name} does not accept paths")));
     }
     Ok(command)
@@ -90,8 +86,11 @@ pub fn parse(name: &str, args: &[OsString]) -> Result<Command> {
 
 pub fn help(name: Option<&str>) -> String {
     let detail = match name {
+        Some("init") => {
+            "Usage: rosier init\n\nCreates an empty library at ROSIER_DB or the default path. An existing file is left alone.\n"
+        }
         Some("add") => {
-            "Usage: rosier add PATH...\n\nAdds existing folders to the library without scanning them (run rosier scan,\nor open rosier). A folder already inside the library changes nothing; adding\na parent folder takes in the folders under it, keeping their stars and favorites.\n"
+            "Usage: rosier add PATH...\n\nUse rosier init first when setting ROSIER_DB to a new path.\nAdds existing folders to the library without scanning them (run rosier scan,\nor open rosier). A folder already inside the library changes nothing; adding\na parent folder takes in the folders under it, keeping their stars and favorites.\n"
         }
         Some("remove") => {
             "Usage: rosier remove [--dry-run] PATH...\n\nTakes folders out of the library, as added (also when the disk is not there).\nFiles are never touched, but the folder's stars, favorites, files hidden one by\none and playback history are forgotten; --dry-run only shows how many.\n"
@@ -220,6 +219,9 @@ fn lock_file(db: &Path) -> Result<File> {
 ///
 /// Keep the lock for the whole GUI session or CLI write. Never unlink it.
 pub fn database_lock(db: &Path) -> Result<Lock> {
+    if db.try_exists()? && !lock_path(db)?.try_exists()? {
+        db::check_version(db)?;
+    }
     let file = lock_file(db)?;
     match file.try_lock() {
         Ok(()) => Ok(Lock(file)),
@@ -456,9 +458,13 @@ fn info(path: &Path) -> Result<Output> {
     let cache = crate::dirs::cache_root();
     put("cache", path_value(&cache));
     if path.try_exists()? {
-        let mut conn = db::open_read_only(path)?;
+        let conn = db::open_read_only(path)?;
         let tx = conn.transaction()?;
         put("database_status", "created".into());
+        put("resolved_database", path_value(conn.database_path()));
+        if let Some(id) = conn.library_id() {
+            put("library_id", id.to_string().into());
+        }
         for (k, v) in db::counts(&tx)? {
             put(k, number(v));
         }
@@ -473,7 +479,7 @@ fn info(path: &Path) -> Result<Output> {
     Ok(out)
 }
 
-fn targets(conn: &rusqlite::Connection, paths: &[PathBuf]) -> Result<Vec<db::Source>> {
+fn targets(conn: &crate::db::Store, paths: &[PathBuf]) -> Result<Vec<db::Source>> {
     // Not those that private mode left when a viewer was killed. The next start forgets them.
     let private = db::private_elsewhere(conn, &[])?;
     let mut sources = db::sources(conn)?;
@@ -522,7 +528,7 @@ fn execute(command: &Command, path: &Path) -> Result<Output> {
         let mut out = Output::new(&["path", "present", "missing"]);
         // Not those a viewer shows in private mode, here either.
         // Read at one moment, or one added in between would be listed.
-        let conn = conn.unchecked_transaction()?;
+        let conn = conn.transaction()?;
         let private = db::private_elsewhere(&conn, &[])?;
         for s in db::source_counts(&conn)?.into_iter().filter(|s| !private.contains(&s.source.path)) {
             out.rows.push(vec![path_value(&s.source.path), number(s.present), number(s.missing)]);
@@ -548,11 +554,18 @@ fn execute(command: &Command, path: &Path) -> Result<Output> {
         command.paths.clone()
     };
     let _lock = database_lock(path)?;
-    if command.name != "add" && !path.try_exists()? {
-        if command.name == "scan" && paths.is_empty() {
-            return Ok(Output::new(&SCANNED));
+    if command.name == "init" {
+        let db = db::initialize(path)?;
+        let mut out = Output::new(&["resolved_database"]);
+        out.rows.push(vec![path_value(db.database_path())]);
+        return Ok(out);
+    }
+    if !path.try_exists()? {
+        match command.name.as_str() {
+            "add" => db::first_run(path)?,
+            "scan" if paths.is_empty() => return Ok(Output::new(&SCANNED)),
+            _ => return Err(failure(3, "database not created")),
         }
-        return Err(failure(3, "database not created"));
     }
     let mut conn = if command.dry_run { db::open_read_only(path)? } else { db::open(path)? };
     match command.name.as_str() {
@@ -680,7 +693,7 @@ mod tests {
         let root = rosier_media::test_dir::TempDir::new("copy-lock");
         let (old, new) = (root.join("old"), root.join("new"));
         std::fs::create_dir_all(&old).unwrap();
-        crate::db::add_source(&crate::db::open(&old.join("rosier.db")).unwrap(), &root.join("Pictures")).unwrap();
+        crate::db::add_source(&crate::db::initialize(&old.join("rosier.db")).unwrap(), &root.join("Pictures")).unwrap();
         let olds = [old.clone()];
         // An older rosier holds its share of the old library's lock.
         let viewer = viewer_lock(&old.join("rosier.db")).unwrap();
@@ -824,7 +837,7 @@ mod tests {
         let root = rosier_media::test_dir::TempDir::new("viewer-private");
         let db = root.join("rosier.db");
         std::fs::create_dir_all(root.join("secret")).unwrap();
-        let conn = crate::db::open(&db).unwrap();
+        let conn = crate::db::initialize(&db).unwrap();
         let first = viewer_lock(&db).unwrap();
         crate::db::add_source_in(&conn, &root.join("secret"), true).unwrap();
         let second = viewer_lock(&db).unwrap();

@@ -49,8 +49,11 @@ resolver = "2"
 version = "1.0.0"
 [workspace.dependencies]
 rosier-media = { path = "crates/rosier-media", version = "=1.0.0" }
+rosier-core = { path = "crates/rosier-core", version = "=1.0.0" }
+rosier-store = { path = "crates/rosier-store", version = "=1.0.0" }
 """)
         self.member("rosier-media")
+        self.member("rosier-core")
         self.member("rosier-store", 'rosier-media.workspace = true')
         self.member("rosier", 'db = { package = "rosier-store", path = "../rosier-store" }')
         self.member("rosier-server", 'rosier-store = { path = "../rosier-store" }')
@@ -69,7 +72,7 @@ rosier-ui = { path = "../rosier-ui" }""")
         path.write_text(content)
 
     def member(self, name, dependencies=""):
-        version = "version.workspace = true" if name in ("rosier", "rosier-media") else 'version = "1.0.0"'
+        version = "version.workspace = true" if name in ("rosier", "rosier-media", "rosier-core", "rosier-store") else 'version = "1.0.0"'
         self.write(f"crates/{name}/Cargo.toml", f"""[package]
 name = "{name}"
 {version}

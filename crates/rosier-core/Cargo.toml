@@ -1,0 +1,10 @@
+[package]
+name = "rosier-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Library identities, marks and reading positions for Rosier"
+
+[lints]
+workspace = true

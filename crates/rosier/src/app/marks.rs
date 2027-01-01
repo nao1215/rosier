@@ -138,7 +138,7 @@ impl Rosier {
 pub(crate) fn change_db<T: Send + 'static>(
     home: &crate::home::Home,
     record: &crate::record::Record,
-    change: impl FnOnce(&rusqlite::Connection) -> anyhow::Result<T> + Send + 'static,
+    change: impl FnOnce(&crate::db::Store) -> anyhow::Result<T> + Send + 'static,
     done: impl FnOnce(&mut crate::app::Rosier, T) + 'static,
     cx: &mut Context<crate::app::Rosier>,
 ) {

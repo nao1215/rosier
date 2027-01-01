@@ -759,7 +759,7 @@ fn marks_of_a_removed_folder_do_not_go_to_a_new_picture(cx: &mut TestAppContext)
 fn a_folder_that_stays_keeps_its_unsaved_places(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let (source, item) = h.read(|r| (r.lib.sources()[0].id, r.lib.entries()[nr(0)].id));
-    let conn = crate::db::open(&h.read(|r| r.home.db().to_path_buf())).unwrap();
+    let conn = rusqlite::Connection::open(h.read(|r| r.home.db().to_path_buf())).unwrap();
     conn.execute_batch("CREATE TRIGGER stay BEFORE DELETE ON source BEGIN SELECT RAISE(ABORT, 'locked'); END").unwrap();
     h.update(|r, cx| {
         let place = crate::db::Watch { position: 7.0, duration: Some(60.0), at: 1, finished: false };

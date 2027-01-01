@@ -1546,7 +1546,7 @@ fn the_list_is_up_to_date(h: &mut Harness) {
 
 /// Checks that what is known of each file of the library by its path or number is what the
 /// database has.
-fn same_by_file(h: &mut Harness, conn: &rusqlite::Connection) {
+fn same_by_file(h: &mut Harness, conn: &crate::db::Store) {
     let (hidden, turns) = (crate::db::hidden_items(conn).unwrap(), crate::db::turns(conn).unwrap());
     let (layouts, crops) = (crate::db::layouts(conn).unwrap(), crate::db::crops(conn).unwrap());
     let (bookmarks, shifts) = (crate::db::bookmarks(conn).unwrap(), crate::db::shifts(conn).unwrap());

@@ -111,7 +111,7 @@ impl ReadAgain {
         // the file is not in the list on screen.
         // All that follows is from one moment. A folder it adds in private mode in between would
         // show.
-        let conn = conn.unchecked_transaction()?;
+        let conn = conn.transaction()?;
         let (moment, stamp) = saved.while_at(|| db::stamp(&conn));
         let stamp = stamp?;
         let elsewhere = db::private_elsewhere(&conn, &own)?;

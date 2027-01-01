@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 pub const SHOWN: usize = 30;
 /// How many are kept. More than are shown, as those on a drive that is out
 /// are kept but not shown.
-pub const KEPT: usize = 200;
+pub use rosier_core::RECENT_LIMIT as KEPT;
 
 #[derive(Debug, Default)]
 pub struct Recent {

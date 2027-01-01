@@ -402,12 +402,12 @@ fn a_board_renamed_is_kept_until_that_is_saved(cx: &mut TestAppContext) {
     let db = b.h.read(|r| r.home.db().to_path_buf());
     let other = crate::db::open(&db).unwrap();
     assert!(b.h.wait_for(|r| (!r.boards.owes()).then_some(())).is_some());
-    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let held = other.immediate().unwrap();
     b.h.update(|r, cx| r.boards.rename_board(&r.record, "Faces", cx));
     assert!(b.h.read(|r| r.boards.owes()));
     let failed = b.h.wait_for(|r| r.record.saver().save_error().map(drop));
     assert!(failed.is_some() && b.h.read(|r| r.boards.owes()), "it is tried again");
-    other.execute_batch("COMMIT").unwrap();
+    held.commit().unwrap();
     b.h.cx.executor().advance_clock(Duration::from_secs(6));
     assert!(b.h.wait_for(|r| (!r.boards.owes()).then_some(())).is_some());
 }

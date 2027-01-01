@@ -1,0 +1,21 @@
+[package]
+name = "rosier-store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Local SQLite library and media index for Rosier"
+
+[dependencies]
+rosier-core.workspace = true
+rosier-media.workspace = true
+anyhow.workspace = true
+rayon.workspace = true
+rusqlite = { workspace = true, features = ["backup"] }
+tempfile = "3.27"
+
+[features]
+vendored-turbojpeg = ["rosier-media/vendored-turbojpeg"]
+
+[lints]
+workspace = true

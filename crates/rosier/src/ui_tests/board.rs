@@ -811,7 +811,7 @@ fn private_mode_has_a_board_of_its_own(cx: &mut TestAppContext) {
     assert!(b.items().is_empty());
     b.put(&["trip/img_1.jpg", "trip/img_2.jpg"]);
     b.h.settle();
-    let conn = crate::db::open(&b.h.read(|r| r.home.db().to_path_buf())).unwrap();
+    let conn = rusqlite::Connection::open(b.h.read(|r| r.home.db().to_path_buf())).unwrap();
     let kept = || conn.query_row("SELECT COUNT(*) FROM board_item", [], |r| r.get::<_, i64>(0)).unwrap();
     assert_eq!(kept(), 1);
     b.h.keys("ctrl-shift-n");

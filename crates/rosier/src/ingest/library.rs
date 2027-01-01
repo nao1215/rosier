@@ -62,7 +62,7 @@ impl Reading {
         }
         drop(first);
         // All from one moment. A folder another rosier adds in private mode in between would show.
-        let conn = conn.unchecked_transaction()?;
+        let conn = conn.transaction()?;
         // The moment is that of the first look.
         let (moment, stamp) = self.saved.while_at(|| db::stamp(&conn));
         Ok((self.snapshot(&conn)?, moment, self.looked, stamp?))
@@ -70,8 +70,8 @@ impl Reading {
 
     /// The library folders and the hidden ones, but for those another rosier shows in private
     /// mode. All are from one moment, as one it adds in between would show.
-    fn folders(&self, conn: &rusqlite::Connection) -> anyhow::Result<(Vec<db::Source>, Vec<PathBuf>)> {
-        let conn = conn.unchecked_transaction()?;
+    fn folders(&self, conn: &crate::db::Store) -> anyhow::Result<(Vec<db::Source>, Vec<PathBuf>)> {
+        let conn = conn.transaction()?;
         let elsewhere = db::private_elsewhere(&conn, &self.own)?;
         Ok((shown_sources(&conn, &elsewhere)?, db::excluded_here(&conn, &elsewhere)?))
     }
@@ -83,7 +83,7 @@ impl Reading {
     /// leaves out (a folder the user hid, one with a dot, rosier's own), as put in
     /// it was gone again after the scan. None for a file of the library that does
     /// not go ahead of it, as a book waits to open where it was left.
-    fn file_first(&mut self, conn: &rusqlite::Connection, f: &Path) -> anyhow::Result<Option<Early>> {
+    fn file_first(&mut self, conn: &crate::db::Store, f: &Path) -> anyhow::Result<Option<Early>> {
         let (sources, hidden) = self.folders(conn)?;
         let known = self.looked.find(f).is_some();
         if self.take_in(conn, f, &sources, &hidden)? {
@@ -102,7 +102,7 @@ impl Reading {
     /// a library folder holds it.
     fn take_in(
         &mut self,
-        conn: &rusqlite::Connection,
+        conn: &crate::db::Store,
         f: &Path,
         sources: &[db::Source],
         hidden: &[PathBuf],
@@ -138,7 +138,7 @@ impl Reading {
     }
 
     /// All the library keeps.
-    fn snapshot(&self, conn: &rusqlite::Connection) -> anyhow::Result<Snapshot> {
+    fn snapshot(&self, conn: &crate::db::Store) -> anyhow::Result<Snapshot> {
         let elsewhere = &db::private_elsewhere(conn, &self.own)?;
         let sources = shown_sources(conn, elsewhere)?;
         let mut items = db::visible_items(conn)?;
@@ -155,7 +155,7 @@ pub(crate) fn index_error(e: &anyhow::Error) -> String {
 }
 
 /// The library folders, but for those another rosier shows in private mode.
-pub(crate) fn shown_sources(conn: &rusqlite::Connection, elsewhere: &[PathBuf]) -> anyhow::Result<Vec<db::Source>> {
+pub(crate) fn shown_sources(conn: &crate::db::Store, elsewhere: &[PathBuf]) -> anyhow::Result<Vec<db::Source>> {
     let mut sources = db::sources(conn)?;
     sources.retain(|s| !elsewhere.iter().any(|d| s.path.starts_with(d)));
     Ok(sources)

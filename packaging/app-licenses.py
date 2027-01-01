@@ -73,7 +73,7 @@ def main():
         n = text(one["name"], one["text"])
         for user in one["used_by"]:
             crate = user["crate"]
-            if crate["name"] in ("rosier", "rosier-media"):
+            if crate["name"] in ("rosier", "rosier-core", "rosier-media", "rosier-store"):
                 continue
             found = crates.setdefault((crate["name"], crate["version"]), {"ids": set(), "texts": []})
             found["ids"].add(one["id"])

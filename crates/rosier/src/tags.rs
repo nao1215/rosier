@@ -6,27 +6,7 @@ use std::collections::{HashMap, HashSet};
 /// The most letters a tag has. What is typed or pasted past it is left out.
 const NAME_MAX: usize = 60;
 
-/// A change to the tags, as it is saved.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Change {
-    /// A new one. Made in private mode, it goes with the mode unless a file that stays
-    /// has it.
-    New {
-        name: String,
-        private: bool,
-    },
-    Rename {
-        from: String,
-        to: String,
-    },
-    Delete(String),
-    /// File `id` has the tag, or no more.
-    Put {
-        id: i64,
-        name: String,
-        on: bool,
-    },
-}
+pub use rosier_core::TagChange as Change;
 
 /// The tags, and the item ids of the files that have each.
 #[derive(Debug, Default)]

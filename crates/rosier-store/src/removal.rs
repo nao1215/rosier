@@ -2,8 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
+use super::Store;
 use anyhow::Result;
-use rusqlite::{Connection, OptionalExtension as _, params};
+use rusqlite::{OptionalExtension as _, params};
 
 use super::marks::forget_private_tags;
 use super::tables;
@@ -17,12 +18,13 @@ use rosier_media::media::Entry;
 /// its folders. The folder on disk is untouched.
 ///
 /// Returns the files that went with it, missing ones too.
-pub fn remove_source(conn: &Connection, id: i64) -> Result<Vec<Entry>> {
+pub fn remove_source(conn: &Store, id: i64) -> Result<Vec<Entry>> {
     // Another rosier must not take it out and add it again between the look and the removal.
     let tx = super::alone(conn)?;
-    let path = conn.query_row("SELECT path FROM source WHERE id = ?1", [id], |r| r.get(0)).optional()?;
+    let path = conn.sql.query_row("SELECT path FROM source WHERE id = ?1", [id], |r| r.get(0)).optional()?;
     let Some(path) = path else { return Ok(Vec::new()) };
     let files = conn
+        .sql
         .prepare("SELECT id, path, kind, size, mtime, mtime_ns FROM item WHERE source_id = ?1")?
         .query_map([id], entry_row)?
         .collect::<rusqlite::Result<_>>()?;
@@ -43,17 +45,17 @@ pub fn remove_source(conn: &Connection, id: i64) -> Result<Vec<Entry>> {
 /// Marks the source at `path` as added in private mode (`on`), or as the
 /// library's for good.
 #[cfg(test)]
-pub(super) fn set_private(conn: &Connection, path: &Path, on: bool) -> Result<()> {
+pub(super) fn set_private(conn: &Store, path: &Path, on: bool) -> Result<()> {
     let path = rosier_media::media::canonical_or_original(path);
-    conn.execute("UPDATE source SET private = ?2 WHERE path = ?1", params![path_blob(&path), i64::from(on)])?;
+    conn.sql.execute("UPDATE source SET private = ?2 WHERE path = ?1", params![path_blob(&path), i64::from(on)])?;
     Ok(())
 }
 
 /// Forgets the sources added in private mode that a crash or a kill left. The
 /// first viewer on the database runs it as it starts.
-pub fn forget_private_sources(conn: &Connection) -> Result<()> {
+pub fn forget_private_sources(conn: &Store) -> Result<()> {
     let paths: Vec<Vec<u8>> = {
-        let mut st = conn.prepare("SELECT path FROM source WHERE private != 0")?;
+        let mut st = conn.sql.prepare("SELECT path FROM source WHERE private != 0")?;
         st.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?
     };
     let any = !paths.is_empty();
@@ -76,7 +78,7 @@ pub fn forget_private_sources(conn: &Connection) -> Result<()> {
 /// now (added in another rosier, or a folder around it or in it was) stays as
 /// it is. Folders in it that were added for good become sources of their own. One
 /// taken out by hand left nothing then, and what is there now is another's.
-pub fn forget_private_source(conn: &Connection, path: &Path) -> Result<()> {
+pub fn forget_private_source(conn: &Store, path: &Path) -> Result<()> {
     // Together with the source: the next start finds what is left to forget
     // by the source's row alone.
     all_or_nothing(conn, || {
@@ -93,7 +95,7 @@ pub fn forget_private_source(conn: &Connection, path: &Path) -> Result<()> {
 
 /// Makes the folders in the source at `path` that were added for good (see
 /// `add_source_in`) sources of their own, with their files.
-fn keep_folders_in(conn: &Connection, path: &Path) -> Result<()> {
+fn keep_folders_in(conn: &Store, path: &Path) -> Result<()> {
     let Some(from) = sources(conn)?.into_iter().find(|s| s.path == path) else { return Ok(()) };
     let mut kept = paths_in(conn, "kept_folder", path)?;
     // The outer one first. It holds those in it.
@@ -105,7 +107,7 @@ fn keep_folders_in(conn: &Connection, path: &Path) -> Result<()> {
         }
         let to = insert_source(conn, &folder, false)?;
         for table in ["item", "drive"] {
-            conn.execute(
+            conn.sql.execute(
                 &format!(
                     "UPDATE {table} SET source_id = ?1
                      WHERE source_id = ?2 AND (path = ?3 OR substr(path, 1, length(?4)) = ?4)"
@@ -119,25 +121,25 @@ fn keep_folders_in(conn: &Connection, path: &Path) -> Result<()> {
 }
 
 /// Forgets what file `id` had that is not so any more once it is edited. It keeps its marks.
-pub(super) fn forget_content(conn: &Connection, id: i64) -> Result<()> {
+pub(super) fn forget_content(conn: &Store, id: i64) -> Result<()> {
     for table in tables::of_the_content() {
-        conn.prepare_cached(&format!("DELETE FROM {table} WHERE item_id = ?1"))?.execute([id])?;
+        conn.sql.prepare_cached(&format!("DELETE FROM {table} WHERE item_id = ?1"))?.execute([id])?;
     }
     Ok(())
 }
 
 /// Forgets file `id`, deleted, as another has its name `path` now.
-pub(super) fn forget_replaced(conn: &Connection, id: i64, path: &Path) -> Result<()> {
-    conn.prepare_cached("DELETE FROM item WHERE id = ?1")?.execute([id])?;
+pub(super) fn forget_replaced(conn: &Store, id: i64, path: &Path) -> Result<()> {
+    conn.sql.prepare_cached("DELETE FROM item WHERE id = ?1")?.execute([id])?;
     for table in tables::of_the_file() {
-        conn.prepare_cached(&format!("DELETE FROM {table} WHERE path = ?1"))?.execute([path_blob(path)])?;
+        conn.sql.prepare_cached(&format!("DELETE FROM {table} WHERE path = ?1"))?.execute([path_blob(path)])?;
     }
     Ok(())
 }
 
 /// Puts by what is kept by path of the folder at `path` and of all in it, which is added in
 /// private mode now. It was in the library before, and has that again after the mode.
-pub(super) fn put_public_marks_by(conn: &Connection, path: &Path) -> Result<()> {
+pub(super) fn put_public_marks_by(conn: &Store, path: &Path) -> Result<()> {
     let inside = "(path = ? OR substr(path, 1, length(?)) = ?)";
     let mut dirs = vec![path.to_path_buf()];
     // What a folder in it had was put by when that was added in private mode.
@@ -150,16 +152,16 @@ pub(super) fn put_public_marks_by(conn: &Connection, path: &Path) -> Result<()> 
     };
     for table in tables::by_path() {
         let public = tables::put_by(table);
-        conn.execute_batch(&format!("CREATE TABLE IF NOT EXISTS {public} AS SELECT * FROM {table} WHERE 0"))?;
-        conn.execute(&format!("DELETE FROM {public} WHERE {only}"), of())?;
-        conn.execute(&format!("INSERT INTO {public} SELECT * FROM {table} WHERE {only}"), of())?;
+        conn.sql.execute_batch(&format!("CREATE TABLE IF NOT EXISTS {public} AS SELECT * FROM {table} WHERE 0"))?;
+        conn.sql.execute(&format!("DELETE FROM {public} WHERE {only}"), of())?;
+        conn.sql.execute(&format!("INSERT INTO {public} SELECT * FROM {table} WHERE {only}"), of())?;
     }
     Ok(())
 }
 
 /// Deletes what private mode kept by path of the folder at `path` and of all in it, and puts back
 /// what was there before (see `put_public_marks_by`).
-fn forget_private_marks(conn: &Connection, path: &Path) -> Result<()> {
+fn forget_private_marks(conn: &Store, path: &Path) -> Result<()> {
     forget_kept_by_path(conn, path)?;
     let within = path.join("");
     // A folder in it that stays in the library keeps what it has now.
@@ -167,24 +169,24 @@ fn forget_private_marks(conn: &Connection, path: &Path) -> Result<()> {
     for table in tables::by_path() {
         let public = tables::put_by(table);
         // Added before anything was put by.
-        if !has_column(conn, &public, "path")? {
+        if !has_column(&conn.sql, &public, "path")? {
             continue;
         }
         let inside = "path = ?1 OR substr(path, 1, length(?2)) = ?2";
         for s in &stay {
             let within = s.path.join("");
             let own = params![path_blob(&s.path), path_blob(&within)];
-            conn.execute(&format!("DELETE FROM {public} WHERE {inside}"), own)?;
+            conn.sql.execute(&format!("DELETE FROM {public} WHERE {inside}"), own)?;
         }
         let of = params![path_blob(path), path_blob(&within)];
-        conn.execute(&format!("INSERT OR IGNORE INTO {table} SELECT * FROM {public} WHERE {inside}"), of)?;
-        conn.execute(&format!("DELETE FROM {public} WHERE {inside}"), of)?;
+        conn.sql.execute(&format!("INSERT OR IGNORE INTO {table} SELECT * FROM {public} WHERE {inside}"), of)?;
+        conn.sql.execute(&format!("DELETE FROM {public} WHERE {inside}"), of)?;
     }
     Ok(())
 }
 
 /// Deletes what is kept by path of the folder at `path` and of all in it.
-fn forget_kept_by_path(conn: &Connection, path: &Path) -> Result<()> {
+fn forget_kept_by_path(conn: &Store, path: &Path) -> Result<()> {
     for table in tables::by_path() {
         delete_in(conn, table, path)?;
     }
@@ -192,8 +194,9 @@ fn forget_kept_by_path(conn: &Connection, path: &Path) -> Result<()> {
 }
 
 /// The paths `table` has of the folder at `path` and of all in it.
-fn paths_in(conn: &Connection, table: &'static str, path: &Path) -> Result<Vec<PathBuf>> {
+fn paths_in(conn: &Store, table: &'static str, path: &Path) -> Result<Vec<PathBuf>> {
     let mut st = conn
+        .sql
         .prepare(&format!("SELECT DISTINCT path FROM {table} WHERE path = ?1 OR substr(path, 1, length(?2)) = ?2"))?;
     let rows = st.query_map(params![path_blob(path), path_blob(&path.join(""))], |r| Ok(blob_path(r.get(0)?)))?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -202,16 +205,16 @@ fn paths_in(conn: &Connection, table: &'static str, path: &Path) -> Result<Vec<P
 /// Deletes what `table` keeps for the folder at `path` and for all in it,
 /// whose paths go on after its own and a separator. A source in it, which
 /// `keep_folders_in` made, keeps its own.
-fn delete_in(conn: &Connection, table: &'static str, path: &Path) -> Result<()> {
+fn delete_in(conn: &Store, table: &'static str, path: &Path) -> Result<()> {
     let inside: Vec<Source> =
         sources(conn)?.into_iter().filter(|s| s.path != path && s.path.starts_with(path)).collect();
     if !inside.is_empty() {
         for p in paths_in(conn, table, path)?.iter().filter(|p| source_of(&inside, p).is_none()) {
-            conn.execute(&format!("DELETE FROM {table} WHERE path = ?1"), [path_blob(p)])?;
+            conn.sql.execute(&format!("DELETE FROM {table} WHERE path = ?1"), [path_blob(p)])?;
         }
         return Ok(());
     }
-    conn.execute(
+    conn.sql.execute(
         &format!("DELETE FROM {table} WHERE path = ?1 OR substr(path, 1, length(?2)) = ?2"),
         params![path_blob(path), path_blob(&path.join(""))],
     )?;
@@ -219,24 +222,19 @@ fn delete_in(conn: &Connection, table: &'static str, path: &Path) -> Result<()> 
 }
 
 /// Forgets the source stored as `path`, if there is one.
-fn forget_source(conn: &Connection, path: &Path) -> Result<()> {
+fn forget_source(conn: &Store, path: &Path) -> Result<()> {
     all_or_nothing(conn, || {
-        if conn.execute("DELETE FROM source WHERE path = ?1", [path_blob(path)])? > 0 {
+        if conn.sql.execute("DELETE FROM source WHERE path = ?1", [path_blob(path)])? > 0 {
             delete_in(conn, "folder_color", path)?;
             delete_in(conn, "recent", path)?;
             // Its hidden folders too. The sidebar lists them, and adding the
             // folder again would find them still hidden.
             delete_in(conn, "excluded", path)?;
-            conn.execute(
+            conn.sql.execute(
                 "DELETE FROM kept_folder WHERE path = ?1 OR substr(path, 1, length(?2)) = ?2",
                 params![path_blob(path), path_blob(&path.join(""))],
             )?;
         }
         Ok(())
     })
-}
-
-#[cfg(test)]
-pub fn remove_source_at(conn: &Connection, path: &Path) -> Result<()> {
-    forget_source(conn, &rosier_media::media::canonical_or_original(path))
 }

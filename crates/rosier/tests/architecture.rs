@@ -87,11 +87,12 @@ static SHIPPED: LazyLock<PathBuf> = LazyLock::new(|| {
     assert!(workspace.contains(r#"default-members = [".""#), "the default members in Cargo.toml moved");
     std::fs::write(to.join("Cargo.toml"), workspace + "\n" + &read("crates/rosier/Cargo.toml")).unwrap();
     std::fs::write(to.join("Cargo.lock"), read("Cargo.lock")).unwrap();
-    let media = "crates/rosier-media";
-    std::fs::create_dir_all(to.join(media).join("src")).unwrap();
-    let lib = whole_module(&root.join(media).join("src/lib.rs"));
-    std::fs::write(to.join(media).join("src/lib.rs"), lib).unwrap();
-    std::fs::write(to.join(media).join("Cargo.toml"), read(&format!("{media}/Cargo.toml"))).unwrap();
+    for member in ["crates/rosier-media", "crates/rosier-core", "crates/rosier-store"] {
+        std::fs::create_dir_all(to.join(member).join("src")).unwrap();
+        let lib = whole_module(&root.join(member).join("src/lib.rs"));
+        std::fs::write(to.join(member).join("src/lib.rs"), lib).unwrap();
+        std::fs::write(to.join(member).join("Cargo.toml"), read(&format!("{member}/Cargo.toml"))).unwrap();
+    }
     to
 });
 
@@ -1032,7 +1033,12 @@ fn background_work_comes_back_one_way() {
 #[test]
 fn what_the_shared_crate_offers_is_used() {
     let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
-    let users = [every_file(root.join("crates/rosier/src")), every_file(root.join("fuzz/fuzz_targets"))].concat();
+    let users = [
+        every_file(root.join("crates/rosier/src")),
+        every_file(root.join("crates/rosier-store/src")),
+        every_file(root.join("fuzz/fuzz_targets")),
+    ]
+    .concat();
     let users: String = users.iter().map(|f| std::fs::read_to_string(f).unwrap()).collect();
     let open = std::fs::read_to_string(root.join("crates/rosier-media/src/lib.rs")).unwrap();
     let word = |c: char| c == '_' || c.is_alphanumeric();

@@ -88,7 +88,7 @@ impl Snapshot {
     /// Reads what the database keeps, for the files `items` in `sources`. The folders `elsewhere`
     /// are another rosier's in private mode, and what is hidden in them is left out.
     pub fn of(
-        conn: &rusqlite::Connection,
+        conn: &crate::db::Store,
         elsewhere: &[PathBuf],
         sources: Vec<Source>,
         items: Vec<rosier_media::media::Entry>,

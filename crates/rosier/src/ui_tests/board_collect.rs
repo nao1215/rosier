@@ -230,7 +230,7 @@ fn pasted_pictures_are_compared(cx: &mut TestAppContext) {
     let dir = folder(&mut b);
     b.h.update(|r, cx| r.back_from_board(cx));
     assert!(b.h.read(|r| !r.lib.sources().iter().any(|s| s.path.starts_with(&dir))));
-    let conn = crate::db::open(&b.h.read(|r| r.home.db().to_path_buf())).unwrap();
+    let conn = rusqlite::Connection::open(b.h.read(|r| r.home.db().to_path_buf())).unwrap();
     let recent: i64 = conn
         .query_row("SELECT COUNT(*) FROM recent WHERE CAST(path AS TEXT) LIKE '%boards%'", [], |r| r.get(0))
         .unwrap();
@@ -372,7 +372,7 @@ fn a_board_brought_back_is_saved_in_the_end(cx: &mut TestAppContext) {
     let id = b.h.read(|r| r.boards.desk.id());
     b.h.update(|r, cx| r.boards.delete_board(&mut r.ingest, &r.record, &r.home, &mut r.undo, cx));
     assert!(b.h.wait_for(|r| (!r.boards.shelf.owes()).then_some(())).is_some());
-    let busy = crate::db::open(&b.h.read(|r| r.home.db().to_path_buf())).unwrap();
+    let busy = rusqlite::Connection::open(b.h.read(|r| r.home.db().to_path_buf())).unwrap();
     busy.execute_batch("BEGIN IMMEDIATE").unwrap();
     b.h.update(|r, cx| r.boards.bring_board_back(&mut r.ingest, &r.record, &mut r.undo, cx));
     assert!(b.h.read(|r| r.boards.shelf.owes()), "it is still to be saved");

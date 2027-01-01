@@ -156,13 +156,7 @@ pub fn copy_library(from: &Path, new: &Path) -> anyhow::Result<()> {
             std::fs::copy(from.join(f), new.join(f))?;
         }
     }
-    let copied = (|| -> anyhow::Result<()> {
-        let src =
-            rusqlite::Connection::open_with_flags(from.join("rosier.db"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        src.execute("VACUUM INTO ?1", [part.to_string_lossy()])?;
-        Ok(())
-    })();
-    if let Err(e) = copied {
+    if let Err(e) = rosier_store::copy_library(&from.join("rosier.db"), &part) {
         let _ = std::fs::remove_file(&part);
         return Err(e);
     }
@@ -281,7 +275,7 @@ mod tests {
         std::fs::create_dir_all(old.join("thumbs")).unwrap();
         // A library with a rating still in the write-ahead log: the
         // connection stays open, so nothing is checkpointed into the file.
-        let conn = crate::db::open(&old.join("rosier.db")).unwrap();
+        let conn = crate::db::initialize(&old.join("rosier.db")).unwrap();
         crate::db::add_source(&conn, &root.join("Pictures")).unwrap();
         std::fs::write(old.join("session"), "s").unwrap();
         std::fs::write(old.join("lang"), "ja").unwrap();

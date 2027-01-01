@@ -68,7 +68,7 @@ async fn read_and_keep<T>(
     db_path: &std::path::Path,
     batch: Vec<Entry>,
     read: impl Fn(&Entry) -> T,
-    keep: impl Fn(&rusqlite::Connection, &Entry, &T) -> anyhow::Result<bool>,
+    keep: impl Fn(&crate::db::Store, &Entry, &T) -> anyhow::Result<bool>,
 ) -> Vec<(Entry, T)> {
     let mut values: Vec<(Entry, T)> = Vec::with_capacity(batch.len());
     for e in batch {
@@ -86,7 +86,7 @@ async fn read_and_keep_off<T: Send + 'static>(
     db_path: &std::path::Path,
     batch: Vec<Entry>,
     read: impl Fn(&Entry) -> T + Send + Sync + 'static,
-    keep: impl Fn(&rusqlite::Connection, &Entry, &T) -> anyhow::Result<bool> + Send + Sync + 'static,
+    keep: impl Fn(&crate::db::Store, &Entry, &T) -> anyhow::Result<bool> + Send + Sync + 'static,
 ) -> Vec<(Entry, T)> {
     let db_path = db_path.to_path_buf();
     cx.background_executor().spawn(async move { read_and_keep(&db_path, batch, read, keep).await }).await
@@ -96,19 +96,19 @@ async fn read_and_keep_off<T: Send + 'static>(
 fn keep_values<T>(
     db_path: &std::path::Path,
     values: &[(Entry, T)],
-    keep: impl Fn(&rusqlite::Connection, &Entry, &T) -> anyhow::Result<bool>,
+    keep: impl Fn(&crate::db::Store, &Entry, &T) -> anyhow::Result<bool>,
 ) {
     // The lock to write comes first, so that nothing is deleted between what
     // `keep` looks at and what it writes. Without it (another program keeps the
     // database busy) nothing is kept, and it is read again another time.
     if let Ok(conn) = db::open(db_path)
-        && conn.execute_batch("BEGIN IMMEDIATE").is_ok()
+        && let Ok(batch) = conn.immediate()
     {
         // A file only looked at has no row to keep it in.
         for (e, v) in values.iter().filter(|(e, _)| crate::library::kept(e.id)) {
             let _ = keep(&conn, e, v);
         }
-        let _ = conn.execute_batch("COMMIT");
+        let _ = batch.commit();
     }
 }
 
@@ -415,13 +415,15 @@ impl crate::ingest::Ingest {
                         batch.push(more);
                     }
                     if let Some(c) = &conn {
-                        let _ = c.execute_batch("BEGIN");
+                        let tx = c.transaction();
                         for (e, d) in batch.iter().filter(|(e, _)| crate::library::kept(e.id)) {
                             if let Ok(d) = d {
                                 let _ = db::set_duration_if_unchanged(c, e, *d);
                             }
                         }
-                        let _ = c.execute_batch("COMMIT");
+                        if let Ok(tx) = tx {
+                            let _ = tx.commit();
+                        }
                     }
                     if tx.send(batch).await.is_err() {
                         return;
@@ -1034,7 +1036,7 @@ mod tests {
         let picture = dir.join("fox.png");
         std::fs::write(&picture, include_bytes!("../../../../tests/screens/ai/generated.png")).unwrap();
         let path = dir.join("rosier.db");
-        let mut conn = db::open(&path).unwrap();
+        let mut conn = db::initialize(&path).unwrap();
         db::add_source(&conn, &dir).unwrap();
         let src = db::sources(&conn).unwrap().remove(0);
         db::sync_source(&mut conn, &src).unwrap();

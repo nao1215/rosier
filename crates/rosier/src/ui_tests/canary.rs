@@ -260,11 +260,13 @@ fn private_mode_leaves_no_word_behind(cx: &mut TestAppContext) {
         }
     }
     let conn = rusqlite::Connection::open_with_flags(home.db(), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
-    for table in crate::db::TABLES {
-        let history = matches!(table.holds, crate::db::Holds::History);
-        for row in rows(&conn, table.name) {
+    let mut tables = conn.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").unwrap();
+    for name in tables.query_map([], |r| r.get::<_, String>(0)).unwrap() {
+        let name = name.unwrap();
+        let history = name == "recent";
+        for row in rows(&conn, &name) {
             if row.contains(GONE) || history && row.contains(SEEN) {
-                leaks.push(format!("table {}: {row}", table.name));
+                leaks.push(format!("table {name}: {row}"));
             }
         }
     }
@@ -283,6 +285,7 @@ fn private_mode_leaves_no_word_behind(cx: &mut TestAppContext) {
     assert!(leaks.is_empty(), "private mode left behind:\n{}", leaks.join("\n"));
 
     // The marks of the library's files are there.
+    let conn = crate::db::open_read_only(home.db()).unwrap();
     let (stars, hearts) = (crate::db::ratings(&conn).unwrap(), crate::db::favorites(&conn).unwrap());
     let (turns, tags) = (crate::db::turns(&conn).unwrap(), crate::db::tags(&conn).unwrap());
     assert_eq!((stars.get(&ids[0]), stars.get(&ids[1])), (Some(&4), Some(&2)), "the stars");

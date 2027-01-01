@@ -7,14 +7,16 @@ resolver = "3"
 exclude = ["fuzz"]
 
 [workspace.package]
-# The two published crates and the dependency on rosier-media share this version.
+# The published crates and their workspace dependencies share this version.
 version = "0.27.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/nao1215/rosier"
 
-# What both crates use.
+# What the workspace shares.
 [workspace.dependencies]
+rosier-core = { path = "crates/rosier-core", version = "=0.27.0" }
+rosier-store = { path = "crates/rosier-store", version = "=0.27.0" }
 rosier-media = { path = "crates/rosier-media", version = "=0.27.0" }
 anyhow = "1.0.105"
 async-channel = "2.5.0"
