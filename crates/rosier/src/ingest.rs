@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::library::Library;
+use crate::note::Note;
 use crate::session::Session;
 use crate::watch;
 
@@ -29,7 +30,7 @@ pub(crate) struct Ingest {
     watch: Option<watch::Watch>,
     /// Folders picked during onboarding, not yet added.
     pending_sources: Vec<PathBuf>,
-    sync_note: Option<String>,
+    sync_note: Note,
     index: rescan::IndexReads,
     /// The folders of files opened from outside the library, with their files
     /// (without subfolders), to step through while rosier runs.
@@ -161,20 +162,20 @@ impl Ingest {
 
     /// What the status bar says until it is closed, or for a while.
     pub(crate) fn note(&self) -> Option<&String> {
-        self.sync_note.as_ref()
+        self.sync_note.text()
     }
 
-    pub(crate) fn note_mut(&mut self) -> &mut Option<String> {
+    pub(crate) fn note_mut(&mut self) -> &mut Note {
         &mut self.sync_note
     }
 
     pub(crate) fn close_note(&mut self) {
-        self.sync_note = None;
+        self.sync_note.close();
     }
 
     /// Says `note` in the status bar until it is closed.
     pub(crate) fn say(&mut self, note: String) {
-        self.sync_note = Some(note);
+        let _ = self.sync_note.say(note);
     }
 
     pub(crate) fn new() -> Self {
@@ -186,7 +187,7 @@ impl Ingest {
             unwatched: false,
             watch: None,
             pending_sources: Vec::new(),
-            sync_note: None,
+            sync_note: Note::default(),
             index: Default::default(),
             looked: Default::default(),
             opening: Vec::new(),

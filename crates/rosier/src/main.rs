@@ -40,6 +40,7 @@ mod licenses;
 mod lists;
 mod lock;
 mod names;
+mod note;
 mod open_book;
 #[cfg(feature = "devtools")]
 mod optrace;
