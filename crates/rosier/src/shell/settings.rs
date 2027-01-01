@@ -308,11 +308,12 @@ impl super::Shell {
         }
     }
 
-    /// Keeps the picture beside the blur on the Privacy page as the thumbnails
-    /// are.
+    /// Keeps the picture of the blur on the Privacy page as the thumbnails are with it, also while
+    /// it is off, for the card that turns it on.
     pub(crate) fn blur_sample(&mut self, settings: &Settings) {
         if let Some(window) = self.settings_window.as_mut().filter(|w| w.page == Page::Privacy) {
-            window.samples.blur(settings.blur());
+            let on = Settings { blur_thumbs: true, ..settings.clone() };
+            window.samples.blur(on.blur());
         }
     }
 

@@ -42,7 +42,7 @@ scenarios:
       - move: [825, 14]
       - move: [820, 12]
       - click: [223, 766]
-      - click: [900, "${middle} + 186"]
+      - click: [1002, "${middle} + 121"]
       # The pointer leaves the button; moving does not close the list.
       - move: [120, 330]
       - wait: {delay: 400ms}

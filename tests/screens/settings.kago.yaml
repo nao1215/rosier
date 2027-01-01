@@ -45,10 +45,10 @@ scenarios:
       - move: [700, 772]
       - shot: general
       # Less memory, then back to how it was.
-      - click: [867, "${middle} + 578"]
+      - click: [917, "${middle} + 508"]
       - move: [700, 772]
       - shot: memory
-      - click: [602, "${middle} + 578"]
+      - click: [552, "${middle} + 508"]
       - move: [700, 772]
       # Down goes to the next page.
       - key: down
@@ -70,26 +70,26 @@ scenarios:
       - shot: support
       - key: down
       # The version changes with each release.
-      - shot: {name: about, masks: [[540, "${middle} + 168", 220, 24]]}
+      - shot: {name: about, masks: [[445, "${middle} + 103", 220, 24]]}
       # The privacy policy, then back.
-      - click: [700, "${middle} + 314"]
+      - click: [700, "${middle} + 249"]
       - move: [700, 772]
       - shot: policy
       - key: esc
       # The licenses. How many there are and their versions change with the
       # libraries rosier is built with.
-      - click: [700, "${middle} + 364"]
+      - click: [700, "${middle} + 299"]
       - move: [700, 772]
-      - shot: {name: licenses, masks: [[476, "${middle} + 345", 518, 340]]}
+      - shot: {name: licenses, masks: [[376, "${middle} + 279", 718, 460]]}
       # libwebp is the second of the pictures' libraries on Linux; found by its
       # name it is the first everywhere.
-      - click: [700, "${middle} + 177"]
+      - click: [700, "${middle} + 111"]
       - key: w
       - key: e
       - key: b
       - key: p
       - move: [700, 772]
-      - click: [700, "${middle} + 255"]
+      - click: [700, "${middle} + 189"]
       - move: [700, 772]
       - shot: license
       # Esc goes back to the list, then to the page, then closes the settings.
@@ -103,7 +103,7 @@ scenarios:
       - move: [825, 14]
       - move: [820, 12]
       - click: [223, 766]
-      - click: [900, "${middle} + 186"]
+      - click: [1002, "${middle} + 121"]
       - move: [700, 772]
       - shot: languages
   # The pages are icons alone in a small window, and what does not fit beside a

@@ -376,7 +376,9 @@ impl SettingsWindow {
             .child(with_ctrl)
             .child(heading(t("settings.filmstrip")))
             .child(self.samples.filmstrip_cards(settings, cx))
-            .children(settings.filmstrip.then(|| group(vec![self.samples.filmstrip_size_row(settings, cx)])))
+            .children(
+                settings.filmstrip.then(|| group(vec![self.samples.filmstrip_size_row(settings, cx)]).mt(px(8.0))),
+            )
             .child(heading(t("settings.magnifier")))
             .child(group(vec![self.samples.magnifier_row(settings, cx)]))
             .child(heading(t("fit.sharp")))
@@ -399,7 +401,7 @@ impl SettingsWindow {
             &choices,
             stacked,
             cx,
-            |motion, _| moving::drawing(Kind::Video, motion, frame),
+            |motion, _| self.samples.tiles_drawing(Kind::Video, motion, frame),
             |this, motion, cx| this.set_settings(|s| s.video_tiles = motion, cx),
         );
         let books = cards(
@@ -407,7 +409,7 @@ impl SettingsWindow {
             &choices,
             stacked,
             cx,
-            |motion, _| moving::drawing(Kind::Book, motion, frame),
+            |motion, _| self.samples.tiles_drawing(Kind::Book, motion, frame),
             |this, motion, cx| this.set_settings(|s| s.book_tiles = motion, cx),
         );
         let scenes = cards(
@@ -420,7 +422,7 @@ impl SettingsWindow {
             ],
             stacked,
             cx,
-            |of, _| moving::scenes_drawing(of, frame),
+            |of, _| self.samples.scenes_drawing(of, frame),
             |this, of, cx| this.set_settings(|s| s.scenes = of, cx),
         );
         let together = ["settings.together", "settings.apart"];
@@ -473,6 +475,7 @@ impl SettingsWindow {
         );
         let strength = settings.blur_thumbs.then(|| {
             group(vec![row("settings-row-blur-strength", t("settings.strength"), None, blur_slider(settings, cx))])
+                .mt(px(8.0))
         });
         let shown = [(false, t("names.show")), (true, t("names.hide"))];
         let files = cards(
@@ -802,6 +805,68 @@ impl Samples {
             found.child(div().text_size(px(10.0)).text_color(theme::text_faint()).child("0"))
         };
         div().flex_none().w(px(w)).h(px(h)).flex().flex_col().gap(px(3.0)).child(field).child(found)
+    }
+}
+
+impl Samples {
+    /// Six tiles of `kind`, those moving that `motion` moves, in `frame`: a video goes by, and a
+    /// book turns its pages.
+    fn tiles_drawing(&self, kind: Kind, motion: TileMotion, frame: u32) -> Div {
+        let (w, h) = moving::DRAWING;
+        let tiles = (0..6u8).map(|k| {
+            let ((x, y), (tw, th)) = moving::tile_at(k);
+            let round = moving::tile_round(motion, frame, k);
+            let place = div().absolute().left(px(x)).top(px(y)).w(px(tw)).h(px(th)).rounded(px(2.5)).overflow_hidden();
+            let still = round.is_none() && motion != TileMotion::All;
+            let place = place.when(still, |d| d.opacity(0.55));
+            if kind == Kind::Book {
+                // Not all of them turn at the same time.
+                let ahead = if motion == TileMotion::All { f32::from(k) * 0.083 } else { 0.0 };
+                let turned = round.map_or(0.0, |r| moving::page_turned((r + ahead).fract()));
+                let page = |n: usize, left: bool| {
+                    let half = div().absolute().top_0().w(px(tw / 2.0)).h_full().overflow_hidden();
+                    let half = if left { half.left_0() } else { half.right_0() };
+                    half.children(self.over_all(n % 2))
+                };
+                let leaf = (turned > 0.0 && turned < 1.0).then(|| {
+                    let wide = tw / 2.0 * (1.0 - 2.0 * turned).abs();
+                    let from = if turned < 0.5 { tw / 2.0 } else { tw / 2.0 - wide };
+                    div().absolute().top_0().left(px(from)).w(px(wide)).h_full().bg(gpui::rgba(0xfafafaff))
+                });
+                let gutter =
+                    div().absolute().top_0().left(px(tw / 2.0 - 0.5)).w(px(1.0)).h_full().bg(gpui::rgba(0x00000060));
+                let next = usize::from(turned >= 0.5);
+                return place
+                    .child(page(usize::from(k) + next, true))
+                    .child(page(usize::from(k) + 1 + next, false))
+                    .child(gutter)
+                    .children(leaf);
+            }
+            // The picture is wider than the tile and goes by.
+            let far = round.map_or(0.0, |r| ((r + f32::from(k) * 0.17).fract() * 2.0 - 1.0).abs());
+            let picture = self.pictures.get(usize::from(k) % 2).cloned().map(|p| {
+                img(p)
+                    .absolute()
+                    .top_0()
+                    .left(px(-far * tw))
+                    .w(px(tw * 2.0))
+                    .h_full()
+                    .object_fit(gpui::ObjectFit::Cover)
+            });
+            place.children(picture)
+        });
+        let frame_div = div().relative().flex_none().w(px(w)).h(px(h)).children(tiles);
+        frame_div.when(motion == TileMotion::Pointed, |d| d.child(moving::pointer(frame)))
+    }
+
+    /// A long video, the picture with its seek bar, and the parts of it that `of` picks, which come
+    /// down one after another to play as one.
+    fn scenes_drawing(&self, of: ScenesOf, frame: u32) -> Div {
+        let (w, h) = moving::DRAWING;
+        let parts = moving::scenes_drawing(of, frame).absolute().top_0().left_0();
+        let veil = div().absolute().top_0().left_0().size_full().bg(gpui::rgba(0x00000050));
+        let frame_div = div().relative().flex_none().w(px(w)).h(px(h)).rounded(px(4.0)).overflow_hidden();
+        frame_div.children(self.over_all(0)).child(veil).child(parts)
     }
 }
 

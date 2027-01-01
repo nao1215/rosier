@@ -61,7 +61,7 @@ scenarios:
       - move: [700, 772]
       - shot: settings
       # The switch of the password opens the dialog that sets it.
-      - click: [961, "${middle} + 428"]
+      - click: [1060, "${middle} + 362"]
       - move: [700, 772]
       - shot: set-empty
       - key: f
@@ -119,7 +119,7 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: picked
       # The thumbnails blurred.
-      - click: [961, "${middle} + 532"]
+      - click: [552, "${middle} + 460"]
       - key: esc
       - move: [825, 14]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}

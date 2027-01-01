@@ -2,7 +2,6 @@
 //! for each choice, and they do move: a landscape goes by in a video, and a
 //! book turns its pages.
 
-use std::f32::consts::PI;
 use std::time::Duration;
 
 use gpui::{Bounds, Canvas, Context, PathBuilder, Pixels, Rgba, Styled, Window, canvas, fill, point, px, size};
@@ -10,8 +9,7 @@ use gpui::{Bounds, Canvas, Context, PathBuilder, Pixels, Rgba, Styled, Window, c
 use crate::app::Rosier;
 use crate::jobs;
 use crate::prefs::{ScenesOf, TileMotion};
-use crate::theme::{self, Sketch};
-use rosier_media::media::Kind;
+use crate::theme;
 
 /// The size of a drawing.
 pub(super) const DRAWING: (f32, f32) = (100.0, 56.0);
@@ -108,50 +106,6 @@ impl Pen<'_> {
         }
     }
 
-    /// Hills going by under a sun, `at` of the way round.
-    fn landscape(&mut self, (x, y): (f32, f32), at: f32, ink: Sketch) {
-        let (w, h) = TILE;
-        self.rect((x, y), TILE, ROUND, ink.sky);
-        let sun = (x + w * (0.5 + 0.3 * (2.0 * PI * at).cos()), y + h * (0.30 + 0.06 * (2.0 * PI * at).sin()));
-        self.rect((sun.0 - 2.8, sun.1 - 2.8), (5.6, 5.6), 2.8, ink.sun);
-        let mut hills: Vec<_> = (0..=20)
-            .map(|i| {
-                let u = i as f32 / 20.0;
-                let up = (2.0 * PI * (u * 1.5 + at)).sin() * 3.2 + (2.0 * PI * (u * 3.0 + 2.0 * at)).sin() * 1.2;
-                (x + u * w, y + h * 0.66 - up)
-            })
-            .collect();
-        // Round the tile's lower corners.
-        for k in 0..=4 {
-            let a = PI / 2.0 * k as f32 / 4.0;
-            hills.push((x + w - ROUND + ROUND * a.cos(), y + h - ROUND + ROUND * a.sin()));
-        }
-        for k in 0..=4 {
-            let a = PI / 2.0 * (1.0 + k as f32 / 4.0);
-            hills.push((x + ROUND + ROUND * a.cos(), y + h - ROUND + ROUND * a.sin()));
-        }
-        self.shape(PathBuilder::fill(), &hills, ink.hills);
-    }
-
-    /// An open book whose page turns twice, `at` of the way round.
-    fn book(&mut self, (x, y): (f32, f32), at: f32, ink: Sketch) {
-        let (cx, top, bottom) = (x + TILE.0 / 2.0, y + 3.5, y + TILE.1 - 3.5);
-        self.rect((x, y), TILE, ROUND, ink.shelf);
-        for (left, lines) in [(cx - 10.5, cx - 8.5), (cx + 0.5, cx + 2.5)] {
-            self.rect((left, top), (10.0, bottom - top), 0.0, ink.page);
-            for k in 0..3 {
-                self.rect((lines, top + 3.0 + k as f32 * 3.6), (6.0, 1.0), 0.0, ink.lines);
-            }
-        }
-        let turned = ease(((at * 2.0).fract() / 0.62).min(1.0));
-        if turned > 0.0 && turned < 1.0 {
-            let (edge, lift) = (cx + 10.5 * (PI * turned).cos(), 2.6 * (PI * turned).sin());
-            let leaf = [(cx, top), (edge, top - lift), (edge, bottom - lift), (cx, bottom)];
-            self.shape(PathBuilder::fill(), &leaf, ink.leaf);
-            self.shape(PathBuilder::stroke(px(0.7)), &leaf, ink.leaf_edge);
-        }
-    }
-
     fn pointer(&mut self, (x, y): (f32, f32)) {
         let shape = [(0.0, 0.0), (0.0, 17.0), (4.2, 13.3), (7.0, 19.3), (10.0, 18.0), (7.2, 12.2), (12.6, 11.8)];
         let shape = shape.map(|(dx, dy)| (x + dx, y + dy));
@@ -167,7 +121,7 @@ pub(super) fn scenes_drawing(of: ScenesOf, frame: u32) -> Canvas<()> {
     const TOP: f32 = 15.0;
     // Each part's place in the video, how wide it is, and whether it is a loop.
     const PARTS: [(f32, f32, bool); 3] = [(8.0, 20.0, true), (40.0, 14.0, false), (68.0, 18.0, false)];
-    let (video, accent, hill) = (theme::sketch(false).sky, theme::accent(), theme::text_faint());
+    let (video, accent, hill) = (gpui::rgba(0xffffff70), theme::accent(), gpui::rgba(0xffffffb0));
     let round = frame as f32 / FRAMES as f32;
     canvas(
         |_, _, _| {},
@@ -211,47 +165,51 @@ pub(super) fn scenes_drawing(of: ScenesOf, frame: u32) -> Canvas<()> {
     .flex_none()
 }
 
-/// Tiles of `kind`, those moving that `motion` moves, in `frame`.
-pub(super) fn drawing(kind: Kind, motion: TileMotion, frame: u32) -> Canvas<()> {
-    // The colors of the scheme this is drawn in, not of the next window's.
-    let (moves, rests) = (theme::sketch(true), theme::sketch(false));
+/// How far tile `k` of the six of a drawing has gone round in `frame`, if it moves: all of them
+/// do with `TileMotion::All`, and the one under the pointer with `TileMotion::Pointed` while
+/// the pointer is on it.
+pub(super) fn tile_round(motion: TileMotion, frame: u32, k: u8) -> Option<f32> {
     let round = frame as f32 / FRAMES as f32;
+    let on_it = (POINTED.0..POINTED.1).contains(&round);
+    match motion {
+        TileMotion::All => Some(round),
+        TileMotion::Pointed if k == 1 && on_it => Some((round - POINTED.0) / (POINTED.1 - POINTED.0)),
+        _ => None,
+    }
+}
+
+/// Where tile `k` of six is in a drawing, and how large it is.
+pub(super) fn tile_at(k: u8) -> ((f32, f32), (f32, f32)) {
+    let (row, col) = (f32::from(k / 3), f32::from(k % 3));
+    ((1.0 + col * PITCH.0, 2.0 + row * PITCH.1), TILE)
+}
+
+/// How far a page of a book has turned, 0 to 1, `at` of the way round: twice a round.
+pub(super) fn page_turned(at: f32) -> f32 {
+    ease(((at * 2.0).fract() / 0.62).min(1.0))
+}
+
+/// The pointer coming on the second tile and going again, in `frame`, over a drawing.
+pub(super) fn pointer(frame: u32) -> Canvas<()> {
+    let round = frame as f32 / FRAMES as f32;
+    let on_it = (POINTED.0..POINTED.1).contains(&round);
+    let there = if round < POINTED.0 {
+        ease(round / POINTED.0)
+    } else if on_it {
+        1.0
+    } else {
+        1.0 - ease((round - POINTED.1) / (1.0 - POINTED.1))
+    };
     canvas(
         |_, _, _| {},
         move |bounds, (), window, _| {
             let mut pen = Pen { window, at: (f32::from(bounds.origin.x), f32::from(bounds.origin.y)) };
-            let on_it = (POINTED.0..POINTED.1).contains(&round);
-            for k in 0..6u8 {
-                let (row, col) = (f32::from(k / 3), f32::from(k % 3));
-                let at = (1.0 + col * PITCH.0, 2.0 + row * PITCH.1);
-                let pointed = motion == TileMotion::Pointed && k == 1 && on_it;
-                let since = match motion {
-                    TileMotion::All => round,
-                    TileMotion::Pointed if pointed => (round - POINTED.0) / (POINTED.1 - POINTED.0),
-                    _ => 0.0,
-                };
-                let ink = if motion == TileMotion::All || pointed { moves } else { rests };
-                if kind == Kind::Book {
-                    // Not all of them turn at the same time.
-                    let ahead = if motion == TileMotion::All { f32::from(k) * 0.083 } else { 0.0 };
-                    pen.book(at, (since + ahead).fract(), ink);
-                } else {
-                    pen.landscape(at, since + f32::from(k) * 0.17, ink);
-                }
-            }
-            if motion == TileMotion::Pointed {
-                let there = if round < POINTED.0 {
-                    ease(round / POINTED.0)
-                } else if on_it {
-                    1.0
-                } else {
-                    1.0 - ease((round - POINTED.1) / (1.0 - POINTED.1))
-                };
-                pen.pointer((54.0 + 34.0 * (1.0 - there), 15.0 + 24.0 * (1.0 - there)));
-            }
+            pen.pointer((54.0 + 34.0 * (1.0 - there), 15.0 + 24.0 * (1.0 - there)));
         },
     )
+    .absolute()
+    .top_0()
+    .left_0()
     .w(px(DRAWING.0))
     .h(px(DRAWING.1))
-    .flex_none()
 }
