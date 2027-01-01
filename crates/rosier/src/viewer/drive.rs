@@ -33,17 +33,7 @@ pub(crate) fn sight(ix: usize, app: &mut Rosier) -> Sight<'_> {
 /// The `Stepper` of pane `ix`.
 pub(crate) fn stepper(ix: usize, app: &mut Rosier) -> Stepper<'_> {
     let b = &mut app.base;
-    app.viewer.stepper_of(
-        &mut b.lib,
-        &b.settings,
-        &mut b.record,
-        &b.nav,
-        &mut b.ingest,
-        &b.home,
-        &mut b.window,
-        &mut b.tagging,
-        ix,
-    )
+    app.viewer.stepper_of(&mut b.lib, &b.settings, &mut b.record, &b.nav, &b.ingest, ix)
 }
 
 /// The `Opener` of pane `ix`.
@@ -55,18 +45,7 @@ pub(crate) fn opener(ix: usize, app: &mut Rosier) -> Opener<'_> {
 /// The `Film` of pane `ix`.
 pub(crate) fn film(ix: usize, app: &mut Rosier) -> Film<'_> {
     let b = &mut app.base;
-    app.viewer.film_of(
-        &mut b.lib,
-        &b.settings,
-        &mut b.record,
-        &b.nav,
-        &mut b.ingest,
-        &b.home,
-        &mut b.window,
-        &mut b.tagging,
-        &mut b.input,
-        ix,
-    )
+    app.viewer.film_of(&mut b.lib, &b.settings, &mut b.record, &b.nav, &b.ingest, &mut b.tagging, &mut b.input, ix)
 }
 
 /// The `Hand` of pane `ix`.
@@ -77,8 +56,7 @@ pub(crate) fn hand(ix: usize, app: &mut Rosier) -> Hand<'_> {
         &b.settings,
         &mut b.record,
         &b.nav,
-        &mut b.ingest,
-        &b.home,
+        &b.ingest,
         &mut b.window,
         &mut b.tagging,
         &mut b.input,

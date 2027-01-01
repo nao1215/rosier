@@ -1616,34 +1616,14 @@ fn actual_size_stays_when_another_setting_is_shared(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
         job::sight(0, r).set_fit(Fit::Stretch, cx);
-        r.viewer.share_settings(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            cx,
-        );
+        r.viewer.share_settings(&mut r.base.lib, &r.base.settings, &mut r.base.record, &r.base.nav, &r.base.ingest, cx);
     });
     assert_eq!(h.read(|r| r.viewer.panes[1].view.fit), Fit::Stretch, "shared");
     h.update(|r, cx| {
         job::sight(0, r).toggle_actual_size(cx);
         r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 1);
         r.viewer.panes[1].state_mut().play.volume = 40.0;
-        r.viewer.share_settings(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            cx,
-        );
+        r.viewer.share_settings(&mut r.base.lib, &r.base.settings, &mut r.base.record, &r.base.nav, &r.base.ingest, cx);
     });
     let now = h.read(|r| {
         (

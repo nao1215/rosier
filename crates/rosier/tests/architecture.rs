@@ -295,10 +295,37 @@ const JOB_OWNERS: [(&str, &[&str]); 8] = [
         ],
     ),
     ("Sight", &["viewer: &mut Viewer", "lib: &Library", "settings: &Settings", "ix: usize"]),
-    ("Stepper", &OWNERS_OF_A_JOB),
+    ("Stepper", &OWNERS_OF_WHAT_KEEPS),
     ("Opener", &OWNERS_OF_WHAT_OPENS),
-    ("Film", &OWNERS_OF_A_JOB_WITH_INPUT),
-    ("Hand", &OWNERS_OF_A_JOB_WITH_INPUT),
+    (
+        "Film",
+        &[
+            "viewer: &mut Viewer",
+            "lib: &mut Library",
+            "settings: &Settings",
+            "record: &mut Record",
+            "nav: &Navigation",
+            "ingest: &Ingest",
+            "tagging: &mut Tagging",
+            "input: &mut Input",
+            "ix: usize",
+        ],
+    ),
+    (
+        "Hand",
+        &[
+            "viewer: &mut Viewer",
+            "lib: &mut Library",
+            "settings: &Settings",
+            "record: &mut Record",
+            "nav: &Navigation",
+            "ingest: &Ingest",
+            "window: &mut MainWindow",
+            "tagging: &mut Tagging",
+            "input: &mut Input",
+            "ix: usize",
+        ],
+    ),
     ("Follower", &OWNERS_OF_WHAT_OPENS),
 ];
 
@@ -306,32 +333,15 @@ const JOB_OWNERS: [(&str, &[&str]); 8] = [
 const OWNERS_OF_WHAT_OPENS: [&str; 6] =
     ["viewer: &mut Viewer", "lib: &Library", "settings: &Settings", "record: &Record", "nav: &Navigation", "ix: usize"];
 
-/// What every job borrows for now, the rest of the owners but the input.
-const OWNERS_OF_A_JOB: [&str; 10] = [
+/// What a job that keeps what the user did with the book or the list borrows: the library and the
+/// record to change, and whether the library is read, which the record asks before it keeps.
+const OWNERS_OF_WHAT_KEEPS: [&str; 7] = [
     "viewer: &mut Viewer",
     "lib: &mut Library",
     "settings: &Settings",
     "record: &mut Record",
     "nav: &Navigation",
-    "ingest: &mut Ingest",
-    "home: &Home",
-    "window: &mut MainWindow",
-    "tagging: &mut Tagging",
-    "ix: usize",
-];
-
-/// What the two jobs that read the wheel, the keys and the video's controls borrow for now.
-const OWNERS_OF_A_JOB_WITH_INPUT: [&str; 11] = [
-    "viewer: &mut Viewer",
-    "lib: &mut Library",
-    "settings: &Settings",
-    "record: &mut Record",
-    "nav: &Navigation",
-    "ingest: &mut Ingest",
-    "home: &Home",
-    "window: &mut MainWindow",
-    "tagging: &mut Tagging",
-    "input: &mut Input",
+    "ingest: &Ingest",
     "ix: usize",
 ];
 
@@ -530,12 +540,10 @@ fn a_job_on_a_pane_is_built_in_few_places() {
 /// The functions in the viewer that take more arguments than clippy allows, by file. Such a function
 /// lends many owners at once, which is what `viewer/drive.rs` is for, so the list only shrinks. The
 /// jobs are left to `JOB_OWNERS`.
-const WIDE_IN_THE_VIEWER: [(&str, usize); 10] = [
-    ("src/viewer/clock.rs", 1),
+const WIDE_IN_THE_VIEWER: [(&str, usize); 8] = [
     ("src/viewer/frames.rs", 2),
     ("src/viewer/loupe.rs", 1),
-    ("src/viewer/scenes.rs", 2),
-    ("src/viewer/sync.rs", 2),
+    ("src/viewer/scenes.rs", 1),
     ("src/viewer/ui.rs", 1),
     ("src/viewer/ui/controls.rs", 3),
     ("src/viewer/ui/controls/slider.rs", 1),

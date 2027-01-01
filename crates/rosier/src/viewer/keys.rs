@@ -36,17 +36,7 @@ impl Film<'_> {
         if p.play.reel.is_some() {
             return self
                 .viewer
-                .stepper_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    self.ix,
-                )
+                .stepper_of(self.lib, self.settings, self.record, self.nav, self.ingest, self.ix)
                 .by_hand(delta, cx);
         }
         let chapters = p.play.video.as_ref().map_or_default(|v| v.chapters());
@@ -71,17 +61,7 @@ impl Film<'_> {
             Some(_) if p.play.time.1 <= 0.0 => {}
             _ => self
                 .viewer
-                .stepper_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    self.ix,
-                )
+                .stepper_of(self.lib, self.settings, self.record, self.nav, self.ingest, self.ix)
                 .by_hand(delta, cx),
         }
     }

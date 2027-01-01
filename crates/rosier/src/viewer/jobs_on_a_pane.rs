@@ -3,7 +3,6 @@
 //! the menus.
 
 use super::Viewer;
-use crate::home::Home;
 use crate::ingest::Ingest;
 use crate::input::Input;
 use crate::library::Library;
@@ -88,17 +87,13 @@ job!(
 job!(
     /// Its steps to another item, page or scene.
     Stepper<'a>,
-    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     stepper_of,
     {
         lib: &'a mut Library,
         settings: &'a Settings,
         record: &'a mut Record,
         nav: &'a Navigation,
-        ingest: &'a mut Ingest,
-        home: &'a Home,
-        window: &'a mut MainWindow,
-        tagging: &'a mut Tagging,
+        ingest: &'a Ingest,
     }
 );
 
@@ -124,9 +119,7 @@ job!(
         settings: &'a Settings,
         record: &'a mut Record,
         nav: &'a Navigation,
-        ingest: &'a mut Ingest,
-        home: &'a Home,
-        window: &'a mut MainWindow,
+        ingest: &'a Ingest,
         tagging: &'a mut Tagging,
         input: &'a mut Input,
     }
@@ -142,8 +135,7 @@ job!(
         settings: &'a Settings,
         record: &'a mut Record,
         nav: &'a Navigation,
-        ingest: &'a mut Ingest,
-        home: &'a Home,
+        ingest: &'a Ingest,
         window: &'a mut MainWindow,
         tagging: &'a mut Tagging,
         input: &'a mut Input,
