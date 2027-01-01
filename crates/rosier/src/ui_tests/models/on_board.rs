@@ -50,7 +50,7 @@ impl Replay {
                 let path = self.names[was["name"].as_u64().unwrap() as usize].clone();
                 let (shut, gate) = async_channel::bounded::<()>(1);
                 self.b().h.update(|r, cx| {
-                    r.base.test_gates.insert("board", gate);
+                    probe::close_gate("board", gate);
                     r.boards.put(On::test(), &mut r.base, vec![Source { path, page: None }], cx);
                 });
                 assert!(self.b().h.wait_for(|r| (r.boards.work.came_so_far() == 1).then_some(())).is_some());

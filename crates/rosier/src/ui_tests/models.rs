@@ -118,12 +118,11 @@ impl Replay {
         // What begins from now on is held once it has read.
         let ((read, read_gate), (scan, scan_gate)) = (async_channel::bounded(1), async_channel::bounded(1));
         self.next = Some((read, scan));
-        self.act(|r, _| {
-            r.base.test_gates.insert("library", read_gate);
-            r.base.test_gates.insert("folders", scan_gate.clone());
-            r.base.test_gates.insert("new folders", scan_gate);
-        });
-        self.waited = self.h.read(waited);
+        probe::close_gate("library", read_gate);
+        probe::close_gate("folders", scan_gate.clone());
+        probe::close_gate("new folders", scan_gate);
+        self.h.cx.run_until_parked();
+        self.waited = waited();
         match op {
             "star" => {
                 let i = self.file(arg / 10);
@@ -152,7 +151,7 @@ impl Replay {
             "read later" => {
                 let (looks, gate) = async_channel::bounded(1);
                 self.act(|r, cx| {
-                    r.base.test_gates.insert("library looks", gate);
+                    probe::close_gate("library looks", gate);
                     r.load_library(Vec::new(), cx);
                 });
                 let asked = *numbers(&state["asked"]).iter().max().unwrap();
@@ -196,12 +195,12 @@ impl Replay {
         let scans = scanning && !self.held.contains_key(&0);
         let (before, wanted) = (self.waited, (reads.len() + self.asked.len(), scanning));
         let now = self.until(|r| {
-            let (read, scanned) = waited(r);
+            let (read, scanned) = waited();
             r.base.ingest.under_way() == wanted
                 && read == before.0 + new.len()
                 && scanned == before.1 + usize::from(scans)
         });
-        let is = self.h.read(|r| (r.base.ingest.under_way(), waited(r)));
+        let is = self.h.read(|r| (r.base.ingest.under_way(), waited()));
         assert!(now, "{at}: under way {is:?}, wanted {wanted:?} after {before:?}");
         if let Some((read, scan)) = self.next.take() {
             new.first().map(|at| self.held.insert(*at, read));
@@ -240,8 +239,8 @@ fn place(at: Option<f64>) -> u64 {
 }
 
 /// How many reads of the library and scans of its folders waited at a gate.
-fn waited(r: &Rosier) -> (usize, usize) {
-    (at_gate(r, "library").0, at_gate(r, "folders").0 + at_gate(r, "new folders").0)
+fn waited() -> (usize, usize) {
+    (probe::at_gate("library").0, probe::at_gate("folders").0 + probe::at_gate("new folders").0)
 }
 
 /// Replays every fourth trace, from the `first`.

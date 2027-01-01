@@ -149,12 +149,12 @@ fn a_film_another_rosier_found_written_over_starts_anew(cx: &mut TestAppContext)
     h.update(|r, cx| r.screens().browse(None, cx));
     let i = h.read(|r| r.base.lib.find(&film)).unwrap();
     assert!(h.read(|r| r.base.lib.resume_at(i)).is_some());
-    h.update(|r, _| r.base.hold_rescans = true);
+    probe::hold_rescans(true);
     write_over(&film);
     let (db, source) = h.read(|r| (r.base.saver.db_path().clone(), r.base.lib.sources()[0].clone()));
     crate::db::sync_source(&mut crate::db::open(&db).unwrap(), &source).unwrap();
     h.update(|r, cx| {
-        r.base.hold_rescans = false;
+        probe::hold_rescans(false);
         r.base.rescan(cx);
     });
     let forgotten = h.wait_for(|r| r.base.lib.resume_at(r.base.lib.find(&film)?).is_none().then_some(()));
@@ -176,7 +176,7 @@ fn marks_go_with_a_file_another_rosier_saw_replaced(cx: &mut TestAppContext) {
         crate::db::set_favorite(&conn, id, true).unwrap();
         h.update(|r, cx| {
             r.marker().toggle_favorite(On::test(), i, cx);
-            r.base.hold_rescans = true;
+            probe::hold_rescans(true);
         });
         if replaced {
             std::fs::remove_file(&path).unwrap();
@@ -185,7 +185,7 @@ fn marks_go_with_a_file_another_rosier_saw_replaced(cx: &mut TestAppContext) {
         picture(&path, 77, 33, 200);
         crate::db::sync_source(&mut conn, &source).unwrap();
         h.update(|r, cx| {
-            r.base.hold_rescans = false;
+            probe::hold_rescans(false);
             r.base.rescan(cx);
         });
         let size = std::fs::metadata(&path).unwrap().len();
@@ -671,7 +671,7 @@ fn a_look_at_a_growing_film_that_ends_late_changes_nothing(cx: &mut TestAppConte
         size
     };
     let (late, gate) = async_channel::bounded::<()>(1);
-    h.update(|r, _| drop(r.base.test_gates.insert("growing", gate)));
+    probe::close_gate("growing", gate);
     grown(&mut h, 6000);
     let size = grown(&mut h, 0);
     let plays = |r: &Rosier| r.viewer.panes[0].play.video_of.as_ref().map(|e| e.size);
@@ -707,7 +707,7 @@ fn a_growing_film_renamed_meanwhile_plays_on_by_its_new_name(cx: &mut TestAppCon
     assert!(h.wait_frame(0));
     assert!(h.wait_for(|r| r.viewer.panes[0].play.video_tail.map(|_| ())).is_some());
     let (late, gate) = async_channel::bounded::<()>(1);
-    h.update(|r, _| drop(r.base.test_gates.insert("growing", gate)));
+    probe::close_gate("growing", gate);
     std::fs::write(&path, &whole).unwrap();
     h.update(|r, cx| r.base.rescan(cx));
     let size = whole.len() as u64;

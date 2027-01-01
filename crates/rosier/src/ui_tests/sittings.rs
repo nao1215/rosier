@@ -551,11 +551,11 @@ fn a_spread_shows_the_jpeg_that_comes_after_its_raw(cx: &mut TestAppContext) {
     };
     assert_eq!(pair(&mut h), ["a.jpg", "b.CR2"]);
     let src = h.read(|r| r.base.lib.sources()[0].path.clone());
-    let loads = h.read(|r| r.base.test_loads);
+    let loads = probe::counted(Count::Loads);
     std::fs::write(src.join("b.jpg"), rosier_media::camera::tests::jpeg_taken_at(at)).unwrap();
     read_again(&mut h);
     assert_eq!(pair(&mut h), ["a.jpg", "b.jpg"]);
-    assert!(h.read(|r| r.base.test_loads) > loads, "the spread was not read again");
+    assert!(probe::counted(Count::Loads) > loads, "the spread was not read again");
 }
 
 /// A JPEG that stood for a RAW file is deleted. The RAW file is shown in its place, in
@@ -582,11 +582,11 @@ fn a_raw_takes_over_from_its_deleted_jpeg(cx: &mut TestAppContext) {
     std::fs::write(src.join("a.jpg"), rosier_media::camera::tests::jpeg_taken_at(at)).unwrap();
     read_again(&mut h);
     assert_eq!(names(&mut h, |r| r.viewer.panes[0].items.clone()), ["a.jpg"]);
-    let loads = h.read(|r| r.base.test_loads);
+    let loads = probe::counted(Count::Loads);
     std::fs::remove_file(src.join("a.jpg")).unwrap();
     read_again(&mut h);
     assert_eq!(names(&mut h, |r| r.viewer.panes[0].items.clone()), ["a.CR2"]);
-    assert!(h.read(|r| r.base.screen == Screen::Split && r.base.test_loads > loads));
+    assert!(h.read(|r| r.base.screen == Screen::Split && probe::counted(Count::Loads) > loads));
     h.update(|r, cx| r.set_split(2, cx));
     h.settle();
     assert_eq!(names(&mut h, |r| r.viewer.panes[1].items.clone()), ["a.CR2"]);

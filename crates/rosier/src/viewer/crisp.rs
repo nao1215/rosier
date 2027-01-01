@@ -275,7 +275,7 @@ impl crate::viewer::Viewer {
         let Some((_, want)) = next else { return };
         let stop = Arc::new(AtomicBool::new(false));
         self.crisping = Some(Making { of: want.of.id, size: want.size, lines: want.lines, stop: stop.clone() });
-        let gate = base.gate("crisp");
+        let gate = crate::probe::gate("crisp");
         jobs::run(
             cx,
             gate.hold(async move {

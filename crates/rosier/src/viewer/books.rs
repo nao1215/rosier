@@ -105,7 +105,7 @@ impl Books {
         let work = page.clone();
         let made = async move { crate::thumb::make_kept(&work, 96, keep).ok() };
         let image = cx.background_executor().spawn(made).await.and_then(crate::render_images::to_render_image);
-        if let Ok(gate) = this.update(cx, |this, _| this.base.gate("page picture")) {
+        if let Ok(gate) = this.update(cx, |_, _| crate::probe::gate("page picture")) {
             gate.pass().await;
         }
         let _ = this.update(cx, |this, cx| {

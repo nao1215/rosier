@@ -179,7 +179,7 @@ impl Follower<'_> {
             return;
         }
         let grew = now.clone();
-        let gate = self.base.gate("growing");
+        let gate = crate::probe::gate("growing");
         let path = grew.path.clone();
         run_for(
             &self.viewer.panes[self.ix],

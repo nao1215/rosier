@@ -1147,7 +1147,7 @@ fn pages_and_lengths_are_read_again_once_the_drive_is_back(cx: &mut TestAppConte
     assert!(h.wait_for(|_| std::fs::rename(&dir, &away).ok()).is_some());
     // Read while it is out, before rosier knows.
     h.update(|r, cx| {
-        r.base.hold_rescans = true;
+        probe::hold_rescans(true);
         for f in &files {
             let id = r.base.lib.entries()[r.base.lib.find(f).unwrap()].id;
             r.base.lib.watch_mut().remove(&id);
@@ -1160,7 +1160,7 @@ fn pages_and_lengths_are_read_again_once_the_drive_is_back(cx: &mut TestAppConte
     assert!(h.read(|r| known(r).is_none()));
     assert!(h.wait_for(|_| std::fs::rename(&away, &dir).ok()).is_some());
     h.update(|r, cx| {
-        r.base.hold_rescans = false;
+        probe::hold_rescans(false);
         r.base.rescan(cx);
     });
     assert!(h.wait_for(known).is_some());
@@ -1213,7 +1213,7 @@ fn a_picture_written_over_while_it_is_read_shows_as_it_is_now(cx: &mut TestAppCo
     let path = h.read(|r| r.base.lib.sources()[0].path.join("trip/img_0.jpg"));
     let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
     let (open, gate) = async_channel::bounded(1);
-    h.update(|r, _| drop(r.base.test_gates.insert("picture", gate)));
+    probe::close_gate("picture", gate);
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     h.settle();
     picture(&path, 77, 33, 200);

@@ -113,12 +113,13 @@ fn check(cx: &mut TestAppContext, table: &str, open: impl Fn(&mut Harness, &Path
 fn open_after_a_change(cx: &mut TestAppContext, dir: TempDir) -> Harness {
     let (open_library, library) = async_channel::bounded::<()>(1);
     let (open_pictures, pictures) = async_channel::bounded::<()>(1);
-    GATES_AT_START.set([("library", library), ("every picture", pictures)].into());
+    probe::close_gate_at_start("library", library);
+    probe::close_gate_at_start("every picture", pictures);
     let mut h = Harness::begin_in(cx, dir, Vec::new());
     h.cx.run_until_parked();
     drop(open_library);
     assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
-    h.update(|r, _| r.base.test_gates.clear());
+    probe::open_gates();
     drop(open_pictures);
     h
 }
@@ -155,10 +156,10 @@ fn check_when(cx: &mut TestAppContext, table: &str, when: When, open: impl Fn(&m
             change(&trip);
             h = open_after_a_change(cx, dir);
         } else {
-            h.update(|r, _| r.base.hold_rescans = true);
+            probe::hold_rescans(true);
             change(&trip);
             h.update(|r, cx| {
-                r.base.hold_rescans = false;
+                probe::hold_rescans(false);
                 r.base.rescan(cx);
             });
         }

@@ -88,9 +88,9 @@ fn a_board_made_before_the_list_is_read_is_one_more(cx: &mut TestAppContext) {
     let mut h = two_boards(cx);
     h.update(|r, cx| r.set_scope(Scope::Boards, cx));
     let (open, gate) = async_channel::bounded::<()>(1);
-    GATES_AT_START.set(std::collections::HashMap::from([("boards", gate)]));
+    probe::close_gate_at_start("boards", gate);
     let mut h = h.restart(cx);
-    assert!(h.wait_for(|r| (at_gate(r, "boards").0 == 1).then_some(())).is_some());
+    assert!(h.wait_for(|_| (probe::at_gate("boards").0 == 1).then_some(())).is_some());
     h.update(|r, cx| r.new_listed(cx));
     drop(open);
     h.settle();
@@ -114,9 +114,9 @@ fn a_board_made_before_the_list_is_read_is_one_more(cx: &mut TestAppContext) {
 fn boards_read_during_private_mode_are_listed_after_it(cx: &mut TestAppContext) {
     let h = two_boards(cx);
     let (open, gate) = async_channel::bounded::<()>(1);
-    GATES_AT_START.set(std::collections::HashMap::from([("boards", gate)]));
+    probe::close_gate_at_start("boards", gate);
     let mut h = h.restart(cx);
-    assert!(h.wait_for(|r| (at_gate(r, "boards").0 == 1).then_some(())).is_some());
+    assert!(h.wait_for(|_| (probe::at_gate("boards").0 == 1).then_some(())).is_some());
     h.update(|r, cx| r.toggle_private(cx));
     drop(open);
     h.settle();

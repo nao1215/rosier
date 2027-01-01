@@ -60,8 +60,8 @@ impl Failure {
 
     /// Asks the disk about `path` in the background, as a share that is gone answers after half a
     /// minute.
-    pub(super) fn ask(base: &mut Base, path: PathBuf, cx: &Context<Rosier>) -> impl Future<Output = Self> + use<> {
-        let gate = base.gate("failure");
+    pub(super) fn ask(path: PathBuf, cx: &Context<Rosier>) -> impl Future<Output = Self> + use<> {
+        let gate = crate::probe::gate("failure");
         let background = cx.background_executor().clone();
         gate.hold(async move { background.spawn(async move { Self::of(&path) }).await })
     }
@@ -283,7 +283,7 @@ impl Opener<'_> {
             }
             _ => None,
         };
-        let gate = self.base.gate("book");
+        let gate = crate::probe::gate("book");
         let work_path = path.clone();
         // The sizes that decide which pages show first, too: pairs
         // made again once they came would move the page on screen.
@@ -354,7 +354,7 @@ impl Opener<'_> {
             self.viewer.stepper_of(self.base, self.ix).prefetch(cx);
         } else {
             let (path, read, read_from) = (entry.path.clone(), entry.path.clone(), entry.clone());
-            let gate = self.base.gate("picture");
+            let gate = crate::probe::gate("picture");
             let background = cx.background_executor().clone();
             let decoded = async move {
                 let decoded = gate.hold(async {
@@ -471,10 +471,7 @@ impl Opener<'_> {
     /// Shows `panes[ix].items[pos]`, by decoding an image, listing a book's
     /// pages or starting a video.
     pub(crate) fn load(&mut self, cx: &mut Context<Rosier>) {
-        #[cfg(test)]
-        {
-            self.base.test_loads += 1;
-        }
+        crate::probe::count(crate::probe::Count::Loads);
         // A note is of the item it came up over.
         if let Some(p) = self.viewer.panes.get_mut(self.ix) {
             p.drop_note_of_another();
@@ -541,7 +538,7 @@ impl Opener<'_> {
             }
             Err(_) => {
                 let path = entry.path.clone();
-                let why = Failure::ask(self.base, path.clone(), cx);
+                let why = Failure::ask(path.clone(), cx);
                 wait_for_file(&self.viewer.panes[self.ix], entry, cx, why, move |this, (ix, _), why, cx| {
                     let Some(why) = why else { return this.viewer.opener_of(&mut this.base, ix).reload(cx) };
                     this.viewer.opener_of(&mut this.base, ix).failed(&path, why, cx);

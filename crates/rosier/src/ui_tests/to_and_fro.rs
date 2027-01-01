@@ -79,10 +79,10 @@ fn a_video_replaced_while_closed_starts_over(cx: &mut TestAppContext) {
     let dir = h.close();
     write_over(&film);
     let mut h = Harness::begin_in(cx, dir, Vec::new());
-    h.update(|r, _| r.base.hold_rescans = true);
+    probe::hold_rescans(true);
     assert!(ticked(&mut h, |r| at(r).is_some_and(|at| at > 8.0)), "it goes on where the other was: {:?}", h.read(at));
     h.update(|r, cx| {
-        r.base.hold_rescans = false;
+        probe::hold_rescans(false);
         r.base.rescan(cx);
     });
     assert!(ticked(&mut h, |r| !r.base.ingest.is_reading() && at(r).is_some_and(|at| at < 2.0)), "{:?}", h.read(at));

@@ -787,3 +787,59 @@ fn hearts_are_drawn_in_one_place() {
         .adhere_to(|file: &FileInfo| !file.content.contains("Icon::HeartFill"), "draw hearts with ui::heart");
     assert_passes!(rule);
 }
+
+/// The structs in `text` with a field that only tests build.
+fn structs_with_test_fields(text: &str) -> Vec<&str> {
+    let mut found = Vec::new();
+    let mut within: Option<(&str, &str)> = None;
+    for line in text.lines() {
+        let code = line.trim_start();
+        let indent = &line[..line.len() - code.len()];
+        match within {
+            None => {
+                let Some((before, after)) = code.split_once("struct ") else { continue };
+                if (before.is_empty() || before.starts_with("pub")) && code.ends_with('{') {
+                    let name = after.split(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap();
+                    within = Some((name, indent));
+                }
+            }
+            Some((_, at)) if code == "}" && indent == at => within = None,
+            Some((name, _)) => {
+                if code.starts_with("#[cfg(") && code.contains("test") && !found.contains(&name) {
+                    found.push(name);
+                }
+            }
+        }
+    }
+    found
+}
+
+/// The files whose structs still have fields only tests build. The list only gets shorter: what
+/// a test counts, holds back or sets goes in `probe`, beside the app.
+const TEST_FIELDS: [&str; 5] =
+    ["src/entries.rs", "src/ingest.rs", "src/saver/session_file.rs", "src/thumbcache.rs", "src/thumbpool.rs"];
+
+/// What the app is made of is the same in the tests. A count or a gate of a test is kept in
+/// `probe`, not in a field of the app.
+#[test]
+fn the_structs_of_the_app_have_no_fields_for_tests() {
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let here = |file: &str| format!("crates/rosier/{file}");
+    let tests = ["src/ui_tests.rs", "src/ui_tests/**", "src/**/tests/**", "src/*tests.rs", "src/**/*tests.rs"];
+    let others = pattern(here("src/**")).except_all(TEST_FIELDS.into_iter().chain(tests).map(here));
+    let rule = files_in(crate_dir).in_path(others).should().adhere_to(
+        |file: &FileInfo| structs_with_test_fields(&file.content).is_empty(),
+        "keep what a test counts or holds in probe",
+    );
+    assert_passes!(rule);
+    let gone: Vec<_> = TEST_FIELDS
+        .iter()
+        .filter(|f| {
+            std::fs::read_to_string(crate_dir.join(f)).is_ok_and(|text| structs_with_test_fields(&text).is_empty())
+        })
+        .collect();
+    assert!(gone.is_empty(), "{gone:?} have no fields for tests any more: take them off the list");
+    let base = "pub(crate) struct Base {\n    screen: Screen,\n    #[cfg(test)]\n    loads: usize,\n}\n";
+    assert_eq!(structs_with_test_fields(base), ["Base"]);
+    assert!(structs_with_test_fields("#[cfg(test)]\nstruct Gate {\n    name: &'static str,\n}\n").is_empty());
+}

@@ -575,7 +575,7 @@ fn restart(mut h: Harness, cx: &mut TestAppContext, pages: bool) -> Harness {
         (r.viewer.panes.iter().any(|p| r.base.ingest.looking_at(&r.base.lib, p)), kept(r, pages))
     });
     let mut h = h.restart(cx);
-    h.update(|r, _| r.base.hold_glides = true);
+    probe::hold_glides(true);
     // Nothing is saved before the library is read.
     h.wait_for(|r| (!r.base.ingest.is_reading() && r.base.ingest.is_loaded()).then_some(()));
     let Some(before) = before else { return h };
@@ -1584,7 +1584,7 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
     let mut log = Steps(seed, Vec::new());
     let mut past = Done::default();
     h.update(|r, cx| {
-        r.base.hold_glides = true;
+        probe::hold_glides(true);
         r.set_split(4, cx);
         for ix in 0..4 {
             r.play_in_pane(ix, nr(rng.below(r.base.lib.entries().len())), cx);

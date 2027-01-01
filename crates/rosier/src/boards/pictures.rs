@@ -337,7 +337,7 @@ impl crate::boards::Boards {
         let latest = self.desk.relinks.entry(id).or_default();
         *latest += 1;
         let this_one = *latest;
-        let gate = base.gate("board file");
+        let gate = crate::probe::gate("board file");
         let is_book = media::kind_of(&source.path) == Some(Kind::Book);
         let fits = is_book == source.page.is_some();
         jobs::run(

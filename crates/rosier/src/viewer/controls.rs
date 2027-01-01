@@ -518,11 +518,8 @@ impl Film<'_> {
         // A scene is of a video of its own.
         let of = self.base.lib.find_id(key.0).filter(|_| p.play.reel.is_some());
         let path = self.base.lib.entries()[of.unwrap_or(i)].path.clone();
-        #[cfg(test)]
-        {
-            self.base.test_seek_requests += 1;
-        }
-        let gate = self.base.gate("seek");
+        crate::probe::count(crate::probe::Count::SeekRequests);
+        let gate = crate::probe::gate("seek");
         run_for(
             &self.viewer.panes[self.ix],
             cx,

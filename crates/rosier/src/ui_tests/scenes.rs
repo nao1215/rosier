@@ -223,10 +223,10 @@ fn a_scene_past_the_end_of_its_video_is_left_out(cx: &mut TestAppContext) {
         r.open_scenes(0, cx);
     });
     assert!(h.wait_for(|r| r.viewer.panes[0].notes.error.as_ref().map(|_| ())).is_some());
-    let loads = h.read(|r| r.base.test_loads);
+    let loads = probe::counted(Count::Loads);
     std::thread::sleep(Duration::from_millis(300));
     h.settle();
-    assert!(h.read(|r| r.base.test_loads) <= loads && h.read(|r| r.viewer.panes[0].play.reel.is_none()));
+    assert!(probe::counted(Count::Loads) <= loads && h.read(|r| r.viewer.panes[0].play.reel.is_none()));
     // Once their lengths are known they are not listed either.
     h.update(|r, _| {
         for video in &videos {

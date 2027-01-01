@@ -217,7 +217,7 @@ fn a_column_glides_in_picture_in_picture(cx: &mut TestAppContext) {
     let pip = h.read(|r| r.viewer.pip.window().unwrap());
     h.update(|r, cx| r.viewer.show_library_for_pip(&mut r.base, cx));
     h.update(|r, cx| {
-        r.base.hold_glides = true;
+        probe::hold_glides(true);
         r.viewer.panes[0].state_mut().play.slideshow = true;
         r.viewer.panes[0].state_mut().play.interval = Duration::from_secs(1);
         r.viewer.panes[0].state_mut().play.paused = false;
@@ -226,7 +226,7 @@ fn a_column_glides_in_picture_in_picture(cx: &mut TestAppContext) {
     });
     assert!(h.read(|r| !r.viewer.panes[0].play.paused && r.viewer.panes[0].reading.column.scroll > 0.0), "it went on");
     let before = h.read(|r| (r.viewer.panes[0].pos, r.viewer.panes[0].reading.column.scroll));
-    h.update(|r, _| r.base.hold_glides = false);
+    probe::hold_glides(false);
     for _ in 0..4 {
         h.cx.update(|_, cx| pip.update(cx, |_, window, _| window.refresh()).unwrap());
         h.settle();

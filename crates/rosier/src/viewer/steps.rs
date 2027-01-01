@@ -62,7 +62,7 @@ impl Stepper<'_> {
         let entry = entry.clone();
         let read = entry.clone();
         let turn = rosier_media::turn::of(&entry.path);
-        let gate = self.base.gate("prefetch");
+        let gate = crate::probe::gate("prefetch");
         let work = gate.hold(async move { decode_ready(&read, long) });
         run_for(&self.viewer.panes[self.ix], cx, work, move |this, ix, res, _| {
             if let Ok(mut r) = res
