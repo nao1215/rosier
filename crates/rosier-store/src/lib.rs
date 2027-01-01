@@ -30,7 +30,7 @@ mod tables;
 pub use colors::{folder_colors, set_folder_color};
 pub use page_shift::BookShift;
 use schema::has_column;
-pub use schema::{check_version, clean, copy_library, empty_log, initialize, open, open_read_only};
+pub use schema::{Unsupported, check_version, clean, copy_library, empty_log, initialize, open, open_read_only};
 pub use searches::{Search, SearchChange, change_searches, searches};
 
 #[cfg(test)]

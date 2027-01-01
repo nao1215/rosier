@@ -13,6 +13,18 @@ pub(super) const CLEAN: i64 = 5;
 const TABLES: &str = include_str!("schema.sql");
 const SETTINGS: &str = "PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;";
 
+/// A library that a newer rosier wrote, which this one does not read. Nothing is written to it.
+#[derive(Debug)]
+pub struct Unsupported(String);
+
+impl std::fmt::Display for Unsupported {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Unsupported {}
+
 struct State {
     user: i64,
     id: Option<LibraryId>,
@@ -21,13 +33,17 @@ struct State {
 impl State {
     fn read(sql: &Connection) -> Result<Self> {
         let user = sql.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        ensure!((0..=CLEAN).contains(&user), "unsupported Rosier user_version {user}");
+        if !(0..=CLEAN).contains(&user) {
+            return Err(Unsupported(format!("unsupported Rosier user_version {user}")).into());
+        }
         let meta: bool =
             sql.query_row("SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE name = 'library')", [], |r| r.get(0))?;
         let id = if meta {
             let (version, id): (i64, [u8; 16]) =
                 sql.query_row("SELECT version, id FROM library WHERE one = 1", [], |r| Ok((r.get(0)?, r.get(1)?)))?;
-            ensure!(version == SCHEMA_VERSION, "unsupported Rosier schema {version}");
+            if version != SCHEMA_VERSION {
+                return Err(Unsupported(format!("unsupported Rosier schema {version}")).into());
+            }
             Some(LibraryId(id))
         } else {
             None
@@ -115,6 +131,9 @@ pub fn initialize(path: &Path) -> Result<Store> {
         install(&tx, CLEAN)?;
         tx.pragma_update(None, "user_version", CLEAN)?;
         tx.commit()?;
+        // All of it in the file itself, not left in its log: closing does not say when that fails.
+        let busy: bool = sql.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
+        ensure!(!busy, "could not write the new library out of its log");
         sql.close().map_err(|(_, err)| err)?;
     }
     // All of it on the disk before it takes the library's name.

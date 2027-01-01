@@ -249,7 +249,14 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
     // A new library is made beside the start, as the first picture is read and the window opens
     // (see `first_run_in_background`).
     if db_path.try_exists()? {
-        db::check_version(&db_path)?;
+        // Only a library of a newer rosier stops the start, before anything is written beside it.
+        // One that cannot be read says so in the window, which still shows what it was given.
+        if let Err(e) = db::check_version(&db_path) {
+            if e.downcast_ref::<rosier_store::Unsupported>().is_some() {
+                return Err(e);
+            }
+            eprintln!("rosier: reading the library at {}: {e:#}", db_path.display());
+        }
     } else {
         db::first_run_in_background(&db_path)?;
     }
