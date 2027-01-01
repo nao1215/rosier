@@ -64,9 +64,7 @@ cut.py makes each file listed in [media.txt](media.txt) from the screenshots and
 python3 scripts/screens/readme/cut.py scripts/screens/readme/media.txt ~/rosier-bench/readme-out/capture docs/images
 ```
 
-names.jpg and names-settings.jpg are parts of a window, cut from screenshots of names.flow at twice the density so that the text can be read.
-
-stars.webp and organize.jpg are parts of a window too. stars.webp is each frame of stars.flow, kept with ROSIER_SCREENS_FRAMES=1, cut to the box from (640, 40) to (1040, 340) and shown for the frame's own duration. organize.jpg is organize.flow's shot cut to the box from (465, 385) to (1005, 700).
+names.jpg is part of a window, cut from a screenshot of names.flow at twice the density so that the text can be read. names-settings.jpg, organize.jpg and stars.webp are parts of a window too, cut by media.txt.
 
 Look at every frame before committing: a wrong click, an empty pane or a thumbnail still loading means a flow needs another wait or another unrecorded pass.
 

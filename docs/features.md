@@ -94,7 +94,7 @@ G opens a board beside the library. Drag pictures, videos and books onto it, and
 - Choose several files with Ctrl + click and Shift + click. The bar under the library then gives them all stars, a favorite mark or tags, or hides them.
 - Make tags of your own in the sidebar, or with T for the files you chose. In the viewer, T or the tag button beside the star is for the file on screen. A click on a tag in the sidebar shows its files, and the × at the end of its row deletes the tag. rosier keeps tags in its database and never writes them into the files.
 - Give files a favorite mark or 1 to 5 stars, and hide folders and files. In the viewer, Delete hides the one on screen and goes on to the next.
-- Point at a tile for five stars at its top right, beside the heart and the eye. Click the fourth to give the file four stars, and click the fourth again to take them away.
+- Point at a tile for five stars at its bottom left, with the heart at its bottom right. The stars light up to the one under the pointer. Click the fourth to give the file four stars, and click the fourth again to take them away.
 - New files appear while rosier runs, and the arrow keys in the viewer reach them too while the library still shows the list you opened. You can drag and drop files and folders in. Drop several files at once and the arrow keys go through those alone.
 
 ## Sidebar

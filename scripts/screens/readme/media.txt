@@ -7,6 +7,11 @@ still picture-4k.jpg picture-4k-whole
 still picture-4k-zoomed.jpg picture-4k-zoomed
 still lock.jpg privacy-lock
 still blur.jpg privacy-blur
+still organize.jpg organize-settings crop 370 180 730 510
+still names-settings.jpg names-settings crop 370 360 730 310
+
+anim stars.webp crop 640 40 400 300
+cut stars-stars 0 end
 
 anim tour.webp width 960
 cut tour-library-browse 0.5 7.0 Browse the library
