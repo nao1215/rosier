@@ -7,6 +7,12 @@ on:
         value: ${{ jobs.select.outputs.rust }}
       screens:
         value: ${{ jobs.select.outputs.screens }}
+      server:
+        value: ${{ jobs.select.outputs.server }}
+      web:
+        value: ${{ jobs.select.outputs.web }}
+      android:
+        value: ${{ jobs.select.outputs.android }}
 
 permissions:
   contents: read
@@ -19,6 +25,9 @@ jobs:
     outputs:
       rust: ${{ steps.diff.outputs.rust }}
       screens: ${{ steps.diff.outputs.screens }}
+      server: ${{ steps.diff.outputs.server }}
+      web: ${{ steps.diff.outputs.web }}
+      android: ${{ steps.diff.outputs.android }}
     env:
       # Use the runner's Cargo offline. The build jobs install the pinned compiler.
       RUSTUP_TOOLCHAIN: stable
