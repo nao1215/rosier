@@ -216,7 +216,7 @@ impl PipView {
             .child(div().w(px(1.0)).h(px(16.0)).bg(gpui::rgba(0xffffff20)))
             .child(round("pip-library", Icon::Library).on_click({
                 let rosier = self.rosier.clone();
-                move |_, _, app| rosier.update(app, |this, cx| this.viewer.show_library_for_pip(&mut this.base, cx))
+                move |_, _, app| rosier.update(app, |this, cx| this.screens().show_library_for_pip(cx))
             }))
     }
 

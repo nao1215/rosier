@@ -10,7 +10,6 @@ use crate::both::Marker;
 use crate::browser::Browser;
 use crate::jobs;
 use crate::library::{Fresh, Index, Library, Looked, Scope, Snapshot, Subfolders};
-use crate::navigation::Screen;
 use crate::saver::{Moment, UpTo};
 use crate::viewer::Viewer;
 use crate::{db, i18n, watch};
@@ -407,7 +406,7 @@ impl Rosier {
                 // With nothing in the library and no file opened, the
                 // first screen shows.
                 if first && snapshot.sources.is_empty() && !self.base.nav.in_player() {
-                    self.base.nav.set(Screen::Onboarding);
+                    self.screens().go(crate::navigation::To::FirstRun, cx);
                     self.base.ingest.restore = None;
                 }
                 let early = self.base.marks_on_looked_at();

@@ -159,7 +159,7 @@ impl Film<'_> {
     /// Goes on to the next item. A video that was paused, by the lock or as the library came up too,
     /// stays at its end.
     fn go_on_after_end(&mut self, cx: &mut Context<Rosier>) {
-        let away = !self.base.nav.in_player() && !self.viewer.pip.is_open();
+        let away = !self.viewer.panes_show(&self.base.nav);
         let paused = away || self.viewer.panes[self.ix].play.paused;
         let mut stepper = self.viewer.stepper_of(self.base, self.ix);
         if paused {

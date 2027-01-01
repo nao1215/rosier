@@ -235,6 +235,15 @@ fn the_screen_shown_needs_nothing_of_the_app() {
     stays_off("src/navigation.rs", &["src/*.rs"]);
 }
 
+/// Navigation only says which screen shows and changes it. What the way there needs is done in
+/// `Screens::go`, so it stays small.
+#[test]
+fn the_screen_shown_is_a_small_value() {
+    let project = archunit::metrics_in(SHIPPED.as_path()).analyze().unwrap();
+    let nav = project.types().iter().find(|t| t.simple_name() == "Navigation").unwrap();
+    assert!(nav.methods().len() + nav.associated_functions().len() <= 6, "{}", nav.methods().len());
+}
+
 /// What finds the small files beside the database asks `Home`, not the saver, where they are.
 #[test]
 fn the_small_files_are_found_without_the_saver() {
