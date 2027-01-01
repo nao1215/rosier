@@ -12,7 +12,6 @@ use crate::jobs;
 use crate::library::Library;
 use crate::pane::Compared;
 use crate::private_mode::{Origin, PrivateMode};
-use crate::viewer::Asked;
 
 /// Files given from outside that open in a pane once the library has them.
 pub(crate) struct Opening {
@@ -27,6 +26,17 @@ pub(crate) struct Opening {
     /// there.
     pub(super) read: bool,
     pub(super) compared: Option<Compared>,
+    /// What `files` are in the library, as found when the library was last taken in. Only
+    /// until the owners follow it.
+    pub(super) found: Option<Vec<EntryIx>>,
+}
+
+/// Files given from outside that can open now, and the pane they open in.
+pub(crate) struct ReadyOpen {
+    pub(crate) pane: usize,
+    pub(crate) files: Vec<EntryIx>,
+    pub(crate) several: bool,
+    pub(crate) compared: Option<Compared>,
 }
 
 /// What was dropped, as the disk says.
@@ -61,7 +71,7 @@ pub(crate) fn given_files(paths: &[PathBuf]) -> Vec<PathBuf> {
 impl Opening {
     fn new(files: Vec<PathBuf>, pane: usize) -> Self {
         let several = files.len() > 1;
-        Self { files, several, pane, looking: None, read: false, compared: None }
+        Self { files, several, pane, looking: None, read: false, compared: None, found: None }
     }
 
     /// What was dropped on `pane`, while the disk is asked about it. Whatever else is opened
@@ -74,13 +84,20 @@ impl Opening {
     /// other until they are read.
     pub(super) fn found(&self, lib: &Library) -> Option<Vec<EntryIx>> {
         let found: Vec<EntryIx> = self.files.iter().filter_map(|f| lib.find(f)).collect();
-        (!found.is_empty() && (self.read || found.len() == self.files.len())).then_some(found)
+        let ready = !found.is_empty() && (self.read || found.len() == self.files.len());
+        if ready {
+            crate::probe::count(crate::probe::Count::GivenFound);
+        }
+        ready.then_some(found)
     }
 
-    /// The pane of `panes` they open in and what is asked of it there, once `lib` has them.
-    pub(crate) fn asked(self, lib: &Library, panes: usize) -> Option<(usize, Asked)> {
-        let files = self.found(lib)?;
-        Some((self.pane.min(panes - 1), Asked::Given { files, several: self.several, compared: self.compared }))
+    /// Where they open among `panes`, with the files `lib` has of them, once it has them.
+    pub(super) fn ready(self, lib: &Library, panes: usize) -> Option<ReadyOpen> {
+        let files = match self.found {
+            Some(files) => files,
+            None => self.found(lib)?,
+        };
+        Some(ReadyOpen { pane: self.pane.min(panes - 1), files, several: self.several, compared: self.compared })
     }
 }
 
@@ -256,9 +273,15 @@ impl crate::app::Ingest {
         self.opening.iter().any(|o| o.compared.is_some())
     }
 
-    /// Whether `lib` has files that wait.
-    pub(crate) fn some_ready(&self, lib: &Library) -> bool {
-        self.opening.iter().any(|o| o.found(lib).is_some())
+    /// Looks for the files that wait in `lib`, just taken in, and says whether some can open.
+    /// `take_ready` takes those without looking again.
+    pub(crate) fn find_ready(&mut self, lib: &Library) -> bool {
+        let mut some = false;
+        for o in &mut self.opening {
+            o.found = o.found(lib);
+            some |= o.found.is_some();
+        }
+        some
     }
 
     /// Whether the disk is still asked about something that was dropped.

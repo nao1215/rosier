@@ -96,10 +96,9 @@ impl Rosier {
     /// Opens the files given that the library has now.
     pub(crate) fn open_ready(&mut self, cx: &mut Context<Self>) {
         // Each in its own pane, and the one given last has the keys.
-        for o in self.ingest.take_ready(&self.lib) {
-            if let Some((ix, asked)) = o.asked(&self.lib, self.viewer.panes.len()) {
-                self.play(ix, asked, cx);
-            }
+        for o in self.ingest.take_ready(&self.lib, self.viewer.panes.len()) {
+            let asked = crate::viewer::Asked::Given { files: o.files, several: o.several, compared: o.compared };
+            self.play(o.pane, asked, cx);
         }
     }
 

@@ -56,6 +56,18 @@ fn a_file_on_the_command_line_opens_in_an_indexed_library(cx: &mut TestAppContex
     assert_eq!(h.name(prev), "img_0.jpg");
 }
 
+/// A file given while the library is read is looked for in it once, when it can open.
+#[gpui::test]
+fn a_given_file_is_found_in_the_library_once(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let file = h.read(|r| r.lib.sources()[0].path.join("trip/img_1.jpg"));
+    let dir = h.close();
+    let before = probe::counted(Count::GivenFound);
+    let mut h = Harness::open_in(cx, dir, vec![file]);
+    assert!(h.wait_frame(0), "the photo is shown");
+    assert_eq!(probe::counted(Count::GivenFound) - before, 1);
+}
+
 /// A photo from outside the library, opened while the library has other
 /// folders, shows with its folder, and the library stays as it was.
 #[gpui::test]

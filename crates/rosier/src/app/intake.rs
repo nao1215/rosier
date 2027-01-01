@@ -53,7 +53,7 @@ impl Rosier {
         self.undo.follow(&to);
         self.pictures.follow(&to);
         self.browser.follow(&to, old_top, old_scroll);
-        let found = self.ingest.some_ready(&self.lib);
+        let found = self.ingest.find_ready(&self.lib);
         let showed_something = before.iter().any(PaneBefore::showed_something);
         drive::follow_library(self, &old, before, cx);
         self.browser.leave_gone_folder(&mut self.lib, &self.settings, &self.ingest);
