@@ -1843,3 +1843,177 @@ fn a_video_opened_from_the_library_shows_nothing_of_the_picture_before(cx: &mut 
     };
     assert_eq!(h.read(screen), (true, true, true));
 }
+
+/// A video pressed in the library starts opening as the button goes down, held
+/// still so nothing plays yet, and plays in that player once the button is let
+/// go. Let go of elsewhere, it is closed.
+#[gpui::test]
+fn a_video_starts_opening_as_the_button_goes_down(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let clip = h.read(|r| r.lib.sources()[0].path.join("trip/a_clip.mp4"));
+    std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/motion.mp4"), &clip).unwrap();
+    h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
+    let video = h.wait_for(|r| r.lib.find(&clip).filter(|_| !r.is_reading())).unwrap();
+    h.settle();
+    let at = crate::ui::drawn_bounds(&format!("tile-{video}")).expect("the tile is drawn").center();
+    let left = gpui::MouseButton::Left;
+    let opens = probe::counted(Count::VideoOpens);
+    h.cx.simulate_mouse_down(at, left, Modifiers::none());
+    h.settle();
+    let held = |r: &Rosier| r.viewer.early().and_then(|e| e.video()).map(rosier_media::video::Video::is_paused);
+    assert_eq!(h.read(held), Some(true), "opened paused as the button went down");
+    assert!(h.read(|r| r.nav.in_library() && r.viewer.panes[0].play.video.is_none()));
+    h.cx.simulate_mouse_up(at, left, Modifiers::none());
+    h.settle();
+    // The player taken over, not another one opened beside it.
+    assert!(h.read(|r| r.viewer.early().is_none() && r.nav.in_player()));
+    assert_eq!(probe::counted(Count::VideoOpens), opens + 1);
+    assert!(h.read(|r| r.viewer.panes[0].play.video.as_ref().is_some_and(|v| !v.is_paused())));
+
+    h.update(|r, cx| r.screens().browse(None, cx));
+    h.settle();
+    let at = crate::ui::drawn_bounds(&format!("tile-{video}")).expect("the tile is drawn").center();
+    h.cx.simulate_mouse_down(at, left, Modifiers::none());
+    h.settle();
+    assert_eq!(h.read(held), Some(true));
+    h.cx.simulate_mouse_up(gpui::point(gpui::px(2.0), gpui::px(2.0)), left, Modifiers::none());
+    h.settle();
+    std::thread::sleep(Duration::from_millis(1100));
+    h.update(|r, cx| r.tick(cx));
+    assert!(h.read(|r| r.viewer.early().is_none() && r.nav.in_library()));
+}
+
+/// Two copies of a 60 s video side by side in a folder, `a.webm` before `b.webm`.
+fn two_films(cx: &mut TestAppContext, name: &str) -> Option<(Harness, EntryIx, EntryIx)> {
+    if !rosier_media::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return None;
+    }
+    let dir = TempDir::new(name);
+    let src = library(&dir.0);
+    std::fs::create_dir_all(src.join("films")).unwrap();
+    for film in ["a.webm", "b.webm"] {
+        std::fs::copy(
+            rosier_media::test_dir::from_root("tests/screens/replaced/long.webm"),
+            src.join("films").join(film),
+        )
+        .unwrap();
+    }
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    let (a, b) = h.read(|r| (r.lib.entries().named("a.webm").unwrap(), r.lib.entries().named("b.webm").unwrap()));
+    Some((h, a, b))
+}
+
+/// Where the video of pane 0 is, once mpv has gone past `from` seconds of it.
+fn film_at(h: &mut Harness, from: f64) -> Option<f64> {
+    h.wait_for(|r| r.viewer.panes[0].play.video.as_ref().map(|v| v.status().0).filter(|&t| t > from))
+}
+
+/// The back button goes to the start of the video, and from there to the one before.
+#[gpui::test]
+fn the_back_button_goes_to_the_start_and_from_there_to_the_one_before(cx: &mut TestAppContext) {
+    let Some((mut h, a, b)) = two_films(cx, "video-back") else { return };
+    h.update(|r, cx| r.open(b, cx));
+    assert!(h.wait_frame(0));
+    h.update(|r, _| job::film(0, r).seek_by(6.0));
+    assert!(film_at(&mut h, 5.0).is_some());
+    // The bar's time, which the back button goes by, comes on a tick.
+    h.update(|r, cx| r.tick(cx));
+    h.update(|r, cx| crate::viewer::drive::stepper(0, r).bar_step(false, cx));
+    let start = h.wait_for(|r| r.viewer.panes[0].play.video.as_ref().map(|v| v.status().0).filter(|&t| t < 1.5));
+    assert!(start.is_some(), "back to the start");
+    assert_eq!(h.read(|r| r.viewer.panes[0].current()), Some(b), "of the same video");
+    h.update(|r, cx| crate::viewer::drive::stepper(0, r).bar_step(false, cx));
+    assert_eq!(h.read(|r| r.viewer.panes[0].current()), Some(a), "then the one before");
+}
+
+/// A video stepped to starts from its beginning. Only one chosen in the library goes on where it
+/// was left.
+#[gpui::test]
+fn a_video_stepped_to_starts_from_its_beginning(cx: &mut TestAppContext) {
+    let Some((mut h, a, b)) = two_films(cx, "video-stepped") else { return };
+    h.update(|r, _| {
+        let id = r.lib.entries()[b].id;
+        r.lib.watch_mut().insert(id, crate::db::Watch { duration: Some(60.0), position: 30.0, at: 5, finished: false });
+    });
+    assert_eq!(h.read(|r| r.lib.resume_at(b)), Some(30.0));
+    h.update(|r, cx| r.open(a, cx));
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| crate::viewer::drive::stepper(0, r).bar_step(true, cx));
+    assert_eq!(h.read(|r| r.viewer.panes[0].current()), Some(b));
+    let at = h.wait_for(|r| {
+        let v = r.viewer.panes[0].play.video.as_ref().filter(|_| r.viewer.panes[0].screen.frame.is_some())?;
+        r.viewer.panes[0].play.video_of.as_ref().is_some_and(|e| e.path.ends_with("b.webm")).then(|| v.status().0)
+    });
+    assert!(at.is_some_and(|t| t < 5.0), "from its beginning, at {at:?}");
+
+    h.update(|r, cx| r.screens().browse(None, cx));
+    h.settle();
+    h.update(|r, cx| r.open(b, cx));
+    assert!(film_at(&mut h, 25.0).is_some(), "chosen, it goes on at 30 s");
+}
+
+/// A video opened from the library grows out of its tile until its first frame, which fades in
+/// over the tile's picture.
+#[gpui::test]
+fn a_video_grows_out_of_its_tile_until_its_first_frame(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let clip = h.read(|r| r.lib.sources()[0].path.join("trip/a_clip.mp4"));
+    std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/motion.mp4"), &clip).unwrap();
+    h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
+    let video = h.wait_for(|r| r.lib.find(&clip).filter(|_| !r.is_reading())).unwrap();
+    assert!(h.wait_for(|r| r.pictures.grid().get(video).map(|_| ())).is_some(), "its thumbnail");
+    let tile = crate::ui::drawn_bounds(&format!("tile-{video}")).expect("the tile is drawn");
+    h.cx.simulate_mouse_move(tile.center(), None, Modifiers::none());
+    h.settle();
+    let left = gpui::MouseButton::Left;
+    h.cx.simulate_mouse_down(tile.center(), left, Modifiers::none());
+    h.cx.simulate_mouse_up(tile.center(), left, Modifiers::none());
+    // At once, before mpv can have a frame.
+    let from = h.read(|r| r.viewer.panes[0].screen.stand_in.as_ref().map(|s| s.from));
+    let x = f32::from(tile.origin.x);
+    assert!(from.is_some_and(|f| (f.0 - x).abs() < 1.0), "out of the tile at {x}: {from:?}");
+    // The thumbnail, as the tile shows it, not a frame playing there.
+    let thumb = |r: &Rosier| {
+        let shown = r.viewer.panes[0].screen.stand_in.as_ref().and_then(|s| s.image.as_ref()).map(|d| d.id);
+        shown.is_some() && shown == r.pictures.grid().get(video).map(|d| d.id)
+    };
+    assert!(h.read(thumb), "the thumbnail stands in");
+    assert!(h.read(|r| r.viewer.panes[0].screen.frame.is_none()));
+    assert!(h.wait_frame(0));
+    // The first frame grows out of the tile, and then the tile is let go of.
+    let grown = h.wait_for(|r| {
+        let s = &r.viewer.panes[0].screen;
+        (s.stand_in.is_none() && s.frame.is_some()).then_some(())
+    });
+    assert!(grown.is_some(), "the first frame grew to the pane");
+}
+
+/// With the thumbnails blurred, a video opened from the library shows nothing of its blurred
+/// tile: its first frame, sharp, grows out of the tile.
+#[gpui::test]
+fn a_video_grows_from_a_blurred_tile_with_its_own_frame(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let clip = h.read(|r| r.lib.sources()[0].path.join("trip/a_clip.mp4"));
+    std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/motion.mp4"), &clip).unwrap();
+    h.update(|r, cx| {
+        r.settings.blur_thumbs = true;
+        r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx);
+    });
+    let video = h.wait_for(|r| r.lib.find(&clip).filter(|_| !r.is_reading())).unwrap();
+    assert!(h.wait_for(|r| r.pictures.grid().get(video).map(|_| ())).is_some(), "its thumbnail");
+    let tile = crate::ui::drawn_bounds(&format!("tile-{video}")).expect("the tile is drawn");
+    h.cx.simulate_mouse_move(tile.center(), None, Modifiers::none());
+    h.settle();
+    let left = gpui::MouseButton::Left;
+    h.cx.simulate_mouse_down(tile.center(), left, Modifiers::none());
+    h.cx.simulate_mouse_up(tile.center(), left, Modifiers::none());
+    let stand_in = |r: &Rosier| r.viewer.panes[0].screen.stand_in.as_ref().map(|s| s.image.is_none());
+    assert_eq!(h.read(stand_in), Some(true), "no picture of the tile, but its place");
+    assert!(h.wait_frame(0));
+    let gone = h.wait_for(|r| {
+        let s = &r.viewer.panes[0].screen;
+        (s.stand_in.is_none() && s.frame.is_some()).then_some(s.fade_from.is_none())
+    });
+    assert_eq!(gone, Some(true), "the frame alone, with nothing blurred fading out under it");
+}

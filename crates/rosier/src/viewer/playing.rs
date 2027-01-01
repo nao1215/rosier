@@ -179,7 +179,16 @@ impl Rosier {
             return;
         }
         let ix = self.viewer.picking_for.unwrap_or(self.viewer.panes.focused).min(self.viewer.panes.len() - 1);
+        let video = self.lib.entries().get(i).is_some_and(|e| e.kind == rosier_media::media::Kind::Video);
+        let tile =
+            video.then(|| self.browser.plays.tile_of(&self.settings, &self.nav, self.pictures.grid(), i)).flatten();
         self.play(ix, Asked::File(i), cx);
+        if let Some((image, Some(from))) = tile {
+            let pane = &mut self.viewer.panes[ix];
+            if pane.current() == Some(i) && pane.play.video.is_some() && pane.screen.frame.is_none() {
+                pane.screen_mut().stand_in(image, from);
+            }
+        }
         self.queues().go_on_as_listed(cx);
     }
 }

@@ -52,6 +52,7 @@ impl Pane {
         screen.frame = Some(image);
         screen.next_frame.shown();
         self.frame_arrived();
+        self.screen_mut().end_stand_in();
         true
     }
 

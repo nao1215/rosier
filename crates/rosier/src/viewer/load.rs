@@ -16,7 +16,7 @@ use std::time::Instant;
 use gpui::Context;
 
 use super::decode::decode_ready;
-use super::early::{Early, EarlyFile};
+use super::early::{Early, EarlyFile, HeldVideo};
 use super::scenes;
 use super::work::{run_for, wait_for_file};
 use crate::app::{PaneMenu, Rosier};
@@ -104,11 +104,14 @@ impl Viewer {
 }
 
 impl Viewer {
-    /// Starts decoding the picture at `i`, which the mouse button went down on in
-    /// the library. Most of a click is over by the time the button is let go.
-    pub(crate) fn press_picture(&mut self, lib: &Library, i: EntryIx, cx: &mut Context<Rosier>) {
+    /// Starts decoding the picture at `i`, or opening the video, which the mouse button went down
+    /// on in the library. Most of a click is over by the time the button is let go.
+    pub(crate) fn press_tile(&mut self, lib: &Library, i: EntryIx, cx: &mut Context<Rosier>) {
         let ix = self.picking_for.unwrap_or(self.panes.focused).min(self.panes.len() - 1);
         let (Some(entry), Some(pane)) = (lib.entries().get(i), self.panes.get(ix)) else { return };
+        if entry.kind == Kind::Video {
+            return self.press_video(lib, ix, i);
+        }
         // The one given on the command line waits for the library to be read.
         if entry.kind != Kind::Image
             || pane.ahead.is_ready(i)
@@ -129,6 +132,22 @@ impl Viewer {
                 let _ = tx.send(decode_ready(&read, long)).await;
             })
             .detach();
+    }
+
+    /// Opens the video at `i`, pressed in the library, paused for pane `ix` to play it in. Not
+    /// with scenes, which open their own players.
+    fn press_video(&mut self, lib: &Library, ix: usize, i: EntryIx) {
+        let (entry, pane) = (&lib.entries()[i], &self.panes[ix]);
+        if pane.play.reel.is_some() || self.early.as_ref().is_some_and(|e| e.pressed.is_none()) {
+            return;
+        }
+        let (start, looping) = video_start(pane, lib, i, false);
+        let (muted, volume, speed) = (pane.play.muted, pane.play.volume, pane.play.speed);
+        crate::probe::count(crate::probe::Count::VideoOpens);
+        let Ok((video, rx)) = Video::start_held(&entry.path, muted, looping, volume, speed, start) else { return };
+        video.set_target(pane.view.px_size.0, pane.view.px_size.1);
+        let held = HeldVideo { video, rx, start, looping };
+        self.early = Some(Early { entry: entry.clone(), what: EarlyFile::Video(held), pressed: Some(Instant::now()) });
     }
 
     /// Shows what is in pane `ix` in black and white, or in color again. Like a turn it is
@@ -375,6 +394,13 @@ impl Opener<'_> {
         if let Some(p) = self.viewer.panes.get_mut(self.ix) {
             p.drop_note_of_another();
         }
+        // Stepped to another video, it starts from its beginning. The one playing loaded again
+        // stays where it is.
+        let from_start = self.viewer.panes.get_mut(self.ix).is_some_and(|p| {
+            let playing = p.play.video_of.as_ref().map(|e| e.path.clone());
+            let now = p.current().and_then(|i| self.lib.path(i)).map(Path::to_path_buf);
+            p.reading_mut().take_step() && playing != now
+        });
         let synced = self.viewer.panes.synced_view(self.ix);
         self.viewer.controls.let_go_of_seek_bar(self.ix);
         let pane = &mut self.viewer.panes[self.ix];
@@ -406,26 +432,39 @@ impl Opener<'_> {
                 });
             }
             Kind::Image => self.read_picture(entry_ix, entry, cx),
-            Kind::Video => self.start_video(entry_ix, entry, cx),
+            Kind::Video => self.start_video(entry_ix, entry, from_start, cx),
         }
         cx.notify();
     }
 
     /// Plays the video `entry`, the `entry_ix`th file, in the pane.
-    fn start_video(&mut self, entry_ix: EntryIx, entry: Entry, cx: &mut Context<Rosier>) {
+    fn start_video(&mut self, entry_ix: EntryIx, entry: Entry, from_start: bool, cx: &mut Context<Rosier>) {
         // A pane behind the library (its file went in a rescan) gets its
         // next video paused, as going to the library paused the one before;
         // going back to the player resumes it.
         let hidden = !self.viewer.panes_show(self.nav);
+        let (start, looping) = video_start(&self.viewer.panes[self.ix], self.lib, entry_ix, from_start);
+        // Pressed in the library, it has been opening since.
+        let held = match self.viewer.early.take_if(|e| e.is_of(&entry)).map(|e| e.what) {
+            Some(EarlyFile::Video(held)) if held.start == start && held.looping == looping => Some(held),
+            _ => None,
+        };
         let pane = &mut self.viewer.panes[self.ix];
         let (generation, muted) = (pane.generation, pane.play.muted);
-        let looping = pane.repeats_video();
-        let back = pane.reading.back_at.as_ref().map(|b| b.at);
-        let start = back.or_else(|| self.lib.resume_at(entry_ix)).unwrap_or(0.0);
         let (volume, speed, px_size) = (pane.play.volume, pane.play.speed, pane.view.px_size);
-        let started = match pane.play_mut().reel_mut() {
-            Some(playing) => playing.open(&entry, (muted, volume, speed), px_size),
-            None => Video::start(&entry.path, muted, looping, volume, speed, start),
+        let started = match (pane.play_mut().reel_mut(), held) {
+            (Some(playing), _) => playing.open(&entry, (muted, volume, speed), px_size),
+            (None, Some(HeldVideo { video, rx, .. })) => {
+                // They may have changed since it was pressed.
+                video.set_muted(muted);
+                video.set_volume(volume);
+                video.set_speed(speed);
+                Ok((video, rx))
+            }
+            (None, None) => {
+                crate::probe::count(crate::probe::Count::VideoOpens);
+                Video::start(&entry.path, muted, looping, volume, speed, start)
+            }
         };
         match started {
             Ok((video, rx)) => {
@@ -448,6 +487,15 @@ impl Opener<'_> {
             }
         }
     }
+}
+
+/// Where pane `p` starts the video at `i`, and whether it plays it over and over. One chosen in
+/// the library goes on where it was left, and one stepped to (`from_start`) starts from its
+/// beginning.
+fn video_start(p: &Pane, lib: &Library, i: EntryIx, from_start: bool) -> (f64, bool) {
+    let back = p.reading.back_at.as_ref().map(|b| b.at);
+    let left = lib.resume_at(i).filter(|_| !from_start);
+    (back.or(left).unwrap_or(0.0), p.repeats_video())
 }
 
 /// What becomes of a pane that could not show its file (see `Viewer::recovery_from`). The rescan

@@ -104,7 +104,13 @@ pub(crate) struct PointedTile {
     waiting: Option<(u32, u32)>,
     /// Counts the tiles pointed at, so that a late start for one already left is dropped.
     seq: u64,
+    /// Where the video tile under the pointer was last drawn, in the window. A video opened from
+    /// it grows out of there.
+    pub(crate) drawn: DrawnTile,
 }
+
+/// The tile under the pointer and where it was drawn, set as it is drawn.
+pub(crate) type DrawnTile = std::rc::Rc<std::cell::Cell<Option<(EntryIx, gpui::Bounds<gpui::Pixels>)>>>;
 
 impl PointedTile {
     pub(crate) fn new() -> Self {
@@ -342,6 +348,27 @@ impl Plays {
     /// Whether a tile plays under the pointer.
     pub(crate) fn pointed_plays(&self) -> bool {
         self.pointed.play.is_some()
+    }
+
+    /// The thumbnail of video `i` in `grid`, and where its tile is in the window when it is the one
+    /// under the pointer. Not a frame of it playing there, which fills the tile's shape: a tall
+    /// video would grow wide and then narrow. Blurred, the tile gives no picture: a blurred one is
+    /// not to be seen large.
+    pub(crate) fn tile_of(
+        &self,
+        settings: &Settings,
+        nav: &Navigation,
+        grid: &crate::thumbcache::ThumbCache<Drawable>,
+        i: EntryIx,
+    ) -> Option<(Option<Drawable>, Option<crate::pane::Rect>)> {
+        let image = match tile_blur(settings, nav) {
+            Some(_) => None,
+            None => Some(grid.get(i)?.clone()),
+        };
+        let drawn = self.pointed.drawn.get().filter(|(of, _)| *of == i).map(|(_, b)| {
+            (f32::from(b.origin.x), f32::from(b.origin.y), f32::from(b.size.width), f32::from(b.size.height))
+        });
+        Some((image, drawn))
     }
 
     /// The tile under the pointer, once that has moved.

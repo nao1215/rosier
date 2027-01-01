@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On a tile the heart is at the bottom right, under the eye, and the name and size are over the stars, or at the bottom when the stars are off. Under the pointer the heart shows what a click does, filled on a file that is not a favorite and an outline on one that is.
 - The settings show each choice as a card with a drawing of how it looks, on every page as on General, in muted colors so that the words read easily. The settings window is larger.
 - With the filmstrip turned off, an empty pane stays empty, without the row of what you opened last (#521).
+- The back button of the player's bar goes to the start of the video first. Pressed again within 1.5 seconds of the start, it goes to the one before.
+- A video you step to, with the back or next button, the keys or the slideshow, plays from its beginning. Only one you pick in the library goes on where you left it.
+- A video pressed in the library starts opening as the mouse button goes down, not once it is let go.
+- A video opened from the library stays in its tile until its first frame comes, and that frame grows from the tile to the pane as the thumbnail fades out. The thumbnail is never shown large, and with blurred thumbnails it is not shown at all. The pane used to stay black until the first frame.
 
 ### Fixed
 

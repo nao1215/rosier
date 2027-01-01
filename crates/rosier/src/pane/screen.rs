@@ -52,6 +52,64 @@ pub struct ScreenState {
     pub gray_left: Option<bool>,
     /// Whether the picture that fades out is.
     pub fades_gray: bool,
+    /// The tile of a video opened from the library, grown out of its place to the pane's, until
+    /// the video's first frame fades in over it.
+    pub stand_in: Option<StandIn>,
+}
+
+/// The tile of a video opened from the library, which stays in its place until the video's first
+/// frame comes. That frame then grows out of the tile to the pane, sharp, as the tile's picture
+/// fades out where it is. The thumbnail is never seen large: it is small, cut to the tile's shape
+/// in a square grid, and blurred where the thumbnails are.
+pub struct StandIn {
+    /// The tile's picture, or None where the thumbnails are blurred.
+    pub image: Option<Drawable>,
+    /// Where the tile is in the window.
+    pub from: super::Rect,
+    /// When the first frame came, from which it grows.
+    pub frame_at: Option<Instant>,
+}
+
+/// How long the first frame takes to grow from the tile to the pane.
+pub const GROW: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// How long the tile's picture takes to fade out under it.
+const TILE_FADE: std::time::Duration = std::time::Duration::from_millis(150);
+
+impl StandIn {
+    /// How far the first frame has grown, 0 to 1: slow to start and slow to stop.
+    fn grown(&self) -> f32 {
+        let t = self.frame_at.map_or(0.0, |at| (at.elapsed().as_secs_f32() / GROW.as_secs_f32()).min(1.0));
+        if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 }
+    }
+
+    /// Where the tile is in a pane at `origin` in the window.
+    pub fn tile(&self, origin: (f32, f32)) -> super::Rect {
+        let (x, y, w, h) = self.from;
+        (x - origin.0, y - origin.1, w, h)
+    }
+
+    /// Where the first frame is drawn in a pane at `origin`, on its way from the tile to `to`,
+    /// where the pane fits it. It starts as large as the tile holds it whole.
+    pub fn rect(&self, to: super::Rect, origin: (f32, f32)) -> super::Rect {
+        let (x, y, w, h) = self.tile(origin);
+        let scale = (w / to.2.max(1.0)).min(h / to.3.max(1.0));
+        let (fw, fh) = (to.2 * scale, to.3 * scale);
+        let from = (x + (w - fw) / 2.0, y + (h - fh) / 2.0, fw, fh);
+        let e = self.grown();
+        let mix = |a: f32, b: f32| a + (b - a) * e;
+        (mix(from.0, to.0), mix(from.1, to.1), mix(from.2, to.2), mix(from.3, to.3))
+    }
+
+    /// How much of the tile's picture still shows, 1 until the first frame and 0 once it faded out.
+    pub fn tile_opacity(&self) -> f32 {
+        self.frame_at.map_or(1.0, |at| 1.0 - (at.elapsed().as_secs_f32() / TILE_FADE.as_secs_f32()).min(1.0))
+    }
+
+    /// Whether the first frame is still on its way to the pane.
+    pub fn grows(&self) -> bool {
+        self.frame_at.is_some_and(|at| at.elapsed() < GROW)
+    }
 }
 
 read_through!(Screen, ScreenState);
@@ -76,6 +134,7 @@ impl Default for Screen {
             gray: None,
             gray_left: None,
             fades_gray: false,
+            stand_in: None,
         };
         Self { s }
     }
@@ -142,6 +201,24 @@ impl Screen {
     /// Whether the picture before is fading out.
     pub fn fades(&self) -> bool {
         self.fade_from.as_ref().is_some_and(|(_, at)| at.elapsed() < super::FADE)
+            || self.stand_in.as_ref().is_some_and(StandIn::grows)
+    }
+
+    /// Notes when the video's first frame came, from which it grows, and lets go of the tile
+    /// once it has grown.
+    pub fn end_stand_in(&mut self) {
+        let s = &mut self.s;
+        if let Some(t) = s.stand_in.as_mut().filter(|t| s.frame.is_some() && t.frame_at.is_none()) {
+            t.frame_at = Some(Instant::now());
+        }
+        if s.stand_in.as_ref().is_some_and(|t| t.frame_at.is_some() && !t.grows()) {
+            s.stand_in = None;
+        }
+    }
+
+    /// Has `image`, the tile of the video that opens, stand in for it from `from` on.
+    pub fn stand_in(&mut self, image: Option<Drawable>, from: super::Rect) {
+        self.s.stand_in = Some(StandIn { image, from, frame_at: None });
     }
 
     /// Whether `frame` is drawn in black and white. While the next item loads, or could
@@ -173,6 +250,7 @@ impl Screen {
             gray: _,
             gray_left: _,
             fades_gray: _,
+            stand_in: _,
         } = &mut self.s;
         *shown = shown.and_then(|i| to.now(i));
         *leaving = leaving.and_then(|i| to.now(i));
@@ -181,8 +259,8 @@ impl Screen {
     /// Lets go of the picture on screen and of all drawn from it, so nothing of it shows again:
     /// the frame, the blurred strip and the one fading out.
     pub(super) fn let_go_of_pictures(&mut self) {
-        let ScreenState { frame, glass, glass_src, fade_from, .. } = &mut self.s;
-        (*frame, *glass, *glass_src, *fade_from) = (None, None, None, None);
+        let ScreenState { frame, glass, glass_src, fade_from, stand_in, .. } = &mut self.s;
+        (*frame, *glass, *glass_src, *fade_from, *stand_in) = (None, None, None, None, None);
         self.forget_item();
     }
 
@@ -206,6 +284,7 @@ impl Screen {
             gray: _,
             gray_left: _,
             fades_gray: _,
+            stand_in: _,
         } = &mut self.s;
         (*shown, *leaving, *shown_gen, *glass_src) = (None, None, 0, None);
     }
@@ -230,8 +309,9 @@ impl Screen {
             gray: _,
             gray_left: _,
             fades_gray: _,
+            stand_in,
         } = &mut self.s;
         *leaving = shown.take().or(*leaving);
-        (*first_missing, *page_missing) = (false, false);
+        (*first_missing, *page_missing, *stand_in) = (false, false, None);
     }
 }

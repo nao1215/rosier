@@ -195,7 +195,7 @@ impl PipView {
             .px_2()
             .child(crate::ui::glass_sheen(20.0))
             .child(round("pip-prev", Icon::Prev).on_click(act(|this, ix, cx| {
-                drive::stepper(ix, this).sideways(false, cx);
+                drive::stepper(ix, this).bar_step(false, cx);
             })))
             .child(round("pip-play", if playing { Icon::Pause } else { Icon::Play }).on_click(act(|this, ix, _| {
                 if let Some(p) = this.viewer.panes.get_mut(ix).filter(|p| p.current().is_some()) {
@@ -203,7 +203,7 @@ impl PipView {
                 }
             })))
             .child(round("pip-next", Icon::Next).on_click(act(|this, ix, cx| {
-                drive::stepper(ix, this).sideways(true, cx);
+                drive::stepper(ix, this).bar_step(true, cx);
             })))
             .children(pane_buttons.map(|b| {
                 div()

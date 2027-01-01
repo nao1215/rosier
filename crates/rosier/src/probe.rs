@@ -13,6 +13,8 @@ pub(crate) enum Count {
     StripRequests,
     /// A picture of a place in a video was asked for.
     SeekRequests,
+    /// A player was started for a pane to play a video in.
+    VideoOpens,
 }
 
 /// Counts one more of `what` in a test.
@@ -118,7 +120,7 @@ mod tests {
     /// What a test set and counted for the rosier it opened last.
     #[derive(Default)]
     pub(super) struct Probe {
-        pub(super) counts: [usize; 4],
+        pub(super) counts: [usize; 5],
         gates: HashMap<&'static str, Receiver<()>>,
         /// The gates that the next rosier a test opens starts with.
         at_start: HashMap<&'static str, Receiver<()>>,

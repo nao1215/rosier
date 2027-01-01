@@ -89,7 +89,12 @@ impl crate::viewer::panes::Panes {
     /// drawn again while one plays or a picture fades in. Animations rest while no window with them is in
     /// use. One that is not leaves their time to the one that is.
     pub(crate) fn play_frames(&mut self, window: &Window) {
-        if self.list.iter().any(|p| p.screen.fades()) {
+        for pane in &mut self.list {
+            pane.screen_mut().end_stand_in();
+        }
+        // A first frame on its way from the tile goes up once it came.
+        let waits = |p: &crate::pane::Pane| p.screen.stand_in.is_some() && p.screen.frame.is_some();
+        if self.list.iter().any(|p| p.screen.fades() || waits(p)) {
             window.request_animation_frame();
         }
         if !window.is_window_active() {
@@ -156,6 +161,22 @@ impl crate::viewer::Viewer {
             return (layers, true);
         }
         if pane.source.is_none() || pane.notes.error.is_some() {
+            return (layers, false);
+        }
+        // A video on its way from its tile (see `StandIn`).
+        if let Some(stand_in) = &pane.screen.stand_in {
+            let origin = (pane.view.rect.0, pane.view.rect.1);
+            if let Some(image) = stand_in.image.as_ref().filter(|_| stand_in.tile_opacity() > 0.0) {
+                let tile =
+                    Layer { stretch: true, ..layer(Some(image), stand_in.tile(origin), stand_in.tile_opacity()) };
+                layers.push(tile);
+            }
+            if let Some(frame) = pane.screen.frame.as_ref() {
+                let (iw, ih) = crate::render_images::size_of(frame);
+                let shown = layer(Some(frame), stand_in.rect(pane.view.base_in(iw, ih, w, h), origin), 1.0);
+                layers.push(Layer { at: Some(pane.screen.frames.at(frame.frame_count())), ..shown });
+                pane.screen.next_frame.was_drawn();
+            }
             return (layers, false);
         }
         let Some(frame) = pane.screen.frame.as_ref() else { return (layers, false) };

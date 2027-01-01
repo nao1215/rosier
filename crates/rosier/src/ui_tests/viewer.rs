@@ -1969,7 +1969,7 @@ fn a_picture_read_ahead_does_not_undo_its_turn(cx: &mut TestAppContext) {
     assert_ne!(was.width, was.height);
     h.update(|r, cx| {
         r.viewer.panes[0].ahead_mut().clear();
-        r.viewer.press_picture(&r.lib, i, cx);
+        r.viewer.press_tile(&r.lib, i, cx);
     });
     h.settle();
     h.update(|r, cx| r.marker().turn(0, 1, cx));

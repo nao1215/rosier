@@ -12,6 +12,10 @@ use rosier_media::video::Video;
 /// A video counts as at its start up to this second.
 pub const START: f64 = 0.5;
 
+/// How far into a video the back button still counts as at its start, and goes to the one before.
+/// Pressed twice, it goes back to the start and then on: the second press comes before this.
+pub const BACK_AT_START: f64 = 1.5;
+
 impl Pane {
     /// Whether the play button shows "pause": a video, an animated picture or a
     /// slideshow running.
@@ -208,6 +212,16 @@ impl Pane {
             self.state.reading.s.noted.sought_start = self.play.time.0 <= START;
             self.state.play.leave_ab_past(self.play.time.0);
         }
+    }
+
+    /// Goes back to the start of its video, unless it is at the start already. Returns whether it
+    /// did: at the start, the back button goes to the one before instead.
+    pub fn back_to_start(&mut self) -> bool {
+        if self.play.video.is_none() || self.play.bar_time().0 <= BACK_AT_START {
+            return false;
+        }
+        self.seek(0.0);
+        true
     }
 
     /// Goes to `a`, where its A-B loop begins.

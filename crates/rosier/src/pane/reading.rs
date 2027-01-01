@@ -55,6 +55,9 @@ pub struct ReadingState {
     /// Whether the item on screen came from the slideshow, and so fades in. One
     /// the user stepped to shows at once.
     pub auto_step: bool,
+    /// Whether a step (to the next or the one before, Home or End) is under way. A video it lands
+    /// on starts from its beginning: only one chosen in the library goes on where it was left.
+    pub stepped: bool,
 }
 
 read_through!(Reading, ReadingState);
@@ -74,6 +77,7 @@ impl Default for Reading {
             noted: Noted::default(),
             begun: None,
             auto_step: false,
+            stepped: false,
         };
         Self { s }
     }
@@ -192,7 +196,13 @@ impl Reading {
     /// Begins a step, which the user asked for unless it is `auto`.
     pub fn begin_step(&mut self, auto: bool) {
         self.s.auto_step = auto;
+        self.s.stepped = true;
         self.s.column.stopped = false;
+    }
+
+    /// Whether a step led to the item that loads now, which it forgets.
+    pub fn take_step(&mut self) -> bool {
+        std::mem::take(&mut self.s.stepped)
     }
 
     /// Standing at the end of the book does not make it a finished one.
@@ -320,6 +330,7 @@ impl Reading {
             noted: _,
             begun: _,
             auto_step: _,
+            stepped: _,
         } = &self.s;
     }
 
@@ -338,6 +349,7 @@ impl Reading {
             noted: _,
             begun: _,
             auto_step: _,
+            stepped: _,
         } = &mut self.s;
         *book = None;
     }
@@ -357,6 +369,7 @@ impl Reading {
             noted,
             begun: _,
             auto_step: _,
+            stepped: _,
         } = &mut self.s;
         noted.sought_start = false;
         column.begin();

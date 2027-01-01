@@ -194,6 +194,16 @@ impl Stepper<'_> {
         self.by_hand(step, cx);
     }
 
+    /// The back (`right` false) or on button of the bar. Back goes to the start of the video first,
+    /// and to the one before only from there.
+    pub(crate) fn bar_step(&mut self, right: bool, cx: &mut Context<Rosier>) {
+        let back = self.viewer.panes.pages(self.lib, self.ix).is_some_and(|p| p.screen_step(right) < 0);
+        if back && self.viewer.panes[self.ix].back_to_start() {
+            return cx.notify();
+        }
+        self.sideways(right, cx);
+    }
+
     /// Goes to an end of what the pane shows (Home and End), or in every pane
     /// while in sync.
     pub(crate) fn end_by_hand(&mut self, end: bool, cx: &mut Context<Rosier>) {
