@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::library::Marked;
+use crate::private_mode::Cleared;
 use crate::session::{self, Session};
 
 mod given;
@@ -161,13 +162,10 @@ impl Saver {
         self.session_file.write();
     }
 
-    /// Saves a change of the library, unless it is of what is only looked at (opened from outside
-    /// the library), which leaves nothing behind.
-    pub(super) fn save(&mut self, marked: Marked) {
-        if marked.lasts() {
-            let (number, marked) = self.given.give(marked);
-            self.order(Order::Mark(number, marked));
-        }
+    /// Saves a change of the library that private mode let through.
+    pub(super) fn save(&mut self, marked: Cleared<Marked>) {
+        let (number, marked) = self.given.give(marked.into_inner());
+        self.order(Order::Mark(number, marked));
     }
 
     pub(crate) fn given(&mut self) -> &mut given::Given {

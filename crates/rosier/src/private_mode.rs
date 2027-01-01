@@ -10,9 +10,19 @@ mod files;
 
 use std::path::Path;
 
-use crate::library::{Library, Scope};
+use crate::library::{Library, Marked, Scope, Trace};
 
 pub(crate) use files::PrivateFiles;
+
+/// What private mode let through to be saved. Only this module makes one, so what is saved has
+/// been asked about here.
+pub(crate) struct Cleared<T>(T);
+
+impl<T> Cleared<T> {
+    pub(crate) fn into_inner(self) -> T {
+        self.0
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct PrivateMode {
@@ -66,6 +76,22 @@ impl PrivateMode {
         self.public_scope = None;
     }
 
+    /// What of `marked` is saved. History stays out while the mode is on, and for what came in
+    /// through it. A name typed for a kept search stays out while the mode is on. What is only
+    /// looked at, from outside the library, is never saved.
+    pub(crate) fn clear(&self, marked: Marked, lib: &Library) -> Option<Cleared<Marked>> {
+        if !marked.lasts() {
+            return None;
+        }
+        let private_source = || marked.path_in(lib).is_some_and(|p| self.in_private_source(lib, p));
+        let saved = match marked.mark().trace() {
+            Trace::History => !self.on && !private_source(),
+            Trace::Name => !self.on,
+            Trace::Edit => true,
+        };
+        saved.then_some(Cleared(marked))
+    }
+
     pub(crate) fn files(&self) -> &PrivateFiles {
         &self.files
     }
@@ -77,6 +103,25 @@ impl PrivateMode {
     /// Whether `path` is known only through private mode.
     pub(crate) fn in_private_source(&self, lib: &Library, path: &Path) -> bool {
         self.files.has(path, || lib.holds(path))
+    }
+
+    /// Whether the list `scope` may be kept for the next start. One that names a folder or a tag
+    /// that only private mode knows of may not, as they are forgotten on quit. The match has no
+    /// catch-all arm, so a new kind of list has to say.
+    pub(crate) fn keeps_scope(&self, lib: &Library, scope: &Scope) -> bool {
+        match scope {
+            Scope::Folder(d) => !self.in_private_source(lib, d),
+            Scope::Tag(Some(name)) => !self.tags.contains(name),
+            Scope::Tag(None)
+            | Scope::All
+            | Scope::Favorites
+            | Scope::Boards
+            | Scope::Scenes
+            | Scope::Unfinished
+            | Scope::Rated
+            | Scope::Continue
+            | Scope::Hidden => true,
+        }
     }
 
     /// The tags made in private mode since the start.

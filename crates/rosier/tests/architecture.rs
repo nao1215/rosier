@@ -18,7 +18,7 @@ use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-use archunit::{assert_passes, files_in, layers_in, pattern};
+use archunit::{FileInfo, assert_passes, files_in, layers_in, pattern};
 
 /// The files that draw with gpui or answer its events.
 const SCREEN: [&str; 27] = [
@@ -255,6 +255,7 @@ fn the_main_object_holds_only_the_owners() {
         "saver",
         "revisions",
         "tagging",
+        "private",
     ];
     assert_eq!(held("Base"), base);
 }
@@ -609,4 +610,82 @@ fn every_crate_takes_the_lints_of_the_workspace() {
         let text = std::fs::read_to_string(&manifest).unwrap();
         assert!(text.contains("\n[lints]\nworkspace = true\n"), "{}", manifest.display());
     }
+}
+
+/// What is saved went through private mode first: only it makes a `Cleared`, and the saver takes
+/// nothing else.
+#[test]
+fn only_private_mode_lets_a_mark_through() {
+    let others = pattern("src/**").except("src/private_mode.rs");
+    let rule = files_in(&*SHIPPED)
+        .in_path(others)
+        .should()
+        .adhere_to(|file: &FileInfo| !file.content.contains("Cleared("), "make no Cleared of their own");
+    assert_passes!(rule);
+}
+
+/// The saver writes what it is given and does not decide on private mode itself.
+#[test]
+fn the_saver_does_not_ask_about_private_mode() {
+    // The shipped copy has the files of src/saver/ in it.
+    let rule = files_in(&*SHIPPED).in_path("src/saver.rs").should().adhere_to(
+        |file: &FileInfo| !file.content.contains("private.on()") && !file.content.contains("private.spell()"),
+        "leave private mode to PrivateMode",
+    );
+    assert_passes!(rule);
+}
+
+/// The files that still ask whether private mode is on, each for itself. The list only gets
+/// shorter: what private mode keeps back belongs in `PrivateMode`, and a new feature asks it there.
+const ASK_ABOUT_PRIVATE_MODE: [&str; 29] = [
+    "src/app/restore.rs",
+    "src/app.rs",
+    "src/boards/list.rs",
+    "src/boards/panes.rs",
+    "src/boards.rs",
+    "src/browser/saved.rs",
+    "src/browser/sidebar.rs",
+    "src/browser/tags.rs",
+    "src/browser/tiles.rs",
+    "src/browser/ui/status.rs",
+    "src/ingest/given.rs",
+    "src/ingest/readers.rs",
+    "src/ingest/sources.rs",
+    "src/scene_lists.rs",
+    "src/shell/settings/pages.rs",
+    "src/viewer/books.rs",
+    "src/viewer/clock.rs",
+    "src/viewer/column.rs",
+    "src/viewer/frames.rs",
+    "src/viewer/hide.rs",
+    "src/viewer/load.rs",
+    "src/viewer/loops.rs",
+    "src/viewer/pages.rs",
+    "src/viewer/places.rs",
+    "src/viewer/playing.rs",
+    "src/viewer/recent.rs",
+    "src/viewer/split.rs",
+    "src/viewer/steps.rs",
+    "src/viewer/ui/top.rs",
+];
+
+#[test]
+fn no_more_files_ask_about_private_mode() {
+    // The files as they are, as the shipped copy puts each folder into one file.
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let here = |file: &str| format!("crates/rosier/{file}");
+    let others = pattern(here("src/**")).except_all(
+        ASK_ABOUT_PRIVATE_MODE.into_iter().chain(["src/private_mode.rs", "src/ui_tests/**", "src/**/tests.rs"]).map(here),
+    );
+    let asks = |text: &str| text.contains("private.on()") || text.contains("private.spell()");
+    let rule = files_in(crate_dir)
+        .in_path(others)
+        .should()
+        .adhere_to(move |file: &FileInfo| !asks(&file.content), "leave private mode to PrivateMode");
+    assert_passes!(rule);
+    let gone: Vec<_> = ASK_ABOUT_PRIVATE_MODE
+        .iter()
+        .filter(|f| !std::fs::read_to_string(crate_dir.join(f)).is_ok_and(|text| asks(&text)))
+        .collect();
+    assert!(gone.is_empty(), "{gone:?} no longer ask: take them off the list");
 }

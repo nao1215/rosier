@@ -51,6 +51,40 @@ enum About<'a> {
     Nothing,
 }
 
+/// What a mark leaves behind, for private mode to decide on (see `private_mode`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trace {
+    /// Where the user was and what was watched or opened.
+    History,
+    /// What the user gave a file of the library or a list on purpose.
+    Edit,
+    /// A name the user typed for a kept search.
+    Name,
+}
+
+impl Mark {
+    /// What it leaves behind. The match has no catch-all arm, so a new kind of mark has to say.
+    pub fn trace(&self) -> Trace {
+        use crate::saved::Change as Kept;
+        match self {
+            Self::Watch(..) | Self::Unfinished(_) | Self::Heat(..) | Self::Recent(..) => Trace::History,
+            Self::Search(Kept::Used(..)) => Trace::History,
+            Self::Search(Kept::New(_) | Kept::Rename { .. }) => Trace::Name,
+            Self::Search(Kept::Delete(_)) => Trace::Edit,
+            Self::Rating(..)
+            | Self::Favorite(..)
+            | Self::Hidden(..)
+            | Self::Tag(_)
+            | Self::Loop(..)
+            | Self::Turn(..)
+            | Self::Bookmarks(..)
+            | Self::Shift(..)
+            | Self::Layout(..)
+            | Self::Crop(..) => Trace::Edit,
+        }
+    }
+}
+
 impl Mark {
     /// What the mark is about. The match has no catch-all arm, so a new kind of mark has to be
     /// placed here.
@@ -169,6 +203,15 @@ impl Marked {
     pub fn fits(&self, now: Option<Version>) -> bool {
         let content = matches!(self.mark.about(), About::Content(_));
         now.is_some_and(|now| !content || self.file.is_none_or(|was| now.same_as(was)))
+    }
+
+    /// The file or folder it is about, if it is about one.
+    pub fn path_in<'a>(&'a self, lib: &'a super::Library) -> Option<&'a Path> {
+        match self.mark.about() {
+            About::File(id) | About::Content(id) => lib.find_id(id).and_then(|i| lib.path(i)),
+            About::Path(path) => Some(path),
+            About::Nothing => None,
+        }
     }
 
     /// The number of the file it was given to, for one kept by the file's path.
