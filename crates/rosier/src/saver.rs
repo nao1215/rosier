@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::library::Marked;
+use crate::note::Note;
 use crate::private_mode::Cleared;
 use crate::session::{self, Session};
 
@@ -69,7 +70,7 @@ pub(crate) struct Saver {
     /// order given (see `start_marks`).
     orders: async_channel::Sender<Order>,
     /// The last save that failed, shown for a while over the viewer too.
-    save_error: Option<String>,
+    save_error: Note,
     unsaved: places::Unsaved,
     given: given::Given,
     /// The session as last given to be written, so it is written only when it changes.
@@ -100,7 +101,7 @@ impl Saver {
         Self {
             db_path,
             orders,
-            save_error: None,
+            save_error: Note::default(),
             unsaved: Default::default(),
             given: given::Given::new(saved),
             session: String::new(),
@@ -114,11 +115,11 @@ impl Saver {
     }
 
     pub(crate) fn save_error(&self) -> Option<&String> {
-        self.save_error.as_ref()
+        self.save_error.text()
     }
 
     /// Where the last save that failed is told of.
-    pub(crate) fn save_error_mut(&mut self) -> &mut Option<String> {
+    pub(crate) fn save_error_mut(&mut self) -> &mut Note {
         &mut self.save_error
     }
 

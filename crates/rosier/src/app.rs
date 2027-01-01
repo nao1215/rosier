@@ -42,6 +42,7 @@ use crate::boards::Boards;
 use crate::both::Screens;
 use crate::jobs;
 use crate::library::{Library, Revisions};
+use crate::note::Note;
 use crate::viewer::loupe::HeldBy;
 use crate::{i18n, theme, thumbpool, ui};
 
@@ -613,12 +614,11 @@ impl Base {
 
     /// Puts `note` where `place` says for a few seconds, or until another one is
     /// put there.
-    fn show_a_while(&mut self, place: fn(&mut Self) -> &mut Option<String>, note: String, cx: &mut Context<Rosier>) {
-        *place(self) = Some(note.clone());
+    fn show_a_while(&mut self, place: fn(&mut Self) -> &mut Note, note: String, cx: &mut Context<Rosier>) {
+        let said = place(self).say(note);
         cx.notify();
         jobs::later(cx, NOTE_SHOWN, move |this: &mut Rosier, cx| {
-            if place(&mut this.base).as_ref() == Some(&note) {
-                *place(&mut this.base) = None;
+            if place(&mut this.base).take_back(said) {
                 cx.notify();
             }
         });
