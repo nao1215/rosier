@@ -304,6 +304,39 @@ fn what_is_borrowed_together_stays_small() {
     }
 }
 
+/// What a change of marks borrows (`marks::Edit`): the library it changes and the record that keeps
+/// it at once, in private mode as it is then. What the change shows in, the lists, the panes and
+/// the screen, is done after by the function that asked for it, so no other owner comes in and
+/// neither becomes a shared borrow.
+const EDIT_OWNERS: [&str; 2] = ["lib: &mut Library", "record: &mut Record"];
+
+#[test]
+fn a_change_of_marks_borrows_only_the_library_and_the_record() {
+    let text = source("app/marks.rs");
+    let (_, def) = text.split_once("pub(crate) struct Edit<'a> {").expect("marks::Edit");
+    let (def, _) = def.split_once('}').unwrap();
+    let fields: Vec<String> = def
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with("//"))
+        .map(|f| f.trim_start_matches("pub(crate) ").trim_end_matches(',').replace("&'a ", "&"))
+        .collect();
+    assert_eq!(fields, EDIT_OWNERS, "marks::Edit borrows the library and the record, and no other owner");
+}
+
+/// What lent every owner a change of marks might show in is gone, and does not come back under its
+/// name. `BORROWED` lets a type on it be absent, so this says so on its own, for the tests too.
+#[test]
+fn no_marker_lends_the_owners() {
+    for file in every_file(Path::new(env!("CARGO_MANIFEST_DIR")).join("src")) {
+        let text = std::fs::read_to_string(&file).unwrap();
+        for word in ["struct Marker", "fn marker(", ".marker()"] {
+            let there = text.contains(word);
+            assert!(!there, "{} has {word}: change marks through marks::Edit", file.display());
+        }
+    }
+}
+
 /// The jobs on a pane that `job!` makes in `viewer/jobs_on_a_pane.rs`, with each owner they borrow
 /// by name and type. The macro adds the viewer and the pane. ArchUnitRust reads the code before
 /// macros are expanded, so the rule reads the calls of `job!`. An owner a job stops borrowing comes
