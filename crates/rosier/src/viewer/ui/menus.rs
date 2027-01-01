@@ -5,6 +5,7 @@
 use crate::library::Library;
 use crate::prefs::Settings;
 use crate::viewer::Viewer;
+use crate::viewer::drive;
 use gpui::{AnyElement, Context, SharedString, div, prelude::*, px};
 
 use crate::app::{PaneMenu, Rosier};
@@ -128,36 +129,12 @@ impl crate::viewer::books::Books {
                         .child(icon(Icon::Close, 14.0, theme::text_dim()))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
-                            this.viewer
-                                .reader_of(
-                                    &mut this.base.lib,
-                                    &this.base.settings,
-                                    &mut this.base.record,
-                                    &this.base.nav,
-                                    &mut this.base.ingest,
-                                    &this.base.home,
-                                    &mut this.base.window,
-                                    &mut this.base.tagging,
-                                    ix,
-                                )
-                                .remove_bookmark(page, cx);
+                            drive::reader(ix, this).remove_bookmark(page, cx);
                         })),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.viewer.controls.close_menu();
-                    this.viewer
-                        .reader_of(
-                            &mut this.base.lib,
-                            &this.base.settings,
-                            &mut this.base.record,
-                            &this.base.nav,
-                            &mut this.base.ingest,
-                            &this.base.home,
-                            &mut this.base.window,
-                            &mut this.base.tagging,
-                            ix,
-                        )
-                        .go_to_orig_page(page, cx);
+                    drive::reader(ix, this).go_to_orig_page(page, cx);
                 }))
                 .into_any_element()
         });
@@ -291,19 +268,7 @@ pub(crate) fn fit_menu_el(
                 // 0 goes to actual size and back.
                 .when(f == pane::Fit::Actual, |d| d.child(crate::ui::keycap("0")))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.viewer
-                        .sight_of(
-                            &mut this.base.lib,
-                            &this.base.settings,
-                            &mut this.base.record,
-                            &this.base.nav,
-                            &mut this.base.ingest,
-                            &this.base.home,
-                            &mut this.base.window,
-                            &mut this.base.tagging,
-                            ix,
-                        )
-                        .set_fit(f, cx);
+                    drive::sight(ix, this).set_fit(f, cx);
                 }))
         }))
         .children(viewer.sharp_row(settings, ix, cx))
@@ -364,19 +329,7 @@ pub(crate) fn book_menu_el(
         drawn_menu_row(format!("book.shift-{ix}").into(), Icon::PageShift, "book.shift", on).on_click(cx.listener(
             move |this, _, _, cx| {
                 this.viewer.controls.close_menu();
-                this.viewer
-                    .reader_of(
-                        &mut this.base.lib,
-                        &this.base.settings,
-                        &mut this.base.record,
-                        &this.base.nav,
-                        &mut this.base.ingest,
-                        &this.base.home,
-                        &mut this.base.window,
-                        &mut this.base.tagging,
-                        ix,
-                    )
-                    .shift_pages(cx);
+                drive::reader(ix, this).shift_pages(cx);
             },
         ))
     });
@@ -391,19 +344,7 @@ pub(crate) fn book_menu_el(
         )
         .on_click(cx.listener(move |this, _, _, cx| {
             this.viewer.controls.close_menu();
-            this.viewer
-                .reader_of(
-                    &mut this.base.lib,
-                    &this.base.settings,
-                    &mut this.base.record,
-                    &this.base.nav,
-                    &mut this.base.ingest,
-                    &this.base.home,
-                    &mut this.base.window,
-                    &mut this.base.tagging,
-                    ix,
-                )
-                .crop(cx);
+            drive::reader(ix, this).crop(cx);
         }))
     });
     // A book's wide pages as their two halves, in every book: not in
@@ -429,19 +370,7 @@ pub(crate) fn book_menu_el(
         .children(rows.into_iter().map(|(ic, key, on, layout)| {
             drawn_menu_row(format!("{key}-{ix}").into(), ic, key, on).on_click(cx.listener(move |this, _, _, cx| {
                 this.viewer.controls.close_menu();
-                this.viewer
-                    .reader_of(
-                        &mut this.base.lib,
-                        &this.base.settings,
-                        &mut this.base.record,
-                        &this.base.nav,
-                        &mut this.base.ingest,
-                        &this.base.home,
-                        &mut this.base.window,
-                        &mut this.base.tagging,
-                        ix,
-                    )
-                    .set_layout(layout, cx);
+                drive::reader(ix, this).set_layout(layout, cx);
             }))
         }))
         .children(crop)
@@ -518,19 +447,7 @@ pub(crate) fn contents_menu_el(
             .child(div().flex_none().text_color(theme::text_faint()).child(number(page).to_string()))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.viewer.controls.close_menu();
-                this.viewer
-                    .reader_of(
-                        &mut this.base.lib,
-                        &this.base.settings,
-                        &mut this.base.record,
-                        &this.base.nav,
-                        &mut this.base.ingest,
-                        &this.base.home,
-                        &mut this.base.window,
-                        &mut this.base.tagging,
-                        ix,
-                    )
-                    .go_to_orig_page(page, cx);
+                drive::reader(ix, this).go_to_orig_page(page, cx);
             }))
     });
     let list = div()
@@ -567,19 +484,7 @@ pub(crate) fn page_menu_el(
         .child(div().flex_grow_1().min_w_0().truncate().child(t(label)))
         .on_click(cx.listener(move |this, _, _, cx| {
             this.viewer.controls.close_menu();
-            this.viewer
-                .reader_of(
-                    &mut this.base.lib,
-                    &this.base.settings,
-                    &mut this.base.record,
-                    &this.base.nav,
-                    &mut this.base.ingest,
-                    &this.base.home,
-                    &mut this.base.window,
-                    &mut this.base.tagging,
-                    ix,
-                )
-                .toggle_skip(page, cx);
+            drive::reader(ix, this).toggle_skip(page, cx);
         }));
     menu_panel(PaneMenu::Page, ix, PAGE_MENU_W, cx).right_auto().child(row)
 }
@@ -620,20 +525,7 @@ pub(crate) fn track_menu_el(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>
             let id = t.id;
             menu = menu.child(row(format!("aid-{ix}-{id}").into(), track_label(t), t.selected).on_click(cx.listener(
                 move |this, _, _, cx| {
-                    this.viewer
-                        .film_of(
-                            &mut this.base.lib,
-                            &this.base.settings,
-                            &mut this.base.record,
-                            &this.base.nav,
-                            &mut this.base.ingest,
-                            &this.base.home,
-                            &mut this.base.window,
-                            &mut this.base.tagging,
-                            &mut this.base.input,
-                            ix,
-                        )
-                        .set_track(TrackKind::Audio, Some(id), cx);
+                    drive::film(ix, this).set_track(TrackKind::Audio, Some(id), cx);
                 },
             )));
         }
@@ -644,20 +536,7 @@ pub(crate) fn track_menu_el(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>
         menu = menu.child(heading("tracks.subs")).child(
             row(format!("sid-{ix}-off").into(), t("tracks.off").to_string(), none_on).on_click(cx.listener(
                 move |this, _, _, cx| {
-                    this.viewer
-                        .film_of(
-                            &mut this.base.lib,
-                            &this.base.settings,
-                            &mut this.base.record,
-                            &this.base.nav,
-                            &mut this.base.ingest,
-                            &this.base.home,
-                            &mut this.base.window,
-                            &mut this.base.tagging,
-                            &mut this.base.input,
-                            ix,
-                        )
-                        .set_track(TrackKind::Sub, None, cx);
+                    drive::film(ix, this).set_track(TrackKind::Sub, None, cx);
                 },
             )),
         );
@@ -665,20 +544,7 @@ pub(crate) fn track_menu_el(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>
             let id = t.id;
             menu = menu.child(row(format!("sid-{ix}-{id}").into(), track_label(t), t.selected).on_click(cx.listener(
                 move |this, _, _, cx| {
-                    this.viewer
-                        .film_of(
-                            &mut this.base.lib,
-                            &this.base.settings,
-                            &mut this.base.record,
-                            &this.base.nav,
-                            &mut this.base.ingest,
-                            &this.base.home,
-                            &mut this.base.window,
-                            &mut this.base.tagging,
-                            &mut this.base.input,
-                            ix,
-                        )
-                        .set_track(TrackKind::Sub, Some(id), cx);
+                    drive::film(ix, this).set_track(TrackKind::Sub, Some(id), cx);
                 },
             )));
         }

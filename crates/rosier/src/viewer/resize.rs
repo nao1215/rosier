@@ -1,6 +1,7 @@
 //! Fits what a pane shows to a new size.
 
 use crate::library::Library;
+use crate::viewer::drive;
 use gpui::{Context, Window};
 
 use crate::app::Rosier;
@@ -38,85 +39,24 @@ impl crate::viewer::Viewer {
             cx.defer_in(window, move |this, _, cx| {
                 this.viewer.refresh_glass(&this.base.settings, ix, cx);
                 match end {
-                    Some(private) => this
-                        .viewer
-                        .strip_of(
-                            &mut this.base.lib,
-                            &this.base.settings,
-                            &mut this.base.record,
-                            &this.base.nav,
-                            &mut this.base.ingest,
-                            &this.base.home,
-                            &mut this.base.window,
-                            &mut this.base.tagging,
-                            ix,
-                        )
-                        .go_to_end(private, cx),
+                    Some(private) => drive::strip(ix, this).go_to_end(private, cx),
                     None if this.viewer.panes.in_column(&this.base.lib, ix) => {
-                        this.viewer
-                            .strip_of(
-                                &mut this.base.lib,
-                                &this.base.settings,
-                                &mut this.base.record,
-                                &this.base.nav,
-                                &mut this.base.ingest,
-                                &this.base.home,
-                                &mut this.base.window,
-                                &mut this.base.tagging,
-                                ix,
-                            )
-                            .keep_within(cx);
+                        drive::strip(ix, this).keep_within(cx);
                     }
                     None => {}
                 }
-                this.viewer
-                    .sight_of(
-                        &mut this.base.lib,
-                        &this.base.settings,
-                        &mut this.base.record,
-                        &this.base.nav,
-                        &mut this.base.ingest,
-                        &this.base.home,
-                        &mut this.base.window,
-                        &mut this.base.tagging,
-                        ix,
-                    )
-                    .sharpen_for_size(cx);
+                drive::sight(ix, this).sharpen_for_size(cx);
             });
         }
         let p = &mut self.panes[ix];
         if resized && p.wants_detail() {
             cx.defer_in(window, move |this, _, cx| {
-                this.viewer
-                    .sight_of(
-                        &mut this.base.lib,
-                        &this.base.settings,
-                        &mut this.base.record,
-                        &this.base.nav,
-                        &mut this.base.ingest,
-                        &this.base.home,
-                        &mut this.base.window,
-                        &mut this.base.tagging,
-                        ix,
-                    )
-                    .update_detail(cx);
+                drive::sight(ix, this).update_detail(cx);
             });
         }
         if resized && p.around.mode.is_some() {
             cx.defer_in(window, move |this, _, cx| {
-                this.viewer
-                    .sight_of(
-                        &mut this.base.lib,
-                        &this.base.settings,
-                        &mut this.base.record,
-                        &this.base.nav,
-                        &mut this.base.ingest,
-                        &this.base.home,
-                        &mut this.base.window,
-                        &mut this.base.tagging,
-                        ix,
-                    )
-                    .apply_sphere(cx);
+                drive::sight(ix, this).apply_sphere(cx);
             });
         }
         if let Some(v) = &p.play.video {

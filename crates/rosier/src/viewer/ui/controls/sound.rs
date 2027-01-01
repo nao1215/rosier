@@ -1,5 +1,6 @@
 //! The speaker button and the volume over it.
 
+use crate::viewer::drive;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, HoverListenerMode, div, px};
 
@@ -41,20 +42,7 @@ fn volume_column(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) -> AnyEle
         .flex()
         .justify_center()
         .on_scroll(cx.listener(move |this, ev, _, cx| {
-            this.viewer
-                .film_of(
-                    &mut this.base.lib,
-                    &this.base.settings,
-                    &mut this.base.record,
-                    &this.base.nav,
-                    &mut this.base.ingest,
-                    &this.base.home,
-                    &mut this.base.window,
-                    &mut this.base.tagging,
-                    &mut this.base.input,
-                    ix,
-                )
-                .wheel_volume(ev, cx);
+            drive::film(ix, this).wheel_volume(ev, cx);
         }))
         .child(slider_along(
             Slider::Volume(ix),
@@ -96,20 +84,7 @@ pub(super) fn speaker(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) -> A
             }
         }))
         .on_scroll(cx.listener(move |this, ev, _, cx| {
-            this.viewer
-                .film_of(
-                    &mut this.base.lib,
-                    &this.base.settings,
-                    &mut this.base.record,
-                    &this.base.nav,
-                    &mut this.base.ingest,
-                    &this.base.home,
-                    &mut this.base.window,
-                    &mut this.base.tagging,
-                    &mut this.base.input,
-                    ix,
-                )
-                .wheel_volume(ev, cx);
+            drive::film(ix, this).wheel_volume(ev, cx);
         }))
         .child(
             bar_toggle(

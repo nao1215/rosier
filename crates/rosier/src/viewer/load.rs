@@ -4,6 +4,7 @@
 use crate::both::Marker;
 use crate::library::Library;
 use crate::viewer::Viewer;
+use crate::viewer::drive;
 use crate::viewer::growing::know_a_growing_file;
 use crate::viewer::jobs_on_a_pane::{Opener, Sight};
 use crate::viewer::prefetch::prefetch_picture;
@@ -263,20 +264,7 @@ impl Opener<'_> {
                 // read.
                 let Some(res) = res else {
                     let entry = this.base.lib.entries()[entry_ix].clone();
-                    return this
-                        .viewer
-                        .opener_of(
-                            &mut this.base.lib,
-                            &this.base.settings,
-                            &mut this.base.record,
-                            &this.base.nav,
-                            &mut this.base.ingest,
-                            &this.base.home,
-                            &mut this.base.window,
-                            &mut this.base.tagging,
-                            ix,
-                        )
-                        .read_book(entry_ix, entry, cx);
+                    return drive::opener(ix, this).read_book(entry_ix, entry, cx);
                 };
                 let p = &mut this.viewer.panes[ix];
                 match res {
@@ -289,46 +277,10 @@ impl Opener<'_> {
                         if comic.is_some() {
                             p.tell(entry_ix, rosier_media::camera::Info { comic, ..Default::default() });
                         }
-                        this.viewer
-                            .reader_of(
-                                &mut this.base.lib,
-                                &this.base.settings,
-                                &mut this.base.record,
-                                &this.base.nav,
-                                &mut this.base.ingest,
-                                &this.base.home,
-                                &mut this.base.window,
-                                &mut this.base.tagging,
-                                ix,
-                            )
-                            .split();
+                        drive::reader(ix, this).split();
                         // Same item: keep the generation, show it now.
-                        this.viewer
-                            .reader_of(
-                                &mut this.base.lib,
-                                &this.base.settings,
-                                &mut this.base.record,
-                                &this.base.nav,
-                                &mut this.base.ingest,
-                                &this.base.home,
-                                &mut this.base.window,
-                                &mut this.base.tagging,
-                                ix,
-                            )
-                            .open(entry_ix);
-                        this.viewer
-                            .reader_of(
-                                &mut this.base.lib,
-                                &this.base.settings,
-                                &mut this.base.record,
-                                &this.base.nav,
-                                &mut this.base.ingest,
-                                &this.base.home,
-                                &mut this.base.window,
-                                &mut this.base.tagging,
-                                ix,
-                            )
-                            .show(cx);
+                        drive::reader(ix, this).open(entry_ix);
+                        drive::reader(ix, this).show(cx);
                         super::pages::read_contents(path.clone(), pages.clone(), cx);
                         if let Some(known) = known {
                             super::pages::read_wide_pages(path, pages, known, cx);
@@ -387,20 +339,7 @@ impl Opener<'_> {
             wait_for_file(&self.viewer.panes[self.ix], read_from, cx, decoded, move |this, (ix, entry), res, cx| {
                 // Written over while it was read, it is read again as it is now.
                 let Some(res) = res else {
-                    return this
-                        .viewer
-                        .opener_of(
-                            &mut this.base.lib,
-                            &this.base.settings,
-                            &mut this.base.record,
-                            &this.base.nav,
-                            &mut this.base.ingest,
-                            &this.base.home,
-                            &mut this.base.window,
-                            &mut this.base.tagging,
-                            ix,
-                        )
-                        .reload(cx);
+                    return drive::opener(ix, this).reload(cx);
                 };
                 match res {
                     Ok(mut r) => {
@@ -428,21 +367,7 @@ impl Opener<'_> {
                         }
                     }
                     Err(failure) => {
-                        if this
-                            .viewer
-                            .opener_of(
-                                &mut this.base.lib,
-                                &this.base.settings,
-                                &mut this.base.record,
-                                &this.base.nav,
-                                &mut this.base.ingest,
-                                &this.base.home,
-                                &mut this.base.window,
-                                &mut this.base.tagging,
-                                ix,
-                            )
-                            .failed(&path, failure, cx)
-                        {
+                        if drive::opener(ix, this).failed(&path, failure, cx) {
                             return;
                         }
                     }
@@ -582,34 +507,9 @@ impl Opener<'_> {
                 let why = Failure::ask(path.clone(), cx);
                 wait_for_file(&self.viewer.panes[self.ix], entry, cx, why, move |this, (ix, _), why, cx| {
                     let Some(why) = why else {
-                        return this
-                            .viewer
-                            .opener_of(
-                                &mut this.base.lib,
-                                &this.base.settings,
-                                &mut this.base.record,
-                                &this.base.nav,
-                                &mut this.base.ingest,
-                                &this.base.home,
-                                &mut this.base.window,
-                                &mut this.base.tagging,
-                                ix,
-                            )
-                            .reload(cx);
+                        return drive::opener(ix, this).reload(cx);
                     };
-                    this.viewer
-                        .opener_of(
-                            &mut this.base.lib,
-                            &this.base.settings,
-                            &mut this.base.record,
-                            &this.base.nav,
-                            &mut this.base.ingest,
-                            &this.base.home,
-                            &mut this.base.window,
-                            &mut this.base.tagging,
-                            ix,
-                        )
-                        .failed(&path, why, cx);
+                    drive::opener(ix, this).failed(&path, why, cx);
                     cx.notify();
                 });
             }

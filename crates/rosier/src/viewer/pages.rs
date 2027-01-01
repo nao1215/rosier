@@ -4,6 +4,7 @@
 use crate::library::Library;
 use crate::prefs::Settings;
 use crate::viewer::Viewer;
+use crate::viewer::drive;
 use crate::viewer::jobs_on_a_pane::Reader;
 use crate::viewer::prefetch::prefetch_spread;
 use crate::viewer::present::show_ready;
@@ -821,19 +822,7 @@ pub(super) fn read_wide_pages(path: PathBuf, pages: Arc<Vec<String>>, known: Vec
             return;
         };
         book.learn_wide(wide);
-        this.viewer
-            .reader_of(
-                &mut this.base.lib,
-                &this.base.settings,
-                &mut this.base.record,
-                &this.base.nav,
-                &mut this.base.ingest,
-                &this.base.home,
-                &mut this.base.window,
-                &mut this.base.tagging,
-                ix,
-            )
-            .split();
+        drive::reader(ix, this).split();
         // Drawn again only when what is on screen changed: a wide
         // page found further on leaves the view, its scroll and zoom
         // as they are. Kept out of the record if it was opened in
@@ -844,19 +833,7 @@ pub(super) fn read_wide_pages(path: PathBuf, pages: Arc<Vec<String>>, known: Vec
             .as_ref()
             .is_some_and(|b| this.base.lib.path(b.entry) == Some(path.as_path()));
         if showing && this.viewer.panes[ix].pages(&this.base.lib).own_pages_shown() != before {
-            this.viewer
-                .opener_of(
-                    &mut this.base.lib,
-                    &this.base.settings,
-                    &mut this.base.record,
-                    &this.base.nav,
-                    &mut this.base.ingest,
-                    &this.base.home,
-                    &mut this.base.window,
-                    &mut this.base.tagging,
-                    ix,
-                )
-                .reload(cx);
+            drive::opener(ix, this).reload(cx);
         }
         cx.notify();
     });

@@ -2,6 +2,7 @@
 //! there is of the file when it starts, and counts the file listed later as the same one if only
 //! more was written to it.
 
+use crate::viewer::drive;
 use gpui::Context;
 
 use super::work::run_for;
@@ -56,20 +57,7 @@ pub(crate) fn follow_a_growing_file(p: &mut Pane, lib: &Library, cx: &mut Contex
         p.video_grew(now);
         // The scan let go of the loop and the place noted before. In the
         // library nothing notes them again.
-        this.viewer
-            .film_of(
-                &mut this.base.lib,
-                &this.base.settings,
-                &mut this.base.record,
-                &this.base.nav,
-                &mut this.base.ingest,
-                &this.base.home,
-                &mut this.base.window,
-                &mut this.base.tagging,
-                &mut this.base.input,
-                ix,
-            )
-            .keep_loop();
+        drive::film(ix, this).keep_loop();
         this.viewer.panes.note_video_place(&mut this.base.lib, &mut this.base.record, ix, crate::app::now_secs());
     });
 }

@@ -1,6 +1,7 @@
 //! The controls over the panes. This says when they show, what is held or
 //! rested on in them, and what they set.
 
+use crate::viewer::drive;
 use std::time::{Duration, Instant};
 
 use gpui::Context;
@@ -553,20 +554,7 @@ impl Film<'_> {
                 // The pointer moved on while this one was grabbed.
                 let now = p.play.seek_preview.at;
                 if now.is_some_and(|f| p.play.preview_at(f).0 != key) {
-                    this.viewer
-                        .film_of(
-                            &mut this.base.lib,
-                            &this.base.settings,
-                            &mut this.base.record,
-                            &this.base.nav,
-                            &mut this.base.ingest,
-                            &this.base.home,
-                            &mut this.base.window,
-                            &mut this.base.tagging,
-                            &mut this.base.input,
-                            ix,
-                        )
-                        .hover_seek(now, cx);
+                    drive::film(ix, this).hover_seek(now, cx);
                 }
             },
         );

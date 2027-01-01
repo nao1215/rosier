@@ -10,6 +10,7 @@
 //! `gdbus`. Elsewhere the user can pin it from the window menu (Alt+F3 on many
 //! desktops).
 
+use crate::viewer::drive;
 use gpui::{
     AnyElement, App, Bounds, Context, Entity, HoverListenerMode, MouseButton, ResizeEdge, Task, Window, WindowBounds,
     WindowDecorations, WindowHandle, WindowOptions, div, prelude::*, px, size,
@@ -194,19 +195,7 @@ impl PipView {
             .px_2()
             .child(crate::ui::glass_sheen(20.0))
             .child(round("pip-prev", Icon::Prev).on_click(act(|this, ix, cx| {
-                this.viewer
-                    .stepper_of(
-                        &mut this.base.lib,
-                        &this.base.settings,
-                        &mut this.base.record,
-                        &this.base.nav,
-                        &mut this.base.ingest,
-                        &this.base.home,
-                        &mut this.base.window,
-                        &mut this.base.tagging,
-                        ix,
-                    )
-                    .sideways(false, cx);
+                drive::stepper(ix, this).sideways(false, cx);
             })))
             .child(round("pip-play", if playing { Icon::Pause } else { Icon::Play }).on_click(act(|this, ix, _| {
                 if let Some(p) = this.viewer.panes.get_mut(ix).filter(|p| p.current().is_some()) {
@@ -214,19 +203,7 @@ impl PipView {
                 }
             })))
             .child(round("pip-next", Icon::Next).on_click(act(|this, ix, cx| {
-                this.viewer
-                    .stepper_of(
-                        &mut this.base.lib,
-                        &this.base.settings,
-                        &mut this.base.record,
-                        &this.base.nav,
-                        &mut this.base.ingest,
-                        &this.base.home,
-                        &mut this.base.window,
-                        &mut this.base.tagging,
-                        ix,
-                    )
-                    .sideways(true, cx);
+                drive::stepper(ix, this).sideways(true, cx);
             })))
             .children(pane_buttons.map(|b| {
                 div()
@@ -264,22 +241,7 @@ impl PipView {
             window.remove_window();
             return;
         }
-        self.rosier.update(cx, |r, cx| {
-            r.viewer
-                .hand_of(
-                    &mut r.base.lib,
-                    &r.base.settings,
-                    &mut r.base.record,
-                    &r.base.nav,
-                    &mut r.base.ingest,
-                    &r.base.home,
-                    &mut r.base.window,
-                    &mut r.base.tagging,
-                    &mut r.base.input,
-                    r.viewer.panes.focused(),
-                )
-                .key(&key, cx)
-        });
+        self.rosier.update(cx, |r, cx| drive::hand(r.viewer.panes.focused(), r).key(&key, cx));
     }
 }
 

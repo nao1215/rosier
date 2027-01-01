@@ -12,6 +12,7 @@ mod controls;
 mod crisp;
 pub(crate) mod decode;
 mod details;
+pub(crate) mod drive;
 mod early;
 mod follow;
 mod frames;

@@ -1,5 +1,6 @@
 //! Opening files in the panes.
 
+use crate::viewer::drive;
 use std::path::PathBuf;
 
 use gpui::Context;
@@ -124,19 +125,7 @@ impl Rosier {
         }
         self.viewer.set_focus(&mut self.base.tagging, &mut self.base.window, ix);
         self.viewer.resume_videos(self.shell.lock.unlocked());
-        self.viewer
-            .opener_of(
-                &mut self.base.lib,
-                &self.base.settings,
-                &mut self.base.record,
-                &self.base.nav,
-                &mut self.base.ingest,
-                &self.base.home,
-                &mut self.base.window,
-                &mut self.base.tagging,
-                ix,
-            )
-            .load(cx);
+        drive::opener(ix, self).load(cx);
         // The others too, not shown since rosier started in the library.
         if self.base.nav.in_player() {
             self.viewer.load_waiting_beside(

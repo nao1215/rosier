@@ -7,6 +7,7 @@ use crate::browser::tag_list;
 use crate::i18n;
 use crate::scene_lists::ui::scene_label;
 use crate::viewer::Viewer;
+use crate::viewer::drive;
 use crate::viewer::present::start_motion;
 use seek::{frame_bar, seek_bar};
 use sound::speaker;
@@ -95,32 +96,8 @@ impl crate::viewer::details::Details {
                 if this.viewer.panes.get(ix).is_some_and(|p| p.motion.video.is_none()) {
                     // The motion is drawn over the whole picture, not over a part of it.
                     this.viewer.panes[ix].view_mut().reset();
-                    this.viewer
-                        .sight_of(
-                            &mut this.base.lib,
-                            &this.base.settings,
-                            &mut this.base.record,
-                            &this.base.nav,
-                            &mut this.base.ingest,
-                            &this.base.home,
-                            &mut this.base.window,
-                            &mut this.base.tagging,
-                            ix,
-                        )
-                        .update_detail(cx);
-                    this.viewer
-                        .sight_of(
-                            &mut this.base.lib,
-                            &this.base.settings,
-                            &mut this.base.record,
-                            &this.base.nav,
-                            &mut this.base.ingest,
-                            &this.base.home,
-                            &mut this.base.window,
-                            &mut this.base.tagging,
-                            ix,
-                        )
-                        .mirror_view(cx);
+                    drive::sight(ix, this).update_detail(cx);
+                    drive::sight(ix, this).mirror_view(cx);
                     start_motion(&this.viewer.panes[ix], &this.base.lib, this.base.record.private(), cx);
                 }
             }));
@@ -417,19 +394,7 @@ fn transport(viewer: &Viewer, lib: &crate::library::Library, ix: usize, cx: &mut
     vec![
         bar_button(format!("prev-{ix}").into(), Icon::Prev, 16.0, left_tip)
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.viewer
-                    .stepper_of(
-                        &mut this.base.lib,
-                        &this.base.settings,
-                        &mut this.base.record,
-                        &this.base.nav,
-                        &mut this.base.ingest,
-                        &this.base.home,
-                        &mut this.base.window,
-                        &mut this.base.tagging,
-                        ix,
-                    )
-                    .sideways(false, cx);
+                drive::stepper(ix, this).sideways(false, cx);
             }))
             .into_any_element(),
         bar_button(format!("play-{ix}").into(), if playing { Icon::Pause } else { Icon::Play }, 18.0, "help.play")
@@ -441,19 +406,7 @@ fn transport(viewer: &Viewer, lib: &crate::library::Library, ix: usize, cx: &mut
             .into_any_element(),
         bar_button(format!("next-{ix}").into(), Icon::Next, 16.0, right_tip)
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.viewer
-                    .stepper_of(
-                        &mut this.base.lib,
-                        &this.base.settings,
-                        &mut this.base.record,
-                        &this.base.nav,
-                        &mut this.base.ingest,
-                        &this.base.home,
-                        &mut this.base.window,
-                        &mut this.base.tagging,
-                        ix,
-                    )
-                    .sideways(true, cx);
+                drive::stepper(ix, this).sideways(true, cx);
             }))
             .into_any_element(),
     ]
@@ -483,20 +436,7 @@ fn video_time(
             .text_color(if on { theme::accent_hover() } else { gpui::rgba(0xffffffd0) })
             .child("A-B")
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.viewer
-                    .film_of(
-                        &mut this.base.lib,
-                        &this.base.settings,
-                        &mut this.base.record,
-                        &this.base.nav,
-                        &mut this.base.ingest,
-                        &this.base.home,
-                        &mut this.base.window,
-                        &mut this.base.tagging,
-                        &mut this.base.input,
-                        ix,
-                    )
-                    .toggle_ab(cx);
+                drive::film(ix, this).toggle_ab(cx);
             }))
             .into_any_element()
     }));
@@ -684,19 +624,7 @@ fn order_button(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) -> AnyElem
     };
     bar_toggle(format!("shuffle-{ix}").into(), order_icon, false, Some(order_tip))
         .on_click(cx.listener(move |this, _, _, cx| {
-            this.viewer
-                .stepper_of(
-                    &mut this.base.lib,
-                    &this.base.settings,
-                    &mut this.base.record,
-                    &this.base.nav,
-                    &mut this.base.ingest,
-                    &this.base.home,
-                    &mut this.base.window,
-                    &mut this.base.tagging,
-                    ix,
-                )
-                .cycle_play_order(cx);
+            drive::stepper(ix, this).cycle_play_order(cx);
         }))
         .into_any_element()
 }

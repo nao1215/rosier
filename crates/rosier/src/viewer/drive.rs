@@ -1,0 +1,139 @@
+//! Where the jobs on a pane are put to work. A job borrows the owners its own work needs and
+//! builds no other job, so what takes more than one of them is done here: an operation that
+//! steps, scrolls or opens and then shows, and a result that comes back from the background.
+//!
+//! Each function names the owners it lends. None of them keeps the app or all of its owners
+//! together in a type of its own.
+
+use crate::app::Rosier;
+use crate::viewer::jobs_on_a_pane::{Film, Follower, Hand, Opener, Reader, Sight, Stepper, Strip};
+
+/// The `Strip` of pane `ix`.
+pub(crate) fn strip(ix: usize, app: &mut Rosier) -> Strip<'_> {
+    let b = &mut app.base;
+    app.viewer.strip_of(
+        &mut b.lib,
+        &b.settings,
+        &mut b.record,
+        &b.nav,
+        &mut b.ingest,
+        &b.home,
+        &mut b.window,
+        &mut b.tagging,
+        ix,
+    )
+}
+
+/// The `Reader` of pane `ix`.
+pub(crate) fn reader(ix: usize, app: &mut Rosier) -> Reader<'_> {
+    let b = &mut app.base;
+    app.viewer.reader_of(
+        &mut b.lib,
+        &b.settings,
+        &mut b.record,
+        &b.nav,
+        &mut b.ingest,
+        &b.home,
+        &mut b.window,
+        &mut b.tagging,
+        ix,
+    )
+}
+
+/// The `Sight` of pane `ix`.
+pub(crate) fn sight(ix: usize, app: &mut Rosier) -> Sight<'_> {
+    let b = &mut app.base;
+    app.viewer.sight_of(
+        &mut b.lib,
+        &b.settings,
+        &mut b.record,
+        &b.nav,
+        &mut b.ingest,
+        &b.home,
+        &mut b.window,
+        &mut b.tagging,
+        ix,
+    )
+}
+
+/// The `Stepper` of pane `ix`.
+pub(crate) fn stepper(ix: usize, app: &mut Rosier) -> Stepper<'_> {
+    let b = &mut app.base;
+    app.viewer.stepper_of(
+        &mut b.lib,
+        &b.settings,
+        &mut b.record,
+        &b.nav,
+        &mut b.ingest,
+        &b.home,
+        &mut b.window,
+        &mut b.tagging,
+        ix,
+    )
+}
+
+/// The `Opener` of pane `ix`.
+pub(crate) fn opener(ix: usize, app: &mut Rosier) -> Opener<'_> {
+    let b = &mut app.base;
+    app.viewer.opener_of(
+        &mut b.lib,
+        &b.settings,
+        &mut b.record,
+        &b.nav,
+        &mut b.ingest,
+        &b.home,
+        &mut b.window,
+        &mut b.tagging,
+        ix,
+    )
+}
+
+/// The `Film` of pane `ix`.
+pub(crate) fn film(ix: usize, app: &mut Rosier) -> Film<'_> {
+    let b = &mut app.base;
+    app.viewer.film_of(
+        &mut b.lib,
+        &b.settings,
+        &mut b.record,
+        &b.nav,
+        &mut b.ingest,
+        &b.home,
+        &mut b.window,
+        &mut b.tagging,
+        &mut b.input,
+        ix,
+    )
+}
+
+/// The `Hand` of pane `ix`.
+pub(crate) fn hand(ix: usize, app: &mut Rosier) -> Hand<'_> {
+    let b = &mut app.base;
+    app.viewer.hand_of(
+        &mut b.lib,
+        &b.settings,
+        &mut b.record,
+        &b.nav,
+        &mut b.ingest,
+        &b.home,
+        &mut b.window,
+        &mut b.tagging,
+        &mut b.input,
+        ix,
+    )
+}
+
+/// The `Follower` of pane `ix`.
+pub(crate) fn follower(ix: usize, app: &mut Rosier) -> Follower<'_> {
+    let b = &mut app.base;
+    app.viewer.follower_of(
+        &mut b.lib,
+        &b.settings,
+        &mut b.record,
+        &b.nav,
+        &mut b.ingest,
+        &b.home,
+        &mut b.window,
+        &mut b.tagging,
+        ix,
+    )
+}

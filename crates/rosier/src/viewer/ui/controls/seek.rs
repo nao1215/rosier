@@ -1,5 +1,6 @@
 //! The seek bar, its frames and the A-B marks on it.
 
+use crate::viewer::drive;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -194,12 +195,12 @@ fn ab_marks(ix: usize, a: f32, b: f32, cx: &mut Context<Rosier>) -> AnyElement {
                                 f32::from(bb.size.width),
                             ));
                             let end = this.viewer.controls.slider == Some(Slider::Mark(ix, true));
-                            this.viewer.film_of(&mut this.base.lib, &this.base.settings, &mut this.base.record, &this.base.nav, &mut this.base.ingest, &this.base.home, &mut this.base.window, &mut this.base.tagging, &mut this.base.input, ix).drag_ab(end, f, cx);
+                            drive::film(ix, this).drag_ab(end, f, cx);
                         },
                         move |this, cx| {
                             this.viewer.controls.let_go_of_slider();
                             this.viewer.settle_scenes(&mut this.base.lib, &this.base.settings, &mut this.base.record, &this.base.nav, &mut this.base.ingest, &this.base.home, &mut this.base.window, &mut this.base.tagging, cx);
-                            this.viewer.film_of(&mut this.base.lib, &this.base.settings, &mut this.base.record, &this.base.nav, &mut this.base.ingest, &this.base.home, &mut this.base.window, &mut this.base.tagging, &mut this.base.input, ix).ab_dropped(cx);
+                            drive::film(ix, this).ab_dropped(cx);
                         },
                     );
                 },
@@ -272,20 +273,7 @@ pub(super) fn seek_bar(
             false,
             cx,
             move |this, f| {
-                this.viewer
-                    .film_of(
-                        &mut this.base.lib,
-                        &this.base.settings,
-                        &mut this.base.record,
-                        &this.base.nav,
-                        &mut this.base.ingest,
-                        &this.base.home,
-                        &mut this.base.window,
-                        &mut this.base.tagging,
-                        &mut this.base.input,
-                        ix,
-                    )
-                    .seek(f);
+                drive::film(ix, this).seek(f);
             },
         ))
         .children(preview)
@@ -297,38 +285,12 @@ pub(super) fn seek_bar(
             if matches!(this.viewer.controls.slider, Some(Slider::Mark(..))) {
                 return;
             }
-            this.viewer
-                .film_of(
-                    &mut this.base.lib,
-                    &this.base.settings,
-                    &mut this.base.record,
-                    &this.base.nav,
-                    &mut this.base.ingest,
-                    &this.base.home,
-                    &mut this.base.window,
-                    &mut this.base.tagging,
-                    &mut this.base.input,
-                    ix,
-                )
-                .hover_seek(Some(at(ev.position.x)), cx);
+            drive::film(ix, this).hover_seek(Some(at(ev.position.x)), cx);
         }))
         .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
         .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
             if !*hovered {
-                this.viewer
-                    .film_of(
-                        &mut this.base.lib,
-                        &this.base.settings,
-                        &mut this.base.record,
-                        &this.base.nav,
-                        &mut this.base.ingest,
-                        &this.base.home,
-                        &mut this.base.window,
-                        &mut this.base.tagging,
-                        &mut this.base.input,
-                        ix,
-                    )
-                    .hover_seek(None, cx);
+                drive::film(ix, this).hover_seek(None, cx);
             }
         }))
         // Wheel over the seek bar: 5 s forward (up) or back (down).
@@ -336,20 +298,7 @@ pub(super) fn seek_bar(
             cx.stop_propagation();
             let n = this.base.input.notches(WheelOver::SeekBar(ix), &ev.delta);
             if n != 0 {
-                this.viewer
-                    .film_of(
-                        &mut this.base.lib,
-                        &this.base.settings,
-                        &mut this.base.record,
-                        &this.base.nav,
-                        &mut this.base.ingest,
-                        &this.base.home,
-                        &mut this.base.window,
-                        &mut this.base.tagging,
-                        &mut this.base.input,
-                        ix,
-                    )
-                    .seek_by(5.0 * f64::from(n));
+                drive::film(ix, this).seek_by(5.0 * f64::from(n));
                 cx.notify();
             }
         }))

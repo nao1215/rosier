@@ -3,6 +3,7 @@
 use super::menus::page_menu_el;
 use crate::library::Library;
 use crate::viewer::Viewer;
+use crate::viewer::drive;
 use crate::viewer::jobs_on_a_pane::Stepper;
 use rosier_media::book::Together;
 use std::sync::Arc;
@@ -215,20 +216,7 @@ fn hears_pointer(
         .occlude()
         // The wheel steps here as on the picture.
         .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| {
-            this.viewer
-                .hand_of(
-                    &mut this.base.lib,
-                    &this.base.settings,
-                    &mut this.base.record,
-                    &this.base.nav,
-                    &mut this.base.ingest,
-                    &this.base.home,
-                    &mut this.base.window,
-                    &mut this.base.tagging,
-                    &mut this.base.input,
-                    ix,
-                )
-                .wheel(true, ev, cx);
+            drive::hand(ix, this).wheel(true, ev, cx);
         }))
         .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
             // In the area's own x (it starts at origin_x).
@@ -452,19 +440,7 @@ impl Viewer {
                 let Some(reel) = this.viewer.reel(&this.base.lib, ix) else { return };
                 let same = reel.book.as_ref().is_some_and(|(_, now)| Arc::ptr_eq(now, &pages));
                 if same && !reel.on_screen.contains(&reel.flip(k)) {
-                    this.viewer
-                        .reader_of(
-                            &mut this.base.lib,
-                            &this.base.settings,
-                            &mut this.base.record,
-                            &this.base.nav,
-                            &mut this.base.ingest,
-                            &this.base.home,
-                            &mut this.base.window,
-                            &mut this.base.tagging,
-                            ix,
-                        )
-                        .go_to_place(k, cx);
+                    drive::reader(ix, this).go_to_place(k, cx);
                 }
             }))
             .on_mouse_down(
@@ -512,19 +488,7 @@ impl Viewer {
                 let Some(items) = this.viewer.panes.get(ix).map(|p| &p.items) else { return };
                 let at = if items.get(k) == Some(&i) { Some(k) } else { items.iter().position(|&n| n == i) };
                 let Some(k) = at else { return };
-                this.viewer
-                    .stepper_of(
-                        &mut this.base.lib,
-                        &this.base.settings,
-                        &mut this.base.record,
-                        &this.base.nav,
-                        &mut this.base.ingest,
-                        &this.base.home,
-                        &mut this.base.window,
-                        &mut this.base.tagging,
-                        ix,
-                    )
-                    .pick_in_filmstrip(k, cx);
+                drive::stepper(ix, this).pick_in_filmstrip(k, cx);
             }))
     }
 }
