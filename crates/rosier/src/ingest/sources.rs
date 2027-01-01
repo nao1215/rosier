@@ -11,8 +11,7 @@ use crate::jobs;
 use crate::library::Scope;
 use crate::{db, desktop, i18n};
 
-impl crate::ingest::Ingest {
-}
+impl crate::ingest::Ingest {}
 
 impl Base {
     /// What the log says for the file at `path`. Nothing seen in private mode is named there.
@@ -38,10 +37,8 @@ impl Base {
     pub(crate) fn forget_private_sources(&mut self) {
         let any = !self.private.files_mut().added().is_empty() || !self.private.tags().is_empty();
         if any && self.private.files_mut().forget() {
-            self.saver.order(Order::ForgetPrivate(
-                self.private.files_mut().added().to_vec(),
-                self.private.tags().to_vec(),
-            ));
+            self.saver
+                .order(Order::ForgetPrivate(self.private.files_mut().added().to_vec(), self.private.tags().to_vec()));
         }
     }
 }

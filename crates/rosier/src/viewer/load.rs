@@ -227,9 +227,8 @@ impl Opener<'_> {
         }
         let path = entry.path.clone();
         let turn = rosier_media::turn::of(&path);
-        let keep = !self.base.private.on()
-            && !p.opened_private
-            && !self.base.private.in_private_source(&self.base.lib, &path);
+        let keep =
+            !self.base.private.on() && !p.opened_private && !self.base.private.in_private_source(&self.base.lib, &path);
         run_for(
             &self.viewer.panes[self.ix],
             cx,

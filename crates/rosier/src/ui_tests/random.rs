@@ -718,10 +718,7 @@ fn board_step(h: &mut Harness, rng: &mut Rng) -> String {
         assert!(!lent || r.boards.lent_panes().is_some(), "panes are lent and nobody gives them back");
         let ids: HashSet<u64> = r.boards.board().items().iter().map(|i| i.id).collect();
         assert_eq!(ids.len(), r.boards.board().items().len());
-        assert!(
-            r.boards.private() == r.base.private.on() || !r.boards.shelf.is_loaded(),
-            "the board of another mode"
-        );
+        assert!(r.boards.private() == r.base.private.on() || !r.boards.shelf.is_loaded(), "the board of another mode");
     });
     what
 }

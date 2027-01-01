@@ -1232,7 +1232,10 @@ fn a_folder_another_rosier_took_out_is_left(cx: &mut TestAppContext) {
     h.update(|r, cx| r.base.rescan(cx));
     assert!(h.wait_for(|r| (r.base.lib.sources().len() == 1 && !r.base.ingest.is_reading()).then_some(())).is_some());
     assert!(h.read(|r| r.browser.listing().scope == Scope::All && r.base.lib.find(&photo).is_none()));
-    assert!(h.read(|r| r.base.private.in_private_source(&r.base.lib, &photo)), "private again when it is dropped again");
+    assert!(
+        h.read(|r| r.base.private.in_private_source(&r.base.lib, &photo)),
+        "private again when it is dropped again"
+    );
 }
 
 /// A book deleted and made anew, with both found by another rosier first, starts

@@ -675,7 +675,16 @@ fn the_settings_fit_a_small_window_in_every_language(cx: &mut TestAppContext) {
                 Page::Viewer,
                 &["settings-ctrl-wheel-1", "settings-filmstrip-1", "settings-magnifier", "settings-seek-frames-1"],
             ),
-            (Page::Books, &["settings-direction-1", "settings-first-view-2", "settings-crop-1", "settings-split-1", "settings-sharp-books-1"]),
+            (
+                Page::Books,
+                &[
+                    "settings-direction-1",
+                    "settings-first-view-2",
+                    "settings-crop-1",
+                    "settings-split-1",
+                    "settings-sharp-books-1",
+                ],
+            ),
             (
                 Page::Library,
                 &[

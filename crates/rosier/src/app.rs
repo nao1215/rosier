@@ -451,15 +451,12 @@ impl Rosier {
     /// It is the file shown, but in private mode and locked only rosier.
     fn name_window(&mut self, window: &mut Window) {
         let app = i18n::t("app.title");
-        let name = match self
-            .viewer
-            .title(&self.base)
-            .filter(|_| !self.base.private.on() && !self.shell.lock.is_locked())
-        {
-            Some((name, Some(place))) => format!("{name} — {place} — {app}"),
-            Some((name, None)) => format!("{name} — {app}"),
-            None => app.to_string(),
-        };
+        let name =
+            match self.viewer.title(&self.base).filter(|_| !self.base.private.on() && !self.shell.lock.is_locked()) {
+                Some((name, Some(place))) => format!("{name} — {place} — {app}"),
+                Some((name, None)) => format!("{name} — {app}"),
+                None => app.to_string(),
+            };
         self.base.window.call(name, window);
     }
 }
