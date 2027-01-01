@@ -40,35 +40,68 @@ impl Rosier {
             // The status bar may still say what was done to a file by name.
             self.base.ingest.close_note();
         }
-        let (on, off) = (changes.turned_on, changes.turned_off);
-        if off.has(Feature::SeekFrames) {
-            self.viewer.panes.all_mut().for_each(|p| p.play_mut().seek_preview_mut().image = None);
+        for feature in changes.turned_off.iter() {
+            turned_off(self, feature, cx);
         }
-        // The list of one turned off is gone.
-        let features = self.base.settings.features();
-        if !off.is_empty() && features.list(self.browser.listing().scope.clone()) != self.browser.listing().scope {
-            self.set_scope(crate::library::Scope::All, cx);
-        }
-        if self.viewer.leave_features_off(&self.base.lib, features) {
-            for ix in 0..self.viewer.panes.len() {
-                self.viewer.strip_of(&mut self.base, ix).fill(cx);
-            }
-        }
-        if off.has(Feature::Boards) {
-            // What the panes showed before pictures of the board were compared comes back.
-            self.back_from_board(cx);
-            self.boards.put_away(&mut self.base, cx);
-        }
-        // On again, they are read anew: a folder's may have changed meanwhile.
-        if let Some(boards) = self.base.settings.features().boards().filter(|_| on.has(Feature::Boards)) {
-            self.boards.list_boards(boards, &mut self.base, cx);
-        }
-        if on.has(Feature::FolderColors) {
-            self.browser.colors.attributes_changed(&mut self.base, crate::watch::Changed::Unknown, cx);
+        for feature in changes.turned_on.iter() {
+            turned_on(self, feature, cx);
         }
         if changes.prompts {
             self.queues().prompts_switched(cx);
         }
         cx.notify();
+    }
+}
+
+/// What is left of `feature` as it is turned off. Each says it here, so that one added does not
+/// build until it does. What it left on files stays.
+fn turned_off(r: &mut Rosier, feature: Feature, cx: &mut Context<Rosier>) {
+    match feature {
+        Feature::Favorites => leave_lists(r, cx),
+        Feature::Stars => {
+            leave_lists(r, cx);
+            r.viewer.controls.close_stars();
+        }
+        Feature::Tags => {
+            leave_lists(r, cx);
+            r.base.drop_tags();
+        }
+        Feature::FolderColors => r.shell.menus.close_folder_menu(),
+        Feature::Boards => {
+            leave_lists(r, cx);
+            // What the panes showed before pictures of the board were compared comes back.
+            r.back_from_board(cx);
+            r.boards.put_away(&mut r.base, cx);
+        }
+        // A frame being grabbed is let go of as it comes.
+        Feature::SeekFrames => r.viewer.panes.all_mut().for_each(|p| p.play_mut().seek_preview_mut().image = None),
+    }
+}
+
+/// What `feature` asks for as it is turned on.
+fn turned_on(r: &mut Rosier, feature: Feature, cx: &mut Context<Rosier>) {
+    let features = r.base.settings.features();
+    match feature {
+        Feature::Favorites | Feature::Stars | Feature::Tags | Feature::SeekFrames => {}
+        // They are read anew: a folder's may have changed meanwhile.
+        Feature::FolderColors => r.browser.colors.attributes_changed(&mut r.base, crate::watch::Changed::Unknown, cx),
+        Feature::Boards => {
+            if let Some(on) = features.boards() {
+                r.boards.list_boards(on, &mut r.base, cx);
+            }
+        }
+    }
+}
+
+/// Leaves the list of the library and of the panes that are of a feature turned off.
+fn leave_lists(r: &mut Rosier, cx: &mut Context<Rosier>) {
+    let features = r.base.settings.features();
+    if features.list(r.browser.listing().scope.clone()) != r.browser.listing().scope {
+        r.set_scope(crate::library::Scope::All, cx);
+    }
+    if r.viewer.leave_features_off(&r.base.lib, features) {
+        for ix in 0..r.viewer.panes.len() {
+            r.viewer.strip_of(&mut r.base, ix).fill(cx);
+        }
     }
 }

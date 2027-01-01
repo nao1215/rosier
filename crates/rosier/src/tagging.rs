@@ -122,4 +122,12 @@ impl Base {
         }
         self.tagging.close();
     }
+
+    /// Closes all that is open of the tags, a name written in the sidebar too.
+    pub(crate) fn drop_tags(&mut self) {
+        self.drop_tag_list();
+        if self.tagging.writing.take().is_some() {
+            self.window.give_keys_back();
+        }
+    }
 }

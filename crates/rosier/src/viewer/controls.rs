@@ -138,6 +138,11 @@ impl Controls {
         (self.stars, self.star) = (Some(ix), None);
     }
 
+    /// Closes the row of stars, whichever pane has it open.
+    pub(crate) fn close_stars(&mut self) {
+        (self.stars, self.star) = (None, None);
+    }
+
     /// Takes note that the pointer came on star `n` or left it.
     pub(crate) fn over_star(&mut self, n: u8, on: bool) {
         if on {
