@@ -192,3 +192,24 @@ fn private_mode_keeps_no_search(cx: &mut TestAppContext) {
     search(&mut h, "clip");
     assert!(!drawn(&mut h, "search-keep"));
 }
+
+/// A kept search renamed in private mode keeps the name it had: private mode keeps no name typed
+/// in it, as it keeps no new search.
+#[gpui::test]
+fn a_kept_search_renamed_in_private_mode_keeps_its_name(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    search(&mut h, "shot");
+    keep(&mut h, "shots");
+    h.update(|r, cx| r.toggle_private(cx));
+    h.keys("ctrl-f escape");
+    press(&mut h, "kept-0", gpui::MouseButton::Right);
+    h.keys("ctrl-a");
+    h.cx.simulate_input("zz-private-name");
+    h.keys("enter");
+    h.settle();
+    h.update(|r, cx| r.toggle_private(cx));
+    h.update(|r, _| r.save_session());
+    let mut h = h.restart(cx);
+    assert!(h.wait_for(|r| r.base.ingest.is_loaded().then_some(())).is_some());
+    assert_eq!(names(&mut h), ["shots"]);
+}
