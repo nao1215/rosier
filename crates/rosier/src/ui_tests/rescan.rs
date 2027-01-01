@@ -1121,7 +1121,7 @@ fn a_file_of_a_renamed_folder_opened_first_keeps_its_stars(cx: &mut TestAppConte
     std::fs::rename(root.join("trip"), root.join("journey")).unwrap();
     let new = names.map(|name| root.join("journey").join(name));
     h.update(|r, cx| {
-        r.viewer.open_given(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&new[0]), cx);
+        crate::app::open_given(r, std::slice::from_ref(&new[0]), cx);
     });
     let stars = |r: &Rosier, file: &Path| r.lib.find(file).map(|i| r.lib.rating(i));
     assert_eq!(h.wait_for(|r| stars(r, &new[0])), Some(4));
@@ -1212,7 +1212,7 @@ fn a_folder_another_rosier_took_out_is_left(cx: &mut TestAppContext) {
     let photo = secret.join("Keep/s.png");
     h.update(|r, cx| r.toggle_private(cx));
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&secret), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&secret), None, cx);
     });
     assert!(h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.is_reading())).is_some());
     // Out of private mode, as one picked in it would go with it.
@@ -1274,7 +1274,7 @@ fn a_rescan_that_fails_on_one_folder_shows_what_the_others_have(cx: &mut TestApp
     let second = h._dir.0.join("Second");
     picture(&second.join("s.png"), 20, 20, 1);
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&second), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&second), None, cx);
     });
     assert!(h.wait_for(|r| (r.lib.sources().len() == 2 && !r.is_reading()).then_some(())).is_some());
     let (db, id) = h.read(|r| (r.home.db().to_path_buf(), r.lib.sources()[1].id));

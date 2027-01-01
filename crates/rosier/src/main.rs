@@ -341,7 +341,7 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
                     while let Ok(files) = given.recv().await {
                         if opens
                             .update(cx, |r, cx| {
-                                r.viewer.open_given(r.record.private(), &mut r.input, &mut r.ingest, &files, cx);
+                                crate::app::open_given(r, &files, cx);
                             })
                             .is_err()
                         {

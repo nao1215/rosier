@@ -473,7 +473,7 @@ fn pane_frame(viewer: &Viewer, ix: usize, w: f32, h: f32, cx: &mut Context<Rosie
         .group(group)
         // A file dropped on a pane plays there.
         .on_drop(cx.listener(move |this, paths: &gpui::ExternalPaths, _, cx| {
-            this.viewer.dropped(this.record.private(), &mut this.input, &mut this.ingest, paths.paths(), Some(ix), cx);
+            crate::app::dropped(this, paths.paths(), Some(ix), cx);
         }))
         .drag_over::<gpui::ExternalPaths>(|style, _, _, _| style.border_2().border_color(theme::accent()))
         .relative()

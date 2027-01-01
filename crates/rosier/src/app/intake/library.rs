@@ -23,8 +23,9 @@ impl Rosier {
     pub(crate) fn load_library(&mut self, add: Vec<PathBuf>, cx: &mut Context<Self>) {
         // The file waiting to open goes in first, so it shows without
         // waiting for the scan of its folder.
+        let shown = self.viewer.folders_looked_at(&self.lib, &self.ingest.panes_waiting());
+        self.ingest.let_go_of_looked(shown);
         let files = self.ingest.waiting_files();
-        self.viewer.let_go_of_looked(&self.lib, &mut self.ingest, &files.concat());
         let read = self.ingest.begin_reading(add, files.clone(), &self.home, &mut self.record);
         let (looks, gate) = (crate::probe::gate("library looks"), crate::probe::gate("library"));
         // A picture waiting to open shows before the rest of the library is

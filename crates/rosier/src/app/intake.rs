@@ -6,6 +6,8 @@
 //! at hand.
 
 mod given;
+
+pub(crate) use given::{dropped, open_given};
 mod library;
 mod readers;
 mod rescan;

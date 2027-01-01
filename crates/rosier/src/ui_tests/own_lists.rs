@@ -516,7 +516,7 @@ fn a_hidden_picture_asked_for_stays_as_it_is_renamed(cx: &mut TestAppContext) {
     h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
     h.update(|r, cx| r.set_scope(Scope::All, cx));
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, &[dir.join("b.jpg")], None, cx);
+        crate::app::dropped(r, &[dir.join("b.jpg")], None, cx);
     });
     assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
     assert_eq!(list(&mut h, 0), ["a.jpg", "b.jpg", "c.jpg"]);
@@ -788,7 +788,7 @@ fn a_hidden_picture_asked_for_is_renamed_while_its_pane_is_away(cx: &mut TestApp
     });
     open(&mut h, 0, Scope::All, a);
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, &[dir.join("b.jpg")], Some(1), cx);
+        crate::app::dropped(r, &[dir.join("b.jpg")], Some(1), cx);
     });
     assert!(h.wait_for(|r| r.viewer.panes[1].on_screen().then_some(())).is_some());
     h.update(|r, cx| {
@@ -953,7 +953,7 @@ fn a_new_picture_joins_a_renamed_folder_that_shows_later(cx: &mut TestAppContext
     // The folder is looked at from now on, which the scan that waits does not know.
     h.update(|r, cx| {
         probe::close_gate("library", read);
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, &[other], Some(1), cx);
+        crate::app::dropped(r, &[other], Some(1), cx);
     });
     assert!(h.wait_for(|_| (probe::at_gate("library").0 > 0).then_some(())).is_some());
     drop(scan);

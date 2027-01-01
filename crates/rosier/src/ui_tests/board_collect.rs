@@ -307,7 +307,7 @@ fn a_dropped_folder_is_sorted_first(cx: &mut TestAppContext) {
     let secret = secret.canonicalize().unwrap();
     b.h.keys("ctrl-shift-n");
     b.h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&secret), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&secret), None, cx);
     });
     assert!(b.h.wait_for(|r| (r.lib.sources().len() == 2 && !r.is_reading()).then_some(())).is_some());
     b.h.keys("ctrl-shift-n");

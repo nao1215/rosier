@@ -243,7 +243,7 @@ fn the_list_shows_nothing_of_a_removed_folder(cx: &mut TestAppContext) {
     picture(&other.join("a.png"), 20, 30, 1);
     let other = other.canonicalize().unwrap();
     b.h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&other), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&other), None, cx);
     });
     assert!(b.h.wait_for(|r| (r.lib.sources().len() == 2 && !r.is_reading()).then_some(())).is_some());
     let file = other.join("a.png");

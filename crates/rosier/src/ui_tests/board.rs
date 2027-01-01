@@ -672,7 +672,7 @@ fn a_picture_from_elsewhere_is_copied(cx: &mut TestAppContext) {
     b.keys("ctrl-z");
     // The same from a pane that only looks at it.
     b.h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, &[outside.join("a.png")], None, cx);
+        crate::app::dropped(r, &[outside.join("a.png")], None, cx);
     });
     assert!(b.h.wait_frame(0));
     b.h.keys("shift-g");
@@ -681,7 +681,7 @@ fn a_picture_from_elsewhere_is_copied(cx: &mut TestAppContext) {
     b.h.update(|r, cx| r.boards.change(&mut r.ingest, &r.record, |b| b.board_mut().empty(), cx));
     // Its folder is in the library now.
     b.h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&outside), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&outside), None, cx);
     });
     assert!(b.h.wait_for(|r| (r.lib.sources().len() == 2 && !r.is_reading()).then_some(())).is_some());
     b.h.update(|r, cx| {
@@ -823,7 +823,7 @@ fn private_mode_has_a_board_of_its_own(cx: &mut TestAppContext) {
     let secret = secret.canonicalize().unwrap();
     b.h.keys("ctrl-shift-n");
     b.h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&secret), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&secret), None, cx);
     });
     assert!(b.h.wait_for(|r| r.lib.find(&secret.join("s.png")).filter(|_| !r.is_reading())).is_some());
     b.h.keys("ctrl-shift-n");
@@ -1069,7 +1069,7 @@ fn a_name_given_in_private_mode_is_on_no_board(cx: &mut TestAppContext) {
     assert!(b.h.wait_for(|r| (!r.is_reading() && r.lib.find(&old).is_none()).then_some(())).is_some());
     b.h.update(|r, cx| {
         r.toggle_private(cx);
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&out), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&out), None, cx);
     });
     assert!(b.h.wait_for(|r| r.lib.find(&old).filter(|_| !r.is_reading())).is_some());
     std::fs::rename(&old, &new).unwrap();
@@ -1111,7 +1111,7 @@ fn what_comes_to_a_kept_board_takes_no_private_name(cx: &mut TestAppContext) {
     assert!(b.h.wait_for(|r| (!r.is_reading() && r.lib.find(&old).is_none()).then_some(())).is_some());
     b.h.update(|r, cx| {
         r.toggle_private(cx);
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&out), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&out), None, cx);
     });
     assert!(b.h.wait_for(|r| r.lib.find(&old).filter(|_| !r.is_reading())).is_some());
     std::fs::rename(&old, &new).unwrap();

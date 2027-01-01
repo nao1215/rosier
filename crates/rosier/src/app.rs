@@ -15,6 +15,7 @@ use gpui::{Context, MouseButton, Window, div, prelude::*, px};
 mod busy;
 mod clock;
 mod intake;
+pub(crate) use intake::{dropped, open_given};
 pub(crate) mod marks;
 mod menus;
 mod offers;
@@ -498,7 +499,7 @@ impl Render for Rosier {
             .child(crate::boards::tile_let_go(cx))
             .child(crate::keys::loupe_follower(cx))
             .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
-                this.viewer.dropped(this.record.private(), &mut this.input, &mut this.ingest, paths.paths(), None, cx);
+                crate::app::dropped(this, paths.paths(), None, cx);
             }))
             .on_mouse_move(cx.listener(|this, ev: &gpui::MouseMoveEvent, _, cx| {
                 this.browser

@@ -89,7 +89,7 @@ fn a_folder_dropped_in_private_mode_is_marked_at_once(cx: &mut TestAppContext) {
     picture(&secret.join("a.png"), 8, 8, 1);
     h.update(|r, cx| r.toggle_private(cx));
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&secret), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&secret), None, cx);
     });
     assert!(h.wait_for(|r| (r.lib.sources().len() == 2 && !r.is_reading()).then_some(())).is_some());
     let root = h.read(|r| r.lib.sources()[1].path.clone());
@@ -321,7 +321,7 @@ fn regression_folder_of_a_picture_dropped_in_private_mode_is_forgotten(cx: &mut 
     let elsewhere = h._dir.0.join("Downloads/new.png");
     picture(&elsewhere, 20, 20, 1);
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&elsewhere), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&elsewhere), None, cx);
     });
     let played = h.wait_for(|r| {
         let cur = r.viewer.panes[r.viewer.panes.focused()].current();
@@ -343,7 +343,7 @@ fn a_private_drop_added_again_in_public_stays(cx: &mut TestAppContext) {
     picture(&folder.join("a.png"), 20, 20, 1);
     h.update(|r, cx| r.toggle_private(cx));
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&folder), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&folder), None, cx);
     });
     assert!(h.wait_for(|r| (r.lib.sources().len() == 2 && !r.is_reading()).then_some(())).is_some());
     h.update(|r, cx| r.toggle_private(cx));
@@ -351,7 +351,7 @@ fn a_private_drop_added_again_in_public_stays(cx: &mut TestAppContext) {
     h.update(|r, cx| r.browser.remove_source(&mut r.lib, &r.settings, &r.record, &r.home, id, cx));
     assert!(h.wait_for(|r| (r.lib.sources().len() == 1 && !r.is_reading()).then_some(())).is_some());
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&folder), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&folder), None, cx);
     });
     assert!(h.wait_for(|r| (r.lib.sources().len() == 2 && !r.is_reading()).then_some(())).is_some());
     let mut h = h.restart(cx);
@@ -374,7 +374,7 @@ fn a_folder_added_inside_a_private_one_stays(cx: &mut TestAppContext) {
     let (photo, book) = (secret.join("Keep/b.png"), secret.join("Keep/c.cbz"));
     h.update(|r, cx| r.toggle_private(cx));
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&secret), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&secret), None, cx);
     });
     assert!(h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.is_reading())).is_some());
     h.update(|r, cx| r.toggle_private(cx));
@@ -406,7 +406,7 @@ fn a_private_drop_of_a_folder_above_the_library_adds_nothing(cx: &mut TestAppCon
     picture(&parent.join("Work/w.png"), 20, 20, 1);
     h.update(|r, cx| r.toggle_private(cx));
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&parent), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&parent), None, cx);
     });
     assert!(h.wait_for(|r| (!r.is_reading()).then_some(())).is_some());
     let sources = h.read(|r| r.lib.sources().iter().map(|s| s.path.clone()).collect::<Vec<_>>());
@@ -428,7 +428,7 @@ fn a_private_folder_leaves_no_thumbnails_after_the_mode(cx: &mut TestAppContext)
     picture(&dir.join("sub/other.png"), 40, 30, 4);
     h.keys("ctrl-shift-n");
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&dir), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&dir), None, cx);
     });
     let dir = dir.canonicalize().unwrap();
     let i = h.wait_for(|r| r.lib.find(&dir.join("secret.png")));
@@ -476,7 +476,7 @@ fn a_bookmark_made_as_rosier_quits_goes_with_the_private_folder(cx: &mut TestApp
     let book = secret.canonicalize().unwrap().join("a.cbz");
     h.keys("ctrl-shift-n");
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&secret), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&secret), None, cx);
     });
     assert!(h.wait_for(|r| r.lib.find(&book).filter(|_| !r.is_reading())).is_some());
     h.keys("ctrl-shift-n");
@@ -510,7 +510,7 @@ fn private_mode_leaves_older_bookmarks(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| (!r.is_reading() && r.lib.find(&book).is_none()).then_some(())).is_some());
     h.keys("ctrl-shift-n");
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&out), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&out), None, cx);
     });
     assert!(h.wait_for(|r| r.lib.find(&book).filter(|_| !r.is_reading())).is_some());
     h.update(|r, _| {
@@ -536,7 +536,7 @@ fn a_mark_made_just_before_a_private_folder_goes_is_gone_too(cx: &mut TestAppCon
     let book = secret.canonicalize().unwrap().join("a.cbz");
     h.keys("ctrl-shift-n");
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&secret), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&secret), None, cx);
     });
     assert!(h.wait_for(|r| r.lib.find(&book).filter(|_| !r.is_reading())).is_some());
     h.update(|r, cx| {
@@ -596,7 +596,7 @@ fn a_folder_dropped_before_private_mode_stays(cx: &mut TestAppContext) {
     let (open, gate) = async_channel::bounded(1);
     probe::close_gate("drop", gate);
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&other), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&other), None, cx);
     });
     h.update(|r, cx| r.toggle_private(cx));
     open.try_send(()).unwrap();
@@ -629,7 +629,7 @@ fn a_folder_private_in_another_rosier_is_not_shown(cx: &mut TestAppContext) {
     assert_eq!(h.read(seen), (1, false), "at the start");
     // Added here outside private mode, it is the library's.
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&secret), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&secret), None, cx);
     });
     assert!(h.wait_for(|r| r.lib.find(&file)).is_some());
 }
@@ -732,7 +732,7 @@ fn a_folder_dropped_in_private_mode_is_never_in_the_session(cx: &mut TestAppCont
     picture(&secret.join("a.png"), 8, 8, 1);
     h.keys("ctrl-shift-n");
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&secret), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&secret), None, cx);
     });
     assert!(h.wait_for(|r| (r.lib.sources().len() == 2 && !r.is_reading()).then_some(())).is_some());
     h.keys("ctrl-shift-n");
@@ -976,7 +976,7 @@ fn the_log_names_nothing_private(cx: &mut TestAppContext) {
     h.keys("ctrl-shift-n");
     assert_eq!(name(&mut h, &public), "a private file");
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&secret), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&secret), None, cx);
     });
     assert!(h.wait_for(|r| (r.lib.sources().len() == 2 && !r.is_reading()).then_some(())).is_some());
     h.keys("ctrl-shift-n");
@@ -993,7 +993,7 @@ fn a_folder_dropped_in_private_mode_is_not_for_the_next_time(cx: &mut TestAppCon
     let sources = h.read(|r| r.lib.sources().len());
     h.update(|r, cx| {
         r.toggle_private(cx);
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, &[folder], None, cx);
+        crate::app::dropped(r, &[folder], None, cx);
         r.toggle_private(cx);
         r.toggle_private(cx);
     });
@@ -1013,12 +1013,12 @@ fn a_private_drop_dropped_again_in_public_stays(cx: &mut TestAppContext) {
     let folder = folder.canonicalize().unwrap();
     h.update(|r, cx| r.toggle_private(cx));
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&folder), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&folder), None, cx);
     });
     assert!(h.wait_for(|r| (r.lib.sources().len() == 2 && !r.is_reading()).then_some(())).is_some());
     h.update(|r, cx| r.toggle_private(cx));
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&folder), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&folder), None, cx);
     });
     let photo = folder.join("a.png");
     h.settle();
@@ -1043,14 +1043,7 @@ fn saved<T>(h: &mut Harness, read: impl Fn(&crate::db::Store) -> T) -> T {
 fn look_at_in_private(h: &mut Harness, file: &Path) {
     h.update(|r, cx| r.toggle_private(cx));
     h.update(|r, cx| {
-        r.viewer.dropped(
-            r.record.private(),
-            &mut r.input,
-            &mut r.ingest,
-            std::slice::from_ref(&file.to_path_buf()),
-            None,
-            cx,
-        );
+        crate::app::dropped(r, std::slice::from_ref(&file.to_path_buf()), None, cx);
     });
     let shown = h.wait_for(|r| {
         let cur = r.viewer.panes[r.viewer.panes.focused()].current();
@@ -1065,14 +1058,7 @@ fn add_folder_of(h: &mut Harness, folder: &Path, file: &Path, private: bool) -> 
         h.update(|r, cx| r.toggle_private(cx));
     }
     h.update(|r, cx| {
-        r.viewer.dropped(
-            r.record.private(),
-            &mut r.input,
-            &mut r.ingest,
-            std::slice::from_ref(&folder.to_path_buf()),
-            None,
-            cx,
-        );
+        crate::app::dropped(r, std::slice::from_ref(&folder.to_path_buf()), None, cx);
     });
     let kept = |r: &Rosier| {
         let i = r.lib.find(file)?;
@@ -1190,7 +1176,7 @@ fn marks_of_private_mode_stay_out_after_the_picture_is_opened_again(cx: &mut Tes
         r.toggle_private(cx);
     });
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&photo), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&photo), None, cx);
     });
     h.settle();
     let i = add_folder_of(&mut h, &folder, &photo, false);
@@ -1234,7 +1220,7 @@ fn a_picture_turned_back_before_its_folder_is_added_is_saved_upright(cx: &mut Te
     let folder = folder.canonicalize().unwrap();
     let photo = folder.join("a.png");
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&photo), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&photo), None, cx);
     });
     let shown = h.wait_for(|r| r.viewer.panes[0].current().filter(|&i| r.lib.path(i) == Some(photo.as_path())));
     assert!(shown.is_some());
@@ -1263,7 +1249,7 @@ fn marks_of_private_mode_stay_out_for_the_rest_of_the_folder(cx: &mut TestAppCon
     let (a, b) = (folder.join("a.png"), folder.join("b.png"));
     look_at_in_private(&mut h, &a);
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&b), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&b), None, cx);
     });
     let shown = h.wait_for(|r| r.lib.find(&b));
     h.update(|r, cx| {
@@ -1271,7 +1257,7 @@ fn marks_of_private_mode_stay_out_for_the_rest_of_the_folder(cx: &mut TestAppCon
         r.toggle_private(cx);
     });
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&a), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&a), None, cx);
     });
     h.settle();
     let i = add_folder_of(&mut h, &folder, &b, false);
@@ -1294,7 +1280,7 @@ fn a_picture_of_the_library_opened_again_keeps_its_turn(cx: &mut TestAppContext)
     look_at_in_private(&mut h, &photo);
     h.update(|r, cx| r.toggle_private(cx));
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&photo), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&photo), None, cx);
     });
     h.settle();
     assert_eq!(rosier_media::turn::of(&photo), 1);

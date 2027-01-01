@@ -2,16 +2,10 @@
 
 use std::path::PathBuf;
 
-use gpui::Context;
-
-use crate::app::Rosier;
 use crate::entries::EntryIx;
-use crate::ingest::Ingest;
-use crate::input::Input;
-use crate::jobs;
 use crate::library::Library;
 use crate::pane::Compared;
-use crate::private_mode::{Origin, PrivateMode};
+use crate::private_mode::Origin;
 
 /// Files given from outside that open in a pane once the library has them.
 pub(crate) struct Opening {
@@ -138,86 +132,26 @@ impl Dropped {
     }
 }
 
-impl crate::viewer::Viewer {
-    /// Opens `paths`, given to the rosier that runs by the system (the Finder's
-    /// "Open With").
-    pub(crate) fn open_given(
-        &mut self,
-        private: &PrivateMode,
-        input: &mut Input,
-        ingest: &mut Ingest,
-        paths: &[PathBuf],
-        cx: &mut Context<Rosier>,
-    ) {
-        self.look_at_dropped(private, input, ingest, paths, None, true, cx);
-    }
-
-    /// Takes files or folders dropped on the window, or on pane `pane`, once the disk has said
-    /// what they are. A drive that is asleep or gone takes a while to.
-    pub(crate) fn dropped(
-        &mut self,
-        private: &PrivateMode,
-        input: &mut Input,
-        ingest: &mut Ingest,
-        paths: &[PathBuf],
-        pane: Option<usize>,
-        cx: &mut Context<Rosier>,
-    ) {
-        self.look_at_dropped(private, input, ingest, paths, pane, false, cx);
-    }
-
-    /// `dropped`. `given` by the system, a file opens from the first screen too.
-    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
-    fn look_at_dropped(
-        &mut self,
-        private: &PrivateMode,
-        input: &mut Input,
-        ingest: &mut Ingest,
-        paths: &[PathBuf],
-        pane: Option<usize>,
-        given: bool,
-        cx: &mut Context<Rosier>,
-    ) {
-        let (paths, origin) = (paths.to_vec(), private.origin());
-        let id = input.next_drop();
-        ingest.opening.push(Opening::looked_at(pane.unwrap_or(self.panes.focused()), id));
-        let gate = crate::probe::gate("drop");
-        let look = async move {
-            gate.pass().await;
-            Dropped::look(&paths).asked_in(origin)
-        };
-        jobs::run(cx, look, move |this, dropped, cx| {
-            let waits = this.ingest.opening.iter().position(|o| o.looking == Some(id));
-            let waits = waits.map(|k| this.ingest.opening.remove(k).pane);
-            // One dropped there before, on a slower drive, is not to come after it.
-            // One with nothing in it for rosier changes nothing.
-            if !(dropped.files.is_empty() && dropped.dirs.is_empty()) {
-                this.ingest.opening.retain(|o| waits != Some(o.pane) || o.looking.is_none_or(|other| other > id));
-            }
-            // Dropped in private mode, it is not for what comes after that.
-            if !origin.is_public() && this.record.private().origin() != origin {
-                return;
-            }
-            // The first screen asks for folders. A file opens all the same, as one
-            // given at the start does.
-            if given && this.nav.onboarding() && !dropped.files.is_empty() {
-                this.screens().go(crate::navigation::To::Browse, cx);
-            }
-            match waits {
-                Some(ix) => {
-                    // Files open in the pane that had the keys at the drop.
-                    let pane = pane.map(|_| ix).or((!dropped.files.is_empty()).then_some(ix));
-                    this.take_dropped(dropped, pane, true, cx);
-                }
-                // Something else was opened there since. A folder joins the library all
-                // the same.
-                None => this.take_dropped(Dropped { files: Vec::new(), ..dropped }, None, false, cx),
-            }
-        });
-    }
-}
-
 impl crate::app::Ingest {
+    /// Drop `id` is to open in pane `pane` once the disk has said what it is.
+    pub(crate) fn begin_drop(&mut self, id: u64, pane: usize) {
+        self.opening.push(Opening::looked_at(pane, id));
+    }
+
+    /// The disk said what drop `id` is. Returns the pane it is still to open in, if nothing
+    /// else was opened there since. A drop with something in it for rosier comes in place of
+    /// the ones before it there that the disk has not answered for yet.
+    pub(crate) fn finish_drop(&mut self, id: u64, dropped: &Dropped) -> Option<usize> {
+        let waits = self.opening.iter().position(|o| o.looking == Some(id));
+        let waits = waits.map(|k| self.opening.remove(k).pane);
+        // One dropped there before, on a slower drive, is not to come after it.
+        // One with nothing in it for rosier changes nothing.
+        if !(dropped.files.is_empty() && dropped.dirs.is_empty()) {
+            self.opening.retain(|o| waits != Some(o.pane) || o.looking.is_none_or(|other| other > id));
+        }
+        waits
+    }
+
     /// Has `files` open in pane `pane` once the library has them.
     pub(crate) fn open_when_read(&mut self, files: Vec<PathBuf>, pane: usize) {
         self.opening.push(Opening::new(files, pane));
