@@ -257,3 +257,19 @@ fn the_only_page_of_the_only_comic_keeps_its_zoom(cx: &mut TestAppContext) {
     h.keys("pagedown");
     assert_eq!(h.read(|r| r.viewer.panes[0].view.zoom), 3.0);
 }
+
+/// The wheel over the slider of the tiles' size moves it, up for larger tiles, as over any other
+/// slider.
+#[gpui::test]
+fn the_wheel_over_the_tile_size_moves_it(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.settle();
+    let at = crate::ui::drawn_bounds("tile-size").unwrap().center();
+    let was = h.read(|r| r.browser.grid.tile_size());
+    super::wheel(&mut h, at, 1.0, Modifiers::none());
+    let larger = h.read(|r| r.browser.grid.tile_size());
+    assert!(larger > was, "{was} to {larger}");
+    super::wheel(&mut h, at, -1.0, Modifiers::none());
+    super::wheel(&mut h, at, -1.0, Modifiers::none());
+    assert!(h.read(|r| r.browser.grid.tile_size()) < was);
+}

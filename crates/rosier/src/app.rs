@@ -145,6 +145,8 @@ pub(crate) enum WheelOver {
     Magnifier(usize),
     SeekBar(usize),
     Volume(usize),
+    /// A slider that has no wheel of its own (see `slider`).
+    Slider(crate::viewer::Slider),
 }
 
 /// How long a picture at full size is kept once the view does not need it.

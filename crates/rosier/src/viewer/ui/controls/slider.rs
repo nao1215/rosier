@@ -53,14 +53,28 @@ impl SliderStyle {
     }
 }
 
-/// A horizontal slider. `on_set` gets 0..=1 on click and while dragging.
+/// How far a notch of the wheel over a slider moves it, of its whole length.
+const WHEEL_STEP: f64 = 0.05;
+
+/// A horizontal slider. `on_set` gets 0..=1 on click, while dragging, and for each notch of the
+/// wheel over it, up to the right.
 pub(crate) fn slider(
     slider: Slider,
     value: f64,
     cx: &mut Context<Rosier>,
     on_set: impl Fn(&mut Rosier, f64) + Clone + 'static,
 ) -> AnyElement {
-    slider_along(slider, value, 0.0, SliderStyle::on_chrome(), None, false, cx, on_set)
+    let on_wheel = on_set.clone();
+    let wheel = cx.listener(move |this: &mut Rosier, ev: &gpui::ScrollEvent, _, cx| {
+        let n = this.base.input.notches(crate::app::WheelOver::Slider(slider), &ev.delta);
+        if n != 0 {
+            on_wheel(this, (value + f64::from(n) * WHEEL_STEP).clamp(0.0, 1.0));
+            cx.stop_propagation();
+            cx.notify();
+        }
+    });
+    let along = slider_along(slider, value, 0.0, SliderStyle::on_chrome(), None, false, cx, on_set);
+    div().w_full().on_scroll(wheel).child(along).into_any_element()
 }
 
 /// A slider, `vertical` (0 at the bottom) or horizontal (0 at the left),
