@@ -772,3 +772,18 @@ fn stars_are_drawn_in_one_place() {
     );
     assert_passes!(rule);
 }
+
+/// The heart of a file is drawn by `ui::heart` alone, so it shows what a click does everywhere
+/// alike. The other is the heart of the sponsors' page.
+#[test]
+fn hearts_are_drawn_in_one_place() {
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let here = |file: &str| format!("crates/rosier/{file}");
+    let others =
+        pattern(here("src/**")).except_all(["src/ui.rs", "src/shell/settings/support.rs", "src/ui_tests/**"].map(here));
+    let rule = files_in(crate_dir)
+        .in_path(others)
+        .should()
+        .adhere_to(|file: &FileInfo| !file.content.contains("Icon::HeartFill"), "draw hearts with ui::heart");
+    assert_passes!(rule);
+}

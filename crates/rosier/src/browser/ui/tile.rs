@@ -18,14 +18,22 @@ use crate::ui::STAR;
 use crate::ui::{DrawnAs as _, icon};
 use rosier_media::media::Kind;
 
-/// A round button at the top of the tile of `file`. Unless it `stays`, it shows
-/// while the pointer is on the tile.
-fn tile_button(id: (&'static str, usize), right: gpui::Pixels, stays: bool, mark: gpui::Svg) -> gpui::Stateful<Div> {
-    div()
-        .id(id)
-        .absolute()
-        .top(px(BUTTON_TOP))
-        .right(right)
+/// Where a button of a tile is: at its top, `right` from its right, or at its bottom right.
+#[derive(Clone, Copy)]
+enum At {
+    Top(f32),
+    Bottom,
+}
+
+/// A round button of the tile of `file`. Unless it `stays`, it shows while the pointer is on the
+/// tile.
+fn tile_button(id: (&'static str, usize), at: At, stays: bool, mark: impl IntoElement) -> gpui::Stateful<Div> {
+    let button = div().id(id).absolute();
+    let button = match at {
+        At::Top(right) => button.top(px(BUTTON_TOP)).right(px(right)),
+        At::Bottom => button.bottom(px(BUTTON_BOTTOM)).right(px(EYE_RIGHT)),
+    };
+    button
         .p(px(BUTTON_PAD))
         .rounded_full()
         .bg(theme::scrim_light())
@@ -61,68 +69,55 @@ fn heart(
     is_fav: bool,
     view: &gpui::WeakEntity<Rosier>,
 ) -> gpui::Stateful<Div> {
-    let mark = icon(
-        if is_fav { Icon::HeartFill } else { Icon::Heart },
-        14.0,
-        if is_fav { theme::heart() } else { gpui::rgba(0xffffffe0) },
-    );
-    tile_button(("tile-fav", i.row()), px(HEART_RIGHT), is_fav, mark).floats_as(|| format!("tile-fav-{i}")).on_click(
-        on_file(file, view, move |this, i, cx| {
+    let group = format!("tile-fav-{i}");
+    let mark = crate::ui::heart(is_fav, ICON, group.clone(), gpui::rgba(0xffffffe0));
+    tile_button(("tile-fav", i.row()), At::Bottom, is_fav, mark)
+        .group(group)
+        .floats_as(|| format!("tile-fav-{i}"))
+        .on_click(on_file(file, view, move |this, i, cx| {
             // The heart's tile becomes the selected one, so the keys pressed
             // next (Ctrl+5) act on it too.
             this.browser.select(i);
             this.marker().toggle_favorite(on, i, cx);
-        }),
-    )
+        }))
 }
 
 /// How wide a tile is at least that has stars to click.
-const STARS_FROM: f32 = 150.0;
+const STARS_FROM: f32 = 130.0;
 
-/// The eye, the heart and the five stars are in a row at a tile's top right, the same
-/// `ICON_GAP` apart. The eye is `EYE_RIGHT` from the right, and each button has `BUTTON_PAD`
-/// round its icon.
+/// The eye is at a tile's top right, `EYE_RIGHT` from the right. At the bottom are the five stars
+/// on the left and the heart on the right, in line with the eye, and the file's name and size
+/// over them. Each button has `BUTTON_PAD` round its icon.
 const EYE_RIGHT: f32 = 8.0;
 const BUTTON_TOP: f32 = 8.0;
 const BUTTON_PAD: f32 = 2.0;
 const ICON: f32 = 14.0;
 const ICON_GAP: f32 = 4.0;
-const HEART_RIGHT: f32 = EYE_RIGHT + ICON + ICON_GAP;
+
+/// How far up a tile the bottom of the heart's button is, and the middle of the row of the heart
+/// and the stars.
+const BUTTON_BOTTOM: f32 = 6.0;
+const ROW_MIDDLE: f32 = BUTTON_BOTTOM + BUTTON_PAD + ICON / 2.0;
+
+/// How far up a tile the name and size end: over the row of the stars, or at the bottom where the
+/// tile has no stars, the heart then being at the end of the line of the size.
+const INFO_BOTTOM: f32 = BUTTON_BOTTOM + 2.0 * BUTTON_PAD + ICON + ICON_GAP;
+const INFO_LOW: f32 = 8.0;
 
 /// Each star has `STAR_PAD` round it, where the pointer lights it, and the next star's box
-/// follows at once, so the stars are `ICON_GAP` apart too.
+/// follows at once, so the stars are `ICON_GAP` apart.
 const STAR_PAD: f32 = ICON_GAP / 2.0;
 const STAR_BOX: f32 = STAR + 2.0 * STAR_PAD;
-
-/// Where the box of the first star ends, from a tile's right: left of the heart.
-const STARS_RIGHT: f32 = HEART_RIGHT + BUTTON_PAD + ICON + ICON_GAP - STAR_PAD;
 
 /// How much a star's shape sits above the middle of its box, by which it is put lower.
 const STAR_LOW: f32 = 1.0;
 
-/// How far down a tile the middle of its heart and eye is. The stars have theirs there too.
-const BUTTON_MIDDLE: f32 = BUTTON_TOP + BUTTON_PAD + ICON / 2.0;
-
-/// Where the stars of a tile are: at its top right, left of the heart and the eye, in the order
-/// of the bar of chosen files.
-fn star_row(low: bool) -> Div {
-    let top = BUTTON_MIDDLE - STAR_BOX / 2.0 + STAR_LOW;
-    // Below the heart and the eye, where a badge at the top left leaves the row no room. The last
-    // star is under the eye then.
-    let row = if low {
-        div().absolute().top(px(top + LOW_ROW)).right(px(EYE_RIGHT + BUTTON_PAD - STAR_PAD))
-    } else {
-        div().absolute().top(px(top)).right(px(STARS_RIGHT))
-    };
-    row.flex().flex_row()
+/// Where the stars of a tile are: at its bottom left, the first as far in from the left as the
+/// heart is from the right.
+fn star_row() -> Div {
+    let left = EYE_RIGHT + BUTTON_PAD - STAR_PAD;
+    div().absolute().bottom(px(ROW_MIDDLE - STAR_BOX / 2.0 - STAR_LOW)).left(px(left)).flex().flex_row()
 }
-
-/// How much lower the stars go when they are below the heart and the eye.
-const LOW_ROW: f32 = 22.0;
-
-/// How wide a tile is at least whose badge at the top left (a video's length and check, a book's
-/// pages, a burst or a RAW file) leaves the stars room beside the heart and the eye.
-const STARS_BESIDE_A_BADGE: f32 = 250.0;
 
 /// Star `n` of a tile whose `lit` stars are lit, in its box.
 fn star_box(n: u8, lit: u8) -> Div {
@@ -137,7 +132,7 @@ fn star_buttons(
     on: On<Stars>,
     i: EntryIx,
     file: &std::rc::Rc<Path>,
-    (stars, over, low): (u8, Option<u8>, bool),
+    (stars, over): (u8, Option<u8>),
     view: &gpui::WeakEntity<Rosier>,
 ) -> Div {
     use crate::stars::{Row, after_click, lit};
@@ -163,7 +158,7 @@ fn star_buttons(
                 marker.browser.set_rating(on, marker.base, i, to, cx);
             }))
     };
-    star_row(low).children((1..=5).map(star))
+    star_row().children((1..=5).map(star))
 }
 
 /// The eye right of the heart, crossed out on a hidden file. A click hides the
@@ -176,7 +171,7 @@ fn hide_button(
     view: &gpui::WeakEntity<Rosier>,
 ) -> gpui::Stateful<Div> {
     let mark = icon(if hidden { Icon::EyeOff } else { Icon::Eye }, 14.0, gpui::rgba(0xffffffe0));
-    tile_button(("tile-hide", i.row()), px(EYE_RIGHT), hidden, mark)
+    tile_button(("tile-hide", i.row()), At::Top(EYE_RIGHT), hidden, mark)
         .floats_as(|| format!("tile-hide-{i}"))
         .on_click(on_file(file, view, |this, i, cx| this.marker().toggle_tile_hidden(i, cx)))
 }
@@ -196,22 +191,16 @@ fn board_mark(i: EntryIx) -> Div {
 
 /// The × left of the eye, in Continue watching only. A click takes the file off
 /// the list.
-/// It is left of the eye and the heart, and of the stars when the tile has room for them.
-fn drop_button(
-    i: EntryIx,
-    file: &std::rc::Rc<Path>,
-    stars: bool,
-    view: &gpui::WeakEntity<Rosier>,
-) -> gpui::Stateful<Div> {
-    // Its icon `ICON_GAP` left of the last star's, or of the heart's.
-    let right = if stars { STARS_RIGHT + 5.0 * STAR_BOX - STAR_PAD - BUTTON_PAD + ICON_GAP } else { STARS_RIGHT };
-    tile_button(("tile-drop", i.row()), px(right), false, icon(Icon::Close, 14.0, gpui::rgba(0xffffffe0)))
+fn drop_button(i: EntryIx, file: &std::rc::Rc<Path>, view: &gpui::WeakEntity<Rosier>) -> gpui::Stateful<Div> {
+    // Its icon `ICON_GAP` left of the eye's.
+    let right = EYE_RIGHT + 2.0 * BUTTON_PAD + ICON + ICON_GAP;
+    tile_button(("tile-drop", i.row()), At::Top(right), false, icon(Icon::Close, ICON, gpui::rgba(0xffffffe0)))
         .tooltip(crate::ui::tip(t("tip.drop-continue")))
         .on_click(on_file(file, view, |this, i, cx| this.marker().drop_from_continue(i, cx)))
 }
 
 /// The name of a tile's file, unless names are hidden, over its size.
-fn name_and_size(file: &Path, named: bool, size: u64) -> Div {
+fn name_and_size(file: &Path, named: bool, size: u64, over_stars: bool) -> Div {
     let name = file.file_name().filter(|_| named).map(|name| name.to_string_lossy().into_owned());
     div()
         .absolute()
@@ -219,9 +208,9 @@ fn name_and_size(file: &Path, named: bool, size: u64) -> Div {
         .left_0()
         .w_full()
         .px_2()
-        .py_2()
+        .pb(px(if over_stars { INFO_BOTTOM } else { INFO_LOW }))
         // As dark behind the size alone as behind both lines.
-        .when(name.is_none(), |d| d.pt(px(24.0)))
+        .pt(px(if name.is_none() { 24.0 } else { 8.0 }))
         .bg(gpui::linear_gradient(
             0.0,
             gpui::linear_color_stop(gpui::rgba(0x000000d0), 0.0),
@@ -345,18 +334,17 @@ impl Base {
 
     /// The stars of a rated file on tile `i`, `tile_w` wide. They are where the pointer has the
     /// five to click, so that they stay put. A small tile has them at its bottom right, with no five to click.
-    fn tile_stars(&self, i: EntryIx, tile_w: f32, low: bool) -> Option<gpui::Div> {
+    fn tile_stars(&self, i: EntryIx, tile_w: f32) -> Option<gpui::Div> {
         let stars = self.lib.rating(i);
         if stars > 0 && tile_w >= STARS_FROM {
-            return Some(
-                star_row(low).children((1..=5).map(|n| star_box(n, stars).when(n > stars, |d| d.opacity(0.0)))),
-            );
+            return Some(star_row().children((1..=5).map(|n| star_box(n, stars).when(n > stars, |d| d.opacity(0.0)))));
         }
+        // Where the five are on a larger tile.
         (stars > 0).then(|| {
             div()
                 .absolute()
-                .bottom(px(8.0))
-                .right_2()
+                .bottom(px(BUTTON_BOTTOM))
+                .left(px(EYE_RIGHT))
                 .px_1()
                 .py_0p5()
                 .flex()
@@ -478,13 +466,7 @@ impl Rosier {
         let (favorites, stars) = (features.favorites(), features.stars().map(|on| (on, self.base.lib.rating(i))));
         let (is_fav, is_hidden) = (favorites.is_some() && self.base.lib.is_favorite(i), self.base.lib.is_hidden(i));
         // Too small a tile has no room for them.
-        // Continue watching has the × left of them too.
-        let room = if self.browser.listing().scope == Scope::Continue { STARS_FROM + 40.0 } else { STARS_FROM };
-        let stars = stars.filter(|_| tile_w >= room);
-        let badge = matches!(entry.kind, Kind::Video | Kind::Book)
-            || self.browser.tiles.stacks.burst(i).is_some()
-            || self.browser.tiles.stacks.has_raw(i);
-        let low = badge && tile_w < STARS_BESIDE_A_BADGE;
+        let stars = stars.filter(|_| tile_w >= STARS_FROM);
         let over_star = self.base.input.stars().at(crate::stars::Row::Tile(i));
         let view = cx.entity().downgrade();
         let board = self.boards.stand.is_open().then(|| self.tile_on_board(i));
@@ -492,17 +474,21 @@ impl Rosier {
             is_hidden.then(|| hide_button(i, &file, true, &view)),
             favorites.filter(|_| is_fav).map(|on| heart(on, i, &file, true, &view)),
         ];
+        // The name and size under the pointer, under all that is clicked on the tile.
+        let info = crate::ui::under_pointer({
+            let file = file.clone();
+            let (named, size, over_stars) = (!self.base.settings.hide_file_names, entry.size, stars.is_some());
+            move || name_and_size(&file, named, size, over_stars).into_any_element()
+        });
         let over = crate::ui::under_pointer({
             let (file, view) = (file.clone(), view);
-            let named = !self.base.settings.hide_file_names;
-            let (size, of_continue) = (entry.size, self.browser.listing.scope == Scope::Continue);
+            let of_continue = self.browser.listing.scope == Scope::Continue;
             move || {
                 let all = div().size_full().relative();
                 all.children((!is_hidden).then(|| hide_button(i, &file, false, &view)))
                     .children(favorites.filter(|_| !is_fav).map(|on| heart(on, i, &file, false, &view)))
-                    .children(stars.map(|(on, stars)| star_buttons(on, i, &file, (stars, over_star, low), &view)))
-                    .children(of_continue.then(|| drop_button(i, &file, stars.is_some() && !low, &view)))
-                    .child(name_and_size(&file, named, size))
+                    .children(stars.map(|(on, stars)| star_buttons(on, i, &file, (stars, over_star), &view)))
+                    .children(of_continue.then(|| drop_button(i, &file, &view)))
                     .into_any_element()
             }
         });
@@ -532,7 +518,8 @@ impl Rosier {
             .children(veil)
             .children(self.browser.tiles.tile_mark(&self.base, i, &file, tile_w, cx))
             .children(self.base.tile_progress(i, tile_w))
-            .children(features.stars().and_then(|_| self.base.tile_stars(i, tile_w, low)))
+            .child(info)
+            .children(features.stars().and_then(|_| self.base.tile_stars(i, tile_w)))
             .children(always.into_iter().flatten())
             .children((board == Some(true)).then(|| board_mark(i)))
             .children(picked.then(|| {
