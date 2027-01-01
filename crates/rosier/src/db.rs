@@ -21,10 +21,11 @@ mod marks;
 mod places;
 mod removal;
 mod scan;
+mod tables;
 
 #[cfg(test)]
 pub use removal::remove_source_at;
-use removal::{BY_PATH, forget_content, forget_replaced, put_public_marks_by};
+use removal::{forget_content, forget_replaced, put_public_marks_by};
 pub use removal::{forget_private_source, forget_private_sources, remove_source};
 
 #[cfg(test)]
@@ -555,8 +556,7 @@ fn rename_source_in_case(conn: &Connection, s: &mut Source, now: PathBuf) -> Res
     if s.path == now || !same_but_case(&s.path, &now) {
         return Ok(());
     }
-    let by_path = ["source", "item", "board_item", "excluded", "kept_folder", "drive", "folder_color", "recent"];
-    for table in by_path.into_iter().chain(BY_PATH) {
+    for table in tables::other_paths().chain(tables::by_path()) {
         conn.execute(
             &format!(
                 "UPDATE OR IGNORE {table} SET path = CAST(?2 || substr(path, length(?1) + 1) AS BLOB)
