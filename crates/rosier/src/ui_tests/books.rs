@@ -1669,6 +1669,27 @@ fn one_book_in_two_panes_is_left_at_the_page_turned_last(cx: &mut TestAppContext
     assert_eq!(page(&mut h), Some(1.0));
 }
 
+/// Each page read for a column has it ask once for the pages it wants, also when the page moves
+/// the column back within its end.
+#[gpui::test]
+fn a_page_read_for_a_column_fills_it_once(cx: &mut TestAppContext) {
+    let dir = TempDir::new("column-fills");
+    let src = dir.0.join("Pictures");
+    comic(&src.join("tall.cbz"), (0..4).map(|k| png(60, 90, 40 + k)));
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    open_named(&mut h, "tall.cbz");
+    let (fills, asked) = (probe::counted(Count::ColumnFills), probe::counted(Count::StripRequests));
+    h.update(|r, cx| job::reader(0, r).set_layout(Some(COLUMN), cx));
+    let idle = |r: &Rosier| {
+        (probe::counted(Count::StripRequests) > asked && r.viewer.panes[0].reading.column.loading.is_empty())
+            .then_some(())
+    };
+    assert!(h.wait_for(idle).is_some());
+    let read = probe::counted(Count::StripRequests) - asked;
+    // Once as the column is laid out, and once for each page that came.
+    assert_eq!(probe::counted(Count::ColumnFills) - fills, 1 + read);
+}
+
 /// A column tries a page that cannot be read once, and says so when all are
 /// broken. They were decoded again at every scroll, and a column of nothing
 /// else stayed black without a word.

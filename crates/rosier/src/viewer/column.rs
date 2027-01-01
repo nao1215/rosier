@@ -52,6 +52,7 @@ pub(crate) fn fill_column(
     let Some(want) = viewer.panes.pages(lib, ix).and_then(|p| p.column().wanted(settings)) else {
         return;
     };
+    crate::probe::count(crate::probe::Count::ColumnFills);
     viewer.trim_strip(settings, ix, &want, cx);
     // Pages known to be broken and nothing else around here: said again,
     // as reading a page elsewhere took the error away.
@@ -142,7 +143,8 @@ impl Strip<'_> {
 
     /// Puts page `top` of the pane's column `offset` pixels above the top of the
     /// pane.
-    fn move_to(&mut self, top: usize, offset: f32, cx: &mut Context<Rosier>) {
+    /// Returns whether the column asked for the pages it wants, as it stays a column.
+    fn move_to(&mut self, top: usize, offset: f32, cx: &mut Context<Rosier>) -> bool {
         let place = |p: &Pane| (p.current(), p.reading.page, p.reading.column.scroll);
         let (before, page, scroll) = place(&self.viewer.panes[self.ix]);
         let from = self.viewer.panes[self.ix].pos;
@@ -162,7 +164,7 @@ impl Strip<'_> {
             let page = if p.pos < from { usize::MAX } else { 0 };
             p.reading_mut().turn_to(page);
             self.viewer.opener_of(self.lib, self.settings, self.record, self.nav, self.ix).load(cx);
-            return;
+            return false;
         }
         // A folder's column moved on to another picture at the top: the info
         // panel reads its camera details (a book's pages share the book's).
@@ -171,14 +173,16 @@ impl Strip<'_> {
         }
         fill_column(self.viewer, self.lib, self.settings, self.ix, cx);
         cx.notify();
+        true
     }
 
     /// Moves the pane's column back to its end if it is scrolled past that. That is not the
-    /// user reading on.
-    pub(super) fn keep_within(&mut self, cx: &mut Context<Rosier>) {
+    /// user reading on. Returns whether the column asked for the pages it wants.
+    pub(super) fn keep_within(&mut self, cx: &mut Context<Rosier>) -> bool {
         let private = self.viewer.panes[self.ix].opened_private;
-        self.scroll(0.0, cx);
+        let (_, filled) = self.scroll_by(0.0, cx);
         self.pane().seen_in(private);
+        filled
     }
 
     /// Scrolls the pane's column to its end, and again once a page there is
@@ -187,24 +191,32 @@ impl Strip<'_> {
     ///
     /// A short last picture stays at the top below a video or a book, which would
     /// open in place of the column.
-    pub(super) fn go_to_end(&mut self, private: bool, cx: &mut Context<Rosier>) {
+    ///
+    /// Returns whether the column asked for the pages it wants.
+    pub(super) fn go_to_end(&mut self, private: bool, cx: &mut Context<Rosier>) -> bool {
         let laid = self.pages().column().laid_out();
-        let Some((top, offset)) = laid.map(|laid| laid.end()) else { return };
+        let Some((top, offset)) = laid.map(|laid| laid.end()) else { return false };
         let place =
             |p: &Pane| (p.current(), p.reading.book.is_some().then_some((p.reading.page, p.reading.column.scroll)));
         let (was, before) = (self.viewer.panes[self.ix].opened_private, place(&self.viewer.panes[self.ix]));
-        self.move_to(top, offset, cx);
+        let filled = self.move_to(top, offset, cx);
         let p = self.pane();
         p.seen_in(if place(p) == before { was } else { private });
         p.note_end(private);
+        filled
     }
 
     /// Scrolls the pane's column by `dy` pixels (down when positive).
     /// Returns whether it stopped at the top or the end.
     pub(crate) fn scroll(&mut self, dy: f32, cx: &mut Context<Rosier>) -> bool {
+        self.scroll_by(dy, cx).0
+    }
+
+    /// `scroll`, which also says whether the column asked for the pages it wants.
+    fn scroll_by(&mut self, dy: f32, cx: &mut Context<Rosier>) -> (bool, bool) {
         let laid = self.pages().column().laid_out();
-        let Some(((top, offset), stopped)) = laid.map(|laid| laid.scrolled(dy)) else { return true };
-        self.move_to(top, offset, cx);
+        let Some(((top, offset), stopped)) = laid.map(|laid| laid.scrolled(dy)) else { return (true, false) };
+        let mut filled = self.move_to(top, offset, cx);
         // A skipped page that was looked at goes once it is off the screen.
         if let Some(book) = self.viewer.panes[self.ix].reading.book.as_ref()
             && let Some(page) = book.peeked()
@@ -216,8 +228,10 @@ impl Strip<'_> {
                 .is_some_and(|(_, shown)| shown.iter().all(|(_, k)| book.own_page(*k) != page))
         {
             super::pages::peek_page(self.viewer, self.lib, self.settings, self.ix, None);
+            // The pages are cut again without it, after the column asked for them.
+            filled = false;
         }
-        stopped
+        (stopped, filled)
     }
 
     /// Puts the page `read` in the column it was read for, or says that it
@@ -250,12 +264,15 @@ impl Strip<'_> {
             return;
         }
         self.pane().reading_mut().column_mut().take_page(page);
-        match end {
+        let filled = match end {
             Some(private) => self.go_to_end(private, cx),
             // Shorter than was thought, it may leave the column past its end.
             None => self.keep_within(cx),
+        };
+        // Moved, the column asked for what it wants from where it is now.
+        if !filled {
+            fill_column(self.viewer, self.lib, self.settings, self.ix, cx);
         }
-        fill_column(self.viewer, self.lib, self.settings, self.ix, cx);
         cx.notify();
     }
 }

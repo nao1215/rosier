@@ -39,9 +39,9 @@ impl crate::viewer::Viewer {
             cx.defer_in(window, move |this, _, cx| {
                 this.viewer.refresh_glass(&this.settings, ix, cx);
                 match end {
-                    Some(private) => drive::strip(ix, this).go_to_end(private, cx),
+                    Some(private) => _ = drive::strip(ix, this).go_to_end(private, cx),
                     None if this.viewer.panes.in_column(&this.lib, ix) => {
-                        drive::strip(ix, this).keep_within(cx);
+                        _ = drive::strip(ix, this).keep_within(cx);
                     }
                     None => {}
                 }

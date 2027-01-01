@@ -2,7 +2,7 @@
 //! before its result is taken in. Outside the tests nothing is counted and every
 //! gate is open, so the app itself keeps nothing of it.
 
-/// What the tests count.
+/// What the tests count. The last one says how many there are (see `Probe::counts`).
 #[derive(Clone, Copy)]
 pub(crate) enum Count {
     /// The grid's files were listed.
@@ -17,6 +17,8 @@ pub(crate) enum Count {
     VideoOpens,
     /// Files given to rosier were found in the library, to open.
     GivenFound,
+    /// A column of pages looked for the pages it wants.
+    ColumnFills,
 }
 
 /// Counts one more of `what` in a test.
@@ -122,7 +124,7 @@ mod tests {
     /// What a test set and counted for the rosier it opened last.
     #[derive(Default)]
     pub(super) struct Probe {
-        pub(super) counts: [usize; 6],
+        pub(super) counts: [usize; Count::ColumnFills as usize + 1],
         gates: HashMap<&'static str, Receiver<()>>,
         /// The gates that the next rosier a test opens starts with.
         at_start: HashMap<&'static str, Receiver<()>>,
