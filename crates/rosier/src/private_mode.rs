@@ -18,6 +18,29 @@ pub(crate) use files::PrivateFiles;
 /// been asked about here.
 pub(crate) struct Cleared<T>(T);
 
+/// The time in private mode a piece of work was asked for in, or none. What it
+/// finds later goes by this, not by the mode at the time it comes back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Origin(Option<u64>);
+
+impl Origin {
+    /// Asked for outside private mode.
+    #[cfg(test)]
+    pub(crate) fn public() -> Self {
+        Self(None)
+    }
+
+    pub(crate) fn is_public(self) -> bool {
+        self.0.is_none()
+    }
+}
+
+/// Leave to keep a trace of a file on the disk or in the database: a picture
+/// made of it, a clip cut from it, what was read from it. Only
+/// `PrivateMode::leaves` gives one.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Leaves(());
+
 impl<T> Cleared<T> {
     pub(crate) fn into_inner(self) -> T {
         self.0
@@ -48,6 +71,18 @@ impl PrivateMode {
     /// Which time in private mode this is. None is outside it.
     pub(crate) fn spell(&self) -> Option<u64> {
         self.on.then_some(self.spell)
+    }
+
+    /// What work asked for now comes from.
+    pub(crate) fn origin(&self) -> Origin {
+        Origin(self.spell())
+    }
+
+    /// Whether what was asked for in `origin`, of the file at `path`, may leave
+    /// a trace. Not in private mode, not from a pane opened in it
+    /// (`opened_private`), and not of a folder that came in through it.
+    pub(crate) fn leaves(&self, origin: Origin, opened_private: bool, lib: &Library, path: &Path) -> Option<Leaves> {
+        (origin.is_public() && !opened_private && !self.in_private_source(lib, path)).then_some(Leaves(()))
     }
 
     /// Turns private mode on, with the library on `list`.
@@ -139,5 +174,43 @@ impl PrivateMode {
     /// A tag was renamed.
     pub(crate) fn tag_renamed(&mut self, from: &str, to: &str) {
         self.tags.iter_mut().filter(|n| **n == from).for_each(|n| *n = to.into());
+    }
+}
+
+#[cfg(test)]
+mod leaves_tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    /// Every mode, time asked, pane and folder: a trace only outside private mode, asked for
+    /// outside it, from a pane opened outside it, of a folder that did not come in through it.
+    #[test]
+    fn a_trace_is_left_only_when_nothing_private_had_a_part() {
+        let lib = Library::default();
+        let (public_dir, private_dir) = (PathBuf::from("/photos"), PathBuf::from("/secret"));
+        for now_private in [false, true] {
+            for asked_private in [false, true] {
+                for opened_private in [false, true] {
+                    for dir in [&public_dir, &private_dir] {
+                        let mut mode = PrivateMode::default();
+                        mode.files_mut().add(std::slice::from_ref(&private_dir));
+                        if asked_private {
+                            mode.go_private(&Scope::All);
+                        }
+                        let origin = mode.origin();
+                        if now_private != asked_private {
+                            if now_private { mode.go_private(&Scope::All) } else { mode.leave_private() }
+                        }
+                        let left = mode.leaves(origin, opened_private, &lib, &dir.join("a.jpg")).is_some();
+                        let expected = !asked_private && !opened_private && *dir == public_dir;
+                        assert_eq!(
+                            left, expected,
+                            "now {now_private} asked {asked_private} pane {opened_private} {dir:?}"
+                        );
+                    }
+                }
+            }
+        }
+        assert_eq!(PrivateMode::default().origin(), Origin::public(), "asked for outside private mode");
     }
 }
