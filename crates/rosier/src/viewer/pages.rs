@@ -431,7 +431,7 @@ impl Reader<'_> {
             book.peek(None);
             if !self.viewer.reader_of(self.base, k).cut_again_in_place(cx) {
                 // The page that came up instead was seen in this mode.
-                self.viewer.panes[k].also_seen_in(self.base.saver.private());
+                self.viewer.panes[k].also_seen_in(self.base.private.on());
             }
         }
         self.base.keep(marked);

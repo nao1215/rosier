@@ -100,7 +100,7 @@ impl SearchBox {
     fn kept(&self, base: &Base, listing: &ListOf, cx: &Context<Rosier>) -> Option<bool> {
         let (text, kind, orientation) = self.now(listing, cx);
         let any = !text.is_empty() || kind != KindFilter::All || orientation != Orientation::All;
-        any.then(|| self.kept_now(&base.lib, listing, cx).is_some()).filter(|kept| *kept || !base.saver.private())
+        any.then(|| self.kept_now(&base.lib, listing, cx).is_some()).filter(|kept| *kept || !base.private.on())
     }
 
     /// Has the name of what is searched for be written, or that of the kept one be changed.
@@ -192,10 +192,10 @@ impl Rosier {
         self.set_scope(Scope::All, cx);
         // It has the list made anew as it hears of the text, unless that is the same.
         self.browser.search.input.update(cx, |input, cx| input.search_for(&s.text, window, cx));
-        self.browser.search.private = self.base.saver.private() && !s.text.is_empty();
+        self.browser.search.private = self.base.private.on() && !s.text.is_empty();
         self.filters_changed(cx);
         self.base.window.give_keys_back();
-        if !self.base.saver.private() {
+        if !self.base.private.on() {
             let marked = self
                 .base
                 .lib

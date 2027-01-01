@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::library::{Marked, Scope};
+use crate::library::Marked;
 use crate::session::{self, Session};
 
 mod given;
@@ -71,16 +71,6 @@ pub(crate) struct Saver {
     save_error: Option<String>,
     unsaved: places::Unsaved,
     given: given::Given,
-    /// Private mode (Ctrl+Shift+N): nothing watched or read is remembered,
-    /// and the session is not written. Off at every start.
-    private: bool,
-    /// How often it came on.
-    spell: u64,
-    /// The library list open when private mode came on.
-    ///
-    /// The session keeps it, not a folder looked at in private mode, until the
-    /// list is changed with private mode off.
-    public_scope: Option<Scope>,
     /// The session as last given to be written, so it is written only when it changes.
     session: String,
     session_file: Arc<SessionFile>,
@@ -112,9 +102,6 @@ impl Saver {
             save_error: None,
             unsaved: Default::default(),
             given: given::Given::new(saved),
-            private: false,
-            spell: 0,
-            public_scope: None,
             session: String::new(),
             session_calls: write_sessions(session_file.clone(), cx),
             session_file,
@@ -123,42 +110,6 @@ impl Saver {
 
     pub(crate) fn db_path(&self) -> &PathBuf {
         &self.db_path
-    }
-
-    pub(crate) fn private(&self) -> bool {
-        self.private
-    }
-
-    /// Which time in private mode this is. None is outside it.
-    pub(crate) fn private_spell(&self) -> Option<u64> {
-        self.private.then_some(self.spell)
-    }
-
-    /// Turns private mode on, with the library on `list`.
-    pub(crate) fn go_private(&mut self, list: &Scope) {
-        self.private = true;
-        self.spell += 1;
-        // Kept from an earlier private spell if the list has not been
-        // changed in public since.
-        self.public_scope.get_or_insert_with(|| list.clone());
-    }
-
-    pub(crate) fn leave_private(&mut self) {
-        self.private = false;
-    }
-
-    /// The list that was open when private mode came on, for the session.
-    pub(crate) fn public_scope(&self) -> Option<&Scope> {
-        self.public_scope.as_ref()
-    }
-
-    pub(crate) fn public_scope_mut(&mut self) -> Option<&mut Scope> {
-        self.public_scope.as_mut()
-    }
-
-    /// The user chose another list outside private mode.
-    pub(crate) fn forget_public_scope(&mut self) {
-        self.public_scope = None;
     }
 
     pub(crate) fn save_error(&self) -> Option<&String> {

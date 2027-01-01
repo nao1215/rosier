@@ -32,7 +32,7 @@ impl crate::viewer::panes::Panes {
     /// leaving the player, quitting or the save on the timer, which cannot wait
     /// for that tick.
     pub(crate) fn note_video_places(&mut self, base: &mut crate::app::Base) {
-        if base.saver.private() {
+        if base.private.on() {
             return;
         }
         let now = now_secs();
@@ -44,7 +44,7 @@ impl crate::viewer::panes::Panes {
 
     /// Takes note of where the video in pane `ix` is now.
     pub(crate) fn note_video_place(&mut self, base: &mut crate::app::Base, ix: usize, now: i64) {
-        let Some(p) = self.list.get_mut(ix).filter(|_| !base.saver.private()) else { return };
+        let Some(p) = self.list.get_mut(ix).filter(|_| !base.private.on()) else { return };
         let Some((pos, dur, _)) = p.play.video.as_ref().map(|v| v.status()) else { return };
         base.saver.note_video(&mut base.lib, p, (pos, dur), now);
     }
@@ -55,7 +55,7 @@ impl crate::viewer::panes::Panes {
     /// A book counts only once its remembered page was applied, so that page is
     /// not lost before it shows.
     pub(crate) fn note_book_pages(&mut self, base: &mut crate::app::Base, now: i64) -> bool {
-        if base.saver.private() {
+        if base.private.on() {
             return false;
         }
         let mut noted = false;

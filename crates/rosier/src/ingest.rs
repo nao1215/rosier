@@ -8,14 +8,12 @@ use crate::watch;
 
 mod given;
 mod library;
-mod private;
 mod readers;
 mod rescan;
 mod sources;
 
 pub(crate) use given::Dropped;
 use given::Opening;
-pub(crate) use private::PrivateFiles;
 
 pub(crate) struct Ingest {
     /// True once the index has been read the first time.
@@ -42,7 +40,6 @@ pub(crate) struct Ingest {
     /// The files given from outside that wait for the library to have them, one for
     /// each pane they are to open in.
     opening: Vec<Opening>,
-    private_files: private::PrivateFiles,
     /// What is read from the files in the background.
     reading: readers::Readers,
     /// The last session, waiting for the library to put the panes back.
@@ -136,10 +133,6 @@ impl Ingest {
         self.looked.has(dir)
     }
 
-    pub(crate) fn private_files(&self) -> &PrivateFiles {
-        &self.private_files
-    }
-
     /// The folders picked on the first screen, not added yet.
     pub(crate) fn picked_folders(&self) -> &[PathBuf] {
         &self.pending_sources
@@ -197,7 +190,6 @@ impl Ingest {
             index: Default::default(),
             looked: Default::default(),
             opening: Vec::new(),
-            private_files: Default::default(),
             reading: readers::Readers::default(),
             restore: None,
             session_files_gone: false,

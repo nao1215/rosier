@@ -317,10 +317,10 @@ fn a_file_given_in_private_mode_leaves_no_thumbnail(cx: &mut TestAppContext) {
     h.update(|r, cx| r.viewer.dropped(&mut r.base, &[dir.join("one.png")], None, cx));
     assert!(h.wait_frame(0));
     h.keys("ctrl-shift-n");
-    assert!(h.read(|r| r.base.ingest.in_private_source(&r.base.lib, &dir.join("two.png"))));
+    assert!(h.read(|r| r.base.private.in_private_source(&r.base.lib, &dir.join("two.png"))));
     // Given again in public, they are as any other.
     h.update(|r, cx| r.viewer.dropped(&mut r.base, &[dir.join("one.png")], None, cx));
-    assert!(!h.read(|r| r.base.ingest.in_private_source(&r.base.lib, &dir.join("two.png"))));
+    assert!(!h.read(|r| r.base.private.in_private_source(&r.base.lib, &dir.join("two.png"))));
 }
 
 /// The video's pane is put away in private mode, and comes back after it.
@@ -369,7 +369,7 @@ fn a_private_look_beside_the_library_leaves_the_library_alone(cx: &mut TestAppCo
     h.update(|r, cx| r.viewer.dropped(&mut r.base, &[own.join(".private/a.png")], None, cx));
     h.settle();
     h.keys("ctrl-shift-n");
-    let private = |h: &mut Harness, f: PathBuf| h.read(|r| r.base.ingest.in_private_source(&r.base.lib, &f));
+    let private = |h: &mut Harness, f: PathBuf| h.read(|r| r.base.private.in_private_source(&r.base.lib, &f));
     assert!(private(&mut h, around.join("loose.png")) && private(&mut h, own.join(".private/b.png")));
     assert!(!private(&mut h, own.join("trip/img_1.jpg")));
 }
@@ -468,8 +468,8 @@ fn a_dot_file_given_before_stays_out_of_its_folder(cx: &mut TestAppContext) {
     h.update(|r, cx| r.viewer.dropped(&mut r.base, &[dir.join("b.png")], None, cx));
     h.settle();
     assert_eq!(shown(&mut h), ["b.png"]);
-    assert!(h.read(|r| r.base.ingest.in_private_source(&r.base.lib, &dir.join(".secret.png"))
-        && !r.base.ingest.in_private_source(&r.base.lib, &dir.join("b.png"))));
+    assert!(h.read(|r| r.base.private.in_private_source(&r.base.lib, &dir.join(".secret.png"))
+        && !r.base.private.in_private_source(&r.base.lib, &dir.join("b.png"))));
     picture(&dir.join("c.png"), 60, 40, 3);
     picture(&dir.join("d.png"), 60, 40, 3);
     h.update(|r, cx| r.viewer.dropped(&mut r.base, &[dir.join("c.png")], None, cx));

@@ -576,7 +576,7 @@ impl crate::app::Base {
         }
         self.ingest.reading.pages = true;
         let path = self.saver.db_path().clone();
-        let keep = !self.saver.private();
+        let keep = !self.private.on();
         jobs::steps(cx, async move |this, cx| {
             let counted = read_and_keep_off(
                 cx,
@@ -637,7 +637,7 @@ impl crate::app::Base {
         }
         self.ingest.reading.prompts = Some(0);
         // What was searched for in private mode is kept nowhere, nor after it.
-        let private = self.saver.private();
+        let private = self.private.on();
         let turn = self.ingest.reading.prompts_turn.load(Relaxed);
         let turns = self.ingest.reading.prompts_turn.clone();
         let path = self.saver.db_path().clone();
@@ -668,8 +668,8 @@ impl crate::app::Base {
                     // in it.
                     let keep = |e: &Entry| {
                         !private
-                            && !this.base.saver.private()
-                            && !this.base.ingest.in_private_source(&this.base.lib, &e.path)
+                            && !this.base.private.on()
+                            && !this.base.private.in_private_source(&this.base.lib, &e.path)
                     };
                     (this.base.ingest.reading.prompts_turn.load(Relaxed) == turn)
                         .then(|| batch.iter().filter(|e| keep(e)).map(|e| e.id).collect())
@@ -927,7 +927,7 @@ impl Queues<'_> {
     /// What the lists need. Those opened in private mode count only while that lasts, as what is
     /// read after it is saved.
     pub(crate) fn wanted(&self) -> Wanted {
-        let private = self.base.saver.private();
+        let private = self.base.private.on();
         let opened = self.viewer.panes.all().filter(|p| private || !p.private_list).filter_map(|p| p.list());
         Wanted::by(std::iter::once(self.browser.listing()).chain(opened), self.browser.grid.is_justified())
     }

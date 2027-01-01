@@ -80,14 +80,14 @@ impl crate::viewer::panes::Panes {
                 }
                 // Nor a folder a private drop added, which is forgotten on quit.
                 let file = base.current_path(p);
-                if matches!(&p.source, Some(PaneSource::Folder(d)) if base.ingest.in_private_source(&base.lib, d))
-                    || file.as_ref().is_some_and(|f| base.ingest.in_private_source(&base.lib, f))
+                if matches!(&p.source, Some(PaneSource::Folder(d)) if base.private.in_private_source(&base.lib, d))
+                    || file.as_ref().is_some_and(|f| base.private.in_private_source(&base.lib, f))
                 {
                     return None;
                 }
                 // Nor the list of a folder that only private mode knows of.
                 let known = |list: &&ListOf| match &list.scope {
-                    Scope::Folder(d) => !base.ingest.in_private_source(&base.lib, d),
+                    Scope::Folder(d) => !base.private.in_private_source(&base.lib, d),
                     _ => true,
                 };
                 let list = p.list().filter(|_| !p.private_list).filter(known).map(KeptList::from_list);

@@ -235,7 +235,7 @@ impl Base {
                 tags: self.lib.marks.tags().of(e.id),
                 turn: rosier_media::turn::of(&e.path),
                 // Whether the library holds it by now does not count.
-                private: self.ingest.private_files().has(&e.path, || false),
+                private: self.private.files().has(&e.path, || false),
             })
             .collect()
     }
@@ -316,8 +316,8 @@ impl Rosier {
         let read = Reading {
             db_path: self.base.saver.db_path().clone(),
             add,
-            own: self.base.ingest.private_files.added().to_vec(),
-            own_tags: self.base.tagging.made_in_private().to_vec(),
+            own: self.base.private.files_mut().added().to_vec(),
+            own_tags: self.base.private.tags().to_vec(),
             files: files.clone(),
             looked: self.base.ingest.looked.clone(),
             saved: self.base.saver.given().saved(),
@@ -371,7 +371,7 @@ impl Rosier {
             self.base.ingest.index.latest = moment.nth;
             // A tag made or renamed here during the read is not another rosier's.
             let others = std::mem::take(&mut snapshot.private_tags);
-            let own = self.base.tagging.made_in_private();
+            let own = self.base.private.tags();
             snapshot.tags.retain(|name, _| !others.contains(name) || own.contains(name));
             // While this read still counts as under way, as saved marks go once none is.
             self.browser.save_watch(&mut self.base);
@@ -413,7 +413,7 @@ impl Rosier {
                 // They may bring a file into the list or move it.
                 let just = early.is_empty().then_some(just);
                 // Another rosier may have taken the private folder out.
-                self.base.ingest.private_files.retain_kept(|k| self.base.lib.source_of(k).is_some());
+                self.base.private.files_mut().retain_kept(|k| self.base.lib.source_of(k).is_some());
                 self.marker().mark_again(early, cx);
                 // The boards turned off leave the board of the last session where it is.
                 let (board, boards) = (board.filter(|_| self.base.settings.boards), self.base.settings.boards);

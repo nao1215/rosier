@@ -66,7 +66,7 @@ impl Marker<'_> {
         // Where a video stopped is kept with it.
         self.viewer.panes.note_video_places(self.base);
         let with = self.browser.raws_with(&self.base.lib, &self.base.settings, target.file);
-        let private = self.base.saver.private();
+        let private = self.base.private.on();
         let Hidden { marked, regroup, mut undo } =
             hide::hide(&mut self.base.lib, &mut self.viewer.panes, target, &with, private);
         self.base.keep(marked);

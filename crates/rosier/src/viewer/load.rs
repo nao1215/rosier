@@ -227,9 +227,9 @@ impl Opener<'_> {
         }
         let path = entry.path.clone();
         let turn = rosier_media::turn::of(&path);
-        let keep = !self.base.saver.private()
+        let keep = !self.base.private.on()
             && !p.opened_private
-            && !self.base.ingest.in_private_source(&self.base.lib, &path);
+            && !self.base.private.in_private_source(&self.base.lib, &path);
         run_for(
             &self.viewer.panes[self.ix],
             cx,
@@ -486,7 +486,7 @@ impl Opener<'_> {
         scenes::meet_scene(pane, &self.base.lib);
         let ix = pane.current();
         let item = ix.and_then(|i| self.base.lib.entries().get(i));
-        pane.begin_item(crate::pane::Starting { item, private: self.base.saver.private(), synced });
+        pane.begin_item(crate::pane::Starting { item, private: self.base.private.on(), synced });
         let Some(entry_ix) = ix else { return };
         let entry = self.base.lib.entries()[entry_ix].clone();
         let opened = self.viewer.reader_of(self.base, self.ix).open(entry_ix);

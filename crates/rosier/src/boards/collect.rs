@@ -88,7 +88,7 @@ pub(crate) struct Known {
     sources: Vec<crate::db::Source>,
     excluded: Vec<PathBuf>,
     hidden: HashSet<PathBuf>,
-    of_private: crate::ingest::PrivateFiles,
+    of_private: crate::private_mode::PrivateFiles,
 }
 
 /// What came, sorted by what is done with it.
@@ -236,7 +236,7 @@ impl crate::boards::Boards {
             sources: base.lib.sources().to_vec(),
             excluded: base.lib.excluded().to_vec(),
             hidden: hidden.map(|(_, e)| e.path.clone()).collect(),
-            of_private: base.ingest.private_files().clone(),
+            of_private: base.private.files().clone(),
         }
     }
 }

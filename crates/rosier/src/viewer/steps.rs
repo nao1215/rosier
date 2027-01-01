@@ -270,7 +270,7 @@ impl Stepper<'_> {
         p.reading_mut().begin_step(false);
         if self.viewer.panes.in_column(&self.base.lib, self.ix) {
             if end {
-                let private = self.base.saver.private();
+                let private = self.base.private.on();
                 self.viewer.strip_of(self.base, self.ix).go_to_end(private, cx);
             } else {
                 self.viewer.strip_of(self.base, self.ix).scroll(f32::MIN, cx);

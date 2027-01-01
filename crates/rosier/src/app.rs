@@ -164,6 +164,8 @@ pub(crate) struct Base {
     pub(crate) saver: Saver,
     pub(crate) revisions: Revisions,
     pub(crate) tagging: crate::tagging::Tagging,
+    /// Private mode, and what came in through it.
+    pub(crate) private: crate::private_mode::PrivateMode,
     /// How many times the grid's files were listed.
     #[cfg(test)]
     pub(crate) test_recomputed: usize,
@@ -313,6 +315,7 @@ impl Rosier {
                 saver: Saver::new(db_path, marks, cx),
                 revisions: Default::default(),
                 tagging: Default::default(),
+                private: Default::default(),
                 #[cfg(test)]
                 test_recomputed: 0,
                 #[cfg(test)]
@@ -449,7 +452,7 @@ impl Rosier {
         let name = match self
             .viewer
             .title(&self.base)
-            .filter(|_| !self.base.saver.private() && !self.shell.lock.is_locked())
+            .filter(|_| !self.base.private.on() && !self.shell.lock.is_locked())
         {
             Some((name, Some(place))) => format!("{name} — {place} — {app}"),
             Some((name, None)) => format!("{name} — {app}"),

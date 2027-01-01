@@ -150,7 +150,7 @@ impl crate::boards::Boards {
     /// itself is read once it is opened.
     pub(crate) fn list_boards(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
         let known = |b: &Self| b.shelf.loaded || b.shelf.counted;
-        if known(self) || base.saver.private() {
+        if known(self) || base.private.on() {
             return;
         }
         self.shelf.find_home(base);
@@ -159,7 +159,7 @@ impl crate::boards::Boards {
         let read = gate.hold(async move { boards::list(&db::open(&db_path)?) });
         jobs::run(cx, read, move |this: &mut Rosier, read, cx| match read {
             // A board was opened meanwhile, which has the list of them.
-            _ if known(&this.boards) || this.base.saver.private() => {}
+            _ if known(&this.boards) || this.base.private.on() => {}
             Ok(list) => {
                 (this.boards.shelf.list, this.boards.shelf.counted) = (list, true);
                 cx.notify();

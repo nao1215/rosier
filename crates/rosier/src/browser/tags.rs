@@ -147,10 +147,8 @@ impl Rosier {
 
 impl Browser {
     fn make_tag(&mut self, base: &mut Base, name: &str) {
-        if base.saver.private() {
-            base.tagging.private.push(name.into());
-        }
-        let marked = base.lib.change_tags(Change::New { name: name.into(), private: base.saver.private() });
+        base.private.tag_made(name);
+        let marked = base.lib.change_tags(Change::New { name: name.into(), private: base.private.on() });
         base.keep(marked);
     }
 
@@ -228,10 +226,10 @@ impl Marker<'_> {
         if self.browser.sidebar.cursor.as_ref() == Some(&was) {
             self.browser.sidebar.put_cursor(now.clone());
         }
-        let public = self.base.saver.public_scope_mut();
+        let public = self.base.private.public_scope_mut();
         let of_panes = self.viewer.panes.all_mut().filter_map(|p| Some(&mut p.list_mut().opened_from_mut()?.scope));
         public.into_iter().chain(of_panes).filter(|scope| **scope == was).for_each(|scope| *scope = now.clone());
-        self.base.tagging.private.iter_mut().filter(|n| **n == from).for_each(|n| n.clone_from(&to));
+        self.base.private.tag_renamed(&from, &to);
         let marked = self.base.lib.change_tags(Change::Rename { from, to });
         self.base.keep(marked);
     }

@@ -93,7 +93,7 @@ impl crate::viewer::panes::Panes {
         // Not one whose last file went.
         let mut runs = self.list.iter().any(|p| p.play.slideshow && !p.play.paused && p.current().is_some());
         for p in &mut self.list {
-            let noted = noted_for(&base.lib, p, base.saver.private());
+            let noted = noted_for(&base.lib, p, base.private.on());
             if let Some(v) = &p.play.video {
                 if !p.play.paused {
                     v.keep_playing();
@@ -119,7 +119,7 @@ impl crate::viewer::panes::Panes {
                     changed = true;
                 }
                 changed |= p.is_at((pos, dur, vol));
-                if base.saver.private() {
+                if base.private.on() {
                     p.reading_mut().video_finished(pos, dur);
                 } else {
                     base.saver.note_video(&mut base.lib, p, (pos, dur), now);
