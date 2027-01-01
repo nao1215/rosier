@@ -276,6 +276,153 @@ fn what_is_borrowed_together_stays_small() {
     }
 }
 
+/// The jobs on a pane that `job!` makes in `viewer/jobs_on_a_pane.rs`, with each owner they borrow
+/// by name and type. The macro adds the viewer and the pane. ArchUnitRust reads the code before
+/// macros are expanded, so the rule reads the calls of `job!`. An owner a job stops borrowing comes
+/// off its list in the same change, and a shared borrow stays shared.
+const JOB_OWNERS: [(&str, &[&str]); 8] = [
+    ("Strip", &OWNERS_OF_A_JOB),
+    ("Reader", &OWNERS_OF_A_JOB),
+    ("Sight", &OWNERS_OF_A_JOB),
+    ("Stepper", &OWNERS_OF_A_JOB),
+    ("Opener", &OWNERS_OF_A_JOB),
+    ("Film", &OWNERS_OF_A_JOB_WITH_INPUT),
+    ("Hand", &OWNERS_OF_A_JOB_WITH_INPUT),
+    ("Follower", &OWNERS_OF_A_JOB),
+];
+
+/// What every job borrows for now, the rest of the owners but the input.
+const OWNERS_OF_A_JOB: [&str; 10] = [
+    "viewer: &mut Viewer",
+    "lib: &mut Library",
+    "settings: &Settings",
+    "record: &mut Record",
+    "nav: &Navigation",
+    "ingest: &mut Ingest",
+    "home: &Home",
+    "window: &mut MainWindow",
+    "tagging: &mut Tagging",
+    "ix: usize",
+];
+
+/// What the two jobs that read the wheel, the keys and the video's controls borrow for now.
+const OWNERS_OF_A_JOB_WITH_INPUT: [&str; 11] = [
+    "viewer: &mut Viewer",
+    "lib: &mut Library",
+    "settings: &Settings",
+    "record: &mut Record",
+    "nav: &Navigation",
+    "ingest: &mut Ingest",
+    "home: &Home",
+    "window: &mut MainWindow",
+    "tagging: &mut Tagging",
+    "input: &mut Input",
+    "ix: usize",
+];
+
+/// Which job builds which other one in its methods, whether at once or in a callback. It only
+/// shrinks: what one job does for another goes to a function that borrows what that work needs.
+const JOBS_BUILT_BY_JOBS: [(&str, &[&str]); 8] = [
+    ("Film", &["Opener", "Sight", "Stepper"]),
+    ("Follower", &["Film", "Opener", "Reader", "Stepper", "Strip"]),
+    ("Hand", &["Sight", "Stepper", "Strip"]),
+    ("Opener", &["Follower", "Reader", "Sight", "Stepper", "Strip"]),
+    ("Reader", &["Opener", "Strip"]),
+    ("Sight", &["Strip"]),
+    ("Stepper", &["Opener", "Reader", "Strip"]),
+    ("Strip", &["Opener", "Reader"]),
+];
+
+/// Each job in `jobs_on_a_pane.rs` with its fields as `name: type`, the lifetimes left out.
+fn jobs_and_their_owners() -> Vec<(String, Vec<String>)> {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/viewer/jobs_on_a_pane.rs");
+    let text = std::fs::read_to_string(file).unwrap();
+    let plain = |field: &str| field.trim().trim_end_matches(',').replace("&$a ", "&").replace("&'a ", "&");
+    // The fields the macro gives every job, before and after the ones each call names.
+    let (_, def) = text.split_once("macro_rules! job {").unwrap();
+    let (def, _) = def.split_once("impl $name").unwrap();
+    let mut given = def.lines().filter_map(|l| l.trim().strip_prefix("pub(super) ")).filter(|f| f.contains(": "));
+    let (first, last) = (plain(given.next().unwrap()), plain(given.next().unwrap()));
+    assert!(given.next().is_none(), "job! gives every job one more field: name it in JOB_OWNERS");
+    let mut jobs = Vec::new();
+    for call in text.split("\njob!(").skip(1) {
+        let mut lines = call.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with("///"));
+        let name = lines.next().unwrap().split_once('<').unwrap().0.to_owned();
+        let (_, fields) = call.split_once('{').unwrap();
+        let (fields, _) = fields.split_once('}').unwrap();
+        let named = fields.lines().filter(|l| !l.trim().is_empty()).map(plain);
+        jobs.push((name, std::iter::once(first.clone()).chain(named).chain([last.clone()]).collect()));
+    }
+    jobs
+}
+
+/// A job borrows the owners on its list and no other, none more mutably, and never the base, the
+/// app or another job. Counting the fields alone would miss `&Library` becoming `&mut Library`, or
+/// the home taking the place of another owner.
+#[test]
+fn a_job_on_a_pane_borrows_only_its_owners() {
+    let jobs = jobs_and_their_owners();
+    let names: Vec<&str> = JOB_OWNERS.iter().map(|(name, _)| *name).collect();
+    let found: Vec<&str> = jobs.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(found, names, "JOB_OWNERS names each job in the order of the file");
+    let never = ["Base", "Rosier"].into_iter().chain(names.iter().copied());
+    let never: Vec<&str> = never.collect();
+    for ((name, fields), (_, allowed)) in jobs.iter().zip(JOB_OWNERS) {
+        for field in fields {
+            let (field_name, ty) = field.split_once(": ").unwrap();
+            let words: Vec<&str> = ty.split(|c: char| !c.is_alphanumeric() && c != '_').collect();
+            assert!(!never.iter().any(|n| words.contains(n)), "{name} holds {field}: lend it what that needs");
+            let Some(own) = allowed.iter().find(|a| a.split_once(": ").unwrap().0 == field_name) else {
+                panic!("{name} borrows {field}, which is not on its list");
+            };
+            if *own != field {
+                let weaker = own.replacen("&mut ", "&", 1) == *field;
+                assert!(!weaker, "{name} borrows {field} now: make it so on its list in place of {own}");
+                panic!("{name} borrows {field} where its list has {own}");
+            }
+        }
+        for own in allowed {
+            assert!(fields.iter().any(|f| f == own), "{name} no longer borrows {own}: take it off its list");
+        }
+    }
+}
+
+/// A job does not build another to have its work done. The pairs on the list are what is left to
+/// take apart, and one that goes comes off it.
+#[test]
+fn a_job_on_a_pane_builds_no_more_jobs() {
+    let jobs: Vec<&str> = JOBS_BUILT_BY_JOBS.iter().map(|(name, _)| *name).collect();
+    let mut built: Vec<(String, String)> = Vec::new();
+    for file in source_files() {
+        let text = without_tests(&std::fs::read_to_string(&file).unwrap());
+        let mut lines = text.lines();
+        while let Some(line) = lines.next() {
+            let owner = jobs
+                .iter()
+                .find(|job| line.starts_with("impl") && line.ends_with('{') && line.contains(&format!(" {job}<")));
+            let Some(owner) = owner else { continue };
+            let body: String = lines.by_ref().take_while(|l| *l != "}").collect::<Vec<_>>().join("\n");
+            for other in jobs.iter().filter(|j| *j != owner) {
+                let pair = (owner.to_string(), other.to_string());
+                if body.contains(&format!(".{}_of(", other.to_lowercase())) && !built.contains(&pair) {
+                    built.push(pair);
+                }
+            }
+        }
+    }
+    assert!(built.len() > 1, "no job was found: the rule reads the files wrongly");
+    for (owner, other) in &built {
+        let allowed = JOBS_BUILT_BY_JOBS.iter().find(|(name, _)| name == owner).unwrap().1;
+        assert!(allowed.contains(&other.as_str()), "{owner} builds {other}: give it what that work needs instead");
+    }
+    for (owner, others) in JOBS_BUILT_BY_JOBS {
+        for other in others {
+            let still = built.iter().any(|(o, t)| o == owner && t == other);
+            assert!(still, "{owner} no longer builds {other}: take it off the list");
+        }
+    }
+}
+
 /// The proof that the lock is not up comes from the shell to what acts on it, and the parts that
 /// keep state do not carry it around.
 #[test]
