@@ -110,7 +110,7 @@ impl Undo {
     /// What private mode coming or going does to the steps. A hidden file can still be brought
     /// back, and knows whether it was opened in private mode (see `Queue::private`). A deleted
     /// board is forgotten, as the mode has boards of its own.
-    pub(crate) fn private_mode_changed(&mut self) {
+    pub(crate) fn went_private(&mut self, _: crate::private_mode::Turned) {
         self.board = None;
     }
 
