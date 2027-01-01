@@ -23,6 +23,16 @@ impl super::Viewer {
     pub(crate) fn let_go_of_early(&mut self) {
         self.early.take_if(|e| e.left());
     }
+
+    /// Whether the video `path`, pressed in the library, waits paused for the button to come up.
+    pub(crate) fn holds_pressed_video(&self, path: &std::path::Path) -> bool {
+        self.early.as_ref().is_some_and(|e| e.pressed.is_some() && e.holds_video() && e.entry.path == path)
+    }
+
+    /// The button came up away from the video pressed in the library: it does not open.
+    pub(crate) fn let_go_of_pressed_video(&mut self) {
+        self.early.take_if(|e| e.pressed.is_some() && e.holds_video());
+    }
 }
 
 impl crate::viewer::panes::Panes {

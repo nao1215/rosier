@@ -31,6 +31,8 @@ impl Pane {
         (self.state.list.s.opened_from, self.state.list.s.private_list) = (opened_from, private_list);
         (self.state.list.s.asked, self.state.reading.s.compared, self.state.play.s.reel) = (asked, compared, reel);
         self.state.reading.forget_begun();
+        // Opened, not stepped to: a step that loaded nothing (Home on the first) is over.
+        self.state.reading.take_step();
         self.jump(pos);
     }
 

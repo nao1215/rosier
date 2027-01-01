@@ -183,7 +183,9 @@ impl Rosier {
         let tile =
             video.then(|| self.browser.plays.tile_of(&self.settings, &self.nav, self.pictures.grid(), i)).flatten();
         self.play(ix, Asked::File(i), cx);
-        if let Some((image, Some(from))) = tile {
+        if let Some((image, Some((x, y, w, h)))) = tile {
+            // The tile was drawn in the window, the panes lie under rosier's own title bar.
+            let from = (x, y - self.window.titlebar_h(), w, h);
             let pane = &mut self.viewer.panes[ix];
             if pane.current() == Some(i) && pane.play.video.is_some() && pane.screen.frame.is_none() {
                 pane.screen_mut().stand_in(image, from);

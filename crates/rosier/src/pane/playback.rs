@@ -220,6 +220,10 @@ impl Pane {
         if self.play.video.is_none() || self.play.bar_time().0 <= BACK_AT_START {
             return false;
         }
+        // A seek needs the length, which a video just opened may not have told yet.
+        if self.play.reel.is_none() && self.play.time.1 <= 0.0 {
+            return false;
+        }
         self.seek(0.0);
         true
     }
