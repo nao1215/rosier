@@ -438,7 +438,7 @@ fn a_video_that_ended_stays_near_its_end(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let clip = h.read(|r| r.base.lib.sources()[0].path.join("trip/a_clip.mkv"));
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/tracks.mkv"), &clip).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let video = h.wait_for(|r| r.base.lib.find(&clip).filter(|_| !r.base.ingest.is_reading())).unwrap();
     h.update(|r, cx| r.open(video, cx));
     let status = |r: &Rosier| r.viewer.panes[0].play.video.as_ref().map(|v| v.status()).filter(|s| s.1 > 0.0);
@@ -542,7 +542,7 @@ fn a_tag_of_private_mode_is_gone_after_a_quit(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.browser.tag_chosen(On::test(), &mut r.base, "used", true, cx);
         r.toggle_private(cx);
-        r.base.forget_private_sources();
+        r.base.record.forget_private_sources();
     });
     let saved = h.read(|r| r.base.record.saver().saved());
     h.cx.executor().allow_parking();
@@ -585,7 +585,7 @@ fn files_moved_stay_chosen(cx: &mut TestAppContext) {
     }
     std::fs::create_dir_all(src.join("best")).unwrap();
     std::fs::rename(src.join("trip/img_3.jpg"), src.join("best/img_3.jpg")).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let there = src.join("best/img_3.jpg");
     h.wait_for(|r| r.base.lib.find(&there).filter(|_| !r.base.ingest.is_reading())).unwrap();
     assert_eq!(h.read(|r| r.browser.picks().files.clone()), [there.clone(), src.join("trip/img_1.jpg")].into());

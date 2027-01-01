@@ -8,35 +8,18 @@ use gpui::{Context, PathPromptOptions};
 use crate::app::{Base, Rosier};
 use crate::browser::Browser;
 use crate::jobs;
-use crate::library::Scope;
-use crate::private_mode::Origin;
+use crate::library::{Library, Scope};
+use crate::private_mode::{Origin, PrivateMode};
 use crate::{db, desktop, i18n};
 
 impl crate::ingest::Ingest {}
 
-impl Base {
-    /// What the log says for the file at `path`. Nothing seen in private mode is named there.
-    pub(crate) fn name_in_log(&self, path: &std::path::Path) -> String {
-        if self.record.private().on() || self.record.private().in_private_source(&self.lib, path) {
-            "a private file".into()
-        } else {
-            path.display().to_string()
-        }
-    }
-}
-
-impl Base {
-    /// Forgets the folders a drop added in private mode (see `dropped`), as
-    /// rosier quits.
-    ///
-    /// The writer of the marks does it, after the marks given before. A
-    /// bookmark made just before is kept by path, and stayed when it was saved
-    /// after the folder went.
-    ///
-    /// The list of them stays, as the session is written once more after this
-    /// and leaves them out.
-    pub(crate) fn forget_private_sources(&mut self) {
-        self.record.forget_private_sources();
+/// What the log says for the file at `path`. Nothing seen in private mode is named there.
+pub(crate) fn name_in_log(private: &PrivateMode, lib: &Library, path: &std::path::Path) -> String {
+    if private.on() || private.in_private_source(lib, path) {
+        "a private file".into()
+    } else {
+        path.display().to_string()
     }
 }
 

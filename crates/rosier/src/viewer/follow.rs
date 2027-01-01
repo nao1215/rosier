@@ -100,8 +100,8 @@ impl Rosier {
         // rosier was started on.
         if self.base.ingest.is_loaded() {
             self.base.ingest.try_away_again();
-            self.base.probe_durations(cx);
-            self.base.read_taken(cx);
+            self.base.ingest.probe_durations(&self.base.lib, &self.base.home, cx);
+            self.base.ingest.read_taken(&self.base.lib, &self.base.home, cx);
             self.queues().read_prompts(cx);
             self.queues().read_shapes(cx);
             self.browser.colors.read_new(

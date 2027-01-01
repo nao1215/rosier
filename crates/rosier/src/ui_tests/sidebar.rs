@@ -222,13 +222,13 @@ fn a_missing_folder_is_marked_until_it_is_back(cx: &mut TestAppContext) {
     let (id, src) = h.read(|r| (r.base.lib.sources()[0].id, r.base.lib.sources()[0].path.clone()));
     let away = src.with_file_name("Pictures-away");
     std::fs::rename(&src, &away).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let issue = h.wait_for(|r| r.base.lib.source_issues().get(&id).copied());
     assert_eq!(issue, Some(SourceIssue::Missing));
     let note = h.read(|r| r.base.ingest.note().cloned()).unwrap_or_default();
     assert!(note.contains("Pictures"), "{note}");
     std::fs::rename(&away, &src).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.source_issues().is_empty().then_some(())).is_some());
     assert_eq!(h.read(|r| r.base.lib.entries().len()), 11);
 }
@@ -518,7 +518,7 @@ fn a_folder_new_to_the_library_shows_its_colors(cx: &mut TestAppContext) {
     let later = src.join("later");
     picture(&later.join("p.jpg"), 32, 32, 1);
     change(&db, &later, Change::Put(Color::Purple))().unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| (r.base.lib.learned.colors_of(&later) == [Color::Purple]).then_some(())).is_some());
 }
 

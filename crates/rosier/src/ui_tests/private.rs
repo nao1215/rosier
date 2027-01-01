@@ -19,7 +19,7 @@ fn regression_picture_reloaded_after_private_mode_stays_out_of_the_session(cx: &
     h.keys("ctrl-shift-n");
     assert!(!h.read(|r| r.base.record.private().on()));
     picture(&path, 77, 55, 200);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(
         h.wait_for(
             |r| (r.viewer.panes[0].view.full == (77, 55) && r.viewer.panes[0].screen.frame.is_some()).then_some(())
@@ -107,7 +107,7 @@ fn a_book_counted_in_private_mode_is_not_kept(cx: &mut TestAppContext) {
     let path = dir.join("private.cbz");
     rosier_media::book::tests::zip_of(&path, &[("01.pgm", PAGE), ("02.pgm", PAGE)]);
     let path = path.canonicalize().unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert_eq!(h.wait_for(|r| r.base.lib.find(&path).and_then(|i| r.base.lib.duration(i))), Some(2.0));
     let (db_path, id) = h.read(|r| {
         (r.base.home.db().to_path_buf(), r.base.lib.find(&path).map(|i| r.base.lib.entries()[i].id).unwrap())
@@ -128,7 +128,7 @@ fn a_book_opened_in_private_keeps_out_of_the_session_when_its_view_changes(cx: &
     let names: Vec<String> = (1..=6).map(|k| format!("{k:02}.png")).collect();
     let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), page.as_slice())).collect();
     rosier_media::book::tests::zip_of(&dir.join("a.cbz"), &files);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let a = h.wait_for(|r| r.base.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
     h.keys("ctrl-shift-n");
     h.update(|r, cx| r.play_in_pane(0, a, cx));
@@ -152,7 +152,7 @@ fn private_mode_keeps_no_history(cx: &mut TestAppContext) {
     let names: Vec<String> = (1..=12).map(|k| format!("{k:02}.png")).collect();
     let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), page.as_slice())).collect();
     rosier_media::book::tests::zip_of(&dir.join("a.cbz"), &files);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let a = h.wait_for(|r| r.base.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
     let session = h.read(|r| r.base.home.session());
     h.keys("ctrl-shift-n");
@@ -216,7 +216,7 @@ fn a_pane_opened_in_private_mode_stays_private(cx: &mut TestAppContext) {
     let names: Vec<String> = (1..=12).map(|k| format!("{k:02}.png")).collect();
     let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), page.as_slice())).collect();
     rosier_media::book::tests::zip_of(&dir.join("secret.cbz"), &files);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let a = h.wait_for(|r| r.base.lib.find(&dir.join("secret.cbz").canonicalize().ok()?)).unwrap();
     h.keys("ctrl-shift-n");
     h.update(|r, cx| r.play_in_pane(0, a, cx));
@@ -465,7 +465,7 @@ fn a_bookmark_made_as_rosier_quits_goes_with_the_private_folder(cx: &mut TestApp
     h.keys("ctrl-shift-n");
     h.update(|r, _| {
         r.base.save(crate::library::Mark::Bookmarks(book.clone(), vec![(1, true)]));
-        r.base.forget_private_sources();
+        r.base.record.forget_private_sources();
     });
     let mut h = h.restart(cx);
     let conn = crate::db::open(&h.read(|r| r.base.home.db().to_path_buf())).unwrap();
@@ -496,7 +496,7 @@ fn private_mode_leaves_older_bookmarks(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| r.base.lib.find(&book).filter(|_| !r.base.ingest.is_reading())).is_some());
     h.update(|r, _| {
         r.base.save(crate::library::Mark::Bookmarks(book.clone(), vec![(0, true)]));
-        r.base.forget_private_sources();
+        r.base.record.forget_private_sources();
     });
     let mut h = h.restart(cx);
     let conn = crate::db::open(&h.read(|r| r.base.home.db().to_path_buf())).unwrap();
@@ -599,7 +599,7 @@ fn a_folder_private_in_another_rosier_is_not_shown(cx: &mut TestAppContext) {
     crate::db::sync_source(&mut c, &src).unwrap();
     let new = h.read(|r| r.base.lib.sources()[0].path.join("trip/new.jpg"));
     picture(&new, 20, 20, 2);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&new)).is_some());
     let seen = |r: &Rosier| (r.base.lib.sources().len(), r.base.lib.find(&file).is_some());
     assert_eq!(h.read(seen), (1, false), "after a rescan");
@@ -622,7 +622,7 @@ fn bookmarks_made_in_private_mode_leave_no_thumbnail(cx: &mut TestAppContext) {
         rosier_media::turbo::encode(&b, 90).unwrap()
     };
     rosier_media::book::tests::zip_of(&path, &[("0.jpg", &page), ("1.jpg", &page)]);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).unwrap();
     h.update(|r, cx| {
         r.toggle_private(cx);
@@ -651,7 +651,7 @@ fn a_motion_photo_opened_in_private_mode_leaves_no_video(cx: &mut TestAppContext
     let mp4 = std::fs::read(rosier_media::test_dir::from_root("tests/fixtures/motion.mp4")).unwrap();
     let path = h.read(|r| r.base.lib.sources()[0].path.join("PXL_private.MP.jpg"));
     std::fs::write(&path, rosier_media::motion::tests::pixel_motion_photo(&mp4)).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).unwrap();
     h.update(|r, cx| {
         r.toggle_private(cx);
@@ -733,7 +733,7 @@ fn a_picture_that_took_anothers_place_in_private_stays_out_of_the_session(cx: &m
     assert!(h.read(|r| r.session().panes[0].is_some()));
     h.keys("ctrl-shift-n");
     std::fs::remove_file(&path).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&path).is_none().then_some(())).is_some());
     assert!(h.wait_frame(0));
     h.keys("ctrl-shift-n");
@@ -749,7 +749,7 @@ fn a_book_scrolled_in_private_mode_keeps_its_page_from_before(cx: &mut TestAppCo
     let dir = h._dir.0.join("Pictures/comics");
     std::fs::create_dir_all(&dir).unwrap();
     comic(&dir.join("a.cbz"), (1..=8).map(|k| png(60, 90, k * 30)));
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let a = h.wait_for(|r| r.base.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, a, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].reading.book.is_some().then_some(())).is_some());
@@ -811,7 +811,7 @@ fn a_column_that_moves_by_itself_stays_private(cx: &mut TestAppContext) {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("a.cbz");
     comic(&path, (1..=8).map(|k| png(60, 60, k * 30)));
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let a = h.wait_for(|r| r.base.lib.find(&path.canonicalize().ok()?)).unwrap();
     h.keys("ctrl-shift-n");
     h.update(|r, cx| r.play_in_pane(0, a, cx));
@@ -822,7 +822,7 @@ fn a_column_that_moves_by_itself_stays_private(cx: &mut TestAppContext) {
     h.settle();
     h.keys("ctrl-shift-n");
     comic(&path, (1..=4).map(|k| png(60, 60, k * 30)));
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(
         h.wait_for(|r| (r.viewer.panes[0].reading.book.as_ref().map(|b| b.len()) == Some(4)).then_some(())).is_some(),
         "its new pages"
@@ -839,7 +839,7 @@ fn a_page_finished_after_private_mode_is_finished(cx: &mut TestAppContext) {
     let dir = h._dir.0.join("Pictures/comics");
     std::fs::create_dir_all(&dir).unwrap();
     comic(&dir.join("t.cbz"), [png(60, 90, 90), png(60, 1500, 90)].into_iter());
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let a = h.wait_for(|r| r.base.lib.find(&dir.join("t.cbz").canonicalize().ok()?)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, a, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].reading.book.is_some().then_some(())).is_some());
@@ -869,7 +869,7 @@ fn a_column_made_larger_stays_private(cx: &mut TestAppContext) {
     let dir = h._dir.0.join("Pictures/comics");
     std::fs::create_dir_all(&dir).unwrap();
     comic(&dir.join("a.cbz"), (1..=4).map(|k| png(60, 300, k * 30)));
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let a = h.wait_for(|r| r.base.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
     h.keys("ctrl-shift-n");
     h.update(|r, cx| r.play_in_pane(0, a, cx));
@@ -892,7 +892,7 @@ fn home_in_a_book_opened_in_private_mode_notes_nothing(cx: &mut TestAppContext) 
     let mut h = Harness::open(cx, true);
     let path = h.read(|r| r.base.lib.sources()[0].path.join("quiet.cbz"));
     comic(&path, (1..=4).map(|k| png(60, 90, k * 30)));
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).unwrap();
     h.keys("ctrl-shift-n");
     h.update(|r, cx| r.play_in_pane(0, i, cx));
@@ -926,7 +926,9 @@ fn a_folder_hidden_in_private_mode_is_not_named_elsewhere(cx: &mut TestAppContex
 fn the_log_names_nothing_private(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let public = h.read(|r| r.base.lib.path(nr(0)).unwrap().to_path_buf());
-    let name = |h: &mut Harness, path: &Path| h.read(|r| r.base.name_in_log(path));
+    let name = |h: &mut Harness, path: &Path| {
+        h.read(|r| crate::ingest::name_in_log(r.base.record.private(), &r.base.lib, path))
+    };
     assert_eq!(name(&mut h, &public), public.display().to_string());
     let secret = h._dir.0.join("Secret");
     picture(&secret.join("a.png"), 20, 30, 1);
@@ -1250,7 +1252,7 @@ fn a_book_taken_off_continue_watching_in_private_mode_stays_off(cx: &mut TestApp
     let dir = h._dir.0.join("Pictures/comics");
     std::fs::create_dir_all(&dir).unwrap();
     comic(&dir.join("a.cbz"), (1..=6).map(|k| png(60, 90, k * 30)));
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let a = h.wait_for(|r| r.base.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, a, cx));
     assert!(

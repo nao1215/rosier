@@ -761,7 +761,7 @@ fn pages_of_a_book_lie_side_by_side(cx: &mut TestAppContext) {
     let book = b.h.read(|r| r.base.lib.sources()[0].path.join("pages.cbz"));
     let names: Vec<String> = (0..30).map(|k| format!("{k:02}.pgm")).collect();
     rosier_media::book::tests::zip_of(&book, &names.iter().map(|n| (n.as_str(), PAGE)).collect::<Vec<_>>());
-    b.h.update(|r, cx| r.base.rescan(cx));
+    b.h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(b.h.wait_for(|r| r.base.lib.find(&book).filter(|_| !r.base.ingest.is_reading())).is_some());
     let page = |page| Source { path: book.clone(), page: Some(page) };
     b.h.update(|r, cx| {
@@ -1081,7 +1081,7 @@ fn a_name_given_in_private_mode_is_on_no_board(cx: &mut TestAppContext) {
     });
     assert!(b.h.wait_for(|r| r.base.lib.find(&old).filter(|_| !r.base.ingest.is_reading())).is_some());
     std::fs::rename(&old, &new).unwrap();
-    b.h.update(|r, cx| r.base.rescan(cx));
+    b.h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(b.h.wait_for(|r| r.base.lib.find(&new).filter(|_| !r.base.ingest.is_reading())).is_some());
     b.h.update(|r, cx| r.toggle_private(cx));
     assert_eq!(b.h.wait_for(of), Some(old));
@@ -1123,7 +1123,7 @@ fn what_comes_to_a_kept_board_takes_no_private_name(cx: &mut TestAppContext) {
     });
     assert!(b.h.wait_for(|r| r.base.lib.find(&old).filter(|_| !r.base.ingest.is_reading())).is_some());
     std::fs::rename(&old, &new).unwrap();
-    b.h.update(|r, cx| r.base.rescan(cx));
+    b.h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(b.h.wait_for(|r| r.base.lib.find(&new).filter(|_| !r.base.ingest.is_reading())).is_some());
     drop(shut);
     assert!(b.h.wait_for(|r| (!r.boards.busy()).then_some(())).is_some());
@@ -1268,7 +1268,7 @@ pub(super) fn more(b: &mut Open) {
         picture(&dir.join(format!("trip/img_{k}.jpg")), 60, 48, k * 20);
     }
     picture(&dir.join("other.png"), 50, 40, 7);
-    b.h.update(|r, cx| r.base.rescan(cx));
+    b.h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(
         b.h.wait_for(|r| r.base.lib.find(&dir.join("other.png")).filter(|_| !r.base.ingest.is_reading())).is_some()
     );
@@ -1278,7 +1278,7 @@ pub(super) fn put_pages(b: &mut Open, name: &str, pages: &[usize]) -> std::path:
     let book = b.h.read(|r| r.base.lib.sources()[0].path.join(name));
     let names: Vec<String> = (0..30).map(|k| format!("{k:02}.pgm")).collect();
     rosier_media::book::tests::zip_of(&book, &names.iter().map(|n| (n.as_str(), PAGE)).collect::<Vec<_>>());
-    b.h.update(|r, cx| r.base.rescan(cx));
+    b.h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(b.h.wait_for(|r| r.base.lib.find(&book).filter(|_| !r.base.ingest.is_reading())).is_some());
     let sources: Vec<Source> = pages.iter().map(|&p| Source { path: book.clone(), page: Some(p) }).collect();
     let n = b.items().len() + pages.len();
@@ -1791,7 +1791,7 @@ fn comparing_a_video_to_its_end_leaves_its_place(cx: &mut TestAppContext) {
     let fixture = rosier_media::test_dir::from_root("tests/fixtures/tracks.mkv");
     let movie = b.h.read(|r| r.base.lib.sources()[0].path.join("movie.mkv"));
     std::fs::copy(fixture, &movie).unwrap();
-    b.h.update(|r, cx| r.base.rescan(cx));
+    b.h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i =
         b.h.wait_for(|r| {
             r.base.lib.find(&movie).filter(|&i| !r.base.ingest.is_reading() && r.base.lib.duration(i).is_some())
@@ -3028,7 +3028,7 @@ fn a_comic_renamed_while_compared_is_not_read(cx: &mut TestAppContext) {
     wait_panes(&mut b, &[&["long.cbz#7"]]);
     let now = book.with_file_name("other.cbz");
     std::fs::rename(&book, &now).unwrap();
-    b.h.update(|r, cx| r.base.rescan(cx));
+    b.h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(b.h.wait_for(|r| r.base.lib.find(&now).filter(|_| !r.base.ingest.is_reading())).is_some());
     wait_panes(&mut b, &[&["other.cbz#7"]]);
     b.h.update(|r, _| r.viewer.panes.note_book_pages(&mut r.base, super::super::app::now_secs()));

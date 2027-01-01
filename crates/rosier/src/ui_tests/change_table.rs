@@ -160,7 +160,7 @@ fn check_when(cx: &mut TestAppContext, table: &str, when: When, open: impl Fn(&m
             change(&trip);
             h.update(|r, cx| {
                 probe::hold_rescans(false);
-                r.base.rescan(cx);
+                r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx);
             });
         }
         assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
@@ -327,7 +327,7 @@ fn changes_under_a_raw_file_with_its_jpeg(cx: &mut TestAppContext) {
         for raw in ["a.cr2", "c.cr2", "c.dng"] {
             std::fs::copy(dir.join(raw).with_extension("jpg"), dir.join(raw)).unwrap();
         }
-        h.update(|r, cx| r.base.rescan(cx));
+        h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
         assert!(
             h.wait_for(|r| (!r.base.ingest.is_reading() && r.base.lib.entries().named("c.dng").is_some()).then_some(()))
                 .is_some()

@@ -19,7 +19,7 @@ fn with_scenes(cx: &mut TestAppContext) -> Option<(Harness, Vec<PathBuf>)> {
         std::fs::create_dir_all(video.parent().unwrap()).unwrap();
         std::fs::copy(&clip, video).unwrap();
     }
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let known = |r: &Rosier| videos.iter().map(|v| r.base.lib.find(v)).collect::<Option<Vec<_>>>();
     let at = h.wait_for(|r| known(r).filter(|_| !r.base.ingest.is_reading())).unwrap();
     h.update(|r, cx| {
@@ -200,7 +200,7 @@ fn a_video_that_went_leaves_no_scene(cx: &mut TestAppContext) {
     });
     h.wait_for(|r| playing(r).map(|_| ())).unwrap();
     std::fs::remove_file(&videos[0]).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     h.wait_for(|r| (r.base.lib.find(&videos[0]).is_none() && !r.base.ingest.is_reading()).then_some(())).unwrap();
     let left = h.wait_for(|r| playing(r).filter(|now| now.1 == "a_two.mkv"));
     assert!(left.is_some(), "{:?}", h.read(playing));
@@ -328,7 +328,7 @@ fn scenes_to_come_go_when_their_video_does(cx: &mut TestAppContext) {
     paused_in_the_first(&mut h);
     assert_eq!(h.read(reel), Some((0, 2)));
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), &videos[1]).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(ticked(&mut h, |r| (reel(r) == Some((0, 1))).then_some(())).is_some(), "{:?}", h.read(reel));
 }
 
@@ -502,7 +502,7 @@ fn places_follow_their_scene_when_another_goes(cx: &mut TestAppContext) {
     let first = videos[0].parent().unwrap().parent().unwrap().join("a/a_zero.mkv");
     std::fs::create_dir_all(first.parent().unwrap()).unwrap();
     std::fs::copy(&videos[0], &first).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&first).filter(|_| !r.base.ingest.is_reading())).unwrap();
     h.update(|r, cx| {
         let _ = r.base.lib.set_loop(i, Some((1.0, 2.0)));
@@ -573,7 +573,7 @@ fn a_video_written_over_starts_anew_after_its_scene(cx: &mut TestAppContext) {
     h.wait_for(|r| playing(r).map(|_| ())).unwrap();
     super::aside::write_over(&videos[1]);
     let size = std::fs::metadata(&videos[1]).unwrap().len();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&videos[1]).filter(|&i| r.base.lib.entries()[i].size == size)).is_some());
     h.update(|r, cx| r.leave_scenes(0, cx));
     assert!(h.read(|r| r.viewer.panes[0].play.reel.is_none()));

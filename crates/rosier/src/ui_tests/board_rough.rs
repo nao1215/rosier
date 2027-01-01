@@ -452,7 +452,7 @@ fn what_comes_follows_a_rename(cx: &mut TestAppContext) {
     });
     assert!(b.h.wait_for(|r| (r.boards.work.came_so_far() == 1).then_some(())).is_some());
     std::fs::rename(&was, &now).unwrap();
-    b.h.update(|r, cx| r.base.rescan(cx));
+    b.h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(b.h.wait_for(|r| r.base.lib.find(&now)).is_some());
     drop(shut);
     assert!(b.h.wait_for(|r| (!r.boards.busy()).then_some(())).is_some());

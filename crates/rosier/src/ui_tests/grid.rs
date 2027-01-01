@@ -496,7 +496,7 @@ fn favorites_opened_with_a_filter_keep_it(cx: &mut TestAppContext) {
     let clip = root.join("clips/a.webm");
     std::fs::create_dir_all(clip.parent().unwrap()).unwrap();
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), &clip).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let video = h.wait_for(|r| r.base.lib.find(&clip)).unwrap();
     let find = |h: &mut Harness, name: &str| h.read(|r| r.base.lib.find(&root.join("trip").join(name)).unwrap());
     let (a, c) = (find(&mut h, "img_1.jpg"), find(&mut h, "img_3.jpg"));
@@ -935,7 +935,7 @@ fn sorting_by_date_taken_reads_the_photos_dates(cx: &mut TestAppContext) {
         std::fs::write(dir.join(name), rosier_media::camera::tests::jpeg_taken_at(stamp)).unwrap();
     }
     let dir = dir.canonicalize().unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let read = h.wait_for(|r| {
         let ids: Vec<i64> = ["a_last.jpg", "b_first.jpg", "c_middle.jpg"]
             .iter()
@@ -969,7 +969,7 @@ fn justified_rows_keep_each_pictures_shape(cx: &mut TestAppContext) {
         image::RgbImage::from_pixel(w, ht, image::Rgb([90, 140, 200])).save(dir.join(name)).unwrap();
     }
     let dir = dir.canonicalize().unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let ix = |r: &Rosier, n: &str| r.base.lib.find(&dir.join(n));
     assert!(h.wait_for(|r| ix(r, "c_wide.tif")).is_some());
     h.update(|r, cx| r.set_scope(Scope::Folder(dir.clone()), cx));
@@ -1028,7 +1028,7 @@ fn a_tile_under_a_pointer_that_never_moved_waits_for_it_to_move(cx: &mut TestApp
         rosier_media::turbo::encode(&b, 90).unwrap()
     };
     rosier_media::book::tests::zip_of(&book, &[("0.jpg", &page), ("1.jpg", &page)]);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&book)).unwrap();
     h.update(|r, cx| {
         r.browser.pointed_mut().moved = false;
@@ -1091,7 +1091,7 @@ fn a_deleted_pictures_thumbnail_goes_from_the_cache(cx: &mut TestAppContext) {
         crate::thumb::make(e, side).unwrap();
     }
     std::fs::remove_file(&two[0].path).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|_| crate::thumb::cached(&two[0], side).is_none().then_some(())).is_some());
     assert!(crate::thumb::cached(&two[1], side).is_some());
 }
@@ -1160,7 +1160,7 @@ fn pages_and_lengths_are_read_again_once_the_drive_is_back(cx: &mut TestAppConte
         files.push(dir.join("0.mp4"));
         std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/motion.mp4"), &files[1]).unwrap();
     }
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let known = |r: &Rosier| {
         files.iter().all(|f| r.base.lib.find(f).is_some_and(|i| r.base.lib.duration(i).is_some())).then_some(())
     };
@@ -1175,8 +1175,8 @@ fn pages_and_lengths_are_read_again_once_the_drive_is_back(cx: &mut TestAppConte
             let id = r.base.lib.entries()[r.base.lib.find(f).unwrap()].id;
             r.base.lib.watch_mut().remove(&id);
         }
-        r.base.probe_durations(cx);
-        r.base.count_pages(cx);
+        r.base.ingest.probe_durations(&r.base.lib, &r.base.home, cx);
+        r.base.ingest.count_pages(&r.base.lib, r.base.record.private(), &r.base.pictures, &r.base.home, cx);
     });
     let idle = |r: &Rosier| (!r.base.ingest.reads("video lengths") && !r.base.ingest.reads("book pages")).then_some(());
     assert!(h.wait_for(idle).is_some());
@@ -1184,7 +1184,7 @@ fn pages_and_lengths_are_read_again_once_the_drive_is_back(cx: &mut TestAppConte
     assert!(h.wait_for(|_| std::fs::rename(&away, &dir).ok()).is_some());
     h.update(|r, cx| {
         probe::hold_rescans(false);
-        r.base.rescan(cx);
+        r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx);
     });
     assert!(h.wait_for(known).is_some());
 }
@@ -1241,7 +1241,7 @@ fn a_picture_written_over_while_it_is_read_shows_as_it_is_now(cx: &mut TestAppCo
     h.settle();
     picture(&path, 77, 33, 200);
     let size = std::fs::metadata(&path).unwrap().len();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| (r.base.lib.entries()[r.base.lib.find(&path)?].size == size).then_some(())).is_some());
     open.try_send(()).unwrap();
     assert_eq!(

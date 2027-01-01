@@ -16,7 +16,7 @@ fn the_library_shows_when_every_file_the_viewer_showed_is_gone(cx: &mut TestAppC
     assert!(h.wait_frame(0));
     assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Split);
     std::fs::remove_file(&pic).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| (r.base.nav.in_library()).then_some(())).is_some(), "back in the library");
 }
 
@@ -182,7 +182,7 @@ fn the_library_selects_what_the_viewer_showed_after_a_rescan(cx: &mut TestAppCon
     picture(&dir.join("b.jpg"), 40, 40, 1);
     picture(&dir.join("c.jpg"), 40, 40, 2);
     let dir = dir.canonicalize().unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let b = h.wait_for(|r| r.base.lib.find(&dir.join("b.jpg"))).unwrap();
     h.update(|r, cx| r.set_scope(Scope::Folder(dir.clone()), cx));
     h.update(|r, cx| r.play_in_pane(0, b, cx));
@@ -193,7 +193,7 @@ fn the_library_selects_what_the_viewer_showed_after_a_rescan(cx: &mut TestAppCon
     assert_eq!(h.name(shown), "c.jpg");
     // A file that sorts first arrives: b and c move up one.
     picture(&dir.join("a.jpg"), 40, 40, 3);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&dir.join("a.jpg"))).is_some());
     h.update(|r, cx| r.screens().browse(None, cx));
     assert_eq!(h.selected_name(), "c.jpg");
@@ -250,7 +250,7 @@ fn panes_away_follow_the_library(cx: &mut TestAppContext) {
     let first = file(&mut h, 0);
     std::fs::copy(&first, dir.join("a_new.jpg")).unwrap();
     std::fs::remove_file(&last).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&dir.join("a_new.jpg"))).is_some());
     h.keys("4");
     let now = on_panes(&mut h);
@@ -260,7 +260,7 @@ fn panes_away_follow_the_library(cx: &mut TestAppContext) {
 
     h.keys("1");
     std::fs::rename(&dir, h._dir.0.join("elsewhere")).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&first).is_none().then_some(())).is_some());
     h.update(|r, cx| r.set_split(4, cx));
     assert!(h.read(|r| r.viewer.panes.iter().all(|p| p.source.is_none())));
@@ -319,7 +319,7 @@ fn a_place_goes_with_its_file(cx: &mut TestAppContext) {
     let other = path.with_file_name("zz_next.cbz");
     comic(&other, (1..=5).map(|k| png(50, 70, k * 20)));
     std::fs::remove_file(&path).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&other).and(r.base.lib.find(&path).is_none().then_some(()))).is_some());
     h.keys("2");
     assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
@@ -405,7 +405,7 @@ fn a_file_renamed_while_closed_comes_back_in_its_pane(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| r.viewer.panes.get(1)?.notes.error.as_ref().map(|_| ())).is_some(), "it waits for the scan");
     h.update(|r, cx| {
         probe::hold_rescans(false);
-        r.base.rescan(cx);
+        r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx);
     });
     let on = |r: &Rosier| r.viewer.panes[1].current().and_then(|i| r.base.lib.path(i).map(Path::to_path_buf));
     let back = h.wait_for(|r| (on(r)? == src.join("trip/best.jpg") && r.viewer.panes[1].on_screen()).then_some(()));
@@ -527,7 +527,7 @@ fn a_comic_reached_through_the_library_comes_back_without_its_list(cx: &mut Test
     let books = h.read(|r| r.base.lib.sources()[0].path.join("zz"));
     std::fs::create_dir_all(&books).unwrap();
     comic(&books.join("one.cbz"), (1..=3).map(|k| png(60, 90, k * 20)));
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let path = books.join("one.cbz");
     assert!(h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).is_some());
     h.keys("end left enter");

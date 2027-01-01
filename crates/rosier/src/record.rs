@@ -82,7 +82,13 @@ impl Record {
         self.saver.order(order);
     }
 
-    /// Has the folders and tags that came in through private mode forgotten, once.
+    /// Has the folders and tags that came in through private mode forgotten, once, as rosier
+    /// quits (see `dropped`).
+    ///
+    /// The writer of the marks does it, after the marks given before. A bookmark made just before
+    /// is kept by path, and stayed when it was saved after the folder went.
+    ///
+    /// The list of them stays, as the session is written once more after this and leaves them out.
     pub(crate) fn forget_private_sources(&mut self) {
         let any = !self.private.files_mut().added().is_empty() || !self.private.tags().is_empty();
         if any && self.private.files_mut().forget() {

@@ -15,6 +15,7 @@ mod sources;
 
 pub(crate) use given::Dropped;
 use given::Opening;
+pub(crate) use sources::name_in_log;
 
 pub(crate) struct Ingest {
     /// True once the index has been read the first time.

@@ -16,7 +16,7 @@ fn a_picture_written_over_while_it_shows_is_shown_again(cx: &mut TestAppContext)
     assert!(h.wait_frame(0));
     assert_ne!(h.read(|r| r.viewer.panes[0].view.full), (77, 55));
     picture(&path, 77, 55, 200);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(
         h.wait_for(
             |r| (r.viewer.panes[0].view.full == (77, 55) && r.viewer.panes[0].screen.frame.is_some()).then_some(())
@@ -37,7 +37,7 @@ fn a_tile_written_over_gets_the_new_thumbnail(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| r.base.pictures.grid().get(i).map(|t| t.id)).is_some(), "the old thumbnail");
     let old = h.read(|r| r.base.pictures.grid().get(i).map(|t| t.id));
     picture(&path, 90, 30, 200);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.read(|r| r.base.lib.find(&path).unwrap());
     let new = h.wait_for(|r| r.base.pictures.grid().get(i).map(|t| t.id).filter(|s| Some(*s) != old));
     assert!(new.is_some(), "the tile shows the new file's thumbnail");
@@ -108,7 +108,7 @@ fn a_rescan_keeps_the_grid_where_it_was_scrolled(cx: &mut TestAppContext) {
     let before = h.read(|r| r.browser.grid.scroll_top());
     assert!(before > 0.0);
     picture(&lib.join("f39/p9.png"), 16, 16, 1);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&root.join("f39/p9.png"))).is_some());
     h.settle();
     assert_eq!(h.read(|r| r.browser.grid.scroll_top()), before);
@@ -133,7 +133,7 @@ fn prompts_stay_with_their_pictures_across_a_rescan(cx: &mut TestAppContext) {
     png("b.png", "a bird");
     png("c.png", "a cat");
     let dir = dir.canonicalize().unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let c = h.wait_for(|r| r.base.lib.find(&dir.join("c.png"))).unwrap();
     h.update(|r, cx| r.set_scope(Scope::Folder(dir.clone()), cx));
     h.update(|r, cx| r.play_in_pane(0, c, cx));
@@ -149,7 +149,7 @@ fn prompts_stay_with_their_pictures_across_a_rescan(cx: &mut TestAppContext) {
     assert_eq!(prompt(&mut h), Some(("c.png".into(), "a cat".into())));
     // A picture that sorts first arrives; b takes the place c had.
     png("a.png", "an ant");
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&dir.join("a.png"))).is_some());
     assert_eq!(prompt(&mut h), Some(("c.png".into(), "a cat".into())), "still c's");
     h.keys("left");
@@ -166,14 +166,14 @@ fn the_grid_leaves_a_folder_that_is_gone(cx: &mut TestAppContext) {
     let src = h._dir.0.join("Pictures").canonicalize().unwrap();
     h.update(|r, cx| r.set_scope(Scope::Folder(src.join("trip/day2")), cx));
     std::fs::rename(src.join("trip/day2"), src.join("trip/day3")).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&src.join("trip/day3/late.jpg"))).is_some());
     assert_eq!(
         h.read(|r| (r.browser.listing().scope.clone(), r.browser.tiles.shown().len())),
         (Scope::Folder(src.join("trip/day3")), 1)
     );
     std::fs::remove_dir_all(src.join("trip/day3")).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&src.join("trip/day3/late.jpg")).is_none().then_some(())).is_some());
     assert_eq!(
         h.read(|r| (r.browser.listing().scope.clone(), r.browser.tiles.shown().len())),
@@ -184,7 +184,7 @@ fn the_grid_leaves_a_folder_that_is_gone(cx: &mut TestAppContext) {
     h.update(|r, _| r.browser.list_subfolders(Subfolders::Excluded));
     std::fs::remove_dir_all(src.join("trip")).unwrap();
     std::fs::remove_file(src.join("broken.jpg")).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&src.join("trip/img_1.jpg")).is_none().then_some(())).is_some());
     assert_eq!(h.read(|r| r.browser.listing().scope.clone()), Scope::Folder(src));
     assert_eq!(h.read(|r| r.browser.tiles.shown().len()), 3);
@@ -206,7 +206,7 @@ fn the_next_file_takes_the_place_of_one_deleted_with_others(cx: &mut TestAppCont
     for name in ["img_0.jpg", "img_3.jpg"] {
         std::fs::remove_file(dir.join(name)).unwrap();
     }
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&dir.join("img_0.jpg")).is_none().then_some(())).is_some());
     h.keys("2");
     let on = on_panes(&mut h);
@@ -217,7 +217,7 @@ fn the_next_file_takes_the_place_of_one_deleted_with_others(cx: &mut TestAppCont
     for name in ["img_00.jpg", "img_01.jpg", "img_02.jpg"] {
         picture(&dir.join(name), 20, 20, 9);
     }
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&dir.join("img_4.jpg")).is_none().then_some(())).is_some());
     let on = on_panes(&mut h);
     assert_eq!((&*on[0].0, &*on[1].0), ("img_5.jpg", "img_5.jpg"));
@@ -242,7 +242,7 @@ fn a_pane_emptied_by_a_rescan_shows_no_file(cx: &mut TestAppContext) {
     });
     assert!(h.wait_frame(1));
     std::fs::remove_dir_all(src.join("trip/day2")).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.viewer.panes[1].items.is_empty().then_some(())).is_some());
     assert_eq!(h.read(|r| r.viewer.panes[1].screen.shown), None);
 }
@@ -260,7 +260,7 @@ fn a_date_taken_changed_elsewhere_is_read_again(cx: &mut TestAppContext) {
     std::fs::write(dir.join("mid.jpg"), rosier_media::camera::tests::jpeg_taken_at("2018:05:05 05:05:05")).unwrap();
     let path = shot.canonicalize().unwrap();
     let mid = dir.join("mid.jpg").canonicalize().unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
     let m = h.wait_for(|r| r.base.lib.find(&mid)).unwrap();
     let (id, mid_id) = h.read(|r| (r.base.lib.entries()[i].id, r.base.lib.entries()[m].id));
@@ -279,7 +279,7 @@ fn a_date_taken_changed_elsewhere_is_read_again(cx: &mut TestAppContext) {
     let mut edited = rosier_media::camera::tests::jpeg_taken_at("2020:07:08 09:10:11");
     edited.extend_from_slice(&[0u8; 16]);
     std::fs::write(&shot, edited).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let second = h.wait_for(|r| r.base.lib.learned.taken(id).filter(|&t| t != first)).unwrap();
     assert!(second > first, "{first} -> {second}");
     // Sorted by date taken, the two pictures trade places.
@@ -297,13 +297,13 @@ fn regression_a_length_read_from_a_file_since_replaced_is_not_kept(cx: &mut Test
     h.update(|r, cx| {
         let mut was = r.base.lib.entries()[nr(0)].clone();
         was.size += 1;
-        r.base.apply_probes(vec![(was.clone(), Err(false))], cx);
+        r.base.ingest.apply_probes(&mut r.base.lib, r.base.record.private(), vec![(was.clone(), Err(false))], cx);
         assert!(r.base.ingest.wants_length(&r.base.lib.entries()[nr(0)]), "the file there now is read again");
-        r.base.apply_probes(vec![(was, Ok(12.0))], cx);
+        r.base.ingest.apply_probes(&mut r.base.lib, r.base.record.private(), vec![(was, Ok(12.0))], cx);
         assert_ne!(r.base.lib.duration(nr(0)), Some(12.0), "nor the old file's length kept for it");
         // An answer for the file as it is now is kept.
         let now = r.base.lib.entries()[nr(0)].clone();
-        r.base.apply_probes(vec![(now, Ok(7.0))], cx);
+        r.base.ingest.apply_probes(&mut r.base.lib, r.base.record.private(), vec![(now, Ok(7.0))], cx);
         assert_eq!(r.base.lib.duration(nr(0)), Some(7.0));
     });
 }
@@ -318,8 +318,8 @@ fn a_rescan_queued_behind_another_still_shows_the_new_file(cx: &mut TestAppConte
     picture(&path, 40, 30, 7);
     let path = path.canonicalize().unwrap();
     h.update(|r, cx| {
-        r.base.rescan(cx);
-        r.base.rescan(cx);
+        r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx);
+        r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx);
     });
     assert!(h.wait_for(|r| r.base.lib.find(&path)).is_some(), "the new picture is in the library");
     // The status bar says so.
@@ -536,7 +536,7 @@ fn a_rescan_keeps_the_full_size_picture(cx: &mut TestAppContext) {
     let src = h.read(|r| r.base.lib.sources()[0].path.clone());
     let path = src.join("zoomed.png");
     image::RgbImage::from_pixel(9000, 100, image::Rgb([9, 90, 200])).save(&path).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
     let (tx, rx) = async_channel::unbounded();
     h.update(|r, cx| {
@@ -548,7 +548,7 @@ fn a_rescan_keeps_the_full_size_picture(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.viewer.panes[0].sharp.loading), Some(i));
     let before_it = |h: &mut Harness, name: &str| {
         picture(&src.join(name), 8, 8, 1);
-        h.update(|r, cx| r.base.rescan(cx));
+        h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
         h.wait_for(|r| r.base.lib.find(&src.join(name))).unwrap();
         h.read(|r| r.base.lib.find(&path).unwrap())
     };
@@ -577,7 +577,7 @@ fn a_pane_emptied_during_a_full_size_decode_is_done(cx: &mut TestAppContext) {
     let path = src.join("alone/zoomed.png");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     image::RgbImage::from_pixel(9000, 100, image::Rgb([9, 90, 200])).save(&path).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
     let (tx, rx) = async_channel::unbounded();
     h.update(|r, cx| {
@@ -591,7 +591,7 @@ fn a_pane_emptied_during_a_full_size_decode_is_done(cx: &mut TestAppContext) {
     h.update(|r, cx| r.viewer.sight_of(&mut r.base, 1).toggle_actual_size(cx));
     assert_eq!(h.read(|r| r.viewer.panes[1].sharp.loading), Some(i));
     std::fs::remove_file(&path).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&path).is_none().then_some(())).is_some());
     tx.close();
     h.settle();
@@ -682,7 +682,7 @@ fn a_rescan_keeps_a_shuffled_folders_order(cx: &mut TestAppContext) {
     });
     let added = src.join("trip/img_9.jpg");
     picture(&added, 20, 20, 9);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&added).filter(|_| !r.base.ingest.is_reading())).is_some());
     h.settle();
     let names = |h: &mut Harness, items: fn(&crate::pane::Pane) -> Vec<EntryIx>| {
@@ -803,7 +803,7 @@ fn a_note_stays_over_its_picture_through_a_rescan(cx: &mut TestAppContext) {
     let over = |r: &Rosier| r.viewer.panes[0].notes.note.is_some_and(|n| n.over.0 == r.viewer.panes[0].current());
     assert!(h.read(over), "it went round to the first");
     picture(&src.join("0first.png"), 16, 16, 1);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&src.join("0first.png"))).is_some());
     assert!(h.read(over));
 }
@@ -841,7 +841,7 @@ fn a_folder_added_during_a_rescan_keeps_its_files(cx: &mut TestAppContext) {
     let (open, gate) = async_channel::bounded(1);
     probe::close_gate("folders", gate);
     picture(&late, 20, 20, 1);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|_| (probe::at_gate("folders").0 == 1).then_some(())).is_some());
     let new = h._dir.0.join("Added");
     picture(&new.join("new.jpg"), 20, 20, 1);
@@ -868,7 +868,7 @@ fn a_folder_hidden_during_a_rescan_stays_hidden(cx: &mut TestAppContext) {
     let before = probe::at_gate("folders").0;
     probe::close_gate("folders", gate);
     picture(&trip.join("late.jpg"), 20, 20, 1);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     // The read is over, and what it found waits.
     assert!(h.wait_for(|_| (probe::at_gate("folders").0 > before).then_some(())).is_some());
     h.update(|r, cx| r.browser.set_hidden(&mut r.base, trip.clone(), true, cx));
@@ -893,7 +893,7 @@ fn a_file_another_rosier_found_first_shows(cx: &mut TestAppContext) {
     assert_eq!(found.added, 1);
     h.update(|r, cx| {
         probe::hold_rescans(false);
-        r.base.rescan(cx);
+        r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx);
     });
     let shown = h.wait_for(|r| (r.base.lib.entries().len() == before + 1).then_some(()));
     assert!(shown.is_some(), "the file the other one found is missing here");
@@ -907,7 +907,7 @@ fn a_rename_in_case_another_rosier_found_first_is_followed(cx: &mut TestAppConte
     let dir = h.read(|r| r.base.lib.sources()[0].path.clone());
     let (old, new) = (dir.join("Comic.cbz"), dir.join("COMIC.cbz"));
     rosier_media::book::tests::zip_of(&old, &[("01.pgm", PAGE), ("02.pgm", PAGE)]);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&old).filter(|_| !r.base.ingest.is_reading())).is_some());
     h.update(|r, _| {
         r.base.lib.bookmarks_mut().set(&old, Some(std::collections::BTreeSet::from([1])));
@@ -921,7 +921,7 @@ fn a_rename_in_case_another_rosier_found_first_is_followed(cx: &mut TestAppConte
     assert_eq!(found.renamed.len(), 1);
     h.update(|r, cx| {
         probe::hold_rescans(false);
-        r.base.rescan(cx);
+        r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx);
     });
     let i = h.wait_for(|r| r.base.lib.find(&new).filter(|_| !r.base.ingest.is_reading()));
     assert!(i.is_some(), "the new name is not known here");
@@ -936,7 +936,7 @@ fn regression_a_page_not_saved_yet_outlasts_two_reads(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let book = h.read(|r| r.base.lib.sources()[0].path.join("Read.cbz"));
     comic(&book, (1..=5).map(|k| png(60, 90, k * 20)));
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&book).filter(|_| !r.base.ingest.is_reading())).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].reading.resumed.then_some(())).is_some());
@@ -1001,7 +1001,7 @@ fn a_place_outlasts_a_file_that_is_away(cx: &mut TestAppContext) {
         r.base.record.note(noted);
     });
     let rescan = |h: &mut Harness, there: bool| {
-        h.update(|r, cx| r.base.rescan(cx));
+        h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
         let settled = |r: &Rosier| !r.base.ingest.is_reading() && r.base.lib.find(&file).is_some() == there;
         assert!(h.wait_for(|r| settled(r).then_some(())).is_some());
     };
@@ -1062,7 +1062,7 @@ fn a_renamed_folder_keeps_its_marks(cx: &mut TestAppContext) {
         picture(&old.join(name), 30 + k as u32, 20, k as u8);
     }
     comic(&old.join("book.cbz"), (1..=6).map(|k| png(60, 90, k * 20)));
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let find =
         |h: &mut Harness, file: PathBuf| h.wait_for(|r| r.base.lib.find(&file).filter(|_| !r.base.ingest.is_reading()));
     let [shown, hidden, book] =
@@ -1091,7 +1091,7 @@ fn a_renamed_folder_keeps_its_marks(cx: &mut TestAppContext) {
         std::fs::rename(&old, &new).ok()
     });
     assert!(renamed.is_some());
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let marks = |h: &mut Harness| {
         let i = find(h, new.join("shown.png")).expect("the new name");
         h.settle();
@@ -1133,7 +1133,7 @@ fn a_file_of_a_renamed_folder_opened_first_keeps_its_stars(cx: &mut TestAppConte
     assert_eq!(h.wait_for(|r| stars(r, &new[0])), Some(4));
     h.update(|r, cx| {
         probe::hold_rescans(false);
-        r.base.rescan(cx);
+        r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx);
     });
     assert_eq!(h.wait_for(|r| stars(r, &new[1]).filter(|_| !r.base.ingest.is_reading())), Some(4));
     assert!(h.read(|r| r.base.lib.find(&root.join("journey/day2/late.jpg")).is_none()), "the hidden folder shows");
@@ -1150,7 +1150,7 @@ fn a_moved_picture_keeps_its_stars(cx: &mut TestAppContext) {
             .map(|name| root.join(name));
     picture(&a, 30, 20, 1);
     picture(&a.with_file_name("stays.png"), 31, 20, 2);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let find = |h: &mut Harness, file: &Path| {
         h.wait_for(|r| r.base.lib.find(file).filter(|_| !r.base.ingest.is_reading())).unwrap()
     };
@@ -1160,7 +1160,7 @@ fn a_moved_picture_keeps_its_stars(cx: &mut TestAppContext) {
     std::fs::create_dir_all(moved.parent().unwrap()).unwrap();
     for (from, to) in [(&a, &moved), (&moved, &renamed)] {
         std::fs::rename(from, to).unwrap();
-        h.update(|r, cx| r.base.rescan(cx));
+        h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
         let i = find(&mut h, to);
         assert_eq!(h.read(|r| r.base.lib.rating(i)), 4, "{to:?}");
     }
@@ -1171,12 +1171,12 @@ fn a_moved_picture_keeps_its_stars(cx: &mut TestAppContext) {
         std::fs::File::options().write(true).open(to).unwrap().set_modified(time).unwrap();
     };
     same_time(&copy);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = find(&mut h, &copy);
     assert_eq!(h.read(|r| (r.base.lib.rating(i), r.base.lib.rating(r.base.lib.find(&renamed).unwrap()))), (0, 4));
     // Gone from one place, and in two new ones.
     std::fs::remove_file(&copy).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| (!r.base.ingest.is_reading() && r.base.lib.find(&copy).is_none()).then_some(())).is_some());
     probe::hold_rescans(true);
     same_time(&twin);
@@ -1184,7 +1184,7 @@ fn a_moved_picture_keeps_its_stars(cx: &mut TestAppContext) {
     std::fs::remove_file(&renamed).unwrap();
     h.update(|r, cx| {
         probe::hold_rescans(false);
-        r.base.rescan(cx);
+        r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx);
     });
     let i = find(&mut h, &twin);
     assert_eq!(
@@ -1203,7 +1203,7 @@ fn a_folder_another_rosier_added_comes_in(cx: &mut TestAppContext) {
     let photo = second.canonicalize().unwrap().join("s.png");
     let conn = crate::db::open(&h.read(|r| r.base.home.db().to_path_buf())).unwrap();
     crate::db::add_source(&conn, &second).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h
         .wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.base.ingest.is_reading()))
         .expect("the folder is not known here");
@@ -1235,7 +1235,7 @@ fn a_folder_another_rosier_took_out_is_left(cx: &mut TestAppContext) {
     let conn = crate::db::open(&h.read(|r| r.base.home.db().to_path_buf())).unwrap();
     let id = crate::db::sources(&conn).unwrap().iter().find(|s| s.path == secret).unwrap().id;
     crate::db::remove_source(&conn, id).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| (r.base.lib.sources().len() == 1 && !r.base.ingest.is_reading()).then_some(())).is_some());
     assert!(h.read(|r| r.browser.listing().scope == Scope::All && r.base.lib.find(&photo).is_none()));
     assert!(
@@ -1255,7 +1255,7 @@ fn a_file_another_rosier_found_made_anew_has_no_old_marks(cx: &mut TestAppContex
     for f in [&book, &film] {
         rosier_media::book::tests::zip_of(f, &[("01.pgm", PAGE), ("02.pgm", PAGE)]);
     }
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h
         .wait_for(|r| {
             r.base.lib.find(&film).filter(|_| !r.base.ingest.is_reading() && r.base.lib.find(&book).is_some())
@@ -1276,7 +1276,7 @@ fn a_file_another_rosier_found_made_anew_has_no_old_marks(cx: &mut TestAppContex
     crate::db::sync_source_with(&mut other, &source, true).unwrap();
     h.update(|r, cx| {
         probe::hold_rescans(false);
-        r.base.rescan(cx);
+        r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx);
     });
     let i = h.wait_for(|r| r.base.lib.find(&renamed).filter(|_| !r.base.ingest.is_reading())).unwrap();
     assert!(h.read(|r| r.base.lib.bookmarks().get(&book).is_none()), "the old book's bookmark");
@@ -1304,7 +1304,7 @@ fn a_rescan_that_fails_on_one_folder_shows_what_the_others_have(cx: &mut TestApp
     let new = src.join("trip/new.jpg");
     picture(&new, 20, 20, 2);
     picture(&second.join("t.png"), 20, 20, 3);
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&new)).is_some(), "the first folder's new file shows");
     let note = h.read(|r| r.base.ingest.note().cloned()).unwrap_or_default();
     assert!(note.contains("disk full"), "and the error: {note:?}");
@@ -1328,7 +1328,7 @@ fn a_rescan_brings_the_nanoseconds_of_an_older_library(cx: &mut TestAppContext) 
             r.base.lib.entries().iter().map(|e| rosier_media::media::Entry { mtime_ns: 0, ..e.clone() }).collect();
         relist(r, old, cx);
     });
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
     assert_eq!(h.read(ns), Some(known));
 }
@@ -1423,7 +1423,7 @@ fn regression_an_empty_mount_point_is_not_read(cx: &mut TestAppContext) {
     let moved = src.with_file_name("OnTheDrive");
     std::fs::rename(&src, &moved).unwrap();
     std::fs::create_dir_all(&src).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let issue = h.wait_for(|r| r.base.lib.source_issues().get(&id).copied());
     assert_eq!(issue, Some(SourceIssue::Missing));
     assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
@@ -1457,7 +1457,7 @@ fn regression_a_drive_plugged_in_again_is_read(cx: &mut TestAppContext) {
     assert!(ready.recv_blocking().is_err());
     let away = src.with_file_name("Unplugged");
     std::fs::rename(&src, &away).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let issue = h.wait_for(|r| r.base.lib.source_issues().get(&id).copied());
     assert_eq!(issue, Some(SourceIssue::Missing));
     // The rescan the watch asks for on the folder going away is done too.
@@ -1497,10 +1497,10 @@ fn regression_a_scan_with_another_queued_still_shows_its_files(cx: &mut TestAppC
     );
     picture(&src.join("trip/new.jpg"), 32, 32, 7);
     h.update(|r, cx| {
-        r.base.rescan(cx);
+        r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx);
         // A change arrives during the scan; the scan it queues has not
         // run yet when this one ends.
-        r.base.rescan(cx);
+        r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx);
         assert!(r.base.ingest.rescans_again());
         probe::hold_rescans(true);
     });
@@ -1534,7 +1534,7 @@ fn opened_from_the_library(cx: &mut TestAppContext, name: &str) -> (Harness, Pat
 }
 
 fn read_again(h: &mut Harness, files: usize) {
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(
         h.wait_for(|r| (!r.base.ingest.is_reading() && r.base.lib.entries().len() == files).then_some(())).is_some()
     );
@@ -1713,7 +1713,7 @@ fn a_folder_hidden_in_another_rosier_is_hidden_here(cx: &mut TestAppContext) {
     let conn = crate::db::open(&h.read(|r| r.base.home.db().to_path_buf())).unwrap();
     for (hidden, files) in [(true, all - 3), (false, all)] {
         crate::db::set_excluded(&conn, &pngs, hidden).unwrap();
-        h.update(|r, cx| r.base.rescan(cx));
+        h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
         assert!(h.wait_for(|r| (r.base.lib.entries().len() == files).then_some(())).is_some(), "{hidden}");
         assert_eq!(h.read(|r| r.base.lib.excluded().len()), usize::from(hidden));
     }

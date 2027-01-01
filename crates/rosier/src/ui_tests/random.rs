@@ -823,7 +823,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             *made += 1;
             let to = ["trip", "pngs", "new"][rng.below(3)];
             picture(&src.join(to).join(format!("img_{}_{made}.png", rng.below(9))), 40, 30, *made as u8);
-            h.update(|r, cx| r.base.rescan(cx));
+            h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
             format!("a file made in {to}")
         }
         4 | 5 => {
@@ -835,12 +835,12 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             let Some(gone) = gone else { return "nothing to delete".into() };
             if rng.below(2) == 0 {
                 let _ = std::fs::remove_file(&gone);
-                h.update(|r, cx| r.base.rescan(cx));
+                h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
                 format!("deleted {}", gone.display())
             } else {
                 let to = gone.with_file_name(format!("moved_{i}.{}", gone.extension().unwrap().to_string_lossy()));
                 let _ = std::fs::rename(&gone, &to);
-                h.update(|r, cx| r.base.rescan(cx));
+                h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
                 format!("renamed {} to {}", gone.display(), to.display())
             }
         }
@@ -913,7 +913,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                     "one of the two deleted"
                 }
             };
-            h.update(|r, cx| r.base.rescan(cx));
+            h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
             format!("{what}, {}", raw.display())
         }
         55 | 56 => {
@@ -1047,7 +1047,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                 Kind::Book => comic(&path, (0..=*made % 4).map(|k| png(40, 60, (*made * 7 + k * 40) as u8))),
                 _ => return "not written over".into(),
             }
-            h.update(|r, cx| r.base.rescan(cx));
+            h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
             format!("wrote over {}", path.display())
         }
         15 | 16 => {
@@ -1060,7 +1060,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                     let _ = crate::db::sync_source(&mut conn, s);
                 }
             }
-            h.update(|r, cx| r.base.rescan(cx));
+            h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
             "another rosier first".into()
         }
         17 | 18 => {
@@ -1114,7 +1114,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                 let _ = std::fs::rename(&folder, src.join(format!("folder_{made}")));
                 "renamed"
             };
-            h.update(|r, cx| r.base.rescan(cx));
+            h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
             format!("{what} {}", folder.display())
         }
         23 => {
@@ -1295,7 +1295,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             *made += 1;
             let kept_at = h._dir.0.join(format!("away_{made}"));
             std::fs::rename(&was, &kept_at).unwrap();
-            h.update(|r, cx| r.base.rescan(cx));
+            h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
             let what = format!("took away {}", was.display());
             away.push(Away { was, kept_at, favorite, stars });
             what
@@ -1309,7 +1309,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                 return "its place is gone".into();
             }
             std::fs::rename(&a.kept_at, &a.was).unwrap();
-            h.update(|r, cx| r.base.rescan(cx));
+            h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
             if h.read(|r| r.base.lib.excluded().iter().any(|dir| a.was.starts_with(dir))) {
                 return "put back in a hidden folder".into();
             }

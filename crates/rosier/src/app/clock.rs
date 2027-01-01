@@ -18,7 +18,7 @@ impl crate::ingest::Ingest {
             jobs::run(cx, async move { check() }, move |this, back, cx| {
                 if back && this.base.ingest.watches() {
                     this.base.ingest.watch_again(&this.base.lib, cx);
-                    this.base.rescan(cx);
+                    this.base.ingest.rescan(&this.base.lib, &mut this.base.record, &this.base.home, cx);
                 }
             });
         }

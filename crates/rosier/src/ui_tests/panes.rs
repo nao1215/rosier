@@ -16,7 +16,7 @@ fn a_pane_opened_from_the_library_follows_its_list_when_files_change(cx: &mut Te
     // A new picture elsewhere, and the shown one deleted.
     picture(&root.join("pngs/shot_9.png"), 32, 32, 9);
     std::fs::remove_file(root.join("trip/img_2.jpg")).unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&root.join("pngs/shot_9.png"))).is_some());
     h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(()));
     let (items, new) =
@@ -161,7 +161,7 @@ fn the_info_panel_reads_a_generated_pictures_prompt(cx: &mut TestAppContext) {
         enc.write_header().unwrap().write_image_data(&[90; 8 * 8 * 3]).unwrap();
     }
     let path = path.canonicalize().unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
@@ -521,7 +521,7 @@ fn the_info_panel_reads_what_the_camera_recorded(cx: &mut TestAppContext) {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("shot.jpg"), rosier_media::camera::tests::jpeg_taken_at("2016:02:03 10:33:36")).unwrap();
     let path = dir.join("shot.jpg").canonicalize().unwrap();
-    h.update(|r, cx| r.base.rescan(cx));
+    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
