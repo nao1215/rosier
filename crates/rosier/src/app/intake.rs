@@ -6,8 +6,10 @@
 //! at hand.
 
 mod given;
+mod learned;
 
 pub(crate) use given::{dropped, open_given};
+pub(crate) use learned::{Learned, pack_for_shapes, read_prompts, shapes_wanted};
 mod library;
 mod readers;
 mod rescan;

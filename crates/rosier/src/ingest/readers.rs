@@ -2,6 +2,7 @@
 //! are, when pictures were taken and their shapes, and how many pages books
 //! have.
 
+use crate::app::Learned;
 use crate::entries::EntryIx;
 use crate::jobs;
 use std::collections::{HashMap, HashSet};
@@ -521,7 +522,7 @@ impl crate::ingest::Ingest {
                             relist.due |= at != 0;
                         }
                         if relist.now(Instant::now()) {
-                            this.queues().list_by_dates(cx);
+                            Learned::Dates.show(this, cx);
                         }
                         cx.notify();
                     })
@@ -533,7 +534,7 @@ impl crate::ingest::Ingest {
             let _ = this.update(cx, |this, cx| {
                 this.ingest.reading.taken = false;
                 if relist.due {
-                    this.queues().list_by_dates(cx);
+                    Learned::Dates.show(this, cx);
                     cx.notify();
                 }
                 // Files that arrived while reading get their turn.
@@ -551,7 +552,7 @@ impl crate::ingest::Ingest {
         jobs::run(cx, async move { db::forget_prompts(&db::open(&path)?) }, move |this, gone, cx| {
             this.ingest.reading.prompts = None;
             match gone {
-                Ok(()) => this.queues().read_prompts(cx),
+                Ok(()) => crate::app::read_prompts(this, cx),
                 // Tried again the next time this is called, or at quit.
                 Err(e) => {
                     log::warn!("deleting the prompts kept: {e:#}");
@@ -686,7 +687,7 @@ impl crate::ingest::Ingest {
                             return Vec::new();
                         }
                         this.lib.take_prompts(kept.unwrap_or_default());
-                        this.queues().show_prompts_found(cx);
+                        Learned::Prompts { done: false }.show(this, cx);
                         this.ingest.prompts_to_read(&this.lib)
                     })
                     .unwrap_or_default();
@@ -728,17 +729,14 @@ impl crate::ingest::Ingest {
                         }
                     }
                     if shown.elapsed() >= EVERY {
-                        this.queues().show_prompts_found(cx);
+                        Learned::Prompts { done: false }.show(this, cx);
                         shown = Instant::now();
                     }
                 });
             }
             let _ = this.update(cx, |this, cx| {
                 this.ingest.reading.prompts = None;
-                this.queues().show_prompts_found(cx);
-                // Files that arrived while reading get their turn, or the
-                // deletion that waited for this.
-                this.queues().read_prompts(cx);
+                Learned::Prompts { done: true }.show(this, cx);
             });
         });
     }
@@ -791,21 +789,19 @@ impl crate::ingest::Ingest {
                             // A thumbnail may have told it meanwhile.
                             moved |= this.lib.learned.learn_size(&e, wh);
                         }
-                        this.queues().list_sizes(false, cx);
+                        Learned::Shapes { done: false }.show(this, cx);
                         // Packed again only when a tile changes shape: a
                         // batch of squares, or of headers that said
                         // nothing, leaves the rows as they are.
                         owed |= moved;
                         if owed
-                            && this.browser.grid.is_justified()
                             && (last || packed.elapsed() >= Duration::from_millis(500))
+                            && crate::app::pack_for_shapes(this, cx)
                         {
-                            this.browser.grid.pack_for_shapes();
                             owed = false;
                             packed = Instant::now();
-                            cx.notify();
                         }
-                        this.queues().wanted().shapes()
+                        crate::app::shapes_wanted(this)
                     })
                     .unwrap_or(false);
                 if !go_on {
@@ -814,9 +810,7 @@ impl crate::ingest::Ingest {
             }
             let _ = this.update(cx, |this, cx| {
                 this.ingest.reading.shapes = false;
-                this.queues().list_sizes(true, cx);
-                // Files that arrived while reading get their turn.
-                this.queues().read_shapes(cx);
+                Learned::Shapes { done: true }.show(this, cx);
             });
         });
     }
@@ -898,15 +892,14 @@ impl crate::ingest::Ingest {
                     }
                     if stop.load(Relaxed) {
                         // The grid was laid out before these came.
-                        if moved && this.browser.grid.is_justified() {
-                            this.browser.grid.pack_for_shapes();
-                            cx.notify();
+                        if moved {
+                            crate::app::pack_for_shapes(this, cx);
                         }
-                        this.queues().list_sizes_left(cx);
+                        Learned::ShapesStopped.show(this, cx);
                         return false;
                     }
                     this.ingest.reading.sizes = Some(left);
-                    this.queues().list_sizes(false, cx);
+                    Learned::Shapes { done: false }.show(this, cx);
                     cx.notify();
                     true
                 });
@@ -920,9 +913,7 @@ impl crate::ingest::Ingest {
                 }
                 this.ingest.reading.size_reader = None;
                 this.ingest.reading.sizes = None;
-                this.queues().list_sizes(true, cx);
-                // Files that arrived while reading get their turn.
-                this.queues().read_shapes(cx);
+                Learned::Shapes { done: true }.show(this, cx);
             });
         });
     }
@@ -976,7 +967,7 @@ impl Wanted {
         wanted
     }
 
-    fn shapes(self) -> bool {
+    pub(crate) fn shapes(self) -> bool {
         self.justified || self.sizes_of.is_some()
     }
 }

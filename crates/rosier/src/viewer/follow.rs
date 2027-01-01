@@ -17,7 +17,7 @@ use crate::lists::{JustListed, NewOrders, OldOrders};
 use crate::pane::PaneSource;
 use crate::viewer::Viewer;
 use crate::viewer::jobs_on_a_pane::Follower;
-use crate::viewer::routes::{Became, Check, Following, Went, folder_now, scope_renamed};
+use crate::viewer::routes::{Became, Check, Following, Went};
 use rosier_media::media::{Entry, Kind};
 
 /// What a pane had before the library changed.
@@ -208,11 +208,11 @@ impl Queues<'_> {
         if renamed.is_empty() {
             return;
         }
-        self.browser.rename_scope(|scope| scope_renamed(scope, renamed));
-        self.record.private_mut().public_scope_mut().into_iter().for_each(|scope| scope_renamed(scope, renamed));
+        self.browser.rename_scope(|scope| scope.follow_renamed(renamed));
+        self.record.private_mut().public_scope_mut().into_iter().for_each(|scope| scope.follow_renamed(renamed));
         self.viewer.panes.follow_folders(renamed);
         if let Some(hidden) = self.undo.hidden_mut() {
-            hidden.folders_renamed(|dir| folder_now(dir, renamed));
+            hidden.folders_renamed(|dir| crate::library::folder_now(dir, renamed));
         }
     }
 
