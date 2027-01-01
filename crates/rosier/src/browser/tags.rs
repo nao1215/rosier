@@ -289,13 +289,20 @@ impl Marker<'_> {
     pub(crate) fn delete_tag(&mut self, name: &str, cx: &mut Context<Rosier>) {
         let marked = self.lib.change_tags(Change::Delete(name.into()));
         self.record.keep(self.lib, marked);
-        self.leave_gone_tag(cx);
+        let left = self.leave_gone_tag(cx);
         self.browser.count_tags(self.lib, self.tagging);
-        self.browser.tags_changed(self.lib, self.settings, self.record, self.tagging, cx);
+        if left {
+            self.browser.recompute_shown(self.lib, self.settings, self.record, self.tagging);
+            cx.notify();
+        } else {
+            self.browser.tags_changed(self.lib, self.settings, self.record, self.tagging, cx);
+        }
     }
 
-    /// Leaves the list of a tag that is no more, here or by another rosier.
-    pub(crate) fn leave_gone_tag(&mut self, cx: &mut Context<Rosier>) {
+    /// Leaves the list of a tag that is no more, here or by another rosier. Returns whether the
+    /// library went on to another list, which the caller lists once.
+    #[must_use]
+    pub(crate) fn leave_gone_tag(&mut self, cx: &mut Context<Rosier>) -> bool {
         let gone = |scope: &Scope| match scope {
             Scope::Tag(Some(name)) => !self.lib.marks.tags().has(name),
             Scope::Tag(None) => self.lib.marks.tags().is_empty(),
@@ -313,8 +320,8 @@ impl Marker<'_> {
             self.browser.list(to, self.settings.features());
             self.viewer.settle_hidden(self.lib, self.settings, self.record, self.nav, cx);
             self.browser.tiles.deselect();
-            self.browser.recompute_shown(self.lib, self.settings, self.record, self.tagging);
         }
+        list
     }
 
     /// Closes what of the tags has nothing to be about any more, as a rescan or another
