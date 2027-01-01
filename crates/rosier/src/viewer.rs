@@ -27,6 +27,7 @@ pub(crate) mod pages;
 mod panes;
 mod places;
 mod playing;
+mod prefetch;
 #[cfg(test)]
 mod probe;
 mod recent;

@@ -64,18 +64,7 @@ impl Rosier {
             self.used(cx);
         }
         self.viewer.panes.let_go_of_full_size(away);
-        self.viewer.keep_ready_while_seen(
-            &mut self.base.lib,
-            &self.base.settings,
-            &mut self.base.record,
-            &self.base.nav,
-            &mut self.base.ingest,
-            &self.base.home,
-            &mut self.base.window,
-            &mut self.base.tagging,
-            away,
-            cx,
-        );
+        self.viewer.keep_ready_while_seen(&self.base.lib, &self.base.settings, away, cx);
         self.viewer.keep_scenes(
             &mut self.base.lib,
             &self.base.settings,

@@ -5,6 +5,7 @@ use crate::both::Marker;
 use crate::library::Library;
 use crate::viewer::Viewer;
 use crate::viewer::jobs_on_a_pane::{Opener, Sight};
+use crate::viewer::prefetch::prefetch_picture;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -405,19 +406,7 @@ impl Opener<'_> {
         };
         if let Some(r) = pane.ahead_mut().take_ready(entry_ix, long) {
             self.show_ready(r, cx);
-            self.viewer
-                .stepper_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    self.ix,
-                )
-                .prefetch(cx);
+            prefetch_picture(self.viewer, self.lib, self.settings, self.ix, cx);
         } else {
             let (path, read, read_from) = (entry.path.clone(), entry.path.clone(), entry.clone());
             let gate = crate::probe::gate("picture");
@@ -498,19 +487,7 @@ impl Opener<'_> {
                         }
                     }
                 }
-                this.viewer
-                    .stepper_of(
-                        &mut this.base.lib,
-                        &this.base.settings,
-                        &mut this.base.record,
-                        &this.base.nav,
-                        &mut this.base.ingest,
-                        &this.base.home,
-                        &mut this.base.window,
-                        &mut this.base.tagging,
-                        ix,
-                    )
-                    .prefetch(cx);
+                prefetch_picture(&mut this.viewer, &this.base.lib, &this.base.settings, ix, cx);
                 cx.notify();
             });
         }
