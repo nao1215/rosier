@@ -46,7 +46,7 @@ pub(crate) fn opener(ix: usize, app: &mut Rosier) -> Opener<'_> {
 /// The `Film` of pane `ix`.
 pub(crate) fn film(ix: usize, app: &mut Rosier) -> Film<'_> {
     let b = &mut app.base;
-    app.viewer.film_of(&mut b.lib, &b.settings, &mut b.record, &b.nav, &b.ingest, &mut b.tagging, ix)
+    app.viewer.film_of(&mut b.lib, &b.settings, &mut b.record, &b.ingest, &mut b.tagging, ix)
 }
 
 /// The `Follower` of pane `ix`.
@@ -155,7 +155,22 @@ pub(crate) fn on_video(generation: u64, app: &mut Rosier, msg: Msg, cx: &mut Con
             );
             true
         }
-        msg => film(ix, app).hear(msg, cx),
+        msg => {
+            let nothing_shown = film(ix, app).nothing_shown();
+            match msg {
+                Msg::Ended if !nothing_shown => {
+                    if film(ix, app).ended() {
+                        return true;
+                    }
+                    go_on_after_end(ix, app, cx);
+                    false
+                }
+                _ => {
+                    film(ix, app).failed(nothing_shown, cx);
+                    false
+                }
+            }
+        }
     }
 }
 
@@ -165,7 +180,7 @@ pub(crate) fn go_on_after_tags(app: &mut Rosier, cx: &mut Context<Rosier>) {
     if let Some(ix) = ended {
         // They may have been opened since.
         film(ix, app).close_its_controls();
-        film(ix, app).go_on_after_end(cx);
+        go_on_after_end(ix, app, cx);
     }
 }
 
@@ -178,5 +193,48 @@ pub(crate) fn scroll_a_little(ix: usize, app: &mut Rosier, down: bool, cx: &mut 
     // the wheel. Still at the end, its wait goes on.
     if app.viewer.panes[ix].cursor() != before {
         app.viewer.panes[ix].reading_mut().column_mut().stopped = false;
+    }
+}
+
+/// Has the video in pane `ix`, at its end, go on to the next item. A video that was paused, by the
+/// lock or as the library came up too, stays at its end.
+fn go_on_after_end(ix: usize, app: &mut Rosier, cx: &mut Context<Rosier>) {
+    let away = !app.viewer.panes_show(&app.base.nav);
+    let paused = away || app.viewer.panes[ix].play.paused;
+    let mut stepper = stepper(ix, app);
+    if paused {
+        stepper.stay_at_end(cx);
+    } else {
+        // Not a step by hand: in order, the last one stays at its end.
+        stepper.advance(crate::pane::Step::AUTO, cx);
+    }
+}
+
+/// Leaves out the video of pane `ix` that could not play, once the disk said why (`why`), or says
+/// why it does not. `nothing_shown` is a scene that is over before anything of it showed.
+pub(super) fn video_failed(
+    ix: usize,
+    app: &mut Rosier,
+    path: &std::path::Path,
+    why: Option<Failure>,
+    nothing_shown: bool,
+    cx: &mut Context<Rosier>,
+) {
+    // Copied to the end meanwhile, it may play now.
+    let Some(why) = why else {
+        return opener(ix, app).reload(cx);
+    };
+    if open_failed(ix, app, path, why, cx) || nothing_shown && stepper(ix, app).leave_scene_out(cx) {
+        return;
+    }
+    app.viewer.panes[ix].play_mut().end_video();
+    cx.notify();
+}
+
+/// Goes `delta` chapters on in the video of pane `ix`, or to the next or previous file where it has
+/// none (see `Film::step_chapter`).
+pub(crate) fn step_chapter(ix: usize, app: &mut Rosier, delta: isize, cx: &mut Context<Rosier>) {
+    if film(ix, app).step_chapter(delta, cx) {
+        stepper(ix, app).by_hand(delta, cx);
     }
 }

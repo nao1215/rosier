@@ -9,13 +9,11 @@ use super::work::wait_for_file;
 use crate::app::PaneMenu;
 use crate::app::marks::only_looked_into;
 use crate::app::{Rosier, now_secs};
-use crate::pane::Step;
 use crate::render_images::to_render_image;
 use crate::saver::noted_for;
 use crate::viewer::Viewer;
 use crate::viewer::jobs_on_a_pane::{Film, Sight};
 use rosier_media::pixels::Bgra;
-use rosier_media::video::Msg;
 
 impl crate::viewer::panes::Panes {
     /// Puts on screen the video frame that waited for the last one to be drawn,
@@ -53,32 +51,22 @@ impl Viewer {
 }
 
 impl Film<'_> {
-    /// Hears that the video came to its end or could not play. A frame is shown by the pane's sight
-    /// (see `drive::on_video`). Returns whether to keep listening.
-    pub(super) fn hear(&mut self, msg: Msg, cx: &mut Context<Rosier>) -> bool {
-        // A scene that is over before anything of it showed is not there.
-        let nothing_shown = self.pane().play.reel.is_some() && !self.pane().on_screen();
-        match msg {
-            Msg::Frame { .. } => true,
-            Msg::Ended if !nothing_shown => self.ended(cx),
-            Msg::Ended | Msg::Failed => {
-                self.failed(nothing_shown, cx);
-                false
-            }
-        }
+    /// Whether it is a scene that is over before anything of it showed, which is not there.
+    pub(super) fn nothing_shown(&mut self) -> bool {
+        self.pane().play.reel.is_some() && !self.pane().on_screen()
     }
 
-    /// Takes note that the video came to its end, and goes on. Returns whether to keep listening.
-    fn ended(&mut self, cx: &mut Context<Rosier>) -> bool {
+    /// Takes note that the video came to its end. Returns whether it waits for its tags to close,
+    /// and then keeps listening, as it may be sought back and play on. Otherwise it is to go on
+    /// (see `drive::go_on_after_end`).
+    pub(super) fn ended(&mut self) -> bool {
         self.close_its_controls();
         self.note_end();
         // The next one would close the tags, with what is written in them.
         if self.tagging.open_for_pane(self.ix) {
             self.tagging.ended_under(self.viewer.panes[self.ix].generation);
-            // It may be sought back and play on.
             return true;
         }
-        self.go_on_after_end(cx);
         false
     }
 
@@ -97,22 +85,8 @@ impl Film<'_> {
         }
     }
 
-    /// Goes on to the next item. A video that was paused, by the lock or as the library came up too,
-    /// stays at its end.
-    pub(super) fn go_on_after_end(&mut self, cx: &mut Context<Rosier>) {
-        let away = !self.viewer.panes_show(self.nav);
-        let paused = away || self.viewer.panes[self.ix].play.paused;
-        let mut stepper = self.viewer.stepper_of(self.lib, self.settings, self.record, self.nav, self.ingest, self.ix);
-        if paused {
-            stepper.stay_at_end(cx);
-        } else {
-            // Not a step by hand: in order, the last one stays at its end.
-            stepper.advance(Step::AUTO, cx);
-        }
-    }
-
     /// Leaves out what cannot play, or says why it does not.
-    fn failed(&mut self, nothing_shown: bool, cx: &mut Context<Rosier>) {
+    pub(super) fn failed(&mut self, nothing_shown: bool, cx: &mut Context<Rosier>) {
         self.close_its_controls();
         let entry = self.pane().current().and_then(|i| self.lib.entries().get(i)).cloned();
         let Some(entry) = entry else {
@@ -124,17 +98,7 @@ impl Film<'_> {
         let path = entry.path.clone();
         let why = Failure::ask(path.clone(), cx);
         wait_for_file(&self.viewer.panes[self.ix], entry, cx, why, move |this, (ix, _), why, cx| {
-            // Copied to the end meanwhile, it may play now.
-            let Some(why) = why else {
-                return drive::opener(ix, this).reload(cx);
-            };
-            if drive::open_failed(ix, this, &path, why, cx)
-                || nothing_shown && drive::stepper(ix, this).leave_scene_out(cx)
-            {
-                return;
-            }
-            this.viewer.panes[ix].play_mut().end_video();
-            cx.notify();
+            drive::video_failed(ix, this, &path, why, nothing_shown, cx);
         });
     }
 

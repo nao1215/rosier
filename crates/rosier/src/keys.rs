@@ -417,7 +417,7 @@ impl Rosier {
                 drive::film(f, self).note_speed(cx);
             }
             Command::Frame { forward } => self.viewer.panes.focused_pane_mut().frame_step(forward),
-            Command::Chapter(by) => drive::film(f, self).step_chapter(by, cx),
+            Command::Chapter(by) => drive::step_chapter(f, self, by, cx),
             Command::NextTrack { audio } => {
                 drive::film(f, self).cycle_track(if audio { TrackKind::Audio } else { TrackKind::Sub }, cx);
             }

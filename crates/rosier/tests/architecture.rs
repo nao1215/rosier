@@ -293,7 +293,6 @@ const JOB_OWNERS: [(&str, &[&str]); 7] = [
             "lib: &mut Library",
             "settings: &Settings",
             "record: &mut Record",
-            "nav: &Navigation",
             "ingest: &Ingest",
             "tagging: &mut Tagging",
             "ix: usize",
@@ -320,8 +319,7 @@ const OWNERS_OF_WHAT_KEEPS: [&str; 7] = [
 
 /// Which job builds which other one in its methods, whether at once or in a callback. It only
 /// shrinks: what one job does for another goes to a function that borrows what that work needs.
-const JOBS_BUILT_BY_JOBS: [(&str, &[&str]); 6] = [
-    ("Film", &["Opener", "Stepper"]),
+const JOBS_BUILT_BY_JOBS: [(&str, &[&str]); 5] = [
     ("Follower", &["Opener"]),
     ("Opener", &["Strip"]),
     ("Reader", &["Opener"]),
@@ -511,9 +509,8 @@ fn a_job_on_a_pane_is_built_in_few_places() {
 /// The functions in the viewer that take more arguments than clippy allows, by file. Such a function
 /// lends many owners at once, which is what `viewer/drive.rs` is for, so the list only shrinks. The
 /// jobs are left to `JOB_OWNERS`.
-const WIDE_IN_THE_VIEWER: [(&str, usize); 7] = [
+const WIDE_IN_THE_VIEWER: [(&str, usize); 6] = [
     ("src/viewer/loupe.rs", 1),
-    ("src/viewer/scenes.rs", 1),
     ("src/viewer/ui.rs", 1),
     ("src/viewer/ui/controls.rs", 3),
     ("src/viewer/ui/controls/slider.rs", 1),

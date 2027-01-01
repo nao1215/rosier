@@ -81,13 +81,11 @@ impl Viewer {
 
 impl Viewer {
     /// Leaves out the scenes that went from the library, in each pane. What plays goes on.
-    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     pub(crate) fn keep_scenes(
         &mut self,
         lib: &mut Library,
         settings: &crate::prefs::Settings,
         record: &mut crate::record::Record,
-        nav: &crate::navigation::Navigation,
         ingest: &crate::ingest::Ingest,
         tagging: &mut crate::tagging::Tagging,
         cx: &mut Context<Rosier>,
@@ -101,7 +99,7 @@ impl Viewer {
                 && pane.play.seek_preview.at.is_some()
             {
                 let f = pane.play.seek_preview.at;
-                self.film_of(lib, settings, record, nav, ingest, tagging, ix).hover_seek(f, cx);
+                self.film_of(lib, settings, record, ingest, tagging, ix).hover_seek(f, cx);
             }
         }
     }
