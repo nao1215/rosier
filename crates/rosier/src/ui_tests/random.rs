@@ -759,12 +759,40 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
     match rng.below(105) {
         96 | 97 => tag_step(h, rng),
         99 | 100 => {
-            h.update(|r, cx| r.viewer.reader_of(&mut r.base, r.viewer.panes.focused()).toggle_bookmark(cx));
+            h.update(|r, cx| {
+                r.viewer
+                    .reader_of(
+                        &mut r.base.lib,
+                        &r.base.settings,
+                        &mut r.base.record,
+                        &r.base.nav,
+                        &mut r.base.ingest,
+                        &r.base.home,
+                        &mut r.base.window,
+                        &mut r.base.tagging,
+                        r.viewer.panes.focused(),
+                    )
+                    .toggle_bookmark(cx);
+            });
             "bookmark".into()
         }
         101 | 102 => {
             let page = rng.below(5);
-            h.update(|r, cx| r.viewer.reader_of(&mut r.base, r.viewer.panes.focused()).toggle_skip(page, cx));
+            h.update(|r, cx| {
+                r.viewer
+                    .reader_of(
+                        &mut r.base.lib,
+                        &r.base.settings,
+                        &mut r.base.record,
+                        &r.base.nav,
+                        &mut r.base.ingest,
+                        &r.base.home,
+                        &mut r.base.window,
+                        &mut r.base.tagging,
+                        r.viewer.panes.focused(),
+                    )
+                    .toggle_skip(page, cx);
+            });
             format!("page {page} skipped or not")
         }
         103 | 104 => {
@@ -1037,7 +1065,19 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             let layout = rosier_media::book::Layout { spread: layout.0, vertical: layout.1, ..Default::default() };
             h.update(|r, cx| {
                 if r.viewer.panes[r.viewer.panes.focused()].current().is_some() {
-                    r.viewer.reader_of(&mut r.base, r.viewer.panes.focused()).set_layout(Some(layout), cx);
+                    r.viewer
+                        .reader_of(
+                            &mut r.base.lib,
+                            &r.base.settings,
+                            &mut r.base.record,
+                            &r.base.nav,
+                            &mut r.base.ingest,
+                            &r.base.home,
+                            &mut r.base.window,
+                            &mut r.base.tagging,
+                            r.viewer.panes.focused(),
+                        )
+                        .set_layout(Some(layout), cx);
                 }
             });
             format!("{layout:?}")
@@ -1055,7 +1095,19 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             // A slide's time is up. A column glides on instead.
             h.update(|r, cx| {
                 for ix in 0..r.viewer.panes.len() {
-                    r.viewer.strip_of(&mut r.base, ix).glide(cx);
+                    r.viewer
+                        .strip_of(
+                            &mut r.base.lib,
+                            &r.base.settings,
+                            &mut r.base.record,
+                            &r.base.nav,
+                            &mut r.base.ingest,
+                            &r.base.home,
+                            &mut r.base.window,
+                            &mut r.base.tagging,
+                            ix,
+                        )
+                        .glide(cx);
                 }
                 for p in r.viewer.panes.iter_mut() {
                     p.state_mut().play.shown_at = Instant::now() - Duration::from_secs(90);
@@ -1110,29 +1162,90 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             let one = rng.below(2) == 0;
             h.update(|r, cx| {
                 if one {
-                    r.viewer.reader_of(&mut r.base, r.viewer.panes.focused()).crop(cx);
+                    r.viewer
+                        .reader_of(
+                            &mut r.base.lib,
+                            &r.base.settings,
+                            &mut r.base.record,
+                            &r.base.nav,
+                            &mut r.base.ingest,
+                            &r.base.home,
+                            &mut r.base.window,
+                            &mut r.base.tagging,
+                            r.viewer.panes.focused(),
+                        )
+                        .crop(cx);
                 } else {
-                    r.viewer.toggle_crop(&mut r.base, cx);
+                    r.viewer.toggle_crop(
+                        &mut r.base.lib,
+                        &r.base.settings,
+                        &mut r.base.record,
+                        &r.base.nav,
+                        &mut r.base.ingest,
+                        &r.base.home,
+                        &mut r.base.window,
+                        &mut r.base.tagging,
+                        cx,
+                    );
                 }
             });
             format!("margins of {}", if one { "one" } else { "all" })
         }
         19 => {
-            h.update(|r, cx| r.viewer.toggle_split_wide(&mut r.base, cx));
+            h.update(|r, cx| {
+                r.viewer.toggle_split_wide(
+                    &mut r.base.lib,
+                    &r.base.settings,
+                    &mut r.base.record,
+                    &r.base.nav,
+                    &mut r.base.ingest,
+                    &r.base.home,
+                    &mut r.base.window,
+                    &mut r.base.tagging,
+                    cx,
+                );
+            });
             "split wide".into()
         }
         20 => {
             let page = rng.below(5);
             h.update(|r, cx| {
                 if r.base.nav.in_player() && r.viewer.panes[r.viewer.panes.focused()].reading.book.is_some() {
-                    r.viewer.reader_of(&mut r.base, r.viewer.panes.focused()).go_to_page(page, cx);
+                    r.viewer
+                        .reader_of(
+                            &mut r.base.lib,
+                            &r.base.settings,
+                            &mut r.base.record,
+                            &r.base.nav,
+                            &mut r.base.ingest,
+                            &r.base.home,
+                            &mut r.base.window,
+                            &mut r.base.tagging,
+                            r.viewer.panes.focused(),
+                        )
+                        .go_to_page(page, cx);
                 }
             });
             format!("page {page}")
         }
         21 => {
             let secs = [-30.0, -1.0, 0.5, 30.0][rng.below(4)];
-            h.update(|r, _| r.viewer.film_of(&mut r.base, r.viewer.panes.focused()).seek_by(secs));
+            h.update(|r, _| {
+                r.viewer
+                    .film_of(
+                        &mut r.base.lib,
+                        &r.base.settings,
+                        &mut r.base.record,
+                        &r.base.nav,
+                        &mut r.base.ingest,
+                        &r.base.home,
+                        &mut r.base.window,
+                        &mut r.base.tagging,
+                        &mut r.base.input,
+                        r.viewer.panes.focused(),
+                    )
+                    .seek_by(secs);
+            });
             format!("seek {secs}")
         }
         22 => {
@@ -1214,7 +1327,17 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             if rng.below(2) == 0 {
                 h.update(|r, cx| {
                     let to = at(r, 0.3);
-                    r.viewer.magnifier.moved(&r.viewer.panes, &r.viewer.books, &mut r.base, to, true, cx);
+                    r.viewer.magnifier.moved(
+                        &r.viewer.panes,
+                        &r.viewer.books,
+                        &r.base.lib,
+                        &r.base.settings,
+                        &r.base.nav,
+                        &r.base.window,
+                        to,
+                        true,
+                        cx,
+                    );
                 });
             }
             // Now and then something else is done with it still up.
@@ -1225,15 +1348,58 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             format!("magnifier on {pane}{}", if kept_up { ", kept up" } else { "" })
         }
         32 => {
-            h.update(|r, cx| r.viewer.stepper_of(&mut r.base, r.viewer.panes.focused()).cycle_play_order(cx));
+            h.update(|r, cx| {
+                r.viewer
+                    .stepper_of(
+                        &mut r.base.lib,
+                        &r.base.settings,
+                        &mut r.base.record,
+                        &r.base.nav,
+                        &mut r.base.ingest,
+                        &r.base.home,
+                        &mut r.base.window,
+                        &mut r.base.tagging,
+                        r.viewer.panes.focused(),
+                    )
+                    .cycle_play_order(cx);
+            });
             "play order".into()
         }
         33 => {
-            h.update(|r, cx| r.viewer.film_of(&mut r.base, r.viewer.panes.focused()).toggle_ab(cx));
+            h.update(|r, cx| {
+                r.viewer
+                    .film_of(
+                        &mut r.base.lib,
+                        &r.base.settings,
+                        &mut r.base.record,
+                        &r.base.nav,
+                        &mut r.base.ingest,
+                        &r.base.home,
+                        &mut r.base.window,
+                        &mut r.base.tagging,
+                        &mut r.base.input,
+                        r.viewer.panes.focused(),
+                    )
+                    .toggle_ab(cx);
+            });
             "a-b".into()
         }
         34 => {
-            h.update(|r, cx| r.viewer.sight_of(&mut r.base, r.viewer.panes.focused()).cycle_sphere(cx));
+            h.update(|r, cx| {
+                r.viewer
+                    .sight_of(
+                        &mut r.base.lib,
+                        &r.base.settings,
+                        &mut r.base.record,
+                        &r.base.nav,
+                        &mut r.base.ingest,
+                        &r.base.home,
+                        &mut r.base.window,
+                        &mut r.base.tagging,
+                        r.viewer.panes.focused(),
+                    )
+                    .cycle_sphere(cx);
+            });
             "around".into()
         }
         35 | 36 => {
@@ -1309,8 +1475,34 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
         39 | 40 => {
             let (end, at) = (rng.below(2) == 0, rng.below(11) as f64 / 10.0);
             h.update(|r, cx| {
-                r.viewer.film_of(&mut r.base, r.viewer.panes.focused()).drag_ab(end, at, cx);
-                r.viewer.film_of(&mut r.base, r.viewer.panes.focused()).ab_dropped(cx);
+                r.viewer
+                    .film_of(
+                        &mut r.base.lib,
+                        &r.base.settings,
+                        &mut r.base.record,
+                        &r.base.nav,
+                        &mut r.base.ingest,
+                        &r.base.home,
+                        &mut r.base.window,
+                        &mut r.base.tagging,
+                        &mut r.base.input,
+                        r.viewer.panes.focused(),
+                    )
+                    .drag_ab(end, at, cx);
+                r.viewer
+                    .film_of(
+                        &mut r.base.lib,
+                        &r.base.settings,
+                        &mut r.base.record,
+                        &r.base.nav,
+                        &mut r.base.ingest,
+                        &r.base.home,
+                        &mut r.base.window,
+                        &mut r.base.tagging,
+                        &mut r.base.input,
+                        r.viewer.panes.focused(),
+                    )
+                    .ab_dropped(cx);
             });
             format!("{} to {at}", if end { "B" } else { "A" })
         }
@@ -1365,7 +1557,19 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                 let own =
                     r.viewer.panes[r.viewer.panes.focused()].reading.book.as_ref().map_or(0, |b| b.own_pages().len());
                 if page < own {
-                    r.viewer.reader_of(&mut r.base, r.viewer.panes.focused()).toggle_skip(page, cx);
+                    r.viewer
+                        .reader_of(
+                            &mut r.base.lib,
+                            &r.base.settings,
+                            &mut r.base.record,
+                            &r.base.nav,
+                            &mut r.base.ingest,
+                            &r.base.home,
+                            &mut r.base.window,
+                            &mut r.base.tagging,
+                            r.viewer.panes.focused(),
+                        )
+                        .toggle_skip(page, cx);
                 }
             });
             format!("skip page {page}")
@@ -1432,7 +1636,21 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             for _ in 0..n {
                 let before = h.read(at);
                 let of_a_series = h.read(|r| in_a_series(r, r.viewer.panes.focused()));
-                h.update(|r, cx| r.viewer.stepper_of(&mut r.base, r.viewer.panes.focused()).by_hand(1, cx));
+                h.update(|r, cx| {
+                    r.viewer
+                        .stepper_of(
+                            &mut r.base.lib,
+                            &r.base.settings,
+                            &mut r.base.record,
+                            &r.base.nav,
+                            &mut r.base.ingest,
+                            &r.base.home,
+                            &mut r.base.window,
+                            &mut r.base.tagging,
+                            r.viewer.panes.focused(),
+                        )
+                        .by_hand(1, cx);
+                });
                 hold(h);
                 wait(h, fast);
                 if !h.read(fit) {
@@ -1460,7 +1678,21 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             }
             way.push((None, 0));
             for _ in 0..went {
-                h.update(|r, cx| r.viewer.stepper_of(&mut r.base, r.viewer.panes.focused()).by_hand(-1, cx));
+                h.update(|r, cx| {
+                    r.viewer
+                        .stepper_of(
+                            &mut r.base.lib,
+                            &r.base.settings,
+                            &mut r.base.record,
+                            &r.base.nav,
+                            &mut r.base.ingest,
+                            &r.base.home,
+                            &mut r.base.window,
+                            &mut r.base.tagging,
+                            r.viewer.panes.focused(),
+                        )
+                        .by_hand(-1, cx);
+                });
                 hold(h);
                 wait(h, fast);
                 way.push(h.read(at));
@@ -1478,7 +1710,19 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                     .as_ref()
                     .is_some_and(|b| page < b.own_pages().len());
                 if r.base.nav.in_player() && there {
-                    r.viewer.reader_of(&mut r.base, r.viewer.panes.focused()).go_to_place(page, cx);
+                    r.viewer
+                        .reader_of(
+                            &mut r.base.lib,
+                            &r.base.settings,
+                            &mut r.base.record,
+                            &r.base.nav,
+                            &mut r.base.ingest,
+                            &r.base.home,
+                            &mut r.base.window,
+                            &mut r.base.tagging,
+                            r.viewer.panes.focused(),
+                        )
+                        .go_to_place(page, cx);
                 }
             });
             format!("page {page} in the filmstrip")

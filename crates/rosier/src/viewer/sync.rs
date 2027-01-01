@@ -13,7 +13,19 @@ use crate::viewer::jobs_on_a_pane::{Sight, Stepper};
 impl crate::viewer::Viewer {
     /// Turns on or off that zooming or panning one pane does the same in the
     /// others (Y).
-    pub(crate) fn toggle_sync_view(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
+    pub(crate) fn toggle_sync_view(
+        &mut self,
+        lib: &mut crate::library::Library,
+        settings: &crate::prefs::Settings,
+        record: &mut crate::record::Record,
+        nav: &crate::navigation::Navigation,
+        ingest: &mut crate::ingest::Ingest,
+        home: &crate::home::Home,
+        window: &mut crate::window::MainWindow,
+        tagging: &mut crate::tagging::Tagging,
+        cx: &mut Context<Rosier>,
+    ) {
         self.panes.sync_view = !self.panes.sync_view;
         if self.panes.sync_view {
             // The focused pane's view, unless it is fitted and another pane
@@ -25,7 +37,7 @@ impl crate::viewer::Viewer {
             } else {
                 (0..self.panes.len()).find(|&j| zoomed(&self.panes[j])).unwrap_or(self.panes.focused)
             };
-            self.sight_of(base, from).mirror_view(cx);
+            self.sight_of(lib, settings, record, nav, ingest, home, window, tagging, from).mirror_view(cx);
         }
         cx.notify();
     }
@@ -70,7 +82,19 @@ impl crate::viewer::Viewer {
     /// What is set for one pane then goes to all of them, and a step by hand
     /// moves them all (see `step_by_hand`). Turned on, they take the chosen
     /// pane's settings.
-    pub(crate) fn toggle_sync_settings(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
+    pub(crate) fn toggle_sync_settings(
+        &mut self,
+        lib: &mut crate::library::Library,
+        settings: &crate::prefs::Settings,
+        record: &mut crate::record::Record,
+        nav: &crate::navigation::Navigation,
+        ingest: &mut crate::ingest::Ingest,
+        home: &crate::home::Home,
+        window: &mut crate::window::MainWindow,
+        tagging: &mut crate::tagging::Tagging,
+        cx: &mut Context<Rosier>,
+    ) {
         self.panes.sync_settings = !self.panes.sync_settings;
         self.panes.settings_shared = None;
         let on = self.panes.sync_settings;
@@ -79,7 +103,7 @@ impl crate::viewer::Viewer {
             self.note_key(self.panes.focused, text.to_string(), cx);
         }
         if on {
-            self.share_settings(base, cx);
+            self.share_settings(lib, settings, record, nav, ingest, home, window, tagging, cx);
         }
         cx.notify();
     }
@@ -90,7 +114,19 @@ impl crate::viewer::Viewer {
     /// The chosen pane is asked first, as it is the one set by hand. An empty
     /// pane only takes them. Chosen for the next picture, it gave its defaults
     /// to the others.
-    pub(crate) fn share_settings(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
+    pub(crate) fn share_settings(
+        &mut self,
+        lib: &mut crate::library::Library,
+        chosen: &crate::prefs::Settings,
+        record: &mut crate::record::Record,
+        nav: &crate::navigation::Navigation,
+        ingest: &mut crate::ingest::Ingest,
+        home: &crate::home::Home,
+        window: &mut crate::window::MainWindow,
+        tagging: &mut crate::tagging::Tagging,
+        cx: &mut Context<Rosier>,
+    ) {
         if !self.panes.settings_differ() {
             return;
         }
@@ -112,10 +148,10 @@ impl crate::viewer::Viewer {
             // Pages side by side come in the new order (see
             // `cycle_play_order`).
             if filled && (before.order == PlayOrder::Shuffle) != (settings.order == PlayOrder::Shuffle) {
-                self.stepper_of(base, ix).order_changed(cx);
+                self.stepper_of(lib, chosen, record, nav, ingest, home, window, tagging, ix).order_changed(cx);
             }
             if before.fit != settings.fit {
-                self.sight_of(base, ix).set_fit(settings.fit, cx);
+                self.sight_of(lib, chosen, record, nav, ingest, home, window, tagging, ix).set_fit(settings.fit, cx);
             }
         }
         cx.notify();
@@ -148,9 +184,21 @@ impl Sight<'_> {
             p.view_mut().keep_in_view();
             let need = ((view_long(p) as f32) * zoom).min(crate::pane::WHOLE_MAX as f32) as u32;
             if zoom > 1.0 && p.screen_mut().request_sharper(need) {
-                self.viewer.sharpen(&self.base.lib, j, need, cx);
+                self.viewer.sharpen(self.lib, j, need, cx);
             }
-            self.viewer.sight_of(self.base, j).update_detail(cx);
+            self.viewer
+                .sight_of(
+                    self.lib,
+                    self.settings,
+                    self.record,
+                    self.nav,
+                    self.ingest,
+                    self.home,
+                    self.window,
+                    self.tagging,
+                    j,
+                )
+                .update_detail(cx);
         }
     }
 }
@@ -164,14 +212,26 @@ impl Stepper<'_> {
     /// `advance`, as each pane keeps its own time.
     pub(crate) fn by_hand(&mut self, delta: isize, cx: &mut Context<Rosier>) {
         for i in self.viewer.panes.stepped_with(self.ix) {
-            self.viewer.stepper_of(self.base, i).advance(Step::by_hand(delta), cx);
+            self.viewer
+                .stepper_of(
+                    self.lib,
+                    self.settings,
+                    self.record,
+                    self.nav,
+                    self.ingest,
+                    self.home,
+                    self.window,
+                    self.tagging,
+                    i,
+                )
+                .advance(Step::by_hand(delta), cx);
         }
     }
 
     /// Steps to what is on the left or right of what the pane shows. A book read right to left
     /// has its next page on the left.
     pub(crate) fn sideways(&mut self, right: bool, cx: &mut Context<Rosier>) {
-        let Some(step) = self.viewer.panes.pages(&self.base.lib, self.ix).map(|p| p.screen_step(right)) else { return };
+        let Some(step) = self.viewer.panes.pages(self.lib, self.ix).map(|p| p.screen_step(right)) else { return };
         self.by_hand(step, cx);
     }
 
@@ -179,7 +239,19 @@ impl Stepper<'_> {
     /// while in sync.
     pub(crate) fn end_by_hand(&mut self, end: bool, cx: &mut Context<Rosier>) {
         for i in self.viewer.panes.stepped_with(self.ix) {
-            self.viewer.stepper_of(self.base, i).go_to_end(end, cx);
+            self.viewer
+                .stepper_of(
+                    self.lib,
+                    self.settings,
+                    self.record,
+                    self.nav,
+                    self.ingest,
+                    self.home,
+                    self.window,
+                    self.tagging,
+                    i,
+                )
+                .go_to_end(end, cx);
         }
     }
 }

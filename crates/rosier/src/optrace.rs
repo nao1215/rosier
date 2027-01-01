@@ -310,7 +310,7 @@ fn settled(r: &Rosier) -> bool {
             || p.sharp.making.again
             || p.sharp.loading.is_some()
             || p.screen.fades()
-            || r.viewer.gliding(&r.base, ix)
+            || r.viewer.gliding(&r.base.lib, &r.base.tagging, ix)
         {
             return false;
         }

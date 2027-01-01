@@ -656,7 +656,17 @@ impl Rosier {
                 self.base.record.private_mut().forget_public_scope();
             }
             // Files hidden or shown again on the last list leave it now.
-            self.viewer.settle_hidden(&mut self.base, cx);
+            self.viewer.settle_hidden(
+                &mut self.base.lib,
+                &self.base.settings,
+                &mut self.base.record,
+                &self.base.nav,
+                &mut self.base.ingest,
+                &self.base.home,
+                &mut self.base.window,
+                &mut self.base.tagging,
+                cx,
+            );
             self.browser.recompute_shown(
                 &self.base.lib,
                 &self.base.settings,

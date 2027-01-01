@@ -80,7 +80,7 @@ fn the_undo_button_stays_put_while_the_bars_come_up(cx: &mut TestAppContext) {
     let on_the_way = before.center() - point(px(0.0), px(120.0));
     h.cx.simulate_mouse_move(on_the_way, None, Modifiers::none());
     h.settle();
-    assert!(h.read(|r| r.viewer.bar_visible(&r.base, 0)));
+    assert!(h.read(|r| r.viewer.bar_visible(&r.base.tagging, 0)));
     assert_eq!(place("undo-hide"), Some(before));
     assert_eq!(place("filmstrip"), None);
     h.cx.simulate_click(before.center(), Modifiers::none());
@@ -237,7 +237,21 @@ fn the_order_from_before_a_shuffle_stays(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| r.viewer.panes.pages(&r.base.lib, 0).and_then(|p| p.mark_target())).is_some());
     let list = h.read(|r| r.viewer.panes[0].items.clone());
     let vertical = rosier_media::book::Layout { spread: true, rtl: false, vertical: true, cover: false };
-    h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).set_layout(Some(vertical), cx));
+    h.update(|r, cx| {
+        r.viewer
+            .reader_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                0,
+            )
+            .set_layout(Some(vertical), cx);
+    });
     h.keys("r r");
     assert_eq!(h.read(|r| r.viewer.panes[0].unshuffled.clone()).as_ref(), Some(&list));
     assert!(h.wait_for(|r| r.viewer.panes.pages(&r.base.lib, 0).and_then(|p| p.mark_target())).is_some());
@@ -370,8 +384,20 @@ fn another_panes_spread_goes_without_the_hidden_picture(cx: &mut TestAppContext)
     h.update(|r, cx| {
         r.play_in_pane(0, of[1], cx);
         r.play_in_pane(1, of[0], cx);
-        r.viewer.reader_of(&mut r.base, 1).set_layout(Some(spread), cx);
-        r.viewer.set_focus(&mut r.base, 0);
+        r.viewer
+            .reader_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                1,
+            )
+            .set_layout(Some(spread), cx);
+        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
     });
     let before = h.wait_for(|r| r.viewer.panes[1].on_screen().then_some(r.viewer.panes[1].generation)).unwrap();
     assert!(
@@ -394,8 +420,20 @@ fn undo_leaves_another_panes_spread_there(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.play_in_pane(0, of[0], cx);
         r.play_in_pane(1, of[2], cx);
-        r.viewer.reader_of(&mut r.base, 1).set_layout(Some(spread), cx);
-        r.viewer.set_focus(&mut r.base, 0);
+        r.viewer
+            .reader_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                1,
+            )
+            .set_layout(Some(spread), cx);
+        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
     });
     assert!(h.wait_for(|r| r.viewer.panes[1].on_screen().then_some(())).is_some());
     let before = h.read(|r| (r.viewer.panes[1].items.clone(), r.viewer.panes[1].current()));
@@ -420,8 +458,20 @@ fn another_panes_spread_that_stays_is_left_alone(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.play_in_pane(0, of[4], cx);
         r.play_in_pane(1, of[0], cx);
-        r.viewer.reader_of(&mut r.base, 1).set_layout(Some(spread), cx);
-        r.viewer.set_focus(&mut r.base, 0);
+        r.viewer
+            .reader_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                1,
+            )
+            .set_layout(Some(spread), cx);
+        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
     });
     assert!(h.wait_for(|r| r.viewer.panes[1].on_screen().then_some(())).is_some());
     assert!(
@@ -467,7 +517,21 @@ fn delete_waits_for_the_picture_in_a_column(cx: &mut TestAppContext) {
     h.keys("right enter");
     assert!(h.wait_for(|r| r.viewer.panes.pages(&r.base.lib, 0).and_then(|p| p.mark_target())).is_some());
     let vertical = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
-    h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).set_layout(Some(vertical), cx));
+    h.update(|r, cx| {
+        r.viewer
+            .reader_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                0,
+            )
+            .set_layout(Some(vertical), cx);
+    });
     assert!(
         h.wait_for(|r| r
             .viewer
@@ -516,7 +580,7 @@ fn a_pane_with_a_comic_goes_past_the_hidden_file(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.play_in_pane(0, a, cx);
         r.play_in_pane(1, b, cx);
-        r.viewer.set_focus(&mut r.base, 1);
+        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 1);
     });
     assert!(
         h.wait_for(|r| r.viewer.panes[0]
@@ -590,7 +654,7 @@ fn a_pane_set_aside_on_the_hidden_file_goes_on(cx: &mut TestAppContext) {
             r.play_in_pane(ix, a, cx);
             r.viewer.panes[ix].state_mut().list.listed = true;
         }
-        r.viewer.set_focus(&mut r.base, 0);
+        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
     });
     assert!(
         h.wait_for(|r| r

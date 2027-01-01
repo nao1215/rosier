@@ -4,16 +4,15 @@ use std::path::PathBuf;
 
 use gpui::Context;
 
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::entries::EntryIx;
 use crate::library::Scope;
 use crate::pane::{Compared, Pane, PaneSource};
 use crate::reel::Playing;
 
-impl Base {
-    pub(crate) fn current_path(&self, p: &Pane) -> Option<PathBuf> {
-        p.current().and_then(|i| self.lib.path(i)).map(PathBuf::from)
-    }
+/// The file pane `p` is on.
+pub(crate) fn current_path(lib: &crate::library::Library, p: &Pane) -> Option<PathBuf> {
+    p.current().and_then(|i| lib.path(i)).map(PathBuf::from)
 }
 
 /// What a pane is asked to play.
@@ -123,15 +122,38 @@ impl Rosier {
         if self.viewer.pip.window.is_none() {
             self.screens().go(crate::navigation::To::Player(crate::navigation::Enter::Opening), cx);
         }
-        self.viewer.set_focus(&mut self.base, ix);
+        self.viewer.set_focus(&mut self.base.tagging, &mut self.base.window, ix);
         self.viewer.resume_videos(self.shell.lock.unlocked());
-        self.viewer.opener_of(&mut self.base, ix).load(cx);
+        self.viewer
+            .opener_of(
+                &mut self.base.lib,
+                &self.base.settings,
+                &mut self.base.record,
+                &self.base.nav,
+                &mut self.base.ingest,
+                &self.base.home,
+                &mut self.base.window,
+                &mut self.base.tagging,
+                ix,
+            )
+            .load(cx);
         // The others too, not shown since rosier started in the library.
         if self.base.nav.in_player() {
-            self.viewer.load_waiting_beside(&mut self.base, Some(ix), cx);
+            self.viewer.load_waiting_beside(
+                &mut self.base.lib,
+                &self.base.settings,
+                &mut self.base.record,
+                &self.base.nav,
+                &mut self.base.ingest,
+                &self.base.home,
+                &mut self.base.window,
+                &mut self.base.tagging,
+                Some(ix),
+                cx,
+            );
         }
         if !compared_or_scenes {
-            self.viewer.note_opened(&mut self.base, ix);
+            self.viewer.note_opened(&mut self.base.lib, &mut self.base.record, &self.base.ingest, ix);
             self.keep_what_opened();
         }
         cx.notify();

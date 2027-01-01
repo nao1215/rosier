@@ -165,7 +165,21 @@ fn a_new_favorite_comes_between_two_side_by_side(cx: &mut TestAppContext) {
     sort(&mut h, SortBy::Size);
     open(&mut h, 1, Scope::Favorites, a);
     let two = Layout { spread: true, rtl: false, vertical: false, cover: false };
-    h.update(|r, cx| r.viewer.reader_of(&mut r.base, 1).set_layout(Some(two), cx));
+    h.update(|r, cx| {
+        r.viewer
+            .reader_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                1,
+            )
+            .set_layout(Some(two), cx);
+    });
     assert!(h.wait_frame(1));
     let loads = probe::counted(Count::Loads);
     favor(&mut h, &[b]);
@@ -372,7 +386,21 @@ fn a_search_of_private_mode_is_not_kept(cx: &mut TestAppContext) {
     look_for(&mut h, ".jpg");
     open(&mut h, 0, Scope::All, a);
     h.update(|r, cx| r.toggle_private(cx));
-    h.update(|r, cx| r.viewer.stepper_of(&mut r.base, 0).by_hand(1, cx));
+    h.update(|r, cx| {
+        r.viewer
+            .stepper_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                0,
+            )
+            .by_hand(1, cx);
+    });
     h.settle();
     h.update(|r, _| r.save_session());
     let session = h.read(|r| std::fs::read_to_string(r.base.home.session()).unwrap());
@@ -475,7 +503,7 @@ fn favorites_changed_while_a_pane_is_away_are_in_order(cx: &mut TestAppContext) 
     open(&mut h, 1, Scope::Favorites, a);
     assert_eq!(list(&mut h, 1), ["a.jpg", "b.jpg", "c.jpg"]);
     h.update(|r, cx| {
-        r.viewer.set_focus(&mut r.base, 0);
+        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
         r.set_split(1, cx);
     });
     favor(&mut h, &[b]);
@@ -557,20 +585,44 @@ fn the_way_back_goes_to_the_raw_file_of_a_deleted_jpeg(cx: &mut TestAppContext) 
         open(&mut h, 0, Scope::All, a);
         open(&mut h, 1, Scope::All, b);
         h.update(|r, cx| {
-            r.viewer.set_focus(&mut r.base, 1);
+            r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 1);
             while !r.viewer.panes[1].shuffled() {
-                r.viewer.stepper_of(&mut r.base, 1).cycle_play_order(cx);
+                r.viewer
+                    .stepper_of(
+                        &mut r.base.lib,
+                        &r.base.settings,
+                        &mut r.base.record,
+                        &r.base.nav,
+                        &mut r.base.ingest,
+                        &r.base.home,
+                        &mut r.base.window,
+                        &mut r.base.tagging,
+                        1,
+                    )
+                    .cycle_play_order(cx);
             }
         });
         assert!(h.read(|r| r.viewer.panes[1].steps_at_random()), "the case this is about");
         h.update(|r, cx| {
             let to = r.viewer.panes[1].items.iter().position(|&i| i == c).unwrap();
             r.viewer.panes[1].jump_by_hand(to);
-            r.viewer.opener_of(&mut r.base, 1).load(cx);
+            r.viewer
+                .opener_of(
+                    &mut r.base.lib,
+                    &r.base.settings,
+                    &mut r.base.record,
+                    &r.base.nav,
+                    &mut r.base.ingest,
+                    &r.base.home,
+                    &mut r.base.window,
+                    &mut r.base.tagging,
+                    1,
+                )
+                .load(cx);
         });
         if away {
             h.update(|r, cx| {
-                r.viewer.set_focus(&mut r.base, 0);
+                r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
                 r.set_split(1, cx);
             });
         }
@@ -583,7 +635,21 @@ fn the_way_back_goes_to_the_raw_file_of_a_deleted_jpeg(cx: &mut TestAppContext) 
         if away {
             h.update(|r, cx| r.set_split(2, cx));
         }
-        h.update(|r, cx| r.viewer.stepper_of(&mut r.base, 1).by_hand(-1, cx));
+        h.update(|r, cx| {
+            r.viewer
+                .stepper_of(
+                    &mut r.base.lib,
+                    &r.base.settings,
+                    &mut r.base.record,
+                    &r.base.nav,
+                    &mut r.base.ingest,
+                    &r.base.home,
+                    &mut r.base.window,
+                    &mut r.base.tagging,
+                    1,
+                )
+                .by_hand(-1, cx);
+        });
         let on = names(&mut h, |r| r.viewer.panes[1].current().into_iter().collect());
         assert_eq!(on, ["b.CR2"], "away {away}, both {both}");
     }
@@ -651,12 +717,60 @@ fn a_spread_at_random_stays_as_a_favorite_is_added(cx: &mut TestAppContext) {
     open(&mut h, 0, Scope::Favorites, at[0]);
     let spread = Layout { spread: true, rtl: false, vertical: false, cover: false };
     h.update(|r, cx| {
-        r.viewer.reader_of(&mut r.base, 0).set_layout(Some(spread), cx);
+        r.viewer
+            .reader_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                0,
+            )
+            .set_layout(Some(spread), cx);
         while !r.viewer.panes[0].shuffled() {
-            r.viewer.stepper_of(&mut r.base, 0).cycle_play_order(cx);
+            r.viewer
+                .stepper_of(
+                    &mut r.base.lib,
+                    &r.base.settings,
+                    &mut r.base.record,
+                    &r.base.nav,
+                    &mut r.base.ingest,
+                    &r.base.home,
+                    &mut r.base.window,
+                    &mut r.base.tagging,
+                    0,
+                )
+                .cycle_play_order(cx);
         }
-        r.viewer.stepper_of(&mut r.base, 0).by_hand(1, cx);
-        r.viewer.stepper_of(&mut r.base, 0).by_hand(1, cx);
+        r.viewer
+            .stepper_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                0,
+            )
+            .by_hand(1, cx);
+        r.viewer
+            .stepper_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                0,
+            )
+            .by_hand(1, cx);
     });
     assert!(h.wait_frame(0));
     let on = |h: &mut Harness| (list(h, 0), names(h, |r| r.viewer.panes[0].current().into_iter().collect()));
@@ -797,7 +911,7 @@ fn a_hidden_picture_asked_for_is_renamed_while_its_pane_is_away(cx: &mut TestApp
     });
     assert!(h.wait_for(|r| r.viewer.panes[1].on_screen().then_some(())).is_some());
     h.update(|r, cx| {
-        r.viewer.set_focus(&mut r.base, 0);
+        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
         r.set_split(1, cx);
     });
     std::fs::rename(dir.join("b.jpg"), dir.join("bb.jpg")).unwrap();
@@ -821,7 +935,7 @@ fn a_pane_of_favorites_comes_back_as_it_was_put_away(cx: &mut TestAppContext) {
     open(&mut h, 1, Scope::Favorites, d);
     let split = |h: &mut Harness, n: usize| {
         h.update(|r, cx| {
-            r.viewer.set_focus(&mut r.base, 0);
+            r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
             r.set_split(n, cx);
         });
     };
@@ -863,7 +977,7 @@ fn a_favorite_jpeg_takes_the_place_of_its_raw_file(cx: &mut TestAppContext) {
             h.update(|r, cx| {
                 r.screens().browse(None, cx);
                 r.set_scope(Scope::All, cx);
-                r.viewer.set_focus(&mut r.base, 0);
+                r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
                 r.set_split(if away { 1 } else { 2 }, cx);
             });
             look_for(&mut h, search);

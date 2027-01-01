@@ -355,7 +355,21 @@ fn one_file_gets_a_tag_in_the_viewer(cx: &mut TestAppContext) {
     press(&mut h, "tag-pick-0", left);
     assert!(h.read(|r| r.base.lib.marks.tags().of(id).is_empty() && r.base.tagging.open.is_some()));
     // The next file is another, and the list goes.
-    h.update(|r, cx| r.viewer.stepper_of(&mut r.base, 0).by_hand(1, cx));
+    h.update(|r, cx| {
+        r.viewer
+            .stepper_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                0,
+            )
+            .by_hand(1, cx);
+    });
     h.settle();
     assert!(h.read(|r| r.base.tagging.open.is_none()));
 }
@@ -368,18 +382,18 @@ fn the_tags_of_a_pane_go_with_its_focus(cx: &mut TestAppContext) {
     h.update(|r, _| r.base.lib.tags_mut().change(&crate::tags::Change::New { name: "owl".into(), private: false }));
     open_named(&mut h, "img_1.jpg");
     h.keys("2");
-    h.update(|r, _| r.viewer.set_focus(&mut r.base, 0));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0));
     h.settle();
     h.keys("t down");
     assert!(h.read(|r| r.base.tagging.open_for_pane(0)));
-    h.update(|r, _| r.viewer.set_focus(&mut r.base, 1));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 1));
     h.settle();
     assert!(h.read(|r| r.base.tagging.open.is_none()));
-    h.update(|r, _| r.viewer.set_focus(&mut r.base, 0));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0));
     h.settle();
     h.keys("t up enter");
     h.cx.simulate_input("bea");
-    h.update(|r, _| r.viewer.set_focus(&mut r.base, 1));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 1));
     h.settle();
     h.keys("1");
     assert_eq!(h.read(|r| (r.base.tagging.writing.is_none(), r.viewer.panes.len())), (true, 1));
@@ -419,7 +433,20 @@ fn a_video_that_ends_waits_for_the_tags(cx: &mut TestAppContext) {
     let at = h.read(|r| r.viewer.panes[0].pos);
     h.update(|r, cx| {
         let playing = r.viewer.panes[0].generation;
-        r.viewer.on_video(&mut r.base, playing, rosier_media::video::Msg::Ended, cx);
+        r.viewer.on_video(
+            &mut r.base.lib,
+            &r.base.settings,
+            &mut r.base.record,
+            &r.base.nav,
+            &mut r.base.ingest,
+            &r.base.home,
+            &mut r.base.window,
+            &mut r.base.tagging,
+            &mut r.base.input,
+            playing,
+            rosier_media::video::Msg::Ended,
+            cx,
+        );
         r.tick(cx);
     });
     h.settle();
@@ -442,7 +469,20 @@ fn a_video_that_ended_stays_behind_the_lock(cx: &mut TestAppContext) {
         let end = |h: &mut Harness| {
             h.update(|r, cx| {
                 let playing = r.viewer.panes[0].generation;
-                r.viewer.on_video(&mut r.base, playing, rosier_media::video::Msg::Ended, cx);
+                r.viewer.on_video(
+                    &mut r.base.lib,
+                    &r.base.settings,
+                    &mut r.base.record,
+                    &r.base.nav,
+                    &mut r.base.ingest,
+                    &r.base.home,
+                    &mut r.base.window,
+                    &mut r.base.tagging,
+                    &mut r.base.input,
+                    playing,
+                    rosier_media::video::Msg::Ended,
+                    cx,
+                );
             });
         };
         if with_tags {
@@ -485,7 +525,22 @@ fn a_video_that_ended_stays_near_its_end(cx: &mut TestAppContext) {
     };
     h.update(|r, cx| r.tick(cx));
     let other = h.wait_for(|r| audio(r).into_iter().find(|t| !t.1)).unwrap().0;
-    h.update(|r, cx| r.viewer.film_of(&mut r.base, 0).set_track(TrackKind::Audio, Some(other), cx));
+    h.update(|r, cx| {
+        r.viewer
+            .film_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                &mut r.base.input,
+                0,
+            )
+            .set_track(TrackKind::Audio, Some(other), cx);
+    });
     assert!(h.wait_frame(0));
     h.keys("t");
     assert!(h.read(|r| r.base.tagging.open_for_pane(0)));

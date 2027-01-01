@@ -155,7 +155,17 @@ pub(super) fn slider_along(
                         move |this, at, _| on_set(this, frac(&bounds, at)),
                         |this, cx| {
                             this.viewer.controls.let_go_of_slider();
-                            this.viewer.settle_scenes(&mut this.base, cx);
+                            this.viewer.settle_scenes(
+                                &mut this.base.lib,
+                                &this.base.settings,
+                                &mut this.base.record,
+                                &this.base.nav,
+                                &mut this.base.ingest,
+                                &this.base.home,
+                                &mut this.base.window,
+                                &mut this.base.tagging,
+                                cx,
+                            );
                         },
                     );
                 },

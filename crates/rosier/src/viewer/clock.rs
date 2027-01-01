@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use gpui::Context;
 
-use crate::app::{Base, FULL_KEPT, Rosier};
+use crate::app::{FULL_KEPT, Rosier};
 use crate::pane::Step;
 use crate::saver::noted_for;
 use crate::viewer::Viewer;
@@ -47,7 +47,20 @@ impl Viewer {
     /// Lets go of the pictures the panes have ready to step to once the library has been on
     /// screen for a while, and reads them again back in the viewer. Three photos of 24
     /// megapixels take 288 MB.
-    pub(crate) fn keep_ready_while_seen(&mut self, base: &mut Base, away: bool, cx: &mut Context<Rosier>) {
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
+    pub(crate) fn keep_ready_while_seen(
+        &mut self,
+        lib: &mut crate::library::Library,
+        settings: &crate::prefs::Settings,
+        record: &mut crate::record::Record,
+        nav: &crate::navigation::Navigation,
+        ingest: &mut crate::ingest::Ingest,
+        home: &crate::home::Home,
+        window: &mut crate::window::MainWindow,
+        tagging: &mut crate::tagging::Tagging,
+        away: bool,
+        cx: &mut Context<Rosier>,
+    ) {
         match self.pip.away_since {
             None if away => self.pip.away_since = Some(Instant::now()),
             Some(since) if away && since.elapsed() >= FULL_KEPT => {
@@ -57,12 +70,13 @@ impl Viewer {
                 self.pip.away_since = None;
                 if since.elapsed() >= FULL_KEPT {
                     for ix in 0..self.panes.len() {
-                        if self.panes.in_column(&base.lib, ix) {
+                        if self.panes.in_column(lib, ix) {
                             // It has pages of its own, which are there still.
                         } else if self.panes[ix].reading.reads_pages() {
-                            self.reader_of(base, ix).prefetch_spread(cx);
+                            self.reader_of(lib, settings, record, nav, ingest, home, window, tagging, ix)
+                                .prefetch_spread(cx);
                         } else {
-                            self.stepper_of(base, ix).prefetch(cx);
+                            self.stepper_of(lib, settings, record, nav, ingest, home, window, tagging, ix).prefetch(cx);
                         }
                     }
                 }
@@ -74,26 +88,35 @@ impl Viewer {
 
 impl crate::viewer::panes::Panes {
     /// The books the viewer shows.
-    pub(crate) fn books_on_screen(&self, base: &Base) -> Vec<PathBuf> {
-        if !base.nav.in_player() {
+    pub(crate) fn books_on_screen(
+        &self,
+        lib: &crate::library::Library,
+        nav: &crate::navigation::Navigation,
+    ) -> Vec<PathBuf> {
+        if !nav.in_player() {
             return Vec::new();
         }
         self.list
             .iter()
             .filter_map(|p| p.reading.book.as_ref())
-            .filter_map(|b| base.lib.entries().get(b.entry))
+            .filter_map(|b| lib.entries().get(b.entry))
             .map(|e| e.path.clone())
             .collect()
     }
 
     /// Takes over where the panes' videos are, and what has been watched of them.
     /// Tells whether something plays, and whether something shown changed.
-    pub(crate) fn follow_videos(&mut self, base: &mut Base, now: i64) -> (bool, bool) {
+    pub(crate) fn follow_videos(
+        &mut self,
+        lib: &mut crate::library::Library,
+        record: &mut crate::record::Record,
+        now: i64,
+    ) -> (bool, bool) {
         let mut changed = false;
         // Not one whose last file went.
         let mut runs = self.list.iter().any(|p| p.play.slideshow && !p.play.paused && p.current().is_some());
         for p in &mut self.list {
-            let noted = noted_for(&base.lib, p, base.record.private().on());
+            let noted = noted_for(lib, p, record.private().on());
             if let Some(v) = &p.play.video {
                 if !p.play.paused {
                     v.keep_playing();
@@ -109,9 +132,9 @@ impl crate::viewer::panes::Panes {
                     && (0.0..2.0).contains(&(pos - last))
                     && pos > last
                     && let Some(i) = noted
-                    && let Some(watched) = base.lib.add_watched(i, last, dur, pos - last)
+                    && let Some(watched) = lib.add_watched(i, last, dur, pos - last)
                 {
-                    base.record.note_watched(watched);
+                    record.note_watched(watched);
                 }
                 // Redrawn only when something shown changed: a paused video
                 // redrew the whole window five times a second.
@@ -119,10 +142,10 @@ impl crate::viewer::panes::Panes {
                     changed = true;
                 }
                 changed |= p.is_at((pos, dur, vol));
-                if base.record.private().on() {
+                if record.private().on() {
                     p.reading_mut().video_finished(pos, dur);
                 } else {
-                    base.record.note_video(&mut base.lib, p, (pos, dur), now);
+                    record.note_video(lib, p, (pos, dur), now);
                 }
             }
         }
@@ -133,22 +156,34 @@ impl crate::viewer::panes::Panes {
 impl Viewer {
     /// Goes on in the slideshows whose picture had its time. That of a picture still loading
     /// starts when it shows.
-    pub(crate) fn move_slides_on(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
+    pub(crate) fn move_slides_on(
+        &mut self,
+        lib: &mut crate::library::Library,
+        settings: &crate::prefs::Settings,
+        record: &mut crate::record::Record,
+        nav: &crate::navigation::Navigation,
+        ingest: &mut crate::ingest::Ingest,
+        home: &crate::home::Home,
+        window: &mut crate::window::MainWindow,
+        tagging: &mut crate::tagging::Tagging,
+        cx: &mut Context<Rosier>,
+    ) {
         let due: Vec<usize> = (0..self.panes.len())
-            .filter(|&i| self.panes[i].slide_due() && self.panes.pages(&base.lib, i).is_some_and(|p| p.mark_ready()))
+            .filter(|&i| self.panes[i].slide_due() && self.panes.pages(lib, i).is_some_and(|p| p.mark_ready()))
             .collect();
         for i in due {
-            self.stepper_of(base, i).advance(Step::AUTO, cx);
+            self.stepper_of(lib, settings, record, nav, ingest, home, window, tagging, i).advance(Step::AUTO, cx);
         }
     }
 }
 
 impl Viewer {
     /// Has the videos blur the strip under the controls, only while those show.
-    pub(crate) fn want_glass(&self, base: &Base) {
+    pub(crate) fn want_glass(&self, tagging: &crate::tagging::Tagging) {
         for (ix, p) in self.panes.iter().enumerate() {
             if let Some(v) = &p.play.video {
-                v.want_glass(self.controls_visible(base, ix));
+                v.want_glass(self.controls_visible(tagging, ix));
             }
         }
     }

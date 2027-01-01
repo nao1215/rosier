@@ -12,7 +12,7 @@ use sound::speaker;
 
 use gpui::{AnimationExt, AnyElement, Context, HoverListenerMode, MouseButton, SharedString, div, prelude::*, px};
 
-use crate::app::{Base, PaneMenu, Rosier};
+use crate::app::{PaneMenu, Rosier};
 use crate::assets::Icon;
 use crate::features::{On, Stars};
 use crate::i18n::clock;
@@ -94,9 +94,45 @@ impl crate::viewer::details::Details {
                 if this.viewer.panes.get(ix).is_some_and(|p| p.motion.video.is_none()) {
                     // The motion is drawn over the whole picture, not over a part of it.
                     this.viewer.panes[ix].view_mut().reset();
-                    this.viewer.sight_of(&mut this.base, ix).update_detail(cx);
-                    this.viewer.sight_of(&mut this.base, ix).mirror_view(cx);
-                    this.viewer.opener_of(&mut this.base, ix).start_motion(cx);
+                    this.viewer
+                        .sight_of(
+                            &mut this.base.lib,
+                            &this.base.settings,
+                            &mut this.base.record,
+                            &this.base.nav,
+                            &mut this.base.ingest,
+                            &this.base.home,
+                            &mut this.base.window,
+                            &mut this.base.tagging,
+                            ix,
+                        )
+                        .update_detail(cx);
+                    this.viewer
+                        .sight_of(
+                            &mut this.base.lib,
+                            &this.base.settings,
+                            &mut this.base.record,
+                            &this.base.nav,
+                            &mut this.base.ingest,
+                            &this.base.home,
+                            &mut this.base.window,
+                            &mut this.base.tagging,
+                            ix,
+                        )
+                        .mirror_view(cx);
+                    this.viewer
+                        .opener_of(
+                            &mut this.base.lib,
+                            &this.base.settings,
+                            &mut this.base.record,
+                            &this.base.nav,
+                            &mut this.base.ingest,
+                            &this.base.home,
+                            &mut this.base.window,
+                            &mut this.base.tagging,
+                            ix,
+                        )
+                        .start_motion(cx);
                 }
             }));
         Some(chip.into_any_element())
@@ -235,9 +271,14 @@ const MORE_W: f32 = 36.0;
 
 /// The floating glass pill of pane `ix`, with transport, the seek bar and
 /// volume (video), and toggles.
+#[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
 pub(crate) fn glass_controls(
     viewer: &Viewer,
-    base: &Base,
+    lib: &crate::library::Library,
+    settings: &crate::prefs::Settings,
+    tagging: &crate::tagging::Tagging,
+    input: &crate::input::Input,
+    pictures: &crate::pictures::Pictures,
     ix: usize,
     (w, h): (f32, f32),
     cx: &mut Context<Rosier>,
@@ -253,18 +294,18 @@ pub(crate) fn glass_controls(
     // The bar's parts, in groups: what always stays, and what a pane too
     // narrow for all of it leaves out (first the slideshow's, then
     // favourite and stars).
-    let mut core = transport(viewer, base, ix, cx);
-    let marks = mark_buttons(viewer, base, ix, keep_marks, cx);
+    let mut core = transport(viewer, lib, ix, cx);
+    let marks = mark_buttons(viewer, lib, settings, tagging, input, ix, keep_marks, cx);
     let mut slides: Vec<AnyElement> = Vec::new();
     let mut sound: Vec<AnyElement> = Vec::new();
     if is_video {
-        core.extend(video_time(viewer, base, ix, w, cx));
+        core.extend(video_time(viewer, lib, ix, w, cx));
         core.push(speaker(viewer, ix, cx));
     } else if moves {
         core.push(frame_bar(viewer, ix, cx));
         core.push(viewer.frame_steps(ix, cx));
     } else {
-        core.push(page_number(viewer, base, ix, cx));
+        core.push(page_number(viewer, lib, ix, cx));
         slides.push(interval_steps(viewer, ix, cx));
     }
     if pane.play.reel.is_none() {
@@ -286,9 +327,9 @@ pub(crate) fn glass_controls(
     } else {
         more.extend(marks);
         // The "…" menu its button is in gives way to it.
-        let open = pane.current().filter(|_| base.tagging.open_for_pane(ix));
-        if let Some((on, i)) = base.settings.features().tags().zip(open) {
-            row_items.push(div().relative().child(tag_list(on, &base.lib, &base.tagging, &[i], cx)).into_any_element());
+        let open = pane.current().filter(|_| tagging.open_for_pane(ix));
+        if let Some((on, i)) = settings.features().tags().zip(open) {
+            row_items.push(div().relative().child(tag_list(on, lib, tagging, &[i], cx)).into_any_element());
         }
     }
     if keep_slides {
@@ -311,14 +352,17 @@ pub(crate) fn glass_controls(
         );
     }
     let more_menu = more_open.then(|| more_menu_el(ix, (w - 16.0).min(320.0), more, cx));
-    bar_glass(viewer, base, ix, (w, h), (row_items, more_menu), cx)
+    bar_glass(viewer, lib, settings, pictures, ix, (w, h), (row_items, more_menu), cx)
 }
 
 /// The glass of the bar over pane `ix` with `items` in it, and the menu
 /// that is open above it.
+#[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
 fn bar_glass(
     viewer: &Viewer,
-    base: &Base,
+    lib: &crate::library::Library,
+    settings: &crate::prefs::Settings,
+    pictures: &crate::pictures::Pictures,
     ix: usize,
     (w, h): (f32, f32),
     (items, more_menu): (Vec<AnyElement>, Option<AnyElement>),
@@ -359,7 +403,7 @@ fn bar_glass(
         .max_w(px(w - 16.0))
         .h(px(theme::PILL_H))
         .child(row)
-        .children(scene_label(viewer, base, ix, cx))
+        .children(scene_label(viewer, lib, settings, ix, cx))
         .children(
             (viewer.controls.menu_of(ix, PaneMenu::Tracks) && pane.play.video.is_some())
                 .then(|| track_menu_el(viewer, ix, cx)),
@@ -368,7 +412,7 @@ fn bar_glass(
         // Over the filmstrip, which is drawn after the bar.
         .children(
             (viewer.controls.menu_of(ix, PaneMenu::Contents) && !moves)
-                .then(|| gpui::deferred(contents_menu_el(viewer, base, ix, w, cx))),
+                .then(|| gpui::deferred(contents_menu_el(viewer, lib, pictures, ix, w, cx))),
         )
         .children(more_menu);
     // Centred across the area: grows to both sides alike.
@@ -376,15 +420,27 @@ fn bar_glass(
 }
 
 /// Back, play or pause, and on.
-fn transport(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Context<Rosier>) -> Vec<AnyElement> {
+fn transport(viewer: &Viewer, lib: &crate::library::Library, ix: usize, cx: &mut Context<Rosier>) -> Vec<AnyElement> {
     let playing = viewer.panes[ix].playing();
     // Read right to left, the left button goes on and the right one back.
-    let rtl = viewer.panes.pages(&base.lib, ix).is_some_and(|p| p.reads_rtl());
+    let rtl = viewer.panes.pages(lib, ix).is_some_and(|p| p.reads_rtl());
     let (left_tip, right_tip) = if rtl { ("tip.next", "tip.prev") } else { ("tip.prev", "tip.next") };
     vec![
         bar_button(format!("prev-{ix}").into(), Icon::Prev, 16.0, left_tip)
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.viewer.stepper_of(&mut this.base, ix).sideways(false, cx);
+                this.viewer
+                    .stepper_of(
+                        &mut this.base.lib,
+                        &this.base.settings,
+                        &mut this.base.record,
+                        &this.base.nav,
+                        &mut this.base.ingest,
+                        &this.base.home,
+                        &mut this.base.window,
+                        &mut this.base.tagging,
+                        ix,
+                    )
+                    .sideways(false, cx);
             }))
             .into_any_element(),
         bar_button(format!("play-{ix}").into(), if playing { Icon::Pause } else { Icon::Play }, 18.0, "help.play")
@@ -396,19 +452,37 @@ fn transport(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Context<Rosier>) 
             .into_any_element(),
         bar_button(format!("next-{ix}").into(), Icon::Next, 16.0, right_tip)
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.viewer.stepper_of(&mut this.base, ix).sideways(true, cx);
+                this.viewer
+                    .stepper_of(
+                        &mut this.base.lib,
+                        &this.base.settings,
+                        &mut this.base.record,
+                        &this.base.nav,
+                        &mut this.base.ingest,
+                        &this.base.home,
+                        &mut this.base.window,
+                        &mut this.base.tagging,
+                        ix,
+                    )
+                    .sideways(true, cx);
             }))
             .into_any_element(),
     ]
 }
 
 /// The time of the video in pane `ix`, its seek bar and length, and the A-B loop.
-fn video_time(viewer: &Viewer, base: &Base, ix: usize, w: f32, cx: &mut Context<Rosier>) -> Vec<AnyElement> {
+fn video_time(
+    viewer: &Viewer,
+    lib: &crate::library::Library,
+    ix: usize,
+    w: f32,
+    cx: &mut Context<Rosier>,
+) -> Vec<AnyElement> {
     let pane = &viewer.panes[ix];
     let mut out: Vec<AnyElement> = Vec::new();
     let (pos, dur) = pane.play.bar_time();
     out.push(div().flex_none().w(px(52.0)).text_right().child(clock(pos)).into_any_element());
-    out.push(seek_bar(viewer, base, ix, cx));
+    out.push(seek_bar(viewer, lib, ix, cx));
     out.push(div().flex_none().w(px(52.0)).text_color(gpui::rgba(0xffffffb0)).child(clock(dur)).into_any_element());
     // A-B loop, right of the length: on (A and B marks on the seek
     // bar to drag), then off. Lit while on.
@@ -419,7 +493,22 @@ fn video_time(viewer: &Viewer, base: &Base, ix: usize, w: f32, cx: &mut Context<
             .tooltip(crate::ui::tip(t("tip.ab")))
             .text_color(if on { theme::accent_hover() } else { gpui::rgba(0xffffffd0) })
             .child("A-B")
-            .on_click(cx.listener(move |this, _, _, cx| this.viewer.film_of(&mut this.base, ix).toggle_ab(cx)))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.viewer
+                    .film_of(
+                        &mut this.base.lib,
+                        &this.base.settings,
+                        &mut this.base.record,
+                        &this.base.nav,
+                        &mut this.base.ingest,
+                        &this.base.home,
+                        &mut this.base.window,
+                        &mut this.base.tagging,
+                        &mut this.base.input,
+                        ix,
+                    )
+                    .toggle_ab(cx);
+            }))
             .into_any_element()
     }));
     // The speed: a button opening the speeds where there is room
@@ -448,7 +537,7 @@ fn speed_button(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) -> AnyElem
 }
 
 /// The page number of pane `ix`. In a book with a table of contents it opens that.
-fn page_number(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Context<Rosier>) -> AnyElement {
+fn page_number(viewer: &Viewer, lib: &crate::library::Library, ix: usize, cx: &mut Context<Rosier>) -> AnyElement {
     if viewer.panes.get(ix).is_some_and(|p| p.reading.has_contents()) {
         // The page number opens the table of contents.
         let open = viewer.controls.menu_of(ix, PaneMenu::Contents);
@@ -460,13 +549,13 @@ fn page_number(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Context<Rosier>
             .text_xs()
             .text_color(gpui::rgba(0xffffffd0))
             .child(icon(Icon::Contents, 14.0, gpui::rgba(0xffffffd0)))
-            .child(viewer.panes[ix].pages(&base.lib).counter())
+            .child(viewer.panes[ix].pages(lib).counter())
             .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
                 let closed = this.base.input.click_closed(ev, PaneMenu::Contents.id());
                 this.viewer.controls.toggle_menu(ix, PaneMenu::Contents, closed);
                 cx.notify();
                 if this.viewer.controls.menu_of(ix, PaneMenu::Contents) {
-                    this.viewer.books.open_contents(&this.viewer.panes, &this.base, ix, cx);
+                    this.viewer.books.open_contents(&this.viewer.panes, &this.base.lib, ix, cx);
                 }
             }))
             .into_any_element();
@@ -476,7 +565,7 @@ fn page_number(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Context<Rosier>
         .min_w(px(48.0))
         .px_2()
         .text_color(gpui::rgba(0xffffffd0))
-        .child(viewer.panes[ix].pages(&base.lib).counter())
+        .child(viewer.panes[ix].pages(lib).counter())
         .into_any_element()
 }
 
@@ -537,10 +626,20 @@ fn interval_steps(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) -> AnyEl
 
 /// The heart, the stars and the tags, whose list opens over their button where
 /// `with_list`.
-fn mark_buttons(viewer: &Viewer, base: &Base, ix: usize, with_list: bool, cx: &mut Context<Rosier>) -> Vec<AnyElement> {
+#[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
+fn mark_buttons(
+    viewer: &Viewer,
+    lib: &crate::library::Library,
+    settings: &crate::prefs::Settings,
+    tagging: &crate::tagging::Tagging,
+    input: &crate::input::Input,
+    ix: usize,
+    with_list: bool,
+    cx: &mut Context<Rosier>,
+) -> Vec<AnyElement> {
     let pane = &viewer.panes[ix];
-    let fav = pane.current().is_some_and(|i| base.lib.is_favorite(i));
-    let features = base.settings.features();
+    let fav = pane.current().is_some_and(|i| lib.is_favorite(i));
+    let features = settings.features();
     let heart = features.favorites().map(|on| {
         bar_toggle(format!("fav-{ix}").into(), Icon::Heart, fav, Some("help.fav"))
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -556,13 +655,13 @@ fn mark_buttons(viewer: &Viewer, base: &Base, ix: usize, with_list: bool, cx: &m
             marks.push(viewer.controls.star_row(
                 on,
                 ix,
-                (base.lib.rating(i), base.input.stars().at(crate::stars::Row::Pane(ix))),
+                (lib.rating(i), input.stars().at(crate::stars::Row::Pane(ix))),
                 cx,
             ));
         }
         let kept = |e: &&rosier_media::media::Entry| crate::library::kept(e.id);
-        if let Some((tags, e)) = features.tags().zip(base.lib.entries().get(i).filter(kept)) {
-            let (open, on) = (base.tagging.open_for_pane(ix), base.lib.marks.tags().any_on(e.id));
+        if let Some((tags, e)) = features.tags().zip(lib.entries().get(i).filter(kept)) {
+            let (open, on) = (tagging.open_for_pane(ix), lib.marks.tags().any_on(e.id));
             marks.push(
                 div()
                     .drawn_as(|| format!("tags-{ix}"))
@@ -574,7 +673,7 @@ fn mark_buttons(viewer: &Viewer, base: &Base, ix: usize, with_list: bool, cx: &m
                             }
                         }),
                     ))
-                    .children((open && with_list).then(|| tag_list(tags, &base.lib, &base.tagging, &[i], cx)))
+                    .children((open && with_list).then(|| tag_list(tags, lib, tagging, &[i], cx)))
                     .into_any_element(),
             );
         }
@@ -596,7 +695,19 @@ fn order_button(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) -> AnyElem
     };
     bar_toggle(format!("shuffle-{ix}").into(), order_icon, false, Some(order_tip))
         .on_click(cx.listener(move |this, _, _, cx| {
-            this.viewer.stepper_of(&mut this.base, ix).cycle_play_order(cx);
+            this.viewer
+                .stepper_of(
+                    &mut this.base.lib,
+                    &this.base.settings,
+                    &mut this.base.record,
+                    &this.base.nav,
+                    &mut this.base.ingest,
+                    &this.base.home,
+                    &mut this.base.window,
+                    &mut this.base.tagging,
+                    ix,
+                )
+                .cycle_play_order(cx);
         }))
         .into_any_element()
 }
@@ -664,7 +775,14 @@ pub(crate) fn view_settings(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>
                     this.viewer.controls.toggle_menu(ix, PaneMenu::Book, closed);
                     cx.notify();
                     if this.viewer.controls.menu_of(ix, PaneMenu::Book) {
-                        crate::viewer::books::Books::make_bookmark_thumbs(&this.viewer.panes, &mut this.base, ix, cx);
+                        crate::viewer::books::Books::make_bookmark_thumbs(
+                            &this.viewer.panes,
+                            &this.base.lib,
+                            &mut this.base.pictures,
+                            &this.base.record,
+                            ix,
+                            cx,
+                        );
                     }
                 }))
                 .into_any_element(),

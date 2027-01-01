@@ -80,7 +80,7 @@ impl Rosier {
             self.take_dropped(crate::app::Dropped::look(&[path]).compared(compared), Some(ix), true, cx);
         }
         self.boards.before = Some(before);
-        self.viewer.set_focus(&mut self.base, 0);
+        self.viewer.set_focus(&mut self.base.tagging, &mut self.base.window, 0);
         self.base.window.to_front(cx);
         cx.notify();
         true
@@ -96,7 +96,17 @@ impl Rosier {
         }
         // Picture in picture shows them over the library too.
         if before.in_player || self.viewer.pip.is_open() {
-            self.viewer.load_waiting_panes(&mut self.base, cx);
+            self.viewer.load_waiting_panes(
+                &mut self.base.lib,
+                &self.base.settings,
+                &mut self.base.record,
+                &self.base.nav,
+                &mut self.base.ingest,
+                &self.base.home,
+                &mut self.base.window,
+                &mut self.base.tagging,
+                cx,
+            );
             self.viewer.resume_videos(self.shell.lock.unlocked());
         }
         // To the board as well, which the main window may cover. It has the keys again.

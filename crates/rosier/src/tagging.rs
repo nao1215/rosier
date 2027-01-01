@@ -102,19 +102,19 @@ impl Tagging {
     }
 }
 
-impl Base {
-    /// Closes the open list of tags, whatever was begun in it. A name half written gives the
-    /// keys back.
-    pub(crate) fn drop_tag_list(&mut self) {
-        if matches!(self.tagging.writing, Some((Writes::ForChosen, _))) {
-            self.window.give_keys_back();
-        }
-        self.tagging.close();
+/// Closes the open list of tags, whatever was begun in it. A name half written gives the
+/// keys back.
+pub(crate) fn drop_tag_list(tagging: &mut Tagging, window: &mut crate::window::MainWindow) {
+    if matches!(tagging.writing, Some((Writes::ForChosen, _))) {
+        window.give_keys_back();
     }
+    tagging.close();
+}
 
+impl Base {
     /// Closes all that is open of the tags, a name written in the sidebar too.
     pub(crate) fn drop_tags(&mut self) {
-        self.drop_tag_list();
+        drop_tag_list(&mut self.tagging, &mut self.window);
         if self.tagging.writing.take().is_some() {
             self.window.give_keys_back();
         }

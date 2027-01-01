@@ -31,22 +31,28 @@ impl crate::viewer::panes::Panes {
     /// Takes note of where each video is now, as the next tick would. For
     /// leaving the player, quitting or the save on the timer, which cannot wait
     /// for that tick.
-    pub(crate) fn note_video_places(&mut self, base: &mut crate::app::Base) {
-        if base.record.private().on() {
+    pub(crate) fn note_video_places(&mut self, lib: &mut Library, record: &mut crate::record::Record) {
+        if record.private().on() {
             return;
         }
         let now = now_secs();
         for ix in 0..self.list.len() {
-            self.note_video_place(base, ix, now);
+            self.note_video_place(lib, record, ix, now);
         }
-        self.note_book_pages(base, now);
+        self.note_book_pages(lib, record, now);
     }
 
     /// Takes note of where the video in pane `ix` is now.
-    pub(crate) fn note_video_place(&mut self, base: &mut crate::app::Base, ix: usize, now: i64) {
-        let Some(p) = self.list.get_mut(ix).filter(|_| !base.record.private().on()) else { return };
+    pub(crate) fn note_video_place(
+        &mut self,
+        lib: &mut Library,
+        record: &mut crate::record::Record,
+        ix: usize,
+        now: i64,
+    ) {
+        let Some(p) = self.list.get_mut(ix).filter(|_| !record.private().on()) else { return };
         let Some((pos, dur, _)) = p.play.video.as_ref().map(|v| v.status()) else { return };
-        base.record.note_video(&mut base.lib, p, (pos, dur), now);
+        record.note_video(lib, p, (pos, dur), now);
     }
 
     /// Takes note of the page each open book is at, to open it there next time.
@@ -54,16 +60,15 @@ impl crate::viewer::panes::Panes {
     ///
     /// A book counts only once its remembered page was applied, so that page is
     /// not lost before it shows.
-    pub(crate) fn note_book_pages(&mut self, base: &mut crate::app::Base, now: i64) -> bool {
-        if base.record.private().on() {
+    pub(crate) fn note_book_pages(&mut self, lib: &mut Library, record: &mut crate::record::Record, now: i64) -> bool {
+        if record.private().on() {
             return false;
         }
         let mut noted = false;
         for ix in 0..self.list.len() {
             let p = &self.list[ix];
             let (Some(book), Some(l)) = (&p.reading.book, p.reading.layout) else { continue };
-            if !p.reading.resumed || p.opened_private || self.pages(&base.lib, ix).and_then(|p| p.compared()).is_some()
-            {
+            if !p.reading.resumed || p.opened_private || self.pages(lib, ix).and_then(|p| p.compared()).is_some() {
                 continue;
             }
             let (b, n, page) = (book.entry, book.len(), p.reading.page);
@@ -75,13 +80,12 @@ impl crate::viewer::panes::Panes {
             // on the first half of a wide last page, the book's last page is
             // not read yet though it is the page shown.
             let read = if l.vertical {
-                self.pages(&base.lib, ix).is_some_and(|p| p.column().at_end())
+                self.pages(lib, ix).is_some_and(|p| p.column().at_end())
             } else {
-                page >= l.view_start_in(n.saturating_sub(1), &self.list[ix].pages(&base.lib).alone())
+                page >= l.view_start_in(n.saturating_sub(1), &self.list[ix].pages(lib).alone())
             };
-            let (at, n, stands) =
-                (p.reading.book_at(), p.reading.orig_count(), self.list[ix].pages(&base.lib).stands_at());
-            if base.record.still_dropped(base.lib.entries().get(b).map(|e| e.id), stands, 0.5) {
+            let (at, n, stands) = (p.reading.book_at(), p.reading.orig_count(), self.list[ix].pages(lib).stands_at());
+            if record.still_dropped(lib.entries().get(b).map(|e| e.id), stands, 0.5) {
                 continue;
             }
             let seen = self.list[ix].reading_mut().stays_at_end(read);
@@ -89,13 +93,13 @@ impl crate::viewer::panes::Panes {
             if read && seen {
                 continue;
             }
-            let finished = read && self.list[ix].pages(&base.lib).last_page_shows();
+            let finished = read && self.list[ix].pages(lib).last_page_shows();
             if self.list[ix].reading_mut().noted_mut().page.replace((at, read, finished)) == Some((at, read, finished))
             {
                 continue;
             }
-            if let Some(place) = base.lib.record_in_book(b, at, n, read, finished, now) {
-                base.record.note(place);
+            if let Some(place) = lib.record_in_book(b, at, n, read, finished, now) {
+                record.note(place);
                 noted = true;
             }
         }

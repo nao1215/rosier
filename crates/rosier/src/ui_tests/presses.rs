@@ -135,7 +135,7 @@ fn a_press_on_what_floats_over_the_panes_stays_there(cx: &mut TestAppContext) {
                         r.close_menus();
                         r.viewer.details.set_show_info(false);
                         r.base.record.private_mut().leave_private();
-                        r.viewer.set_focus(&mut r.base, ix);
+                        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, ix);
                         cx.notify();
                     });
                     over_pane(h, ix);

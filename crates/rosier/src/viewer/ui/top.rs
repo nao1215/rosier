@@ -5,7 +5,7 @@ use gpui::{AnyElement, Context, HoverListenerMode, div, px};
 
 use super::info::i18n_count;
 use super::menus::{book_menu_el, fit_menu_el};
-use crate::app::{Base, PaneMenu, Rosier};
+use crate::app::{PaneMenu, Rosier};
 use crate::assets::Icon;
 use crate::boards::Boards;
 use crate::i18n::t;
@@ -63,7 +63,19 @@ impl Rosier {
                     16.0,
                     if self.viewer.panes.sync_view { theme::accent() } else { theme::text_dim() },
                 ))
-                .on_click(cx.listener(|this, _, _, cx| this.viewer.toggle_sync_view(&mut this.base, cx)))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.viewer.toggle_sync_view(
+                        &mut this.base.lib,
+                        &this.base.settings,
+                        &mut this.base.record,
+                        &this.base.nav,
+                        &mut this.base.ingest,
+                        &this.base.home,
+                        &mut this.base.window,
+                        &mut this.base.tagging,
+                        cx,
+                    );
+                }))
                 .into_any_element()
         };
         let pip_btn = |cx: &mut Context<Self>| {
@@ -170,14 +182,23 @@ impl Rosier {
                     )
                     .child(toolbar)
                     .children(match self.viewer.controls.menu() {
-                        Some((ix, PaneMenu::Fit)) => Some(fit_menu_el(&self.viewer, &self.base, ix, cx)),
-                        Some((ix, PaneMenu::Book)) => Some(book_menu_el(&self.viewer, &self.base, ix, cx)),
+                        Some((ix, PaneMenu::Fit)) => {
+                            Some(fit_menu_el(&self.viewer, &self.base.lib, &self.base.settings, ix, cx))
+                        }
+                        Some((ix, PaneMenu::Book)) => Some(book_menu_el(
+                            &self.viewer,
+                            &self.base.lib,
+                            &self.base.settings,
+                            &self.base.pictures,
+                            ix,
+                            cx,
+                        )),
                         _ => None,
                     })
                     .children(more_menu),
             )
             .children(self.boards.board_bar(cx))
-            .children(details_bar(&self.viewer, &self.base, tix, cx))
+            .children(details_bar(&self.viewer, &self.base.record, tix, cx))
             .child(library_bar(&self.viewer, narrow, cx))
     }
 
@@ -218,13 +239,18 @@ fn corner(viewer: &Viewer, stays: bool) -> gpui::Div {
 
 /// The button of the file's details, apart at the right. The panel opens below
 /// it. Private mode shows its eye there too, for videos as well.
-fn details_bar(viewer: &Viewer, base: &Base, tix: usize, cx: &mut Context<Rosier>) -> Option<gpui::Div> {
+fn details_bar(
+    viewer: &Viewer,
+    record: &crate::record::Record,
+    tix: usize,
+    cx: &mut Context<Rosier>,
+) -> Option<gpui::Div> {
     let picture = viewer.panes[tix].play.video.is_none() && viewer.panes[tix].current().is_some();
-    (picture || base.record.private().on()).then(|| {
+    (picture || record.private().on()).then(|| {
         corner(viewer, viewer.details.show_info).right(px(theme::GUTTER)).child(
             corner_bar("private-bar")
                 // Private mode: nothing watched here is kept.
-                .when(base.record.private().on(), |d| {
+                .when(record.private().on(), |d| {
                     d.child(div().id("private-mark").px_1().tooltip(crate::ui::tip(t("status.private"))).child(icon(
                         Icon::EyeOff,
                         16.0,
@@ -293,7 +319,19 @@ fn layout_button(viewer: &Viewer, cx: &mut Context<Rosier>) -> AnyElement {
                     on,
                 )
                 .child(crate::ui::keycap("E"))
-                .on_click(cx.listener(|this, _, _, cx| this.viewer.toggle_sync_settings(&mut this.base, cx))),
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.viewer.toggle_sync_settings(
+                        &mut this.base.lib,
+                        &this.base.settings,
+                        &mut this.base.record,
+                        &this.base.nav,
+                        &mut this.base.ingest,
+                        &this.base.home,
+                        &mut this.base.window,
+                        &mut this.base.tagging,
+                        cx,
+                    );
+                })),
             )
             .into_any_element()
     });

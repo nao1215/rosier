@@ -104,7 +104,7 @@ impl Rosier {
         // shows: a shot taken then would have the still cover or the page,
         // depending on the moment. It flips once the pointer has moved.
         let flip_pending = self.browser.plays.pointed_tile().is_some_and(|i| {
-            (self.base.nav.in_library() || self.viewer.recent.flips(&self.base, i)) && {
+            (self.base.nav.in_library() || self.viewer.recent.flips(&self.base.lib, &self.base.nav, i)) && {
                 self.base.lib.entries().get(i).is_some_and(|e| e.kind == Kind::Book)
                     && self.browser.plays.frame(&self.base.settings, &self.base.nav, i).is_none()
             }

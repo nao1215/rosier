@@ -34,7 +34,20 @@ impl Film<'_> {
     pub(crate) fn step_chapter(&mut self, delta: isize, cx: &mut Context<Rosier>) {
         let p = &self.viewer.panes[self.ix];
         if p.play.reel.is_some() {
-            return self.viewer.stepper_of(self.base, self.ix).by_hand(delta, cx);
+            return self
+                .viewer
+                .stepper_of(
+                    self.lib,
+                    self.settings,
+                    self.record,
+                    self.nav,
+                    self.ingest,
+                    self.home,
+                    self.window,
+                    self.tagging,
+                    self.ix,
+                )
+                .by_hand(delta, cx);
         }
         let chapters = p.play.video.as_ref().map_or_default(|v| v.chapters());
         match &p.play.video {
@@ -56,7 +69,20 @@ impl Film<'_> {
                 }
             }
             Some(_) if p.play.time.1 <= 0.0 => {}
-            _ => self.viewer.stepper_of(self.base, self.ix).by_hand(delta, cx),
+            _ => self
+                .viewer
+                .stepper_of(
+                    self.lib,
+                    self.settings,
+                    self.record,
+                    self.nav,
+                    self.ingest,
+                    self.home,
+                    self.window,
+                    self.tagging,
+                    self.ix,
+                )
+                .by_hand(delta, cx),
         }
     }
 }
@@ -87,7 +113,19 @@ impl Hand<'_> {
     pub(crate) fn scroll(&mut self, down: bool, cx: &mut Context<Rosier>) {
         let step = self.viewer.panes[self.ix].view.rect.3 * ARROW_SCROLL;
         let before = self.viewer.panes[self.ix].cursor();
-        self.viewer.strip_of(self.base, self.ix).scroll(if down { step } else { -step }, cx);
+        self.viewer
+            .strip_of(
+                self.lib,
+                self.settings,
+                self.record,
+                self.nav,
+                self.ingest,
+                self.home,
+                self.window,
+                self.tagging,
+                self.ix,
+            )
+            .scroll(if down { step } else { -step }, cx);
         // Scrolled back from the end, a slideshow glides on, as with
         // the wheel. Still at the end, its wait goes on.
         if self.viewer.panes[self.ix].cursor() != before {

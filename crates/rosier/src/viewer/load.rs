@@ -14,7 +14,7 @@ use super::decode::decode_ready;
 use super::early::{Early, EarlyFile};
 use super::scenes;
 use super::work::{listen_for, run_for, wait_for_file};
-use crate::app::{Base, PaneMenu, Rosier};
+use crate::app::{PaneMenu, Rosier};
 use crate::entries::EntryIx;
 use crate::i18n;
 use crate::jobs;
@@ -166,15 +166,20 @@ impl Viewer {
     /// What the title bar says in the viewer, which is the name of the file in
     /// the chosen pane, and its place when there is more than one. With file names
     /// hidden it is the place alone.
-    pub(crate) fn title(&self, base: &Base) -> Option<(String, Option<String>)> {
-        if !base.nav.in_player() {
+    pub(crate) fn title(
+        &self,
+        lib: &Library,
+        settings: &crate::prefs::Settings,
+        nav: &crate::navigation::Navigation,
+    ) -> Option<(String, Option<String>)> {
+        if !nav.in_player() {
             return None;
         }
         let p = self.panes.get(self.panes.focused)?;
-        let path = base.lib.path(p.current()?)?;
+        let path = lib.path(p.current()?)?;
         let n = p.play.reel.as_ref().map_or_else(|| p.place().1, |playing| playing.reel.len());
-        let place = (n > 1).then(|| self.panes[self.panes.focused].pages(&base.lib).counter());
-        match base.names().file_name_of(path) {
+        let place = (n > 1).then(|| self.panes[self.panes.focused].pages(lib).counter());
+        match (crate::names::Names { lib, settings }).file_name_of(path) {
             Some(name) => Some((name, place)),
             None => Some((place?, None)),
         }
@@ -221,14 +226,14 @@ impl Opener<'_> {
     pub(crate) fn start_motion(&mut self, cx: &mut Context<Rosier>) {
         let Some(p) = self.viewer.panes.get(self.ix) else { return };
         let Some(i) = p.current() else { return };
-        let entry = &self.base.lib.entries()[i];
+        let entry = &self.lib.entries()[i];
         if entry.kind != Kind::Image || p.reading.layout.is_some() {
             return;
         }
         let path = entry.path.clone();
         let turn = rosier_media::turn::of(&path);
-        let private = self.base.record.private();
-        let keep = private.leaves(private.origin(), p.opened_private, &self.base.lib, &path).is_some();
+        let private = self.record.private();
+        let keep = private.leaves(private.origin(), p.opened_private, self.lib, &path).is_some();
         run_for(
             &self.viewer.panes[self.ix],
             cx,
@@ -275,7 +280,7 @@ impl Opener<'_> {
     /// it in the pane.
     fn read_book(&mut self, entry_ix: EntryIx, entry: Entry, cx: &mut Context<Rosier>) {
         let path = entry.path.clone();
-        let upto = self.viewer.sizes_to_open(self.base, self.ix, entry_ix);
+        let upto = self.viewer.sizes_to_open(self.lib, self.settings, self.ix, entry_ix);
         let early = match self.viewer.early.take_if(|e| e.is_of(&entry)).map(|e| e.what) {
             Some(EarlyFile::Book(book)) => {
                 self.viewer.early_page = Some(book.first);
@@ -311,7 +316,20 @@ impl Opener<'_> {
                 // read.
                 let Some(res) = res else {
                     let entry = this.base.lib.entries()[entry_ix].clone();
-                    return this.viewer.opener_of(&mut this.base, ix).read_book(entry_ix, entry, cx);
+                    return this
+                        .viewer
+                        .opener_of(
+                            &mut this.base.lib,
+                            &this.base.settings,
+                            &mut this.base.record,
+                            &this.base.nav,
+                            &mut this.base.ingest,
+                            &this.base.home,
+                            &mut this.base.window,
+                            &mut this.base.tagging,
+                            ix,
+                        )
+                        .read_book(entry_ix, entry, cx);
                 };
                 let p = &mut this.viewer.panes[ix];
                 match res {
@@ -324,10 +342,46 @@ impl Opener<'_> {
                         if comic.is_some() {
                             p.tell(entry_ix, rosier_media::camera::Info { comic, ..Default::default() });
                         }
-                        this.viewer.reader_of(&mut this.base, ix).split();
+                        this.viewer
+                            .reader_of(
+                                &mut this.base.lib,
+                                &this.base.settings,
+                                &mut this.base.record,
+                                &this.base.nav,
+                                &mut this.base.ingest,
+                                &this.base.home,
+                                &mut this.base.window,
+                                &mut this.base.tagging,
+                                ix,
+                            )
+                            .split();
                         // Same item: keep the generation, show it now.
-                        this.viewer.reader_of(&mut this.base, ix).open(entry_ix);
-                        this.viewer.reader_of(&mut this.base, ix).show(cx);
+                        this.viewer
+                            .reader_of(
+                                &mut this.base.lib,
+                                &this.base.settings,
+                                &mut this.base.record,
+                                &this.base.nav,
+                                &mut this.base.ingest,
+                                &this.base.home,
+                                &mut this.base.window,
+                                &mut this.base.tagging,
+                                ix,
+                            )
+                            .open(entry_ix);
+                        this.viewer
+                            .reader_of(
+                                &mut this.base.lib,
+                                &this.base.settings,
+                                &mut this.base.record,
+                                &this.base.nav,
+                                &mut this.base.ingest,
+                                &this.base.home,
+                                &mut this.base.window,
+                                &mut this.base.tagging,
+                                ix,
+                            )
+                            .show(cx);
                         super::pages::read_contents(path.clone(), pages.clone(), cx);
                         if let Some(known) = known {
                             super::pages::read_wide_pages(path, pages, known, cx);
@@ -351,7 +405,19 @@ impl Opener<'_> {
         };
         if let Some(r) = pane.ahead_mut().take_ready(entry_ix, long) {
             self.show_ready(r, cx);
-            self.viewer.stepper_of(self.base, self.ix).prefetch(cx);
+            self.viewer
+                .stepper_of(
+                    self.lib,
+                    self.settings,
+                    self.record,
+                    self.nav,
+                    self.ingest,
+                    self.home,
+                    self.window,
+                    self.tagging,
+                    self.ix,
+                )
+                .prefetch(cx);
         } else {
             let (path, read, read_from) = (entry.path.clone(), entry.path.clone(), entry.clone());
             let gate = crate::probe::gate("picture");
@@ -372,26 +438,79 @@ impl Opener<'_> {
             };
             wait_for_file(&self.viewer.panes[self.ix], read_from, cx, decoded, move |this, (ix, entry), res, cx| {
                 // Written over while it was read, it is read again as it is now.
-                let Some(res) = res else { return this.viewer.opener_of(&mut this.base, ix).reload(cx) };
+                let Some(res) = res else {
+                    return this
+                        .viewer
+                        .opener_of(
+                            &mut this.base.lib,
+                            &this.base.settings,
+                            &mut this.base.record,
+                            &this.base.nav,
+                            &mut this.base.ingest,
+                            &this.base.home,
+                            &mut this.base.window,
+                            &mut this.base.tagging,
+                            ix,
+                        )
+                        .reload(cx);
+                };
                 match res {
                     Ok(mut r) => {
                         r.entry = Some(entry);
                         // The early picture can be smaller than a
                         // large screen needs: shown now, sharpened.
                         let short = r.long < long;
-                        this.viewer.opener_of(&mut this.base, ix).show_ready(r, cx);
+                        this.viewer
+                            .opener_of(
+                                &mut this.base.lib,
+                                &this.base.settings,
+                                &mut this.base.record,
+                                &this.base.nav,
+                                &mut this.base.ingest,
+                                &this.base.home,
+                                &mut this.base.window,
+                                &mut this.base.tagging,
+                                ix,
+                            )
+                            .show_ready(r, cx);
                         if short && this.viewer.panes[ix].screen.decoded_long < long {
                             this.viewer.panes[ix].screen_mut().expect_long(long);
                             this.viewer.sharpen(&this.base.lib, ix, long, cx);
                         }
                     }
                     Err(failure) => {
-                        if this.viewer.opener_of(&mut this.base, ix).failed(&path, failure, cx) {
+                        if this
+                            .viewer
+                            .opener_of(
+                                &mut this.base.lib,
+                                &this.base.settings,
+                                &mut this.base.record,
+                                &this.base.nav,
+                                &mut this.base.ingest,
+                                &this.base.home,
+                                &mut this.base.window,
+                                &mut this.base.tagging,
+                                ix,
+                            )
+                            .failed(&path, failure, cx)
+                        {
                             return;
                         }
                     }
                 }
-                this.viewer.stepper_of(&mut this.base, ix).prefetch(cx);
+                this.viewer
+                    .stepper_of(
+                        &mut this.base.lib,
+                        &this.base.settings,
+                        &mut this.base.record,
+                        &this.base.nav,
+                        &mut this.base.ingest,
+                        &this.base.home,
+                        &mut this.base.window,
+                        &mut this.base.tagging,
+                        ix,
+                    )
+                    .prefetch(cx);
                 cx.notify();
             });
         }
@@ -400,10 +519,10 @@ impl Opener<'_> {
     /// Puts a decoded picture on screen in the pane.
     pub(crate) fn show_ready(&mut self, r: Ready, cx: &mut Context<Rosier>) {
         #[cfg(feature = "devtools")]
-        crate::optrace::decoded(self.viewer, &self.base.lib, self.ix, &r);
+        crate::optrace::decoded(self.viewer, self.lib, self.ix, &r);
         // For packaging/macos/check-open.sh.
-        if let Some(path) = r.entry.and_then(|i| self.base.lib.path(i)) {
-            log::info!("shows {}", crate::ingest::name_in_log(self.base.record.private(), &self.base.lib, path));
+        if let Some(path) = r.entry.and_then(|i| self.lib.path(i)) {
+            log::info!("shows {}", crate::ingest::name_in_log(self.record.private(), self.lib, path));
         }
         let pane = &mut self.viewer.panes[self.ix];
         // A picture new on screen that says it is a 360° one (a sharper
@@ -420,7 +539,7 @@ impl Opener<'_> {
         if pane.turning.is_none() {
             pane.screen_mut().restart_frames();
         }
-        self.viewer.refresh_glass(&self.base.settings, self.ix, cx);
+        self.viewer.refresh_glass(self.settings, self.ix, cx);
         // Zoom and pan in sync (Y): the new picture takes the view the other
         // panes show, instead of the fitted view a step starts from.
         if let Some(view) = self.viewer.panes.synced_view(self.ix) {
@@ -433,20 +552,69 @@ impl Opener<'_> {
         // A locked, zoomed-in view, a fit that shows more than the pane, or a pane that grew
         // while it was read: decode the new picture as sharp as it is drawn, and cut its
         // full-size part past 8K.
-        let sharpening = self.viewer.sight_of(self.base, self.ix).sharpen_for_size(cx);
+        let sharpening = self
+            .viewer
+            .sight_of(
+                self.lib,
+                self.settings,
+                self.record,
+                self.nav,
+                self.ingest,
+                self.home,
+                self.window,
+                self.tagging,
+                self.ix,
+            )
+            .sharpen_for_size(cx);
         if self.viewer.panes[self.ix].view.zoom > 1.0 || self.viewer.panes[self.ix].wants_detail() {
-            self.viewer.sight_of(self.base, self.ix).update_detail(cx);
+            self.viewer
+                .sight_of(
+                    self.lib,
+                    self.settings,
+                    self.record,
+                    self.nav,
+                    self.ingest,
+                    self.home,
+                    self.window,
+                    self.tagging,
+                    self.ix,
+                )
+                .update_detail(cx);
         }
         // An animation shows its first frame at once; every frame follows.
         if partial && !sharpening {
             let long = self.viewer.panes[self.ix].screen.decoded_long;
-            self.viewer.sharpen(&self.base.lib, self.ix, long, cx);
+            self.viewer.sharpen(self.lib, self.ix, long, cx);
         }
         if let Some(mode) = sphere.filter(|_| detect) {
             self.pane().around_mut().mode = Some(mode);
-            self.viewer.sight_of(self.base, self.ix).apply_sphere(cx);
+            self.viewer
+                .sight_of(
+                    self.lib,
+                    self.settings,
+                    self.record,
+                    self.nav,
+                    self.ingest,
+                    self.home,
+                    self.window,
+                    self.tagging,
+                    self.ix,
+                )
+                .apply_sphere(cx);
         } else if self.viewer.panes[self.ix].around.mode.is_some() {
-            self.viewer.sight_of(self.base, self.ix).update_sphere(cx);
+            self.viewer
+                .sight_of(
+                    self.lib,
+                    self.settings,
+                    self.record,
+                    self.nav,
+                    self.ingest,
+                    self.home,
+                    self.window,
+                    self.tagging,
+                    self.ix,
+                )
+                .update_sphere(cx);
         }
         if !self.viewer.panes[self.ix].motion.has && self.viewer.panes[self.ix].around.mode.is_none() {
             self.start_motion(cx);
@@ -479,23 +647,50 @@ impl Opener<'_> {
         let synced = self.viewer.panes.synced_view(self.ix);
         self.viewer.controls.let_go_of_seek_bar(self.ix);
         let pane = &mut self.viewer.panes[self.ix];
-        scenes::meet_scene(pane, &self.base.lib);
+        scenes::meet_scene(pane, self.lib);
         let ix = pane.current();
-        let item = ix.and_then(|i| self.base.lib.entries().get(i));
-        pane.begin_item(crate::pane::Starting { item, private: self.base.record.private().on(), synced });
+        let item = ix.and_then(|i| self.lib.entries().get(i));
+        pane.begin_item(crate::pane::Starting { item, private: self.record.private().on(), synced });
         let Some(entry_ix) = ix else { return };
-        let entry = self.base.lib.entries()[entry_ix].clone();
-        let opened = self.viewer.reader_of(self.base, self.ix).open(entry_ix);
+        let entry = self.lib.entries()[entry_ix].clone();
+        let opened = self
+            .viewer
+            .reader_of(
+                self.lib,
+                self.settings,
+                self.record,
+                self.nav,
+                self.ingest,
+                self.home,
+                self.window,
+                self.tagging,
+                self.ix,
+            )
+            .open(entry_ix);
         // After the book view is known, as the pane then goes to the first of the two pictures.
         if self.viewer.details.show_info {
-            self.viewer.details.read_info(&self.viewer.panes[self.ix], &self.base.lib, cx);
+            self.viewer.details.read_info(&self.viewer.panes[self.ix], self.lib, cx);
         }
         if !opened {
             self.read_book(entry_ix, entry, cx);
             cx.notify();
             return;
         }
-        if self.viewer.reader_of(self.base, self.ix).show(cx) {
+        if self
+            .viewer
+            .reader_of(
+                self.lib,
+                self.settings,
+                self.record,
+                self.nav,
+                self.ingest,
+                self.home,
+                self.window,
+                self.tagging,
+                self.ix,
+            )
+            .show(cx)
+        {
             return;
         }
         match entry.kind {
@@ -517,12 +712,12 @@ impl Opener<'_> {
         // A pane behind the library (its file went in a rescan) gets its
         // next video paused, as going to the library paused the one before;
         // going back to the player resumes it.
-        let hidden = !self.viewer.panes_show(&self.base.nav);
+        let hidden = !self.viewer.panes_show(self.nav);
         let pane = &mut self.viewer.panes[self.ix];
         let (generation, muted) = (pane.generation, pane.play.muted);
         let looping = pane.repeats_video();
         let back = pane.reading.back_at.as_ref().map(|b| b.at);
-        let start = back.or_else(|| self.base.lib.resume_at(entry_ix)).unwrap_or(0.0);
+        let start = back.or_else(|| self.lib.resume_at(entry_ix)).unwrap_or(0.0);
         let (volume, speed, px_size) = (pane.play.volume, pane.play.speed, pane.view.px_size);
         let started = match pane.play_mut().reel_mut() {
             Some(playing) => playing.open(&entry, (muted, volume, speed), px_size),
@@ -531,17 +726,71 @@ impl Opener<'_> {
         match started {
             Ok((video, rx)) => {
                 let of = entry.clone();
-                pane.start_video(video, entry, hidden, self.base.lib.loop_of(entry_ix));
+                pane.start_video(video, entry, hidden, self.lib.loop_of(entry_ix));
                 pane.play_mut().seek_preview_mut().image = None;
-                jobs::listen(cx, rx, move |this, msg, cx| this.viewer.on_video(&mut this.base, generation, msg, cx));
-                self.viewer.follower_of(self.base, self.ix).know_a_growing_file(of, cx);
+                jobs::listen(cx, rx, move |this, msg, cx| {
+                    this.viewer.on_video(
+                        &mut this.base.lib,
+                        &this.base.settings,
+                        &mut this.base.record,
+                        &this.base.nav,
+                        &mut this.base.ingest,
+                        &this.base.home,
+                        &mut this.base.window,
+                        &mut this.base.tagging,
+                        &mut this.base.input,
+                        generation,
+                        msg,
+                        cx,
+                    )
+                });
+                self.viewer
+                    .follower_of(
+                        self.lib,
+                        self.settings,
+                        self.record,
+                        self.nav,
+                        self.ingest,
+                        self.home,
+                        self.window,
+                        self.tagging,
+                        self.ix,
+                    )
+                    .know_a_growing_file(of, cx);
             }
             Err(_) => {
                 let path = entry.path.clone();
                 let why = Failure::ask(path.clone(), cx);
                 wait_for_file(&self.viewer.panes[self.ix], entry, cx, why, move |this, (ix, _), why, cx| {
-                    let Some(why) = why else { return this.viewer.opener_of(&mut this.base, ix).reload(cx) };
-                    this.viewer.opener_of(&mut this.base, ix).failed(&path, why, cx);
+                    let Some(why) = why else {
+                        return this
+                            .viewer
+                            .opener_of(
+                                &mut this.base.lib,
+                                &this.base.settings,
+                                &mut this.base.record,
+                                &this.base.nav,
+                                &mut this.base.ingest,
+                                &this.base.home,
+                                &mut this.base.window,
+                                &mut this.base.tagging,
+                                ix,
+                            )
+                            .reload(cx);
+                    };
+                    this.viewer
+                        .opener_of(
+                            &mut this.base.lib,
+                            &this.base.settings,
+                            &mut this.base.record,
+                            &this.base.nav,
+                            &mut this.base.ingest,
+                            &this.base.home,
+                            &mut this.base.window,
+                            &mut this.base.tagging,
+                            ix,
+                        )
+                        .failed(&path, why, cx);
                     cx.notify();
                 });
             }
@@ -566,15 +815,15 @@ impl Opener<'_> {
         let place = self.viewer.panes[self.ix].place;
         if self.viewer.came_back.files.remove(&place).is_some_and(|file| file == path) {
             self.pane().notes_mut().fail(error);
-            self.base.ingest.rescan(&self.base.lib, &mut self.base.record, &self.base.home, cx);
+            self.ingest.rescan(self.lib, self.record, self.home, cx);
             return false;
         }
-        let lib = &self.base.lib;
+        let lib = &self.lib;
         let pane = &mut self.viewer.panes[self.ix];
         let keep = |k: EntryIx| lib.path(k).is_some_and(|p| p != path && !(folder_gone && p.parent() == path.parent()));
         let kept_before = pane.list_mut().queue_mut().retain(keep);
         // The library catches up in the background.
-        self.base.ingest.rescan(&self.base.lib, &mut self.base.record, &self.base.home, cx);
+        self.ingest.rescan(self.lib, self.record, self.home, cx);
         if self.viewer.panes[self.ix].items.is_empty() {
             self.pane().notes_mut().fail(error);
             // After the caller is done, which may still set up what it opened.
@@ -641,9 +890,33 @@ impl Marker<'_> {
                 if self.viewer.panes[j].current() == Some(i) {
                     self.viewer.panes[j].turned(entry.path.clone());
                 }
-                self.viewer.opener_of(self.base, j).reload(cx);
+                self.viewer
+                    .opener_of(
+                        &mut self.base.lib,
+                        &self.base.settings,
+                        &mut self.base.record,
+                        &self.base.nav,
+                        &mut self.base.ingest,
+                        &self.base.home,
+                        &mut self.base.window,
+                        &mut self.base.tagging,
+                        j,
+                    )
+                    .reload(cx);
             } else if self.viewer.panes.in_column(&self.base.lib, j) {
-                self.viewer.strip_of(self.base, j).fill(cx);
+                self.viewer
+                    .strip_of(
+                        &mut self.base.lib,
+                        &self.base.settings,
+                        &mut self.base.record,
+                        &self.base.nav,
+                        &mut self.base.ingest,
+                        &self.base.home,
+                        &mut self.base.window,
+                        &mut self.base.tagging,
+                        j,
+                    )
+                    .fill(cx);
             }
         }
         cx.notify();

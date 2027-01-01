@@ -422,7 +422,7 @@ impl Rosier {
             return;
         }
         self.shell.lock.read_password_again(&self.base.home);
-        self.viewer.panes.note_video_places(&mut self.base);
+        self.viewer.panes.note_video_places(&mut self.base.lib, &mut self.base.record);
         // Paused, not only held: nothing starts by itself, with its sound,
         // when the window is unlocked.
         self.viewer.panes.pause_all();

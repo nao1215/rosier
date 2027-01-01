@@ -164,10 +164,19 @@ impl Browser {
 
 /// Which scene plays in pane `ix` and of what, over the left end of the player bar.
 /// A click goes on with that video.
-pub(crate) fn scene_label(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Context<Rosier>) -> Option<AnyElement> {
+pub(crate) fn scene_label(
+    viewer: &Viewer,
+    lib: &crate::library::Library,
+    settings: &crate::prefs::Settings,
+    ix: usize,
+    cx: &mut Context<Rosier>,
+) -> Option<AnyElement> {
     let pane = &viewer.panes[ix];
     pane.play.reel.as_ref()?;
-    let name = pane.current().and_then(|i| base.lib.path(i)).and_then(|path| base.names().file_name_of(path));
+    let name = pane
+        .current()
+        .and_then(|i| lib.path(i))
+        .and_then(|path| crate::names::Names { lib, settings }.file_name_of(path));
     Some(
         identified(gpui::SharedString::from(format!("scene-label-{ix}")))
             .absolute()
@@ -187,7 +196,7 @@ pub(crate) fn scene_label(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Cont
             .cursor_pointer()
             .hover(|s| s.bg(theme::scrim_light()))
             .tooltip(crate::ui::tip(t("tip.scene-video")))
-            .child(div().flex_none().child(viewer.panes[ix].pages(&base.lib).counter()))
+            .child(div().flex_none().child(viewer.panes[ix].pages(lib).counter()))
             .children(name.map(|name| div().min_w_0().truncate().text_color(gpui::rgba(0xffffffc8)).child(name)))
             .child(icon(Icon::External, 12.0, gpui::rgba(0xffffffc8)))
             .on_click(cx.listener(move |this, _, _, cx| this.leave_scenes(ix, cx)))

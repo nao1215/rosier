@@ -322,7 +322,7 @@ impl Rosier {
         self.take_thumbs(None, cx);
         self.boards.rest_board_plays(&self.base.nav);
         self.base.window.measure(window, cx);
-        self.viewer.panes.foresee(&mut self.base, window);
+        self.viewer.panes.foresee(&self.base.window, window);
         self.base.pictures.settle_viewer_thumbs(&self.base.settings, &self.base.nav, self.base.window.scale());
         if !self.base.nav.in_player() {
             self.offers().close(cx);
@@ -360,7 +360,7 @@ impl Rosier {
         }
         // Picture in picture shows the panes over the library.
         if self.viewer.panes_show(&self.base.nav) {
-            self.viewer.refresh_crisps(&mut self.base, cx);
+            self.viewer.refresh_crisps(&self.base.lib, &self.base.settings, cx);
         }
     }
 
@@ -404,7 +404,7 @@ impl Rosier {
         let app = i18n::t("app.title");
         let name = match self
             .viewer
-            .title(&self.base)
+            .title(&self.base.lib, &self.base.settings, &self.base.nav)
             .filter(|_| !self.base.record.private().on() && !self.shell.lock.covers())
         {
             Some((name, Some(place))) => format!("{name} — {place} — {app}"),
@@ -543,7 +543,7 @@ impl Render for Rosier {
                 ui::titlebar(
                     window,
                     browse,
-                    self.viewer.title(&self.base),
+                    self.viewer.title(&self.base.lib, &self.base.settings, &self.base.nav),
                     search,
                     panels,
                     Some(Box::new(cx.listener(|this, _, _, cx| this.toggle_help(cx)))),
@@ -664,17 +664,51 @@ impl Screens<'_> {
         match to {
             To::Back | To::Browse | To::BesidePip => self.viewer.controls.leave_bar(),
             To::FirstRun | To::Player(Enter::Opening) => {}
-            To::Player(Enter::Restored) => self.viewer.load_waiting_panes(self.base, cx),
+            To::Player(Enter::Restored) => self.viewer.load_waiting_panes(
+                &mut self.base.lib,
+                &self.base.settings,
+                &mut self.base.record,
+                &self.base.nav,
+                &mut self.base.ingest,
+                &self.base.home,
+                &mut self.base.window,
+                &mut self.base.tagging,
+                cx,
+            ),
             To::Player(Enter::Back) => {
-                self.viewer.load_waiting_panes(self.base, cx);
+                self.viewer.load_waiting_panes(
+                    &mut self.base.lib,
+                    &self.base.settings,
+                    &mut self.base.record,
+                    &self.base.nav,
+                    &mut self.base.ingest,
+                    &self.base.home,
+                    &mut self.base.window,
+                    &mut self.base.tagging,
+                    cx,
+                );
                 // One zoomed in may have let go of its full size.
-                (0..self.viewer.panes.len()).for_each(|ix| self.viewer.sight_of(self.base, ix).update_detail(cx));
+                (0..self.viewer.panes.len()).for_each(|ix| {
+                    self.viewer
+                        .sight_of(
+                            &mut self.base.lib,
+                            &self.base.settings,
+                            &mut self.base.record,
+                            &self.base.nav,
+                            &mut self.base.ingest,
+                            &self.base.home,
+                            &mut self.base.window,
+                            &mut self.base.tagging,
+                            ix,
+                        )
+                        .update_detail(cx);
+                });
             }
         }
     }
 
     pub(crate) fn leave_player(&mut self) {
-        self.viewer.panes.note_video_places(self.base);
+        self.viewer.panes.note_video_places(&mut self.base.lib, &mut self.base.record);
         self.browser.save_watch(self.base);
         self.viewer.pause_videos();
     }
@@ -687,7 +721,7 @@ impl Screens<'_> {
         // first screen shows, to add folders.
         self.go(To::Back, cx);
         if self.viewer.pip.is_open() {
-            self.viewer.aim_pip_at_waiting(self.base, cx);
+            self.viewer.aim_pip_at_waiting(&mut self.base.tagging, &mut self.base.window, cx);
         }
         cx.notify();
     }

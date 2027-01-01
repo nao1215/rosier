@@ -71,13 +71,13 @@ impl Film<'_> {
     /// mode.
     pub(crate) fn keep_loop(&mut self) {
         let Some(p) = self.viewer.panes.get(self.ix) else { return };
-        let Some(i) = noted_for(&self.base.lib, p, self.base.record.private().on()) else { return };
+        let Some(i) = noted_for(self.lib, p, self.record.private().on()) else { return };
         // Nothing was dragged yet, and any loop looks like the whole of it.
         if p.play.video_length() <= 0.0 {
             return;
         }
         let ab = p.play.ab_marks().filter(|&ab| !p.play.is_whole(ab));
-        let marked = self.base.lib.set_loop(i, ab);
-        self.base.keep(marked);
+        let marked = self.lib.set_loop(i, ab);
+        self.record.keep(self.lib, marked, self.ingest.reads_library());
     }
 }

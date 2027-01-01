@@ -142,7 +142,9 @@ impl crate::viewer::recent::Recent {
     fn menu_el(&self, cx: &mut Context<Rosier>) -> Option<AnyElement> {
         let (path, at) = self.menu.clone()?;
         let forget = crate::viewer::ui::menus::menu_row("recent-forget".into(), t("recent.forget").to_string(), false)
-            .on_click(cx.listener(move |this, _, _, cx| this.viewer.forget_recent(&mut this.base, &path, cx)));
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.viewer.forget_recent(&mut this.base.lib, &mut this.base.record, &this.base.ingest, &path, cx);
+            }));
         let menu =
             crate::ui::menu_surface().id("recent-menu").occlude().w(px(240.0)).p_1().child(forget).on_mouse_down_out(
                 cx.listener(|this, ev, _, cx| {
@@ -182,9 +184,14 @@ impl Base {
 
 impl Browser {
     /// The items of `row` in sight, and a little past its ends.
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     fn recent_items(
         &mut self,
-        base: &mut Base,
+        lib: &crate::library::Library,
+        settings: &crate::prefs::Settings,
+        record: &crate::record::Record,
+        nav: &crate::navigation::Navigation,
+        pictures: &mut crate::pictures::Pictures,
         row: &mut RecentRow,
         scale: f32,
         cx: &mut Context<Rosier>,
@@ -195,20 +202,20 @@ impl Browser {
             left + PITCH > -PITCH && left < track.w + PITCH
         };
         // As the filmstrip does: only what the row shows is asked for.
-        base.pictures.begin_viewer_frame();
+        pictures.begin_viewer_frame();
         let mut items = Vec::new();
         for (k, path) in row.items.iter().enumerate().filter(|&(k, _)| near(k)) {
-            let files = base.lib.stand_for(path).take(3).collect::<Vec<_>>();
+            let files = lib.stand_for(path).take(3).collect::<Vec<_>>();
             for &i in &files {
-                base.pictures.viewer_saw(i);
+                pictures.viewer_saw(i);
             }
             let on = marked == Some(k);
-            let book = files.first().copied().filter(|&i| base.lib.path(i) == Some(path));
+            let book = files.first().copied().filter(|&i| lib.path(i) == Some(path));
             let picture = match book {
-                Some(i) if self.plays.frame(&base.settings, &base.nav, i).is_some() => self.recent_flipping(base, i),
+                Some(i) if self.plays.frame(settings, nav, i).is_some() => self.recent_flipping(settings, nav, i),
                 // A cover is a fan of one, as high as the row.
-                Some(_) => base.pictures.recent_fan((path, &files), SIDE, on, scale, &mut row.fans),
-                None => base.pictures.recent_fan((path, &files), CARD_H, on, scale, &mut row.fans),
+                Some(_) => pictures.recent_fan((path, &files), SIDE, on, scale, &mut row.fans),
+                None => pictures.recent_fan((path, &files), CARD_H, on, scale, &mut row.fans),
             };
             let in_sight = track.in_sight(k, row.scroll);
             let (opens, menu) = (path.clone(), path.clone());
@@ -245,13 +252,18 @@ impl Browser {
                     ),
             );
         }
-        base.pictures.flush_wanted(&base.lib, base.record.private());
+        pictures.flush_wanted(lib, record.private());
         items
     }
 
     /// The book `i` while it flips, each page whole in the cover's place. It
     /// has the white edge, as the pointer is on it.
-    fn recent_flipping(&self, base: &Base, i: EntryIx) -> AnyElement {
+    fn recent_flipping(
+        &self,
+        settings: &crate::prefs::Settings,
+        nav: &crate::navigation::Navigation,
+        i: EntryIx,
+    ) -> AnyElement {
         div()
             .w(px(COVER_W))
             .h(px(SIDE))
@@ -263,7 +275,7 @@ impl Browser {
             .flex()
             .items_center()
             .justify_center()
-            .children(self.plays.frame(&base.settings, &base.nav, i).map(|page| {
+            .children(self.plays.frame(settings, nav, i).map(|page| {
                 let (w, h) = crate::render_images::size_of(page);
                 let k = ((COVER_W - 4.0) / w).min((SIDE - 4.0) / h);
                 img(page.clone()).w(px(w * k)).h(px(h * k)).flex_none()
@@ -293,7 +305,16 @@ impl Rosier {
         }
         let row = self.viewer.recent.row.as_mut()?;
         let track = row.track;
-        let items = self.browser.recent_items(&mut self.base, row, scale, cx);
+        let items = self.browser.recent_items(
+            &self.base.lib,
+            &self.base.settings,
+            &self.base.record,
+            &self.base.nav,
+            &mut self.base.pictures,
+            row,
+            scale,
+            cx,
+        );
         let left = (rw - track.w) / 2.0;
         let name = row.marked().map(|k| self.base.recent_name(row, k, left, rw));
         let origin = rx + left;
@@ -318,7 +339,7 @@ impl Rosier {
                 );
             }))
             .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
-                this.viewer.pointer_moved(&mut this.base, Some(ix), cx);
+                this.viewer.pointer_moved(&this.base.tagging, Some(ix), cx);
                 this.offers().point(Some(f32::from(ev.position.x) - origin), true, scale, cx);
             }))
             .hover_listener_mode(HoverListenerMode::InputModalityIndependent)

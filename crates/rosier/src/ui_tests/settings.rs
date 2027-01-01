@@ -257,7 +257,21 @@ fn memory_before_speed_keeps_fewer_rows_of_a_column(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     open_named(&mut h, "img_2.jpg");
     let column = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
-    h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).set_layout(Some(column), cx));
+    h.update(|r, cx| {
+        r.viewer
+            .reader_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                0,
+            )
+            .set_layout(Some(column), cx);
+    });
     let rows = |h: &mut Harness| {
         let idle = |r: &Rosier| {
             (probe::counted(Count::StripRequests) > 0 && r.viewer.panes[0].reading.column.loading.is_empty())
@@ -317,7 +331,21 @@ fn the_wheel_can_zoom(cx: &mut TestAppContext) {
     wheel(&mut h, strip, -1.0, Modifiers::none());
     assert_eq!(state(&mut h), (first + 1, false), "over the filmstrip");
     // A column of pages scrolls.
-    h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).set_layout(Some(COLUMN), cx));
+    h.update(|r, cx| {
+        r.viewer
+            .reader_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                0,
+            )
+            .set_layout(Some(COLUMN), cx);
+    });
     assert!(!h.read(|r| r.viewer.wheel_zooms(&r.base.lib, &r.base.settings, 0)));
     session_text(&mut h);
     let mut h = h.restart(cx);
@@ -755,7 +783,17 @@ fn a_page_is_put_back_to_how_rosier_comes(cx: &mut TestAppContext) {
         (s.video_tiles, s.background) = (crate::prefs::TileMotion::All, crate::prefs::Background::Mist);
         s.first_book.rtl ^= true;
         r.base.window.choose_scheme(Some(true));
-        r.viewer.toggle_crop(&mut r.base, cx);
+        r.viewer.toggle_crop(
+            &mut r.base.lib,
+            &r.base.settings,
+            &mut r.base.record,
+            &r.base.nav,
+            &mut r.base.ingest,
+            &r.base.home,
+            &mut r.base.window,
+            &mut r.base.tagging,
+            cx,
+        );
         r.base.settings
     });
     let password = crate::lock::Password::new("fox-1").unwrap();
@@ -836,14 +874,14 @@ fn hidden_names_are_nowhere(cx: &mut TestAppContext) {
     let first = crate::i18n::tf("names.folder", &[("n", "1".into())]);
     assert_eq!(h.read(|r| r.base.names().source_words(&r.base.lib.sources()[0])), (first, None));
     open_named(&mut h, "img_2.jpg");
-    let title = h.read(|r| r.viewer.title(&r.base)).unwrap();
+    let title = h.read(|r| r.viewer.title(&r.base.lib, &r.base.settings, &r.base.nav)).unwrap();
     assert_eq!(title, (h.read(|r| r.viewer.panes[0].pages(&r.base.lib).counter()), None), "the place alone");
     let text = session_text(&mut h);
     assert!(text.contains("hide-file-names 1") && text.contains("hide-folder-names 1"));
     open_page(&mut h, Page::Privacy);
     h.click("settings-reset");
     assert!(h.read(|r| !r.base.settings.hide_file_names && !r.base.settings.hide_folder_names));
-    assert_eq!(h.read(|r| r.viewer.title(&r.base)).unwrap().0, "img_2.jpg");
+    assert_eq!(h.read(|r| r.viewer.title(&r.base.lib, &r.base.settings, &r.base.nav)).unwrap().0, "img_2.jpg");
 }
 
 /// The cards of the page set each.

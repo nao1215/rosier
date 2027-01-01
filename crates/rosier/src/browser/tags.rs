@@ -331,7 +331,17 @@ impl Marker<'_> {
         }
         if list {
             self.browser.list(to, self.base.settings.features());
-            self.viewer.settle_hidden(self.base, cx);
+            self.viewer.settle_hidden(
+                &mut self.base.lib,
+                &self.base.settings,
+                &mut self.base.record,
+                &self.base.nav,
+                &mut self.base.ingest,
+                &self.base.home,
+                &mut self.base.window,
+                &mut self.base.tagging,
+                cx,
+            );
             self.browser.tiles.deselect();
             self.browser.recompute_shown(
                 &self.base.lib,
@@ -360,7 +370,7 @@ impl Marker<'_> {
             None => false,
         };
         if !there && self.base.tagging.open.is_some() {
-            self.base.drop_tag_list();
+            crate::tagging::drop_tag_list(&mut self.base.tagging, &mut self.base.window);
         }
         let side = self.base.nav.in_library() && self.browser.sidebar.is_drawn();
         if !side {

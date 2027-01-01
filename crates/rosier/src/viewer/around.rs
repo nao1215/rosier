@@ -116,7 +116,19 @@ impl Sight<'_> {
                     p.around_mut().making.again = false;
                     // Turned flat, or another kind, while this one was made.
                     if p.around.mode.is_some() {
-                        this.viewer.sight_of(&mut this.base, ix).update_sphere(cx);
+                        this.viewer
+                            .sight_of(
+                                &mut this.base.lib,
+                                &this.base.settings,
+                                &mut this.base.record,
+                                &this.base.nav,
+                                &mut this.base.ingest,
+                                &this.base.home,
+                                &mut this.base.window,
+                                &mut this.base.tagging,
+                                ix,
+                            )
+                            .update_sphere(cx);
                     }
                     return;
                 }
@@ -124,7 +136,19 @@ impl Sight<'_> {
                     p.around_mut().image = Some(image);
                 }
                 if p.around.making.again {
-                    this.viewer.sight_of(&mut this.base, ix).update_sphere(cx);
+                    this.viewer
+                        .sight_of(
+                            &mut this.base.lib,
+                            &this.base.settings,
+                            &mut this.base.record,
+                            &this.base.nav,
+                            &mut this.base.ingest,
+                            &this.base.home,
+                            &mut this.base.window,
+                            &mut this.base.tagging,
+                            ix,
+                        )
+                        .update_sphere(cx);
                 }
                 cx.notify();
             },

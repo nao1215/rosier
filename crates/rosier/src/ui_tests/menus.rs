@@ -9,7 +9,7 @@ use rosier_media::book::Layout;
 fn over_the_comic(cx: &mut TestAppContext) -> Harness {
     let mut h = a_comic_and_a_picture(cx);
     h.cx.simulate_resize(gpui::size(px(1600.0), px(900.0)));
-    h.update(|r, _| r.viewer.set_focus(&mut r.base, 0));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0));
     over_pane(&mut h, 0);
     h
 }
@@ -222,7 +222,7 @@ fn the_layout_menu_sets_the_panes(cx: &mut TestAppContext) {
 fn the_buttons_in_the_narrow_menu_work(cx: &mut TestAppContext) {
     let mut h = a_comic_and_a_picture(cx);
     h.cx.simulate_resize(gpui::size(px(560.0), px(700.0)));
-    h.update(|r, _| r.viewer.set_focus(&mut r.base, 1));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 1));
     over_pane(&mut h, 1);
     let before = h.read(|r| (r.viewer.panes[0].current(), r.viewer.panes[1].current(), r.viewer.panes.sync_view()));
     assert!(drawn_bounds("split-sync").is_none(), "not in the bar");

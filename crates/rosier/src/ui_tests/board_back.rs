@@ -147,7 +147,7 @@ fn undoing_a_hide_reaches_the_panes_the_board_has(cx: &mut TestAppContext) {
     b.keys("ctrl-a p");
     assert!(b.h.wait_for(|r| (r.viewer.panes.len() == 2 && r.boards.lent_panes().is_some()).then_some(())).is_some());
     b.h.update(|r, cx| {
-        r.viewer.set_focus(&mut r.base, 0);
+        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
         r.screens().browse(Some(0), cx);
         r.open(second, cx);
     });
@@ -202,14 +202,14 @@ fn undoing_a_hide_tells_the_lent_pane_from_the_one_in_its_place(cx: &mut TestApp
     b.keys("ctrl-a p");
     assert!(b.h.wait_for(|r| (r.viewer.panes.len() == 2 && r.boards.lent_panes().is_some()).then_some(())).is_some());
     b.h.update(|r, cx| {
-        r.viewer.set_focus(&mut r.base, 0);
+        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
         r.screens().browse(Some(0), cx);
         r.open(second, cx);
     });
     assert!(b.h.wait_frame(0));
     b.h.update(|r, cx| r.marker().hide_shown(0, cx));
     b.h.update(|r, cx| {
-        r.viewer.set_focus(&mut r.base, 1);
+        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 1);
         r.set_split(1, cx);
     });
     b.h.update(|r, cx| r.marker().unhide_last(cx));
@@ -245,7 +245,21 @@ fn undoing_a_hide_after_the_lent_pane_is_back_goes_list_by_list(cx: &mut TestApp
     });
     assert!(b.h.wait_for(|r| (r.viewer.panes[0].items.len() == 4).then_some(())).is_some());
     let spread = rosier_media::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
-    b.h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).set_layout(Some(spread), cx));
+    b.h.update(|r, cx| {
+        r.viewer
+            .reader_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                0,
+            )
+            .set_layout(Some(spread), cx);
+    });
     assert!(b.h.wait_frame(0));
     // Two others are compared, and one of the panes goes to another list.
     b.put(&["a.jpg", "d.jpg"]);
@@ -253,7 +267,7 @@ fn undoing_a_hide_after_the_lent_pane_is_back_goes_list_by_list(cx: &mut TestApp
     assert!(b.h.wait_for(|r| (r.viewer.panes.len() == 2 && r.boards.lent_panes().is_some()).then_some(())).is_some());
     let jpeg = b.h.read(|r| r.base.lib.entries().named("c.jpg").unwrap());
     b.h.update(|r, cx| {
-        r.viewer.set_focus(&mut r.base, 0);
+        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
         r.screens().browse(Some(0), cx);
         r.open(jpeg, cx);
     });

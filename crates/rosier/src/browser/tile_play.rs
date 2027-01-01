@@ -727,7 +727,7 @@ impl TilePlayer<'_> {
         let path = self.lib.entries()[i].path.clone();
         jobs::later(cx, TILE_PLAY_DELAY, move |this, cx| {
             if this.browser.plays.pointed.seq == seq
-                && (this.base.nav.in_library() || this.viewer.recent.flips(&this.base, i))
+                && (this.base.nav.in_library() || this.viewer.recent.flips(&this.base.lib, &this.base.nav, i))
                 && this.base.pictures.viewer_thumbs().visible.contains(&i)
                 && this.base.lib.path(i) == Some(path.as_path())
             {

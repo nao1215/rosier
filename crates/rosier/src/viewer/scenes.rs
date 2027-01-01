@@ -10,7 +10,7 @@ use std::path::Path;
 
 use gpui::Context;
 
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::library::Library;
 use crate::pane::{BackAt, Pane, Step};
 use crate::prefs::PlayOrder;
@@ -81,17 +81,30 @@ impl Viewer {
 
 impl Viewer {
     /// Leaves out the scenes that went from the library, in each pane. What plays goes on.
-    pub(crate) fn keep_scenes(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
+    pub(crate) fn keep_scenes(
+        &mut self,
+        lib: &mut Library,
+        settings: &crate::prefs::Settings,
+        record: &mut crate::record::Record,
+        nav: &crate::navigation::Navigation,
+        ingest: &mut crate::ingest::Ingest,
+        home: &crate::home::Home,
+        window: &mut crate::window::MainWindow,
+        tagging: &mut crate::tagging::Tagging,
+        input: &mut crate::input::Input,
+        cx: &mut Context<Rosier>,
+    ) {
         for ix in 0..self.panes.len() {
             let pane = &mut self.panes[ix];
             let before = pane.play.reel.as_ref().map(|playing| playing.reel.len());
-            keep_scenes(pane, &base.lib, true);
+            keep_scenes(pane, lib, true);
             // Another scene can be under the pointer now.
             if before != pane.play.reel.as_ref().map(|playing| playing.reel.len())
                 && pane.play.seek_preview.at.is_some()
             {
                 let f = pane.play.seek_preview.at;
-                self.film_of(base, ix).hover_seek(f, cx);
+                self.film_of(lib, settings, record, nav, ingest, home, window, tagging, input, ix).hover_seek(f, cx);
             }
         }
     }
@@ -119,7 +132,19 @@ impl Rosier {
 impl Viewer {
     /// Goes where the seek bar was left in another scene. While it is held only the
     /// frame there shows, as each scene passed over would be opened.
-    pub(crate) fn settle_scenes(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
+    pub(crate) fn settle_scenes(
+        &mut self,
+        lib: &mut Library,
+        settings: &crate::prefs::Settings,
+        record: &mut crate::record::Record,
+        nav: &crate::navigation::Navigation,
+        ingest: &mut crate::ingest::Ingest,
+        home: &crate::home::Home,
+        window: &mut crate::window::MainWindow,
+        tagging: &mut crate::tagging::Tagging,
+        cx: &mut Context<Rosier>,
+    ) {
         for ix in 0..self.panes.len() {
             if self.controls.slider == Some(Slider::Seek(ix)) {
                 continue;
@@ -129,7 +154,11 @@ impl Viewer {
             let Some(secs) = playing.sought else { continue };
             let (k, pos) = playing.reel.find(secs);
             if k != playing.reel.at() {
-                self.stepper_of(base, ix).go_scene(k, Some(pos), cx);
+                self.stepper_of(lib, settings, record, nav, ingest, home, window, tagging, ix).go_scene(
+                    k,
+                    Some(pos),
+                    cx,
+                );
             } else if playing.from.is_none() {
                 pane.seek_to(secs);
             }
@@ -144,11 +173,23 @@ impl Stepper<'_> {
         let Some(playing) = pane.play_mut().reel_mut() else { return };
         playing.go(k, pos);
         let item = playing.reel.scene().item;
-        if let Some(pos) = place_of(pane, &self.base.lib, item) {
+        if let Some(pos) = place_of(pane, self.lib, item) {
             pane.list_mut().go_to(pos);
         }
         pane.screen_mut().forget_shown();
-        self.viewer.opener_of(self.base, self.ix).load(cx);
+        self.viewer
+            .opener_of(
+                self.lib,
+                self.settings,
+                self.record,
+                self.nav,
+                self.ingest,
+                self.home,
+                self.window,
+                self.tagging,
+                self.ix,
+            )
+            .load(cx);
     }
 
     /// Leaves out the scene of the pane, of which nothing showed, and plays the next.
@@ -173,7 +214,7 @@ impl Stepper<'_> {
     pub(super) fn step_scene(&mut self, step: Step, cx: &mut Context<Rosier>) {
         let Step { delta, auto } = step;
         let pane = &mut self.viewer.panes[self.ix];
-        keep_scenes(pane, &self.base.lib, true);
+        keep_scenes(pane, self.lib, true);
         let Some(playing) = &pane.play.reel else { return };
         // Over while the seek bar was held in another one, or before that was opened.
         if let Some(secs) = playing.sought.filter(|_| auto) {
@@ -192,7 +233,20 @@ impl Stepper<'_> {
             }
             pane.play_mut().open_paused(true);
             pane.screen_mut().forget_shown();
-            return self.viewer.opener_of(self.base, self.ix).load(cx);
+            return self
+                .viewer
+                .opener_of(
+                    self.lib,
+                    self.settings,
+                    self.record,
+                    self.nav,
+                    self.ingest,
+                    self.home,
+                    self.window,
+                    self.tagging,
+                    self.ix,
+                )
+                .load(cx);
         }
         self.go_scene((at + delta).rem_euclid(n) as usize, None, cx);
         if round && !auto && n > 1 {

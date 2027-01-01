@@ -61,7 +61,19 @@ impl crate::viewer::Viewer {
                 crate::optrace::sharpen_finished(pane, need, res.is_ok());
                 if pane.screen_mut().take_sharper(need, res.ok()) {
                     // The rest is cut from the picture at full size.
-                    this.viewer.sight_of(&mut this.base, ix).update_detail(cx);
+                    this.viewer
+                        .sight_of(
+                            &mut this.base.lib,
+                            &this.base.settings,
+                            &mut this.base.record,
+                            &this.base.nav,
+                            &mut this.base.ingest,
+                            &this.base.home,
+                            &mut this.base.window,
+                            &mut this.base.tagging,
+                            ix,
+                        )
+                        .update_detail(cx);
                 }
                 cx.notify();
             },
@@ -90,11 +102,11 @@ impl Sight<'_> {
     /// center), decoding the image sharper once zoomed past its decode.
     pub(crate) fn zoom(&mut self, factor: f32, at: (f32, f32), cx: &mut Context<Rosier>) {
         // A column of pages does not zoom.
-        if self.viewer.panes.in_column(&self.base.lib, self.ix) {
+        if self.viewer.panes.in_column(self.lib, self.ix) {
             return;
         }
         if let Some(need) = self.viewer.panes[self.ix].zoom_by(factor, at) {
-            self.viewer.sharpen(&self.base.lib, self.ix, need, cx);
+            self.viewer.sharpen(self.lib, self.ix, need, cx);
         }
         self.update_detail(cx);
         self.mirror_view(cx);
@@ -114,7 +126,7 @@ impl Sight<'_> {
                 // A spread of book pages is shown as one picture with no
                 // entry of its own (usize::MAX) for a moment while it is put
                 // up; there is no one file to decode at full size.
-                let e = self.base.lib.entries().get(entry)?.clone();
+                let e = self.lib.entries().get(entry)?.clone();
                 if pane.sharp.loading != Some(entry) {
                     pane.sharp_mut().loading = Some(entry);
                     let long = crate::pane::full_res_long(pane.view.full);
@@ -134,8 +146,32 @@ impl Sight<'_> {
                                     && p.screen.shown == Some(entry)
                                 {
                                     p.sharp_mut().whole = Some((entry, Arc::new(b)));
-                                    this.viewer.sight_of(&mut this.base, ix).update_detail(cx);
-                                    this.viewer.sight_of(&mut this.base, ix).update_sphere(cx);
+                                    this.viewer
+                                        .sight_of(
+                                            &mut this.base.lib,
+                                            &this.base.settings,
+                                            &mut this.base.record,
+                                            &this.base.nav,
+                                            &mut this.base.ingest,
+                                            &this.base.home,
+                                            &mut this.base.window,
+                                            &mut this.base.tagging,
+                                            ix,
+                                        )
+                                        .update_detail(cx);
+                                    this.viewer
+                                        .sight_of(
+                                            &mut this.base.lib,
+                                            &this.base.settings,
+                                            &mut this.base.record,
+                                            &this.base.nav,
+                                            &mut this.base.ingest,
+                                            &this.base.home,
+                                            &mut this.base.window,
+                                            &mut this.base.tagging,
+                                            ix,
+                                        )
+                                        .update_sphere(cx);
                                 }
                             }
                         },
@@ -175,7 +211,7 @@ impl Sight<'_> {
             return;
         };
         let gate = crate::probe::gate("detail");
-        let Some(read_from) = self.base.lib.entries().get(entry).cloned() else { return };
+        let Some(read_from) = self.lib.entries().get(entry).cloned() else { return };
         pane.sharp_mut().making.begin();
         let cut = gate.hold(async move { rosier_media::resize::cut(&full, n, size, nearest) });
         run_for(&self.viewer.panes[self.ix], cx, cut, move |this, ix, res, cx| {
@@ -190,7 +226,19 @@ impl Sight<'_> {
                 p.sharp_mut().cut = Some((image, n));
             }
             if p.sharp.making.again {
-                this.viewer.sight_of(&mut this.base, ix).update_detail(cx);
+                this.viewer
+                    .sight_of(
+                        &mut this.base.lib,
+                        &this.base.settings,
+                        &mut this.base.record,
+                        &this.base.nav,
+                        &mut this.base.ingest,
+                        &this.base.home,
+                        &mut this.base.window,
+                        &mut this.base.tagging,
+                        ix,
+                    )
+                    .update_detail(cx);
             }
             cx.notify();
         });
@@ -203,8 +251,20 @@ impl Sight<'_> {
     /// It used to stay at the smaller size, blurred, until the next picture. Returns whether a
     /// picture or a spread is decoded again.
     pub(super) fn sharpen_for_size(&mut self, cx: &mut Context<Rosier>) -> bool {
-        if self.viewer.panes.in_column(&self.base.lib, self.ix) {
-            self.viewer.strip_of(self.base, self.ix).fill(cx);
+        if self.viewer.panes.in_column(self.lib, self.ix) {
+            self.viewer
+                .strip_of(
+                    self.lib,
+                    self.settings,
+                    self.record,
+                    self.nav,
+                    self.ingest,
+                    self.home,
+                    self.window,
+                    self.tagging,
+                    self.ix,
+                )
+                .fill(cx);
             return false;
         }
         let p = &self.viewer.panes[self.ix];
@@ -214,7 +274,7 @@ impl Sight<'_> {
         let need = self.long_drawn();
         let again = self.viewer.panes[self.ix].screen_mut().request_sharper(need);
         if again {
-            self.viewer.sharpen(&self.base.lib, self.ix, need, cx);
+            self.viewer.sharpen(self.lib, self.ix, need, cx);
         }
         again
     }
@@ -236,7 +296,7 @@ impl Sight<'_> {
             return;
         }
         if let Some(need) = self.viewer.panes[self.ix].toggle_actual_size() {
-            self.viewer.sharpen(&self.base.lib, self.ix, need, cx);
+            self.viewer.sharpen(self.lib, self.ix, need, cx);
         }
         self.update_detail(cx);
         self.mirror_view(cx);

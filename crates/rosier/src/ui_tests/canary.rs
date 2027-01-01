@@ -79,7 +79,22 @@ fn mark(h: &mut Harness, path: &Path, stars: u8, quarters: u8) {
 /// Plays the video `path` in pane 0 a while on from its start, and notes where it is.
 fn watch(h: &mut Harness, path: &Path) {
     play(h, path);
-    h.update(|r, _| r.viewer.film_of(&mut r.base, 0).seek_by(30.0));
+    h.update(|r, _| {
+        r.viewer
+            .film_of(
+                &mut r.base.lib,
+                &r.base.settings,
+                &mut r.base.record,
+                &r.base.nav,
+                &mut r.base.ingest,
+                &r.base.home,
+                &mut r.base.window,
+                &mut r.base.tagging,
+                &mut r.base.input,
+                0,
+            )
+            .seek_by(30.0);
+    });
     let on = |r: &Rosier| r.viewer.panes[0].play.video.as_ref().map(|v| v.status().0).filter(|&t| t > 5.0);
     assert!(h.wait_for(on).is_some(), "{} plays on", path.display());
     h.update(|r, cx| {
@@ -202,7 +217,19 @@ fn private_mode_leaves_no_word_behind(cx: &mut TestAppContext) {
         assert!(h.wait_for(open).is_some(), "{} opens", path.display());
         h.keys("left left");
         h.update(|r, cx| {
-            r.viewer.reader_of(&mut r.base, 0).toggle_bookmark(cx);
+            r.viewer
+                .reader_of(
+                    &mut r.base.lib,
+                    &r.base.settings,
+                    &mut r.base.record,
+                    &r.base.nav,
+                    &mut r.base.ingest,
+                    &r.base.home,
+                    &mut r.base.window,
+                    &mut r.base.tagging,
+                    0,
+                )
+                .toggle_bookmark(cx);
             r.tick(cx);
         });
     }

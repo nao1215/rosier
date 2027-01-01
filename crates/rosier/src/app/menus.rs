@@ -48,7 +48,7 @@ impl Rosier {
     /// they change places.
     pub(crate) fn forget_over_panes(&mut self) {
         self.close_menus();
-        self.viewer.close_over_panes(&mut self.base, |_| true);
+        self.viewer.close_over_panes(&mut self.base.tagging, &mut self.base.window, |_| true);
         self.viewer.controls.forget_pointer();
     }
 }

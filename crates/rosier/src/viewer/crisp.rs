@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use gpui::{Context, ImageId, RenderImage};
 
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::jobs;
 use crate::render_images::{Drawable, to_render_image};
 use rosier_media::media::Entry;
@@ -203,10 +203,10 @@ impl crate::app::Base {
 
 impl crate::viewer::Viewer {
     /// The sharp picture for `image` in pane `ix`, or `image` itself.
-    pub(crate) fn crisp<'a>(&'a self, base: &Base, ix: usize, image: &'a Drawable) -> &'a Drawable {
+    pub(crate) fn crisp<'a>(&'a self, settings: &Settings, ix: usize, image: &'a Drawable) -> &'a Drawable {
         let p = &self.panes[ix];
         // Enlarged by hand, the pixels show as they are.
-        if p.enlarged() || !self.sharp_on(&base.settings, ix) {
+        if p.enlarged() || !self.sharp_on(settings, ix) {
             return image;
         }
         p.crisps.iter().find(|c| c.of == image.id).and_then(|c| c.image.as_ref()).unwrap_or(image)
@@ -214,13 +214,12 @@ impl crate::viewer::Viewer {
 
     /// Makes the next picture that is to be sharp, one at a time, and lets go of
     /// those no longer shown.
-    pub(crate) fn refresh_crisps(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+    pub(crate) fn refresh_crisps(&mut self, lib: &Library, settings: &Settings, cx: &mut Context<Rosier>) {
         let focused = self.panes.focused;
         let order = std::iter::once(focused).chain((0..self.panes.len()).filter(|&k| k != focused));
         let order = order.filter(|&ix| ix < self.panes.len());
-        let mut wants: Vec<(usize, Want)> = order
-            .flat_map(|ix| self.crisp_wants(&base.lib, &base.settings, ix).into_iter().map(move |w| (ix, w)))
-            .collect();
+        let mut wants: Vec<(usize, Want)> =
+            order.flat_map(|ix| self.crisp_wants(lib, settings, ix).into_iter().map(move |w| (ix, w))).collect();
         // What is on screen in any pane before what is ahead in another.
         wants.sort_by_key(|(_, w)| w.ahead);
         let pixels_of = |size: (u32, u32)| u64::from(size.0) * u64::from(size.1);
@@ -247,7 +246,7 @@ impl crate::viewer::Viewer {
         });
         let mut again = false;
         for ix in 0..self.panes.len() {
-            let on = self.sharp_on(&base.settings, ix);
+            let on = self.sharp_on(settings, ix);
             let p = &mut self.panes[ix];
             let stays: Vec<bool> = p.crisps.iter().map(|c| on && leaving(p, c.of)).collect();
             let mut stays = stays.into_iter();

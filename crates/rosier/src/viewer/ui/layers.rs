@@ -4,7 +4,6 @@ use crate::render_images::Drawable;
 use gpui::prelude::*;
 use gpui::{AnyElement, Window, div, img, px};
 
-use crate::app::Base;
 use crate::{pane, theme};
 
 /// One thing a pane draws, placed in the pane.
@@ -117,7 +116,14 @@ impl crate::viewer::Viewer {
     /// in, and the full-detail part and a motion photo's motion over it. The
     /// picture in picture window draws the same, scaled down, so it shows each
     /// pane as the main window does.
-    pub(crate) fn pane_layers(&self, base: &Base, ix: usize, w: f32, h: f32) -> (Vec<Layer>, bool) {
+    pub(crate) fn pane_layers(
+        &self,
+        lib: &crate::library::Library,
+        settings: &crate::prefs::Settings,
+        ix: usize,
+        w: f32,
+        h: f32,
+    ) -> (Vec<Layer>, bool) {
         let pane = &self.panes[ix];
         // Stretch draws the picture over the whole rectangle, out of shape.
         let stretch = pane.view.fit == crate::pane::Fit::Stretch;
@@ -133,10 +139,10 @@ impl crate::viewer::Viewer {
         };
         let mut layers = Vec::new();
         if let Some((_, pages)) =
-            self.panes.pages(&base.lib, ix).and_then(|p| p.column().visible()).filter(|_| pane.notes.error.is_none())
+            self.panes.pages(lib, ix).and_then(|p| p.column().visible()).filter(|_| pane.notes.error.is_none())
         {
             for (x, y, pw, ph, image) in pages {
-                let image = image.map(|i| self.crisp(base, ix, &i).clone());
+                let image = image.map(|i| self.crisp(settings, ix, &i).clone());
                 layers.push(Layer {
                     image,
                     rect: (x, y, pw, ph),
@@ -190,14 +196,14 @@ impl crate::viewer::Viewer {
             // out too: left whole, its sides vanished in one frame at the end.
             let covered =
                 ox <= at.0 + 1.0 && oy <= at.1 + 1.0 && ox + dw >= at.0 + at.2 - 1.0 && oy + dh >= at.1 + at.3 - 1.0;
-            let under = layer(Some(self.crisp(base, ix, old)), at, if covered { 1.0 } else { 1.0 - opacity });
+            let under = layer(Some(self.crisp(settings, ix, old)), at, if covered { 1.0 } else { 1.0 - opacity });
             layers.push(Layer {
                 at: Some(pane.screen.frames.left(old.frame_count())),
                 gray: pane.screen.fades_gray,
                 ..under
             });
         }
-        let shown = layer(Some(self.crisp(base, ix, frame)), (ox, oy, dw, dh), opacity);
+        let shown = layer(Some(self.crisp(settings, ix, frame)), (ox, oy, dw, dh), opacity);
         layers.push(Layer { at: Some(pane.screen.frames.at(frame.frame_count())), ..shown });
         pane.screen.next_frame.was_drawn();
         // Zoomed past the whole view's resolution: the visible part at

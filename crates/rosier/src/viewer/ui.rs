@@ -13,7 +13,7 @@ use gpui::{
     prelude::*, px,
 };
 
-use crate::app::{Base, PaneMenu, Rosier};
+use crate::app::{PaneMenu, Rosier};
 use crate::assets::Icon;
 use crate::i18n::t;
 use crate::pane;
@@ -123,19 +123,18 @@ impl crate::window::MainWindow {
 
 impl Viewer {
     /// Gives each pane its place in the window. Returns the columns and rows.
-    fn lay_panes_out(&mut self, base: &mut Base, window: &mut Window, cx: &mut Context<Rosier>) -> (usize, usize) {
+    fn lay_panes_out(
+        &mut self,
+        lib: &crate::library::Library,
+        main: &crate::window::MainWindow,
+        window: &mut Window,
+        cx: &mut Context<Rosier>,
+    ) -> (usize, usize) {
         let (cols, rows) = pane::layout(self.panes.len(), self.panes.split_side);
-        let (pane_w, pane_h, phys) = base.window.pane_size((cols, rows), window);
+        let (pane_w, pane_h, phys) = main.pane_size((cols, rows), window);
         for ix in 0..self.panes.len() {
             let (col, row) = (ix % cols, ix / cols);
-            self.place_pane(
-                &base.lib,
-                ix,
-                (col as f32 * pane_w, row as f32 * pane_h, pane_w, pane_h),
-                phys,
-                window,
-                cx,
-            );
+            self.place_pane(lib, ix, (col as f32 * pane_w, row as f32 * pane_h, pane_w, pane_h), phys, window, cx);
         }
         (cols, rows)
     }
@@ -144,9 +143,9 @@ impl Viewer {
 impl crate::viewer::panes::Panes {
     /// Tells the panes not laid out yet how large they will be. What they show first is
     /// decoded before the viewer is drawn, and picture in picture can show them without it.
-    pub(crate) fn foresee(&mut self, base: &mut Base, window: &Window) {
+    pub(crate) fn foresee(&mut self, main: &crate::window::MainWindow, window: &Window) {
         if self.list.iter().any(|p| !p.view.laid_out) {
-            let (w, h, phys) = base.window.pane_size(pane::layout(self.list.len(), self.split_side), window);
+            let (w, h, phys) = main.pane_size(pane::layout(self.list.len(), self.split_side), window);
             for p in self.list.iter_mut().filter(|p| !p.view.laid_out) {
                 p.view_mut().foresee((w, h), phys);
             }
@@ -158,12 +157,25 @@ impl Rosier {
     pub(crate) fn render_split(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.viewer.panes.play_frames(window);
         if self.viewer.panes.settings_differ() {
-            cx.defer_in(window, |this, _, cx| this.viewer.share_settings(&mut this.base, cx));
+            cx.defer_in(window, |this, _, cx| {
+                this.viewer.share_settings(
+                    &mut this.base.lib,
+                    &this.base.settings,
+                    &mut this.base.record,
+                    &this.base.nav,
+                    &mut this.base.ingest,
+                    &this.base.home,
+                    &mut this.base.window,
+                    &mut this.base.tagging,
+                    cx,
+                );
+            });
         }
-        let (cols, rows) = self.viewer.lay_panes_out(&mut self.base, window, cx);
+        let (cols, rows) = self.viewer.lay_panes_out(&self.base.lib, &self.base.window, window, cx);
         // A slideshow in vertical scroll glides a little every frame.
-        self.viewer.glide_with(&mut self.base, window, cx);
-        self.viewer.controls.shown = (0..self.viewer.panes.len()).any(|i| self.viewer.controls_visible(&self.base, i));
+        self.viewer.glide_with(&self.base.lib, &self.base.tagging, window, cx);
+        self.viewer.controls.shown =
+            (0..self.viewer.panes.len()).any(|i| self.viewer.controls_visible(&self.base.tagging, i));
         let mut grid_rows = Vec::new();
         for r in 0..rows {
             let mut row = Vec::new();
@@ -200,7 +212,22 @@ impl Rosier {
     fn over_chosen(&mut self, tix: usize, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let (rx, ry, rw, rh) = self.viewer.panes[tix].view.rect;
         let has = self.viewer.panes[tix].current().is_some();
-        let strip = if has { self.viewer.filmstrip(&mut self.base, tix, rw, rx, cx) } else { None };
+        let strip = if has {
+            self.viewer.filmstrip(
+                &self.base.lib,
+                &self.base.settings,
+                &self.base.record,
+                &self.base.tagging,
+                &self.base.undo,
+                &mut self.base.pictures,
+                tix,
+                rw,
+                rx,
+                cx,
+            )
+        } else {
+            None
+        };
         // Resting on an end of the strip slides it, a frame at a time. A strip
         // gone from under the pointer (a video shown, the pane too small)
         // never hears the pointer leave: it is let go here.
@@ -232,15 +259,23 @@ impl Rosier {
                 .w(px(rw))
                 .h(px(rh))
                 .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
-                    this.viewer.pointer_moved(&mut this.base, Some(tix), cx);
+                    this.viewer.pointer_moved(&this.base.tagging, Some(tix), cx);
                 }))
                 // Faded out, the bar is not drawn at all: an invisible seek
                 // bar or button still took clicks and the wheel.
-                .children(
-                    self.viewer
-                        .bar_visible(&self.base, tix)
-                        .then(|| controls::glass_controls(&self.viewer, &self.base, tix, (rw, rh), cx)),
-                )
+                .children(self.viewer.bar_visible(&self.base.tagging, tix).then(|| {
+                    controls::glass_controls(
+                        &self.viewer,
+                        &self.base.lib,
+                        &self.base.settings,
+                        &self.base.tagging,
+                        &self.base.input,
+                        &self.base.pictures,
+                        tix,
+                        (rw, rh),
+                        cx,
+                    )
+                }))
                 .children(strip_in_bar)
         });
         let shared_bar = shared_bar.map(IntoElement::into_any_element);
@@ -250,7 +285,7 @@ impl Rosier {
     fn render_pane(&self, ix: usize, w: f32, h: f32, cx: &mut Context<Self>) -> AnyElement {
         // Idle over playing media: hide the pointer with the controls.
         if self.viewer.controls.pane == Some(ix)
-            && !self.viewer.controls_visible(&self.base, ix)
+            && !self.viewer.controls_visible(&self.base.tagging, ix)
             && self.viewer.magnifier.loupe.is_none()
         {
             crate::pointer::hide(cx);
@@ -274,7 +309,7 @@ impl Rosier {
         }
 
         // Media, fitted and centered; a column of pages for vertical scroll.
-        let (layers, column) = self.viewer.pane_layers(&self.base, ix, w, h);
+        let (layers, column) = self.viewer.pane_layers(&self.base.lib, &self.base.settings, ix, w, h);
         // A video frame that waited for this one to be drawn goes up next.
         if let Some(generation) = pane.frame_to_put_up() {
             crate::viewer::show_waiting_frame_later(cx.entity().downgrade(), generation, cx);
@@ -284,7 +319,7 @@ impl Rosier {
             if !column && pane.motion.has {
                 root = root.children(self.viewer.details.live_chip(&self.viewer.panes[ix], ix, cx));
             }
-            root = root.children(ribbon(&self.viewer, &self.base, ix, w, &layers, column, cx));
+            root = root.children(ribbon(&self.viewer, &self.base.lib, &self.base.tagging, ix, w, &layers, column, cx));
             root = root.children(self.viewer.gray_chip(ix, cx));
         } else {
             // Can't open it: why, and which file (or, still loading, that).
@@ -310,11 +345,23 @@ impl Rosier {
         } else if let Some(note) = self.viewer.note_over(ix) {
             root = root.child(note_label(note, w));
         }
-        if let Some(panel) = self.viewer.details.info_panel(&self.viewer.panes[ix], &self.base, ix, w, cx) {
+        if let Some(panel) =
+            self.viewer.details.info_panel(&self.viewer.panes[ix], &self.base.lib, &self.base.settings, ix, w, cx)
+        {
             root = root.child(panel);
         }
-        if self.viewer.panes.len() == 1 && self.viewer.bar_visible(&self.base, ix) {
-            root = root.child(controls::glass_controls(&self.viewer, &self.base, ix, (w, h), cx));
+        if self.viewer.panes.len() == 1 && self.viewer.bar_visible(&self.base.tagging, ix) {
+            root = root.child(controls::glass_controls(
+                &self.viewer,
+                &self.base.lib,
+                &self.base.settings,
+                &self.base.tagging,
+                &self.base.input,
+                &self.base.pictures,
+                ix,
+                (w, h),
+                cx,
+            ));
         }
         root.children(focused.then(focus_ring)).into_any_element()
     }
@@ -346,7 +393,21 @@ fn pan_drag_follower(ix: usize, cx: &mut Context<Rosier>) -> impl IntoElement {
             }
             let size = window.viewport_size();
             let size = (f32::from(size.width), f32::from(size.height));
-            let _ = moved.update(app, |this, cx| this.viewer.sight_of(&mut this.base, ix).pan_drag_moved(ev, size, cx));
+            let _ = moved.update(app, |this, cx| {
+                this.viewer
+                    .sight_of(
+                        &mut this.base.lib,
+                        &this.base.settings,
+                        &mut this.base.record,
+                        &this.base.nav,
+                        &mut this.base.ingest,
+                        &this.base.home,
+                        &mut this.base.window,
+                        &mut this.base.tagging,
+                        ix,
+                    )
+                    .pan_drag_moved(ev, size, cx);
+            });
         });
         let released = view.clone();
         window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, window, app| {
@@ -360,7 +421,19 @@ fn pan_drag_follower(ix: usize, cx: &mut Context<Rosier>) -> impl IntoElement {
                 // The last moves may not have come before the
                 // release (two of five on the Windows runner): the
                 // drag goes on to where the button was let go.
-                this.viewer.sight_of(&mut this.base, ix).drag_to(at, size, cx);
+                this.viewer
+                    .sight_of(
+                        &mut this.base.lib,
+                        &this.base.settings,
+                        &mut this.base.record,
+                        &this.base.nav,
+                        &mut this.base.ingest,
+                        &this.base.home,
+                        &mut this.base.window,
+                        &mut this.base.tagging,
+                        ix,
+                    )
+                    .drag_to(at, size, cx);
                 if let Some(p) = this.viewer.panes.get_mut(ix) {
                     p.view_mut().end_drag();
                 }
@@ -456,7 +529,7 @@ fn pane_frame(viewer: &Viewer, ix: usize, w: f32, h: f32, cx: &mut Context<Rosie
             MouseButton::Left,
             cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                 if this.viewer.panes.focused != ix {
-                    this.viewer.set_focus(&mut this.base, ix);
+                    this.viewer.set_focus(&mut this.base.tagging, &mut this.base.window, ix);
                     cx.notify();
                 }
             }),
@@ -466,7 +539,7 @@ fn pane_frame(viewer: &Viewer, ix: usize, w: f32, h: f32, cx: &mut Context<Rosie
             MouseButton::Right,
             cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
                 if ix < this.viewer.panes.len() && this.viewer.panes.focused != ix {
-                    this.viewer.set_focus(&mut this.base, ix);
+                    this.viewer.set_focus(&mut this.base.tagging, &mut this.base.window, ix);
                     cx.notify();
                 }
                 this.loupe_at(ev.position, crate::viewer::loupe::HeldBy::Button, cx);
@@ -484,7 +557,20 @@ fn pane_frame(viewer: &Viewer, ix: usize, w: f32, h: f32, cx: &mut Context<Rosie
         // pane under the wheel becomes the focused one, as with a click,
         // so the keys pressed next act on the pane just moved.
         .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| {
-            this.viewer.hand_of(&mut this.base, ix).wheel(false, ev, cx);
+            this.viewer
+                .hand_of(
+                    &mut this.base.lib,
+                    &this.base.settings,
+                    &mut this.base.record,
+                    &this.base.nav,
+                    &mut this.base.ingest,
+                    &this.base.home,
+                    &mut this.base.window,
+                    &mut this.base.tagging,
+                    &mut this.base.input,
+                    ix,
+                )
+                .wheel(false, ev, cx);
         }))
         // Two fingers on a touchpad zoom as Ctrl + wheel does.
         .on_pinch(cx.listener(move |this, ev: &gpui::PinchEvent, _, cx| {
@@ -492,13 +578,25 @@ fn pane_frame(viewer: &Viewer, ix: usize, w: f32, h: f32, cx: &mut Context<Rosie
                 return;
             }
             if this.viewer.panes.focused != ix {
-                this.viewer.set_focus(&mut this.base, ix);
+                this.viewer.set_focus(&mut this.base.tagging, &mut this.base.window, ix);
                 cx.notify();
             }
             // What the fingers scrolled on the way into the pinch is not
             // the start of a step to the next picture.
             this.base.input.forget_scrolled();
-            this.viewer.sight_of(&mut this.base, ix).zoom_under(pinch_factor(ev.delta), ev.position, cx);
+            this.viewer
+                .sight_of(
+                    &mut this.base.lib,
+                    &this.base.settings,
+                    &mut this.base.record,
+                    &this.base.nav,
+                    &mut this.base.ingest,
+                    &this.base.home,
+                    &mut this.base.window,
+                    &mut this.base.tagging,
+                    ix,
+                )
+                .zoom_under(pinch_factor(ev.delta), ev.position, cx);
         }))
         .on_mouse_down(
             MouseButton::Left,
@@ -523,9 +621,9 @@ fn pane_frame(viewer: &Viewer, ix: usize, w: f32, h: f32, cx: &mut Context<Rosie
                 cx.notify();
             }
         }))
-        .on_mouse_move(
-            cx.listener(move |this, _: &MouseMoveEvent, _, cx| this.viewer.pointer_moved(&mut this.base, Some(ix), cx)),
-        )
+        .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
+            this.viewer.pointer_moved(&this.base.tagging, Some(ix), cx);
+        }))
         // The drag follows the pointer anywhere in the window, and the
         // button let go anywhere ends it: over the filmstrip or the
         // controls, which keep the pointer from the pane, the picture
@@ -548,9 +646,11 @@ fn hidden_note(viewer: &Viewer, undo: &Undo, ix: usize, w: f32, cx: &mut Context
 /// reading and a slideshow have the page to themselves: white
 /// with an outline, a click sets it; blue once set. Both let a
 /// little of the page through.
+#[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
 fn ribbon(
     viewer: &Viewer,
-    base: &Base,
+    lib: &crate::library::Library,
+    tagging: &crate::tagging::Tagging,
     ix: usize,
     w: f32,
     layers: &[Layer],
@@ -558,26 +658,22 @@ fn ribbon(
     cx: &mut Context<Rosier>,
 ) -> Option<AnyElement> {
     let pane = &viewer.panes[ix];
-    if pane.reading.book.is_none() || !(viewer.bar_visible(base, ix) || viewer.controls_visible(base, ix)) {
+    if pane.reading.book.is_none() || !(viewer.bar_visible(tagging, ix) || viewer.controls_visible(tagging, ix)) {
         return None;
     }
-    let marked = viewer.panes.pages(&base.lib, ix).is_some_and(|p| p.view_bookmarked());
+    let marked = viewer.panes.pages(lib, ix).is_some_and(|p| p.view_bookmarked());
     let rtl = pane.reading.layout.is_some_and(|l| l.rtl);
     // In vertical scroll, the column's top corner.
-    let (left, right, top) = match viewer
-        .panes
-        .pages(&base.lib, ix)
-        .and_then(|p| p.column().laid_out())
-        .filter(|_| column)
-        .map(|laid| laid.width)
-    {
-        Some(cw) => (((w - cw) / 2.0).max(0.0), f32::midpoint(w, cw).min(w), 0.0),
-        None => (
-            layers.iter().map(|l| l.rect.0).fold(f32::MAX, f32::min).max(0.0),
-            layers.iter().map(|l| l.rect.0 + l.rect.2).fold(f32::MIN, f32::max).min(w),
-            layers.iter().map(|l| l.rect.1).fold(f32::MAX, f32::min).max(0.0),
-        ),
-    };
+    let (left, right, top) =
+        match viewer.panes.pages(lib, ix).and_then(|p| p.column().laid_out()).filter(|_| column).map(|laid| laid.width)
+        {
+            Some(cw) => (((w - cw) / 2.0).max(0.0), f32::midpoint(w, cw).min(w), 0.0),
+            None => (
+                layers.iter().map(|l| l.rect.0).fold(f32::MAX, f32::min).max(0.0),
+                layers.iter().map(|l| l.rect.0 + l.rect.2).fold(f32::MIN, f32::max).min(w),
+                layers.iter().map(|l| l.rect.1).fold(f32::MAX, f32::min).max(0.0),
+            ),
+        };
     let x = if rtl { left + RIBBON_INSET } else { right - RIBBON_INSET - RIBBON_W };
     let tip = if marked { "bookmarks.remove" } else { "tip.bookmark" };
     let shape = |ic: Icon, color: gpui::Rgba| {
@@ -607,7 +703,19 @@ fn ribbon(
             })
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
-                this.viewer.reader_of(&mut this.base, ix).toggle_bookmark(cx);
+                this.viewer
+                    .reader_of(
+                        &mut this.base.lib,
+                        &this.base.settings,
+                        &mut this.base.record,
+                        &this.base.nav,
+                        &mut this.base.ingest,
+                        &this.base.home,
+                        &mut this.base.window,
+                        &mut this.base.tagging,
+                        ix,
+                    )
+                    .toggle_bookmark(cx);
             }))
             .into_any_element(),
     )
