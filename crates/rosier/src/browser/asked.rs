@@ -26,7 +26,7 @@ impl Browser {
 
     /// Whether the counts of the sidebar are from before a file was marked.
     pub(crate) fn counts_are_old(&self, base: &Base) -> bool {
-        self.counted_at != Some(base.revisions.lists())
+        self.counted_at != Some(base.record.revisions().lists())
     }
 
     /// Has the sidebar count its lists again as it is drawn.

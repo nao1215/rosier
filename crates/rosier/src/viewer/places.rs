@@ -32,7 +32,7 @@ impl crate::viewer::panes::Panes {
     /// leaving the player, quitting or the save on the timer, which cannot wait
     /// for that tick.
     pub(crate) fn note_video_places(&mut self, base: &mut crate::app::Base) {
-        if base.private.on() {
+        if base.record.private().on() {
             return;
         }
         let now = now_secs();
@@ -44,9 +44,9 @@ impl crate::viewer::panes::Panes {
 
     /// Takes note of where the video in pane `ix` is now.
     pub(crate) fn note_video_place(&mut self, base: &mut crate::app::Base, ix: usize, now: i64) {
-        let Some(p) = self.list.get_mut(ix).filter(|_| !base.private.on()) else { return };
+        let Some(p) = self.list.get_mut(ix).filter(|_| !base.record.private().on()) else { return };
         let Some((pos, dur, _)) = p.play.video.as_ref().map(|v| v.status()) else { return };
-        base.saver.note_video(&mut base.lib, p, (pos, dur), now);
+        base.record.note_video(&mut base.lib, p, (pos, dur), now);
     }
 
     /// Takes note of the page each open book is at, to open it there next time.
@@ -55,7 +55,7 @@ impl crate::viewer::panes::Panes {
     /// A book counts only once its remembered page was applied, so that page is
     /// not lost before it shows.
     pub(crate) fn note_book_pages(&mut self, base: &mut crate::app::Base, now: i64) -> bool {
-        if base.private.on() {
+        if base.record.private().on() {
             return false;
         }
         let mut noted = false;
@@ -81,7 +81,7 @@ impl crate::viewer::panes::Panes {
             };
             let (at, n, stands) =
                 (p.reading.book_at(), p.reading.orig_count(), self.list[ix].pages(&base.lib).stands_at());
-            if base.saver.still_dropped(base.lib.entries().get(b).map(|e| e.id), stands, 0.5) {
+            if base.record.still_dropped(base.lib.entries().get(b).map(|e| e.id), stands, 0.5) {
                 continue;
             }
             let seen = self.list[ix].reading_mut().stays_at_end(read);
@@ -95,7 +95,7 @@ impl crate::viewer::panes::Panes {
                 continue;
             }
             if let Some(place) = base.lib.record_in_book(b, at, n, read, finished, now) {
-                base.saver.note(place);
+                base.record.note(place);
                 noted = true;
             }
         }

@@ -13,7 +13,7 @@ mod places;
 mod session_file;
 mod writer;
 
-pub(crate) use given::{Moment, UpTo};
+pub(crate) use given::{Given, Moment, UpTo};
 pub(crate) use places::noted_for;
 use session_file::SessionFile;
 #[cfg(test)]

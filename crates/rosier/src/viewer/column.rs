@@ -157,7 +157,7 @@ impl Strip<'_> {
         let another = p.current() != before;
         // So is another page of a book, or more of a tall one.
         if another || (p.reading.book.is_some() && (p.reading.page, p.reading.column.scroll) != (page, scroll)) {
-            p.seen_in(self.base.private.on());
+            p.seen_in(self.base.record.private().on());
         }
         // A video or a book among a folder's pictures: shown as itself.
         if !self.viewer.panes.in_column(&self.base.lib, self.ix) {

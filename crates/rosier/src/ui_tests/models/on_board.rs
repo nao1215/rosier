@@ -83,7 +83,7 @@ impl Replay {
                     return;
                 }
                 BUSY.lock().unwrap().remove(&self.db);
-                self.b().h.update(|r, _| r.base.saver.order(Order::Again));
+                self.b().h.update(|r, _| r.base.record.again());
             }
             "restart" => {
                 let b = self.b.take().unwrap();

@@ -155,7 +155,7 @@ impl crate::boards::Boards {
         cx: &mut Context<Rosier>,
     ) {
         let known = |b: &Self| b.shelf.loaded || b.shelf.counted;
-        if known(self) || base.private.on() {
+        if known(self) || base.record.private().on() {
             return;
         }
         self.shelf.find_home(base);
@@ -165,7 +165,7 @@ impl crate::boards::Boards {
         jobs::run(cx, read, move |this: &mut Rosier, read, cx| match read {
             // A board was opened meanwhile, which has the list of them. Turned off, they are
             // read again once they are on.
-            _ if known(&this.boards) || this.base.private.on() => {}
+            _ if known(&this.boards) || this.base.record.private().on() => {}
             _ if this.base.settings.features().boards().is_none() => {}
             Ok(list) => {
                 (this.boards.shelf.list, this.boards.shelf.counted) = (list, true);
@@ -185,7 +185,7 @@ impl crate::boards::Boards {
         }
         let stale = |id: &i64| match (b.gallery.faces.get(id), b.items_of(*id)) {
             // What was hidden may be shown again.
-            (Some(face), _) if face.blank_in.is_some_and(|list| list != base.revisions.hidden()) => true,
+            (Some(face), _) if face.blank_in.is_some_and(|list| list != base.record.revisions().hidden()) => true,
             (None, _) => true,
             (Some(face), Some(items)) => !face.is_of(items),
             (Some(_), None) => false,
@@ -198,7 +198,7 @@ impl crate::boards::Boards {
         // It goes on showing what it did.
         b.gallery.faces.insert(id, Face { items: was.items.clone(), images: was.images.clone(), blank_in: None });
         let (db_path, known, this_time) = (base.home.db().to_path_buf(), self.known(base), self.gallery.face_time);
-        let (library, blur) = (base.revisions.hidden(), base.settings.blur());
+        let (library, blur) = (base.record.revisions().hidden(), base.settings.blur());
         jobs::run(
             cx,
             async move {

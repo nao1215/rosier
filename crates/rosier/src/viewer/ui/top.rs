@@ -220,11 +220,11 @@ fn corner(viewer: &Viewer, stays: bool) -> gpui::Div {
 /// it. Private mode shows its eye there too, for videos as well.
 fn details_bar(viewer: &Viewer, base: &Base, tix: usize, cx: &mut Context<Rosier>) -> Option<gpui::Div> {
     let picture = viewer.panes[tix].play.video.is_none() && viewer.panes[tix].current().is_some();
-    (picture || base.private.on()).then(|| {
+    (picture || base.record.private().on()).then(|| {
         corner(viewer, viewer.details.show_info).right(px(theme::GUTTER)).child(
             corner_bar("private-bar")
                 // Private mode: nothing watched here is kept.
-                .when(base.private.on(), |d| {
+                .when(base.record.private().on(), |d| {
                     d.child(div().id("private-mark").px_1().tooltip(crate::ui::tip(t("status.private"))).child(icon(
                         Icon::EyeOff,
                         16.0,

@@ -390,7 +390,7 @@ fn a_search_typed_in_private_mode_is_not_kept_later(cx: &mut TestAppContext) {
     let session = |h: &mut Harness, text: &str| {
         h.update(|r, cx| r.browser.search.input().update(cx, |s, cx| s.set_text(text, cx)));
         h.settle();
-        if h.read(|r| r.base.private.on()) {
+        if h.read(|r| r.base.record.private().on()) {
             h.update(|r, cx| r.toggle_private(cx));
         }
         open(h, 0, Scope::All, a);

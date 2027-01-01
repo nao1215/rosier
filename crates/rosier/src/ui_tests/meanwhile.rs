@@ -399,7 +399,7 @@ fn a_board_renamed_is_kept_until_that_is_saved(cx: &mut TestAppContext) {
     other.execute_batch("BEGIN IMMEDIATE").unwrap();
     b.h.update(|r, cx| r.boards.rename_board(&mut r.base, "Faces", cx));
     assert!(b.h.read(|r| r.boards.owes()));
-    let failed = b.h.wait_for(|r| r.base.saver.save_error().map(drop));
+    let failed = b.h.wait_for(|r| r.base.record.saver().save_error().map(drop));
     assert!(failed.is_some() && b.h.read(|r| r.boards.owes()), "it is tried again");
     other.execute_batch("COMMIT").unwrap();
     b.h.cx.executor().advance_clock(Duration::from_secs(6));
@@ -582,10 +582,10 @@ fn marks_saved_during_a_read_go_when_it_ends(cx: &mut TestAppContext) {
         r.base.keep([marked]);
     });
     h.settle();
-    let done = h.update(|r, _| r.base.saver.saved());
+    let done = h.update(|r, _| r.base.record.saver().saved());
     h.settle();
     assert_eq!(done.try_recv(), Ok(true));
-    assert_eq!(h.update(|r, _| r.base.saver.given().held()), 1, "the read under way needs it");
+    assert_eq!(h.update(|r, _| r.base.record.given().held()), 1, "the read under way needs it");
     h.update(|r, _| r.base.end_read());
-    assert_eq!(h.update(|r, _| r.base.saver.given().held()), 0);
+    assert_eq!(h.update(|r, _| r.base.record.given().held()), 0);
 }

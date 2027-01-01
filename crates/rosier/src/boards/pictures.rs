@@ -329,7 +329,7 @@ impl crate::boards::Boards {
         let source = Source { path: media::canonical_or_original(path), page: was.page };
         // One from elsewhere is kept as a new one is.
         let own = self.folder().filter(|_| !self.may_go_on_board(&base.lib, &source.path));
-        if !self.private() && base.private.in_private_source(&base.lib, &source.path) {
+        if !self.private() && base.record.private().in_private_source(&base.lib, &source.path) {
             return self.say(base, "board.only-private", cx);
         }
         // The board waits for it, also with its window closed.

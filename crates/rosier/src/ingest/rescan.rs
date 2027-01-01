@@ -239,9 +239,9 @@ impl crate::app::Base {
             looked: before.looked.clone(),
             entries: self.lib.entries().clone(),
             hidden: self.lib.excluded().to_vec(),
-            own: self.private.files_mut().added().to_vec(),
+            own: self.record.private_mut().files_mut().added().to_vec(),
             away: self.ingest.watch.as_ref().map(watch::Watch::away),
-            saved: self.saver.given().saved(),
+            saved: self.record.given().saved(),
         };
         // The read of all that follows finds what changes meanwhile.
         let watch_ready = self.ingest.watch.as_ref().filter(|_| only.is_none()).map(watch::Watch::ready);
@@ -365,7 +365,7 @@ impl Rosier {
         self.base.lib.apply_sync(&total);
         self.boards.board_follows(&mut self.base, for_boards.as_ref().unwrap_or(&total.renamed));
         for (from, to) in &total.renamed_folders {
-            self.base.private.files_mut().renamed(from, to);
+            self.base.record.private_mut().files_mut().renamed(from, to);
         }
         self.queues().follow_folders(&total.renamed_folders);
         self.viewer.panes.compared_were_renamed(&total.renamed);
@@ -376,7 +376,7 @@ impl Rosier {
             let old = |id| total.changed_ids.contains(&id) || !crate::pane::plays_listed(lib, p, i);
             id.is_some_and(|id| edited.contains(&id) && old(id))
         });
-        self.base.saver.forget_files(&total.replaced_ids.iter().chain(&total.changed_ids).copied().collect());
+        self.base.record.forget_files(&total.replaced_ids.iter().chain(&total.changed_ids).copied().collect());
         // A folder that just went missing or unreadable says
         // so, in place of the count of files gone.
         let new_issue = self.base.lib.sources().iter().find_map(|s| {

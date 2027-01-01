@@ -76,7 +76,7 @@ impl Base {
 
     /// The lists as they are now.
     pub(crate) fn scene_lists(&self, kind: KindFilter) -> Vec<Listed> {
-        let on = !self.private.on() && matches!(kind, KindFilter::All | KindFilter::Videos);
+        let on = !self.record.private().on() && matches!(kind, KindFilter::All | KindFilter::Videos);
         let of_videos = if on { self.lib.scenes(self.settings.scenes) } else { Vec::new() };
         let mut lists: Vec<Listed> = Vec::new();
         let all: Vec<Scene> = of_videos.iter().flat_map(|(_, scenes)| scenes.iter().copied()).collect();

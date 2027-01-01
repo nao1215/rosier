@@ -919,8 +919,8 @@ fn a_replaced_video_forgets_the_old_ones_length_and_place(cx: &mut TestAppContex
             .insert(id, crate::db::Watch { duration: Some(60.0), position: 30.0, at: 1, ..Default::default() });
         r.base.lib.heat_mut().insert(id, vec![1.0; 100]);
         let of = r.base.lib.entries()[r.base.lib.find_id(id).unwrap()].version();
-        r.base.saver.note_watched((id, of));
-        r.base.saver.note(r.base.lib.a_place(id, r.base.lib.watch()[&id]));
+        r.base.record.note_watched((id, of));
+        r.base.record.note(r.base.lib.a_place(id, r.base.lib.watch()[&id]));
     });
     assert_eq!(h.read(|r| r.base.lib.resume_at(i)), Some(30.0));
     std::fs::copy(screens.join("library/clip.webm"), &clip).unwrap();
@@ -931,7 +931,7 @@ fn a_replaced_video_forgets_the_old_ones_length_and_place(cx: &mut TestAppContex
     assert_eq!(h.read(|r| r.base.lib.resume_at(i)), None, "it starts from the beginning");
     assert!(h.read(|r| !r.base.lib.heat().contains_key(&id)), "its watch profile too");
     assert!(
-        h.read(|r| !r.base.saver.places().contains_key(&id) && !r.base.saver.watched().contains(&id)),
+        h.read(|r| !r.base.record.saver().places().contains_key(&id) && !r.base.record.saver().watched().contains(&id)),
         "and nothing old is saved"
     );
     assert!(h.read(|r| r.base.lib.continue_entries().is_empty()), "nothing to continue");
@@ -1087,7 +1087,7 @@ fn a_video_seen_to_its_end_is_finished_until_the_mark_is_taken_off(cx: &mut Test
     go(&mut h, 0.5);
     assert!(!h.read(|r| r.base.lib.is_finished(i)), "half way");
     let listed = probe::counted(Count::Recomputed);
-    h.update(|r, _| assert!(!r.browser.save_watch(&mut r.base) && r.base.saver.places().is_empty()));
+    h.update(|r, _| assert!(!r.browser.save_watch(&mut r.base) && r.base.record.saver().places().is_empty()));
     assert_eq!(probe::counted(Count::Recomputed), listed, "a place in it changes nothing in the list");
     go(&mut h, 0.98);
     assert!(h.read(|r| r.base.lib.is_finished(i)));
