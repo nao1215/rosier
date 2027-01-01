@@ -7,7 +7,7 @@ use super::load::Failure;
 use super::work::wait_for_file;
 use crate::app::PaneMenu;
 use crate::app::marks::only_looked_into;
-use crate::app::{Base, Rosier, Screen, now_secs};
+use crate::app::{Base, Rosier, now_secs};
 use crate::pane::Step;
 use crate::render_images::to_render_image;
 use crate::saver::noted_for;
@@ -159,7 +159,7 @@ impl Film<'_> {
     /// Goes on to the next item. A video that was paused, by the lock or as the library came up too,
     /// stays at its end.
     fn go_on_after_end(&mut self, cx: &mut Context<Rosier>) {
-        let away = self.base.screen != Screen::Split && !self.viewer.pip.is_open();
+        let away = !self.base.nav.in_player() && !self.viewer.pip.is_open();
         let paused = away || self.viewer.panes[self.ix].play.paused;
         let mut stepper = self.viewer.stepper_of(self.base, self.ix);
         if paused {

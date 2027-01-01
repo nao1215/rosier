@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use gpui::px;
 
-use super::{Rosier, Screen, no_backdrop, place_in};
+use super::{Rosier, no_backdrop, place_in};
+use crate::navigation::Screen;
 use crate::viewer::loupe::HeldBy;
 use rosier_media::media::Kind;
 
@@ -85,7 +86,7 @@ impl Rosier {
         // without a new frame of its own: it waits only while it has none.
         // Only in the player: a pane restored with the library on screen
         // loads its picture when the player opens.
-        let waiting_pane = self.base.screen == Screen::Split
+        let waiting_pane = self.base.nav.in_player()
             && self.viewer.panes.iter().enumerate().any(|(ix, p)| {
                 p.current().is_some()
                     && !p.on_screen()
@@ -95,7 +96,7 @@ impl Rosier {
         // backdrop (a selection the filters hide gets none).
         let backdrop = !no_backdrop()
             && self.browser.tiles.selected().is_some_and(|i| {
-                self.base.screen == Screen::Browse
+                self.base.nav.in_library()
                     && !self.base.window.has_backdrop_of(&self.base.lib, i)
                     && !self.base.pictures.grid().failed(i)
                     && self.browser.tiles.shows(i)
@@ -104,7 +105,7 @@ impl Rosier {
         // shows: a shot taken then would have the still cover or the page,
         // depending on the moment. It flips once the pointer has moved.
         let flip_pending = self.browser.plays.pointed_tile().is_some_and(|i| {
-            (self.base.screen == Screen::Browse || self.viewer.recent.flips(&self.base, i)) && {
+            (self.base.nav.in_library() || self.viewer.recent.flips(&self.base, i)) && {
                 self.base.lib.entries().get(i).is_some_and(|e| e.kind == Kind::Book)
                     && self.browser.plays.frame(&self.base, i).is_none()
             }

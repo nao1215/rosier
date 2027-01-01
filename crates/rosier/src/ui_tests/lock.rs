@@ -51,7 +51,7 @@ fn q_hides_everything_and_q_brings_it_back(cx: &mut TestAppContext) {
     h.keys("escape right 4 p ctrl-, ? ctrl-f f ctrl-b ctrl-q");
     let state = h.read(|r| {
         (
-            r.base.screen,
+            r.base.nav.screen(),
             r.shell.settings_open(),
             r.shell.help_open(),
             r.viewer.pip.window().is_some(),
@@ -120,7 +120,7 @@ fn a_video_stops_and_stays_stopped(cx: &mut TestAppContext) {
     h.update(|r, cx| r.open(video, cx));
     assert!(h.read(|r| r.viewer.panes[0].play.paused));
     h.keys("q");
-    assert!(h.read(|r| r.viewer.panes[0].play.paused && still(r) && r.base.screen == Screen::Split));
+    assert!(h.read(|r| r.viewer.panes[0].play.paused && still(r) && r.base.nav.in_player()));
     assert_ne!(h.read(|r| r.base.window.name().clone()), crate::i18n::t("app.title"));
 }
 
@@ -509,7 +509,7 @@ fn blurred_thumbnails_stay_blurred_until_a_file_is_open(cx: &mut TestAppContext)
     let strip = h.wait_for(|r| r.base.pictures.strip().get(i).cloned()).expect("in the filmstrip");
     assert!(lines(&strip).unwrap() * 10 > sharp * 9);
     h.keys("escape");
-    assert!(h.read(|r| r.base.screen == Screen::Browse && !r.base.pictures.strip().in_use()));
+    assert!(h.read(|r| r.base.nav.in_library() && !r.base.pictures.strip().in_use()));
     assert!(lines(&h.read(|r| r.base.pictures.grid().get(i).cloned()).unwrap()).unwrap() * 2 < sharp);
     h.keys("enter");
     // It lasts, and off they are sharp again.
@@ -518,7 +518,7 @@ fn blurred_thumbnails_stay_blurred_until_a_file_is_open(cx: &mut TestAppContext)
     assert!(h.read(|r| r.base.settings.blur_thumbs));
     h.update(|r, cx| {
         r.base.settings.blur_thumbs = false;
-        r.base.screen = Screen::Browse;
+        r.base.nav.set(Screen::Browse);
         cx.notify();
     });
     h.settle();
@@ -646,7 +646,7 @@ fn the_first_key_after_a_sleep_only_locks(cx: &mut TestAppContext) {
         });
         h.keys(key);
         assert!(locked(&mut h), "{key}");
-        assert_eq!(h.read(|r| r.base.screen), Screen::Browse, "{key}");
+        assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Browse, "{key}");
     }
 }
 
@@ -671,7 +671,7 @@ fn a_slideshow_puts_the_lock_off_while_it_runs(cx: &mut TestAppContext) {
     assert!(since(&mut h, 4) >= 240, "paused, it does not");
     // Nor in the library, where it stands still.
     h.keys("space escape");
-    assert_eq!(h.read(|r| r.base.screen), Screen::Browse);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Browse);
     assert!(since(&mut h, 4) >= 240);
 }
 

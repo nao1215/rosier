@@ -10,8 +10,9 @@ use std::time::{Duration, Instant};
 
 use gpui::{Entity, ListOffset, Modifiers, TestAppContext, VisualTestContext, point, px};
 
-use crate::app::{PaneMenu, Rosier, Screen};
+use crate::app::{PaneMenu, Rosier};
 use crate::library::{KindFilter, Scope, SortBy, Subfolders};
+use crate::navigation::Screen;
 use crate::pane::Step;
 use crate::prefs::PlayOrder;
 use crate::probe::{self, Count};

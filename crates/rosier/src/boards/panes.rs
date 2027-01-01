@@ -66,7 +66,7 @@ impl Rosier {
         } else {
             self.save_session();
             let (in_player, picking) =
-                (self.base.screen == Screen::Split, (self.viewer.picking_for(), self.viewer.pick_asked()));
+                (self.base.nav.in_player(), (self.viewer.picking_for(), self.viewer.pick_asked()));
             let lent = self.lend_panes(cx);
             Before { lent, in_player, picking, private: self.base.private.on(), shown: sources.len() }
         };
@@ -103,7 +103,7 @@ impl Rosier {
         if let Some(on) = self.base.settings.features().boards().filter(|_| self.boards.stand.is_open()) {
             self.board_place().open(on, cx);
         }
-        if let Some(dock) = self.boards.stand.dock.clone().filter(|_| self.base.screen == Screen::Browse) {
+        if let Some(dock) = self.boards.stand.dock.clone().filter(|_| self.base.nav.in_library()) {
             cx.defer(move |app| dock.update(app, |board, cx| board.wants_keys(cx)));
         }
         cx.notify();

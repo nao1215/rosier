@@ -13,7 +13,7 @@ use gpui::{
     Window, div, img, prelude::*, px,
 };
 
-use crate::app::{Base, Rosier, Screen, now_secs};
+use crate::app::{Base, Rosier, now_secs};
 use crate::assets::Icon;
 use crate::i18n::{t, tf};
 use crate::jobs;
@@ -405,7 +405,7 @@ impl Rosier {
     pub(crate) fn lock(&mut self, cx: &mut Context<Self>) {
         // The first screen has nothing to hide, unless picture in picture or the
         // board is open over it.
-        let bare = self.base.screen == Screen::Onboarding && !self.viewer.pip.is_open() && !self.boards.stand.is_open();
+        let bare = self.base.nav.onboarding() && !self.viewer.pip.is_open() && !self.boards.stand.is_open();
         if self.shell.lock.is_locked() || bare {
             return;
         }

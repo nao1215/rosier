@@ -42,7 +42,7 @@ fn the_settings_open_from_the_sidebar_and_with_the_keys(cx: &mut TestAppContext)
     let beside = point(px(400.0), drawn_bounds("settings-window").unwrap().top() - px(6.0));
     h.cx.simulate_click(beside, Modifiers::none());
     h.settle();
-    assert_eq!((page(&mut h), h.read(|r| r.base.screen)), (None, Screen::Browse));
+    assert_eq!((page(&mut h), h.read(|r| r.base.nav.screen())), (None, Screen::Browse));
     // With the sidebar closed, and while the search box has the keys.
     h.keys("ctrl-b ctrl-,");
     assert_eq!(page(&mut h), Some(Page::General));
@@ -53,9 +53,9 @@ fn the_settings_open_from_the_sidebar_and_with_the_keys(cx: &mut TestAppContext)
     h.keys("right enter");
     assert!(h.wait_frame(0));
     h.keys("ctrl-,");
-    assert_eq!((page(&mut h), h.read(|r| r.base.screen)), (Some(Page::General), Screen::Split));
+    assert_eq!((page(&mut h), h.read(|r| r.base.nav.screen())), (Some(Page::General), Screen::Split));
     h.keys("escape");
-    assert_eq!((page(&mut h), h.read(|r| r.base.screen)), (None, Screen::Split));
+    assert_eq!((page(&mut h), h.read(|r| r.base.nav.screen())), (None, Screen::Split));
     // The shortcuts take its place, and it takes theirs.
     h.keys("ctrl-,");
     h.update(|r, cx| r.toggle_help(cx));
@@ -69,7 +69,7 @@ fn the_settings_open_from_the_sidebar_and_with_the_keys(cx: &mut TestAppContext)
 fn the_first_screen_opens_no_settings(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, false);
     h.keys("ctrl-,");
-    assert_eq!((page(&mut h), h.read(|r| r.base.screen)), (None, Screen::Onboarding));
+    assert_eq!((page(&mut h), h.read(|r| r.base.nav.screen())), (None, Screen::Onboarding));
 }
 
 /// The keys and the presses stay with the settings, over the library and over
@@ -89,7 +89,7 @@ fn nothing_behind_the_settings_hears_a_key_or_a_press(cx: &mut TestAppContext) {
                 r.base.private.on(),
             );
             (
-                r.base.screen,
+                r.base.nav.screen(),
                 r.viewer.panes.len(),
                 shown,
                 library,
@@ -207,7 +207,7 @@ fn rosier_can_start_in_the_library(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     session_text(&mut h);
     let mut h = h.restart(cx);
-    assert!(h.wait_for(|r| (r.base.screen == Screen::Split).then_some(())).is_some(), "where it was");
+    assert!(h.wait_for(|r| (r.base.nav.in_player()).then_some(())).is_some(), "where it was");
     h.keys("ctrl-,");
     h.click("settings-start-1");
     h.keys("escape");
@@ -216,7 +216,7 @@ fn rosier_can_start_in_the_library(cx: &mut TestAppContext) {
     assert!(
         h.wait_for(|r| (r.base.ingest.is_loaded() && r.base.ingest.last_session().is_none()).then_some(())).is_some()
     );
-    assert_eq!(h.read(|r| r.base.screen), Screen::Browse);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Browse);
     assert!(h.read(|r| r.viewer.panes[0].source.is_some()), "Esc still goes back to it");
 }
 
@@ -487,7 +487,7 @@ fn settings_changed_in_private_mode_are_kept(cx: &mut TestAppContext) {
     assert!(text.contains("wheel zoom\n") && !text.contains("img_3") && !text.contains("trip"), "{text}");
     let mut h = h.restart(cx);
     assert_eq!(
-        h.read(|r| (r.base.settings.wheel_zooms, r.base.private.on(), r.base.screen)),
+        h.read(|r| (r.base.settings.wheel_zooms, r.base.private.on(), r.base.nav.screen())),
         (true, false, Screen::Browse)
     );
 }

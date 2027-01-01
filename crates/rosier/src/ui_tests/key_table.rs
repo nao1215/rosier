@@ -93,7 +93,7 @@ pub(super) fn state(h: &mut Harness) -> BTreeMap<String, String> {
             let path = i.and_then(|i| r.base.lib.path(i)).and_then(|p| p.file_name());
             path.map_or_else(|| "-".into(), |n| n.to_string_lossy().into_owned())
         };
-        put("screen", format!("{:?}", r.base.screen));
+        put("screen", format!("{:?}", r.base.nav.screen()));
         put("full screen", full.to_string());
         put("search has the keys", searched.to_string());
         put("lists", r.browser.tiles.shown().iter().map(|&i| name(Some(nr(i.row())))).collect::<Vec<_>>().join(" "));

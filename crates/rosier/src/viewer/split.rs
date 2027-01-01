@@ -6,7 +6,7 @@ use std::path::Path;
 use gpui::Context;
 
 use super::Panes;
-use crate::app::{Base, Rosier, Screen};
+use crate::app::{Base, Rosier};
 use crate::entries::EntryIx;
 use crate::library::{Library, PaneSource};
 use crate::pane::{Pane, PanePreferences};
@@ -271,7 +271,7 @@ impl Rosier {
         self.viewer.controls.pane.take_if(|ix| *ix >= n);
         self.viewer.controls.interval.take_if(|(ix, _, _)| *ix >= n);
         self.base.ingest.panes_are_now(|ix| (ix < n).then_some(ix));
-        if n < self.viewer.panes.len() && (self.base.screen == Screen::Split || self.viewer.pip.window.is_some()) {
+        if n < self.viewer.panes.len() && (self.base.nav.in_player() || self.viewer.pip.window.is_some()) {
             // Where their videos and books are, for Continue watching. From
             // the library they were saved on the way out (see
             // `save_video_places`).
@@ -299,7 +299,7 @@ impl Rosier {
         self.viewer.magnifier.close(cx);
         self.forget_over_panes();
         self.viewer.stop_picking();
-        if self.base.screen == Screen::Split || self.viewer.pip.window.is_some() {
+        if self.base.nav.in_player() || self.viewer.pip.window.is_some() {
             self.viewer.panes.note_video_places(&mut self.base);
         }
         self.base.ingest.forget_given();

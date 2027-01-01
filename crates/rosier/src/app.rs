@@ -41,6 +41,7 @@ use crate::boards::Boards;
 use crate::both::Screens;
 use crate::jobs;
 use crate::library::{Library, Revisions};
+use crate::navigation::Screen;
 use crate::note::Note;
 use crate::viewer::loupe::HeldBy;
 use crate::{i18n, theme, thumbpool, ui};
@@ -130,14 +131,6 @@ pub(crate) fn now_secs() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Screen {
-    /// First run: pick the folders.
-    Onboarding,
-    Browse,
-    Split,
-}
-
 /// What the wheel or the touchpad scrolls by whole notches, by the pane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WheelOver {
@@ -154,7 +147,7 @@ pub(crate) const FULL_KEPT: Duration = Duration::from_secs(10);
 
 /// What every part of the screen may use. None of these knows the parts that do.
 pub(crate) struct Base {
-    pub(crate) screen: Screen,
+    pub(crate) nav: crate::navigation::Navigation,
     pub(crate) lib: Library,
     /// What the settings window sets.
     pub(crate) settings: crate::prefs::Chosen,
@@ -214,7 +207,7 @@ impl Base {
 
     /// Tells of a failed save over the viewer. In the library the status bar does.
     fn save_alert(&self) -> Option<gpui::Div> {
-        self.saver.save_error().cloned().filter(|_| self.screen == Screen::Split).map(|note| {
+        self.saver.save_error().cloned().filter(|_| self.nav.in_player()).map(|note| {
             div().absolute().left_0().bottom(px(96.0)).w_full().flex().justify_center().child(
                 div()
                     .max_w(px(640.0))
@@ -235,7 +228,7 @@ impl Viewer {
     /// Starts the slideshow count anew as the panes are about to show again.
     /// The time they were out of sight in the library does not count.
     pub(crate) fn count_slides_anew(&mut self, base: &mut Base) {
-        if base.screen != Screen::Split && !self.pip.is_open() {
+        if !base.nav.in_player() && !self.pip.is_open() {
             self.panes.iter_mut().for_each(|p| p.play_mut().count_slide_anew());
         }
     }
@@ -244,7 +237,7 @@ impl Viewer {
     /// let go over another window.
     fn let_go_with_the_window(&mut self, base: &mut Base, window: &Window, cx: &mut Context<Rosier>) {
         let lost = base.window.lost_keys(window);
-        if self.magnifier.is_up() && (base.screen != Screen::Split || lost) {
+        if self.magnifier.is_up() && (!base.nav.in_player() || lost) {
             self.magnifier.close(cx);
         }
         if lost {
@@ -289,7 +282,7 @@ impl Rosier {
         Self::watch_keys(cx);
         let mut this = Self {
             base: Base {
-                screen: Screen::Browse,
+                nav: Default::default(),
                 lib: Library::default(),
                 settings: Default::default(),
                 scenes: crate::scene_lists::Scenes::default(),
@@ -339,7 +332,7 @@ impl Rosier {
         self.base.window.measure(window, cx);
         self.viewer.panes.foresee(&mut self.base, window);
         self.base.settle_viewer_thumbs(self.base.window.scale());
-        if self.base.screen != Screen::Split {
+        if !self.base.nav.in_player() {
             self.offers().close(cx);
             self.viewer.strip.let_go();
         }
@@ -353,7 +346,7 @@ impl Rosier {
             return self.name_window(window);
         }
         self.give_keys_back(window, cx);
-        if self.base.screen == Screen::Split {
+        if self.base.nav.in_player() {
             self.viewer.details.refresh_tones(&mut self.viewer.panes, &self.base.lib, &self.base.settings, cx);
         }
         self.name_window(window);
@@ -368,11 +361,11 @@ impl Rosier {
 
     /// Settles what goes by the places the library or the panes were just drawn at.
     fn after_body_drawn(&mut self, cx: &mut Context<Self>) {
-        if self.base.screen != Screen::Browse {
+        if !self.base.nav.in_library() {
             self.boards.gallery.drop_faces();
         }
         // Picture in picture shows the panes over the library.
-        if self.base.screen == Screen::Split || self.viewer.pip.is_open() {
+        if self.base.nav.in_player() || self.viewer.pip.is_open() {
             self.viewer.refresh_crisps(&mut self.base, cx);
         }
     }
@@ -385,7 +378,7 @@ impl Rosier {
     /// Brings the player up, with every pane going on where it was.
     pub(crate) fn show_panes(&mut self, cx: &mut Context<Self>) {
         self.viewer.count_slides_anew(&mut self.base);
-        self.base.screen = Screen::Split;
+        self.base.nav.set(Screen::Split);
         self.viewer.load_waiting_panes(&mut self.base, cx);
         // One zoomed in may have let go of its full size.
         (0..self.viewer.panes.len()).for_each(|ix| self.viewer.sight_of(&mut self.base, ix).update_detail(cx));
@@ -451,12 +444,12 @@ impl Rosier {
         // The search box is drawn on the library only: a picture opened
         // while it had the keys (a drop, a click) would get none of them,
         // Esc and the arrows included, until a click.
-        if self.base.screen != Screen::Browse && self.browser.search.has_keys(window, cx) {
+        if !self.base.nav.in_library() && self.browser.search.has_keys(window, cx) {
             window.focus(self.base.window.focus(), cx);
         }
         // Nor has the board beside the library the keys where it is not on screen, or
         // under a dialog.
-        let covered = self.base.screen != Screen::Browse || self.shell.dialog_open();
+        let covered = !self.base.nav.in_library() || self.shell.dialog_open();
         if covered && self.boards.stand.dock_has_keys(window, cx) {
             window.focus(self.base.window.focus(), cx);
         }
@@ -475,16 +468,16 @@ impl Render for Rosier {
         ui::forget_drawn();
         crate::render_images::main_drawn();
         let light = self.base.window.light_scheme(window);
-        theme::set_light(self.base.screen != Screen::Split && light);
+        theme::set_light(!self.base.nav.in_player() && light);
         #[cfg(feature = "devtools")]
         crate::optrace::frame(window, cx);
         self.before_drawn(window, cx);
         if self.shell.lock.is_locked() {
             return self.shell.lock.render(self.base.window.focus(), window, cx);
         }
-        let browse = self.base.screen == Screen::Browse;
+        let browse = self.base.nav.in_library();
         let csd = ui::own_titlebar(window);
-        let body = match self.base.screen {
+        let body = match self.base.nav.screen() {
             Screen::Onboarding => self.render_onboarding(cx),
             Screen::Browse => self.render_browse(window, cx),
             Screen::Split => self.render_split(window, cx),
@@ -608,7 +601,7 @@ impl Screens<'_> {
         // Leaving a split with empty panes: the next pick fills the first one.
         let waits = picking_for.or_else(|| self.viewer.panes.first_empty());
         self.viewer.pick_for(waits, picking_for.is_some());
-        if self.base.screen == Screen::Split {
+        if self.base.nav.in_player() {
             self.leave_player();
             self.base.pictures.forget_page_thumbs();
             // The selection moves to what the viewer showed last, when the
@@ -624,7 +617,7 @@ impl Screens<'_> {
         }
         // Back from a file looked at with nothing in the library yet, the
         // first screen shows, to add folders.
-        self.base.screen = self.base.library_screen();
+        self.base.nav.set(self.base.library_screen());
         if self.viewer.pip.is_open() {
             self.viewer.aim_pip_at_waiting(self.base, cx);
         }

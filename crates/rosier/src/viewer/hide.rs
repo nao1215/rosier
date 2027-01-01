@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use gpui::Context;
 
-use crate::app::{Base, Rosier, Screen};
+use crate::app::{Base, Rosier};
 use crate::both::Marker;
 use crate::flows::hide::{self, Back, Hidden};
 use crate::jobs;
@@ -95,7 +95,7 @@ impl Marker<'_> {
                 cx.notify();
             }
         });
-        if self.base.screen == Screen::Split && self.viewer.panes.iter().all(|p| p.current().is_none()) {
+        if self.base.nav.in_player() && self.viewer.panes.iter().all(|p| p.current().is_none()) {
             self.screens().browse(None, cx);
         }
         cx.notify();
@@ -109,10 +109,10 @@ impl Marker<'_> {
         self.base.keep(marked);
         self.browser.reshow(self.base);
         let tile = files[0].and_then(|i| self.browser.tiles.listed_tile_of(i));
-        if let Some(i) = tile.filter(|_| self.base.screen == Screen::Browse) {
+        if let Some(i) = tile.filter(|_| self.base.nav.in_library()) {
             self.browser.select(i);
         }
-        let viewing = self.base.screen == Screen::Split;
+        let viewing = self.base.nav.in_player();
         for k in 0..last.lists() {
             let again = self.viewer.panes.put_back(&self.base.lib, &last, k, &files, viewing);
             let Some((ix, again)) = again else { continue };

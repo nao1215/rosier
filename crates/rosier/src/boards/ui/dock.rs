@@ -2,7 +2,7 @@
 
 use gpui::{App, Context, Div, Window, div, prelude::*, px};
 
-use crate::app::{Rosier, Screen};
+use crate::app::Rosier;
 use crate::boards::Boards;
 use crate::command::{self, Press};
 use crate::theme;
@@ -49,7 +49,7 @@ impl Rosier {
     /// the window go on.
     pub(crate) fn dock_takes_key(&self, press: Press, window: &Window, cx: &App) -> bool {
         let Some(board) = &self.boards.stand.dock else { return false };
-        self.base.screen == Screen::Browse
+        self.base.nav.in_library()
             && !self.shell.dialog_open()
             && board.read(cx).has_keys(window, cx)
             && !command::passes_board(press, board.read(cx).writes())

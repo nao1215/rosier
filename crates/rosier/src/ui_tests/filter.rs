@@ -101,7 +101,7 @@ fn a_filter_menu_closes(cx: &mut TestAppContext) {
             }
         }
         assert!(!open(), "{close}");
-        assert_eq!(h.read(|r| r.base.screen), Screen::Browse, "{close}");
+        assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Browse, "{close}");
         h.keys("escape");
     }
 }

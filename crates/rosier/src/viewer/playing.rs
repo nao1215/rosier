@@ -4,9 +4,10 @@ use std::path::PathBuf;
 
 use gpui::Context;
 
-use crate::app::{Base, Rosier, Screen};
+use crate::app::{Base, Rosier};
 use crate::entries::EntryIx;
 use crate::library::Scope;
+use crate::navigation::Screen;
 use crate::pane::{Compared, Pane, PaneSource};
 use crate::reel::Playing;
 
@@ -72,7 +73,7 @@ impl Rosier {
         // next picture is the next tile. The favorites too: with only photos
         // shown, a favorite video does not come next. Otherwise the
         // picture's folder.
-        let from_grid = !from_outside && self.base.screen == Screen::Browse && self.browser.tiles.shows(i);
+        let from_grid = !from_outside && self.base.nav.in_library() && self.browser.tiles.shows(i);
         let own_list = from_grid || several.is_some();
         let mut items = match several {
             Some(given) => given,
@@ -122,13 +123,13 @@ impl Rosier {
         // so the user can keep sending files to the PiP panes.
         if self.viewer.pip.window.is_none() {
             self.viewer.count_slides_anew(&mut self.base);
-            self.base.screen = Screen::Split;
+            self.base.nav.set(Screen::Split);
         }
         self.viewer.set_focus(&mut self.base, ix);
         self.viewer.resume_videos(self.shell.lock.is_locked());
         self.viewer.opener_of(&mut self.base, ix).load(cx);
         // The others too, not shown since rosier started in the library.
-        if self.base.screen == Screen::Split {
+        if self.base.nav.in_player() {
             self.viewer.load_waiting_beside(&mut self.base, Some(ix), cx);
         }
         if !compared_or_scenes {

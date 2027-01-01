@@ -6,10 +6,11 @@ use std::path::PathBuf;
 
 use gpui::Context;
 
-use super::{Rosier, Screen};
+use super::Rosier;
 use crate::i18n;
 use crate::jobs;
 use crate::library::{Library, Scope};
+use crate::navigation::Screen;
 use crate::pane::{Pane, PaneSource};
 use crate::prefs::ScenesOf;
 use crate::session::Session;
@@ -53,7 +54,7 @@ impl Rosier {
             settings: *self.base.settings,
             split: self.viewer.panes.len(),
             split_side: look.side_by_side,
-            in_player: self.base.screen == Screen::Split,
+            in_player: self.base.nav.in_player(),
             window: self.base.window.place(),
             board,
             board_side,
@@ -94,7 +95,7 @@ impl Rosier {
         self.base.pictures.keep_on_disk(!self.base.private.on());
         self.board_goes_private(cx);
         let text = i18n::t(if self.base.private.on() { "note.private_on" } else { "note.private_off" }).to_string();
-        match self.base.screen {
+        match self.base.nav.screen() {
             Screen::Split => self.viewer.note_key(self.viewer.panes.focused(), text, cx),
             _ => self.base.flash_note(text, cx),
         }
@@ -117,7 +118,7 @@ impl Rosier {
             return;
         }
         // The first screen has nothing to come back to but the board over it.
-        if self.base.screen == Screen::Onboarding {
+        if self.base.nav.onboarding() {
             let now = self.session();
             let was = self.base.saver.last_session(self.session());
             if !self.base.private.on() && self.base.saver.has_session() {
@@ -189,7 +190,7 @@ impl Rosier {
             // once the user has opened something else.
             let restored =
                 this.viewer.panes.iter().all(|p| this.base.current_path(p).is_none_or(|f| files.contains(&f)));
-            if !this.base.ingest.holds_last_session() && this.base.screen == Screen::Split && restored {
+            if !this.base.ingest.holds_last_session() && this.base.nav.in_player() && restored {
                 this.screens().browse(None, cx);
             }
         });

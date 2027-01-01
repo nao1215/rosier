@@ -82,13 +82,17 @@ fn the_first_screen_is_done_with_the_mouse(cx: &mut TestAppContext) {
     assert!(h.cx.did_prompt_for_paths(), "Enter with no folder yet picks one");
     h.cx.simulate_path_prompt_response(|_| None);
     h.settle();
-    assert_eq!(h.read(|r| (r.base.screen, r.base.ingest.picked_folders().len())), (Screen::Onboarding, 0), "cancelled");
+    assert_eq!(
+        h.read(|r| (r.base.nav.screen(), r.base.ingest.picked_folders().len())),
+        (Screen::Onboarding, 0),
+        "cancelled"
+    );
     h.update(|r, cx| r.viewer.dropped(&mut r.base, &[src.clone(), other.clone()], None, cx));
     h.settle();
     h.click("onboard-remove-0");
     assert_eq!(h.read(|r| r.base.ingest.picked_folders().to_vec()), vec![other]);
     h.click("onboard-remove-0");
-    assert_eq!(h.read(|r| (r.base.screen, r.base.ingest.picked_folders().len())), (Screen::Onboarding, 0));
+    assert_eq!(h.read(|r| (r.base.nav.screen(), r.base.ingest.picked_folders().len())), (Screen::Onboarding, 0));
 }
 
 /// The × of a library folder asks first. Beside the card, or with Cancel,
@@ -232,7 +236,7 @@ fn esc_unwinds_the_full_screen_last(cx: &mut TestAppContext) {
     }
     h.keys("escape");
     assert!(!full_screen(&mut h));
-    assert_eq!(h.read(|r| (r.base.screen, r.viewer.panes[0].current())), (Screen::Split, shown));
+    assert_eq!(h.read(|r| (r.base.nav.screen(), r.viewer.panes[0].current())), (Screen::Split, shown));
 }
 
 /// Presses `key` and holds it until it repeated three times.
@@ -321,12 +325,12 @@ fn the_first_enter_or_rating_picks_a_tile_in_view(cx: &mut TestAppContext) {
         });
         h.settle();
         h.keys(key);
-        assert_eq!(h.read(|r| r.base.screen), Screen::Browse, "{key}: nothing opened");
+        assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Browse, "{key}: nothing opened");
         let now = h.read(|r| r.browser.tiles.selected());
         assert_ne!(now, first, "{key}: one in view");
         h.keys(key);
         if key == "enter" {
-            assert_eq!(h.read(|r| (r.base.screen, r.viewer.panes[0].current())), (Screen::Split, now));
+            assert_eq!(h.read(|r| (r.base.nav.screen(), r.viewer.panes[0].current())), (Screen::Split, now));
             h.keys("escape");
         } else {
             let stars = |h: &mut Harness, i: Option<EntryIx>| h.read(|r| r.base.lib.rating(i.unwrap()));
@@ -436,13 +440,13 @@ fn the_heart_and_the_eye_of_a_tile_leave_it_shut(cx: &mut TestAppContext) {
     for on in [true, false] {
         button(&mut h, format!("tile-fav-{i}"));
         assert_eq!(
-            h.read(|r| (r.base.lib.is_favorite(i), r.browser.tiles.selected(), r.base.screen)),
+            h.read(|r| (r.base.lib.is_favorite(i), r.browser.tiles.selected(), r.base.nav.screen())),
             (on, Some(i), Screen::Browse)
         );
     }
     for on in [true, false] {
         button(&mut h, format!("tile-hide-{i}"));
-        assert_eq!(h.read(|r| (r.base.lib.is_hidden(i), r.base.screen)), (on, Screen::Browse));
+        assert_eq!(h.read(|r| (r.base.lib.is_hidden(i), r.base.nav.screen())), (on, Screen::Browse));
     }
 }
 
@@ -499,5 +503,5 @@ fn escape_held_closes_the_menu_alone(cx: &mut TestAppContext) {
         cx.notify();
     });
     hold(&mut h, "escape");
-    assert_eq!(h.read(|r| (r.viewer.controls.menu().is_none(), r.base.screen)), (true, Screen::Split));
+    assert_eq!(h.read(|r| (r.viewer.controls.menu().is_none(), r.base.nav.screen())), (true, Screen::Split));
 }

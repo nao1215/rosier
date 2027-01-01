@@ -250,7 +250,7 @@ fn the_library_pastes_on_the_board_that_is_seen(cx: &mut TestAppContext) {
     h.cx.write_to_clipboard(copied(200));
     let items = |h: &mut Harness| h.read(|r| (r.boards.board().items().len(), r.boards.busy()));
     h.keys("enter");
-    assert!(h.read(|r| r.base.screen == Screen::Split));
+    assert!(h.read(|r| r.base.nav.in_player()));
     h.keys("ctrl-v");
     h.settle();
     assert_eq!(items(&mut h), (1, false));
@@ -275,7 +275,7 @@ fn a_board_without_a_library_comes_back(cx: &mut TestAppContext) {
     });
     assert!(b.h.wait_for(|r| (r.base.lib.sources().is_empty() && !r.base.ingest.is_reading()).then_some(())).is_some());
     let mut b = b.restart(cx);
-    assert!(b.h.read(|r| r.base.screen == Screen::Onboarding));
+    assert!(b.h.read(|r| r.base.nav.onboarding()));
     let shown = |r: &Rosier| r.boards.pictures().values().filter(|p| p.image.is_some()).count() == 1;
     assert!(b.h.wait_for(|r| shown(r).then_some(())).is_some());
     copy_picture(&mut b, 200);
@@ -394,7 +394,7 @@ fn a_board_closed_over_the_first_screen_stays_closed(cx: &mut TestAppContext) {
     });
     assert!(b.h.wait_for(|r| (r.base.lib.sources().is_empty() && !r.base.ingest.is_reading()).then_some(())).is_some());
     let mut b = b.restart(cx);
-    assert!(b.h.read(|r| r.base.screen == Screen::Onboarding && r.boards.window().is_some()));
+    assert!(b.h.read(|r| r.base.nav.onboarding() && r.boards.window().is_some()));
     b.board.update(|window, _| window.remove_window());
     b.settle();
     let Open { mut h, view, board } = b;
@@ -403,5 +403,5 @@ fn a_board_closed_over_the_first_screen_stays_closed(cx: &mut TestAppContext) {
     assert!(h.read(|r| !r.boards.stand.is_open()));
     let mut h = h.restart(cx);
     h.settle();
-    assert!(h.read(|r| r.base.screen == Screen::Onboarding && !r.boards.stand.is_open()));
+    assert!(h.read(|r| r.base.nav.onboarding() && !r.boards.stand.is_open()));
 }
