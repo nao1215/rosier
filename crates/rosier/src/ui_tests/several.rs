@@ -545,7 +545,7 @@ fn a_tag_of_private_mode_is_gone_after_a_quit(cx: &mut TestAppContext) {
     let saved = h.read(|r| r.base.saver.saved());
     h.cx.executor().allow_parking();
     h.cx.foreground_executor().block_on(async move { _ = saved.recv().await });
-    let conn = crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap();
+    let conn = crate::db::open(&h.read(|r| r.base.home.db().to_path_buf())).unwrap();
     assert_eq!(crate::db::tags(&conn).unwrap().into_keys().collect::<Vec<_>>(), ["used"]);
 }
 

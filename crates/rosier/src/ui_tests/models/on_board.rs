@@ -23,7 +23,7 @@ impl Replay {
         b.h.update(|r, _| r.base.ingest.unwatch());
         let dir = b.h.read(|r| r.base.lib.sources()[0].path.join("trip"));
         let names = [dir.join("img_0.jpg"), dir.join("renamed.jpg")];
-        let db = b.h.read(|r| r.base.saver.db_path().clone());
+        let db = b.h.read(|r| r.base.home.db().to_path_buf());
         Self { b: Some(b), names, db, coming: None, notes: 0 }
     }
 

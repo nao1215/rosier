@@ -197,7 +197,7 @@ fn private_mode_keeps_no_picture(cx: &mut TestAppContext) {
     drop_files(&mut b, std::slice::from_ref(&file), point(px(300.0), px(300.0)));
     wait_items(&mut b, 1);
     assert_eq!(b.items()[0].source.as_ref().unwrap().path, file);
-    let home = b.h.read(|r| r.base.saver.db_path().parent().unwrap().join("boards"));
+    let home = b.h.read(|r| r.base.home.db().parent().unwrap().join("boards"));
     assert!(files_of(&home).is_empty(), "{:?}", files_of(&home));
     b.h.keys("ctrl-shift-n");
     b.settle();
@@ -228,7 +228,7 @@ fn pasted_pictures_are_compared(cx: &mut TestAppContext) {
     let dir = folder(&mut b);
     b.h.update(|r, cx| r.back_from_board(cx));
     assert!(b.h.read(|r| !r.base.lib.sources().iter().any(|s| s.path.starts_with(&dir))));
-    let conn = crate::db::open(&b.h.read(|r| r.base.saver.db_path().clone())).unwrap();
+    let conn = crate::db::open(&b.h.read(|r| r.base.home.db().to_path_buf())).unwrap();
     let recent: i64 = conn
         .query_row("SELECT COUNT(*) FROM recent WHERE CAST(path AS TEXT) LIKE '%boards%'", [], |r| r.get(0))
         .unwrap();
@@ -368,7 +368,7 @@ fn a_board_brought_back_is_saved_in_the_end(cx: &mut TestAppContext) {
     let id = b.h.read(|r| r.boards.desk.id());
     b.h.update(|r, cx| r.boards.delete_board(&mut r.base, cx));
     assert!(b.h.wait_for(|r| (!r.boards.shelf.owes()).then_some(())).is_some());
-    let busy = crate::db::open(&b.h.read(|r| r.base.saver.db_path().clone())).unwrap();
+    let busy = crate::db::open(&b.h.read(|r| r.base.home.db().to_path_buf())).unwrap();
     busy.execute_batch("BEGIN IMMEDIATE").unwrap();
     b.h.update(|r, cx| r.boards.bring_board_back(&mut r.base, cx));
     assert!(b.h.read(|r| r.boards.shelf.owes()), "it is still to be saved");

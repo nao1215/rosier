@@ -151,7 +151,7 @@ fn a_film_another_rosier_found_written_over_starts_anew(cx: &mut TestAppContext)
     assert!(h.read(|r| r.base.lib.resume_at(i)).is_some());
     probe::hold_rescans(true);
     write_over(&film);
-    let (db, source) = h.read(|r| (r.base.saver.db_path().clone(), r.base.lib.sources()[0].clone()));
+    let (db, source) = h.read(|r| (r.base.home.db().to_path_buf(), r.base.lib.sources()[0].clone()));
     crate::db::sync_source(&mut crate::db::open(&db).unwrap(), &source).unwrap();
     h.update(|r, cx| {
         probe::hold_rescans(false);
@@ -171,7 +171,7 @@ fn marks_go_with_a_file_another_rosier_saw_replaced(cx: &mut TestAppContext) {
         let path = h.read(|r| r.base.lib.entries().iter().max_by_key(|e| e.id).unwrap().path.clone());
         let i = h.read(|r| r.base.lib.find(&path)).unwrap();
         let id = h.read(|r| r.base.lib.entries()[i].id);
-        let (db, source) = h.read(|r| (r.base.saver.db_path().clone(), r.base.lib.sources()[0].clone()));
+        let (db, source) = h.read(|r| (r.base.home.db().to_path_buf(), r.base.lib.sources()[0].clone()));
         let mut conn = crate::db::open(&db).unwrap();
         crate::db::set_favorite(&conn, id, true).unwrap();
         h.update(|r, cx| {
@@ -377,7 +377,7 @@ fn a_file_from_outside_leaves_the_panes_away_alone(cx: &mut TestAppContext) {
 #[gpui::test]
 fn pages_another_rosier_set_alone_come_in_with_a_read(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let (db, book) = h.read(|r| (r.base.saver.db_path().clone(), r.base.lib.sources()[0].path.join("trip/book.cbz")));
+    let (db, book) = h.read(|r| (r.base.home.db().to_path_buf(), r.base.lib.sources()[0].path.join("trip/book.cbz")));
     let alone =
         |pages: &[usize]| crate::library::BookShift { pages: pages.iter().copied().collect(), ..Default::default() };
     h.update(|r, cx| {
@@ -467,7 +467,7 @@ fn saved<T>(h: &mut Harness, read: impl Fn(&rusqlite::Connection) -> T) -> T {
     let done = h.update(|r, _| r.base.saver.saved());
     h.settle();
     assert!(done.try_recv().is_ok());
-    read(&crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap())
+    read(&crate::db::open(&h.read(|r| r.base.home.db().to_path_buf())).unwrap())
 }
 
 /// A film paused here and watched to its end in another rosier since stays
@@ -839,7 +839,7 @@ fn a_hidden_favorite_opens_with_its_folder(cx: &mut TestAppContext) {
 fn a_mark_another_rosier_took_off_stays_off(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let id = h.read(|r| r.base.lib.entries()[nr(0)].id);
-    let conn = crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap();
+    let conn = crate::db::open(&h.read(|r| r.base.home.db().to_path_buf())).unwrap();
     let finished = || crate::db::watch(&conn).unwrap()[&id].finished;
     let read_to = |h: &mut Harness, page, end| {
         h.update(|r, _| {

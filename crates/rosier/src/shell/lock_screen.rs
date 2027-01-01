@@ -4,7 +4,8 @@
 //! While it is on, nothing else of the window is drawn, so nothing else hears
 //! a press, a drop or a key.
 
-use std::path::Path;
+use crate::home::Home;
+
 use std::time::Duration;
 
 use gpui::{
@@ -129,16 +130,16 @@ impl Lock {
         self.password = password;
     }
 
-    /// Keeps `password` from now on, or none, also in the file at `db_path`.
-    pub(crate) fn set_password(&mut self, db_path: &Path, password: Option<Password>) -> anyhow::Result<()> {
-        lock::write(db_path, password.as_ref())?;
+    /// Keeps `password` from now on, or none, also in the lock file of `home`.
+    pub(crate) fn set_password(&mut self, home: &Home, password: Option<Password>) -> anyhow::Result<()> {
+        lock::write(home, password.as_ref())?;
         self.keep_password(password);
         Ok(())
     }
 
     /// Reads the password again, which another rosier may have changed.
-    pub(super) fn read_password_again(&mut self, db_path: &Path) {
-        self.password = lock::read_again(db_path, self.password.take());
+    pub(super) fn read_password_again(&mut self, home: &Home) {
+        self.password = lock::read_again(home, self.password.take());
     }
 
     /// Seconds until the next password is taken.
@@ -209,7 +210,7 @@ impl Lock {
                 let input = cx.new(|cx| SecretInput::new("lock-input", cx).with_go("lock-go"));
                 input.update(cx, |input, _| input.wants_keys = true);
                 let events = cx.subscribe(&input, |this, _, ev, cx| match ev {
-                    SecretEvent::Enter => this.shell.lock.try_password(this.base.saver.db_path(), cx),
+                    SecretEvent::Enter => this.shell.lock.try_password(&this.base.home, cx),
                     SecretEvent::Leave => this.shell.lock.stop_asking(&mut this.base.window, cx),
                     SecretEvent::Changed => {
                         if let Some(ask) = this.shell.lock.asked() {
@@ -236,7 +237,7 @@ impl Lock {
         cx.notify();
     }
 
-    fn try_password(&mut self, db_path: &Path, cx: &mut Context<Rosier>) {
+    fn try_password(&mut self, home: &Home, cx: &mut Context<Rosier>) {
         let Some(ask) = self.asked() else { return };
         let given = ask.input.read(cx).text().to_owned();
         if ask.checking {
@@ -247,7 +248,7 @@ impl Lock {
             return self.leave_after(ASK, cx);
         }
         ask.checking = true;
-        Self::check_password(db_path, given, cx, |this, right, cx| {
+        Self::check_password(home, given, cx, |this, right, cx| {
             if right == Some(true) {
                 return this.unlock(cx);
             }
@@ -266,21 +267,17 @@ impl Lock {
     /// Looks in the background whether `given` is the password, and notes the
     /// answer. `then` gets None when it has to wait first (see `wait`).
     pub(super) fn check_password(
-        db_path: &Path,
+        home: &Home,
         given: String,
         cx: &mut Context<Rosier>,
         then: impl FnOnce(&mut Rosier, Option<bool>, &mut Context<Rosier>) + 'static,
     ) {
-        let (db_path, now) = (db_path.to_path_buf(), now_secs() as u64);
-        jobs::run(
-            cx,
-            async move { lock::answer(&db_path, &given, now) },
-            |this: &mut Rosier, (password, right), cx| {
-                this.shell.lock.keep_password(password);
-                this.shell.lock.count_down(cx);
-                then(this, right, cx);
-            },
-        );
+        let (home, now) = (home.clone(), now_secs() as u64);
+        jobs::run(cx, async move { lock::answer(&home, &given, now) }, |this: &mut Rosier, (password, right), cx| {
+            this.shell.lock.keep_password(password);
+            this.shell.lock.count_down(cx);
+            then(this, right, cx);
+        });
     }
 
     /// Draws anew each second while the next password has to wait.
@@ -291,7 +288,7 @@ impl Lock {
         const EVERY: Duration = Duration::from_secs(1);
         jobs::repeat(cx, EVERY, |this: &mut Rosier, cx| {
             if let Some(password) = &mut this.shell.lock.password {
-                lock::settle(this.base.saver.db_path(), password, now_secs() as u64);
+                lock::settle(&this.base.home, password, now_secs() as u64);
             }
             cx.notify();
             (this.shell.lock.wait() > 0).then_some(EVERY)
@@ -301,7 +298,7 @@ impl Lock {
 
 fn picture(base: &Base) -> Option<Drawable> {
     let s = &base.settings;
-    lock::screen(base.saver.db_path(), s.own_background, s.background).and_then(to_render_image)
+    lock::screen(&base.home, s.own_background, s.background).and_then(to_render_image)
 }
 
 /// The picture of the lock screen.
@@ -326,17 +323,17 @@ impl Lock {
         let picture = picture(base);
         self.screen = Some(Locked { picture, ask: None, hint: false, timer: None, pip: None, board: false });
         base.window.give_keys_back();
-        self.check_picture(base.saver.db_path(), cx);
+        self.check_picture(&base.home, cx);
         cx.notify();
     }
 
     /// Takes the user's picture away once the file it was made from is deleted.
-    pub(crate) fn check_picture(&self, db_path: &Path, cx: &mut Context<Rosier>) {
-        let (pick, db_path) = (self.picks, db_path.to_path_buf());
-        jobs::run(cx, async move { lock::origin_gone(&db_path) }, move |this: &mut Rosier, gone, cx| {
+    pub(crate) fn check_picture(&self, home: &Home, cx: &mut Context<Rosier>) {
+        let (pick, home) = (self.picks, home.clone());
+        jobs::run(cx, async move { lock::origin_gone(&home) }, move |this: &mut Rosier, gone, cx| {
             // Unless another was picked meanwhile, here or by another rosier.
             let Some(origin) = gone.filter(|_| this.shell.lock.picks == pick) else { return };
-            if lock::forget_picture_from(this.base.saver.db_path(), &origin) {
+            if lock::forget_picture_from(&this.base.home, &origin) {
                 this.shell.lock_picture_gone(&mut this.base, cx);
             }
         });
@@ -353,7 +350,7 @@ impl Lock {
 impl super::Shell {
     /// Takes the user's picture away. One of rosier's is there again.
     pub(super) fn remove_lock_picture(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
-        lock::forget_picture(base.saver.db_path());
+        lock::forget_picture(&base.home);
         self.lock_picture_gone(base, cx);
     }
 
@@ -412,7 +409,7 @@ impl Rosier {
         if self.shell.lock.is_locked() || bare {
             return;
         }
-        self.shell.lock.read_password_again(self.base.saver.db_path());
+        self.shell.lock.read_password_again(&self.base.home);
         self.viewer.panes.note_video_places(&mut self.base);
         // Paused, not only held: nothing starts by itself, with its sound,
         // when the window is unlocked.

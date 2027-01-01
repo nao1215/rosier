@@ -103,7 +103,7 @@ impl Base {
         done: impl FnOnce(&mut crate::app::Rosier, T) + 'static,
         cx: &mut Context<crate::app::Rosier>,
     ) {
-        let db_path = self.saver.db_path().clone();
+        let db_path = self.home.db().to_path_buf();
         // After the marks made before it. Saved later, one would be back for a
         // folder that was taken out.
         let saved = self.saver.saved();

@@ -44,7 +44,7 @@ fn turn(h: &mut Harness, on: bool) {
 }
 
 pub(super) fn kept(h: &mut Harness) -> usize {
-    let path = h.read(|r| r.base.saver.db_path().clone());
+    let path = h.read(|r| r.base.home.db().to_path_buf());
     crate::db::prompts(&crate::db::open(&path).unwrap()).unwrap().len()
 }
 
@@ -72,10 +72,7 @@ fn prompts_are_searched_once_turned_on(cx: &mut TestAppContext) {
     turn(&mut h, false);
     assert!(found(&mut h, "fox").is_empty());
     assert!(
-        h.wait_for(|r| crate::db::prompts(&crate::db::open(r.base.saver.db_path()).ok()?)
-            .ok()?
-            .is_empty()
-            .then_some(()))
+        h.wait_for(|r| crate::db::prompts(&crate::db::open(r.base.home.db()).ok()?).ok()?.is_empty().then_some(()))
             .is_some()
     );
 }
@@ -115,13 +112,12 @@ fn no_prompt_outlasts_the_setting(cx: &mut TestAppContext) {
     let mut h = generated(cx, "prompts-off");
     turn(&mut h, true);
     assert_eq!(found(&mut h, "fox").len(), 1);
-    let path = h.read(|r| r.base.saver.db_path().clone());
+    let path = h.read(|r| r.base.home.db().to_path_buf());
     let left = || {
         let conn = crate::db::open(&path).unwrap();
         conn.execute("INSERT OR REPLACE INTO prompt (item_id, text) SELECT id, 'left' FROM item", []).unwrap();
     };
-    let gone =
-        |r: &Rosier| crate::db::prompts(&crate::db::open(r.base.saver.db_path()).ok()?).ok()?.is_empty().then_some(());
+    let gone = |r: &Rosier| crate::db::prompts(&crate::db::open(r.base.home.db()).ok()?).ok()?.is_empty().then_some(());
     turn(&mut h, false);
     assert!(h.wait_for(gone).is_some());
     left();
@@ -146,7 +142,7 @@ fn prompts_kept_are_read_at_the_first_search(cx: &mut TestAppContext) {
     let mut h = h.restart(cx);
     assert!(h.read(|r| r.base.settings.search_prompts));
     // Without its text, only what was kept can match.
-    let path = h.read(|r| r.base.saver.db_path().clone());
+    let path = h.read(|r| r.base.home.db().to_path_buf());
     crate::db::open(&path)
         .unwrap()
         .execute("UPDATE prompt SET text = 'kept' WHERE text LIKE 'aredfoxinsnow%'", [])

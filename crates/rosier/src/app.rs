@@ -164,6 +164,8 @@ pub(crate) struct Base {
     pub(crate) window: MainWindow,
     pub(crate) ingest: Ingest,
     pub(crate) saver: Saver,
+    /// Where the library and its small files are.
+    pub(crate) home: crate::home::Home,
     pub(crate) revisions: Revisions,
     pub(crate) tagging: crate::tagging::Tagging,
     /// Private mode, and what came in through it.
@@ -190,7 +192,7 @@ impl Base {
     /// Switches the display language and remembers it for next time.
     pub(crate) fn set_language(&mut self, lang: usize, cx: &mut Context<Rosier>) {
         i18n::set(lang);
-        let path = crate::dirs::lang_file(self.saver.db_path());
+        let path = self.home.lang();
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
@@ -204,7 +206,7 @@ impl Base {
     /// starts.
     pub(crate) fn follow_system_language(&mut self, cx: &mut Context<Rosier>) {
         i18n::set(i18n::system_language());
-        let _ = std::fs::remove_file(crate::dirs::lang_file(self.saver.db_path()));
+        let _ = std::fs::remove_file(self.home.lang());
         self.window.follow_lang_of_system(true);
         crate::ui_app_menu::show(cx);
         cx.notify();
@@ -271,8 +273,9 @@ impl Rosier {
             }
             true
         });
-        let marks = marks::start_marks(db_path.clone(), cx);
-        let lang_system = !crate::dirs::lang_file(&db_path).exists();
+        let home = crate::home::Home::at(db_path);
+        let marks = marks::start_marks(home.db().to_path_buf(), cx);
+        let lang_system = !home.lang().exists();
         let focus = cx.focus_handle();
         let search =
             cx.new(|cx| crate::search::SearchInput::new(i18n::t("search.placeholder").into(), focus.clone(), cx));
@@ -294,7 +297,8 @@ impl Rosier {
                 input: Input::new(),
                 window: MainWindow::new(lang_system, focus),
                 ingest: Ingest::new(),
-                saver: Saver::new(db_path, marks, cx),
+                saver: Saver::new(&home, marks, cx),
+                home,
                 revisions: Default::default(),
                 tagging: Default::default(),
                 private: Default::default(),
@@ -309,8 +313,8 @@ impl Rosier {
         // A folder given is only looked at, unless the library holds it already
         // (see `load_library`).
         let folders: Vec<PathBuf> = initial.iter().filter(|p| p.is_dir()).cloned().collect();
-        this.shell.lock.keep_password(crate::lock::read(this.base.saver.db_path()));
-        this.shell.lock.check_picture(this.base.saver.db_path(), cx);
+        this.shell.lock.keep_password(crate::lock::read(&this.base.home));
+        this.shell.lock.check_picture(&this.base.home, cx);
         if this.shell.lock.has_password() {
             this.shell.lock.start(&mut this.base, cx);
         }

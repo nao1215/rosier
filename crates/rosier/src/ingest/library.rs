@@ -314,7 +314,7 @@ impl Rosier {
         self.base.ingest.begin_read();
         let (looks, gate) = (crate::probe::gate("library looks"), crate::probe::gate("library"));
         let read = Reading {
-            db_path: self.base.saver.db_path().clone(),
+            db_path: self.base.home.db().to_path_buf(),
             add,
             own: self.base.private.files_mut().added().to_vec(),
             own_tags: self.base.private.tags().to_vec(),

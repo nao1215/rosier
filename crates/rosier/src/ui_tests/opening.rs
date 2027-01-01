@@ -718,7 +718,7 @@ fn settings_changed_while_a_file_from_outside_shows_are_saved(cx: &mut TestAppCo
     );
     h.update(|r, _| r.base.window.choose_scheme(Some(true)));
     h.update(|r, _| r.save_session());
-    let session = h.read(|r| crate::session::file(r.base.saver.db_path()));
+    let session = h.read(|r| r.base.home.session());
     let text = std::fs::read_to_string(&session).unwrap();
     assert!(text.lines().any(|l| l == "scheme light"), "{text}");
     assert!(text.contains(&*before.to_string_lossy()), "the pane from before stays: {text}");
@@ -976,7 +976,7 @@ fn a_picture_given_at_the_start_waits_for_no_list(cx: &mut TestAppContext) {
         assert_eq!(shown, Some(file.clone()));
         let i = h.read(|r| r.base.lib.find(&file).unwrap());
         assert_eq!(h.read(|r| (r.base.lib.rating(i), r.base.lib.is_favorite(i))), (5, true));
-        let (id, db_path) = h.read(|r| (r.base.lib.entries()[i].id, r.base.saver.db_path().clone()));
+        let (id, db_path) = h.read(|r| (r.base.lib.entries()[i].id, r.base.home.db().to_path_buf()));
         assert_eq!(crate::library::kept(id), !outside);
         let saved = h.read(|r| r.base.saver.saved());
         assert!(h.wait_for(|_| saved.try_recv().ok()).is_some());
@@ -1375,7 +1375,7 @@ fn marks_on_a_file_looked_at_go_with_it_into_the_library(cx: &mut TestAppContext
     let saved = h.update(|r, _| r.base.saver.saved());
     h.settle();
     assert!(saved.try_recv().is_ok());
-    let turns = crate::db::turns(&crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap()).unwrap();
+    let turns = crate::db::turns(&crate::db::open(&h.read(|r| r.base.home.db().to_path_buf())).unwrap()).unwrap();
     assert_eq!((turns.get(&photo), rosier_media::turn::of(&photo)), (Some(&1), 1), "the turn");
     let mut h = h.restart(cx);
     assert_eq!(h.wait_for(marked), Some((5, true)));

@@ -76,7 +76,7 @@ impl crate::boards::Boards {
         let of = |id: i64| self.items_of(id).map(<[_]>::to_vec);
         let boards: Vec<_> = self.shelf.list.iter().map(|b| (b.id, of(b.id))).collect();
         (self.gallery.tinies, self.gallery.lists) = (self.gallery.tinies + 1, true);
-        let (db_path, this_time) = (base.saver.db_path().clone(), self.gallery.tinies);
+        let (db_path, this_time) = (base.home.db().to_path_buf(), self.gallery.tinies);
         let (hidden, blur) = (base.lib.excluded().to_vec(), base.settings.blur());
         jobs::steps(cx, async move |this, cx| {
             for (id, items) in boards {
