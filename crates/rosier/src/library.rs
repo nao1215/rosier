@@ -161,7 +161,7 @@ use kept::Kept;
 use learned::Learned;
 use marks::Marks;
 
-pub use marked::{Mark, Marked, Place, Revisions};
+pub use marked::{Mark, Marked, Place, Revisions, Trace};
 pub use names::{folder_crumbs, folder_title, source_name};
 pub use others::add_found_by_another;
 #[cfg(test)]

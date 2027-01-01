@@ -59,7 +59,9 @@ impl Base {
     pub(crate) fn keep(&mut self, marked: impl IntoIterator<Item = Marked>) {
         for marked in marked {
             self.revisions.count(marked.mark());
-            self.saver.save(marked);
+            if let Some(cleared) = self.private.clear(marked, &self.lib) {
+                self.saver.save(cleared);
+            }
         }
         self.let_go_of_saved();
     }

@@ -85,11 +85,8 @@ impl crate::viewer::panes::Panes {
                 {
                     return None;
                 }
-                // Nor the list of a folder that only private mode knows of.
-                let known = |list: &&ListOf| match &list.scope {
-                    Scope::Folder(d) => !base.private.in_private_source(&base.lib, d),
-                    _ => true,
-                };
+                // Nor the list of a folder or a tag that only private mode knows of.
+                let known = |list: &&ListOf| base.private.keeps_scope(&base.lib, &list.scope);
                 let list = p.list().filter(|_| !p.private_list).filter(known).map(KeptList::from_list);
                 Some(PaneState {
                     source: p.source.clone()?,

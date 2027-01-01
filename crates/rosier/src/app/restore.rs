@@ -30,7 +30,7 @@ impl Rosier {
     /// What to remember of this run (see `session`).
     pub(crate) fn session(&self) -> Session {
         let scope = self.base.private.public_scope().unwrap_or(&self.browser.listing().scope);
-        let private = matches!(scope, Scope::Folder(d) if self.base.private.in_private_source(&self.base.lib, d));
+        let private = !self.base.private.keeps_scope(&self.base.lib, scope);
         let (sidebar, sidebar_w) = self.browser.sidebar.look();
         let (board, board_side) = self.boards.stand.places(&self.shell.lock);
         let look = self.viewer.look();
