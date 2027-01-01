@@ -121,7 +121,6 @@ job!(
         nav: &'a Navigation,
         ingest: &'a Ingest,
         tagging: &'a mut Tagging,
-        input: &'a mut Input,
     }
 );
 

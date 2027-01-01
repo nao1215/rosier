@@ -12,6 +12,7 @@ use crate::pane::{PaneError, StripPage};
 use crate::viewer::column::fill_column;
 use crate::viewer::jobs_on_a_pane::{Film, Follower, Hand, Opener, Reader, Sight, Stepper, Strip};
 use crate::viewer::load::{Failure, Recovery};
+use rosier_media::video::Msg;
 
 /// The `Strip` of pane `ix`.
 pub(crate) fn strip(ix: usize, app: &mut Rosier) -> Strip<'_> {
@@ -45,7 +46,7 @@ pub(crate) fn opener(ix: usize, app: &mut Rosier) -> Opener<'_> {
 /// The `Film` of pane `ix`.
 pub(crate) fn film(ix: usize, app: &mut Rosier) -> Film<'_> {
     let b = &mut app.base;
-    app.viewer.film_of(&mut b.lib, &b.settings, &mut b.record, &b.nav, &b.ingest, &mut b.tagging, &mut b.input, ix)
+    app.viewer.film_of(&mut b.lib, &b.settings, &mut b.record, &b.nav, &b.ingest, &mut b.tagging, ix)
 }
 
 /// The `Hand` of pane `ix`.
@@ -146,4 +147,40 @@ pub(super) fn open_failed(
 pub(crate) fn glide(ix: usize, app: &mut Rosier, cx: &mut Context<Rosier>) -> bool {
     let b = &app.base;
     app.viewer.strip_of(&b.lib, &b.settings, &b.record, &b.nav, ix).glide(&b.tagging, cx)
+}
+
+/// Hands `msg` to the video of the pane that plays `generation`'s item, as a message from mpv comes
+/// back. A frame goes up with the pane's sight, and an end or a failure goes to its film. Returns
+/// whether to keep listening.
+pub(crate) fn on_video(generation: u64, app: &mut Rosier, msg: Msg, cx: &mut Context<Rosier>) -> bool {
+    let Some(ix) = app.viewer.panes.pane_of(generation) else { return false };
+    match msg {
+        Msg::Frame {
+            image,
+            strip,
+            #[cfg(feature = "devtools")]
+            epoch,
+        } => {
+            app.base.tagging.plays_on(app.viewer.panes[ix].generation);
+            sight(ix, app).show_frame(
+                image,
+                strip,
+                #[cfg(feature = "devtools")]
+                epoch,
+                cx,
+            );
+            true
+        }
+        msg => film(ix, app).hear(msg, cx),
+    }
+}
+
+/// Has the video that ended under its tags go on, now that they are closed.
+pub(crate) fn go_on_after_tags(app: &mut Rosier, cx: &mut Context<Rosier>) {
+    let ended = app.base.tagging.take_ended().and_then(|generation| app.viewer.panes.pane_of(generation));
+    if let Some(ix) = ended {
+        // They may have been opened since.
+        film(ix, app).close_its_controls();
+        film(ix, app).go_on_after_end(cx);
+    }
 }
