@@ -178,6 +178,14 @@ impl Screen {
         *leaving = leaving.and_then(|i| to.now(i));
     }
 
+    /// Lets go of the picture on screen and of all drawn from it, so nothing of it shows again:
+    /// the frame, the blurred strip and the one fading out.
+    pub(super) fn let_go_of_pictures(&mut self) {
+        let ScreenState { frame, glass, glass_src, fade_from, .. } = &mut self.s;
+        (*frame, *glass, *glass_src, *fade_from) = (None, None, None, None);
+        self.forget_item();
+    }
+
     /// Lets go of what belongs to the file on screen.
     pub(super) fn forget_item(&mut self) {
         let ScreenState {

@@ -1820,3 +1820,26 @@ fn a_video_in_two_panes_sought_in_private_mode_keeps_its_place(cx: &mut TestAppC
     h.update(|r, cx| (0..3).for_each(|_| r.tick(cx)));
     assert!(kept_place(&mut h, &film).is_some_and(|at| (at - before.unwrap()).abs() < 1.0));
 }
+
+/// A video opened from the library after a picture shows nothing of that picture while its first
+/// frame comes, nor after it failed: the picture may be one not to be seen again.
+#[gpui::test]
+fn a_video_opened_from_the_library_shows_nothing_of_the_picture_before(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let clip = h.read(|r| r.lib.sources()[0].path.join("trip/a_clip.mp4"));
+    std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/motion.mp4"), &clip).unwrap();
+    h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
+    let video = h.wait_for(|r| r.lib.find(&clip).filter(|_| !r.is_reading())).unwrap();
+    let picture = h.read(|r| r.lib.find(&r.lib.sources()[0].path.join("pngs/shot_0.png")));
+    h.update(|r, cx| r.open(picture.expect("a picture of the library"), cx));
+    assert!(h.wait_frame(0));
+    h.keys("escape");
+    assert_eq!(h.read(|r| r.nav.screen()), Screen::Browse);
+    h.update(|r, cx| r.open(video, cx));
+    // Read at once: no frame of the video can have come yet.
+    let screen = |r: &Rosier| {
+        let s = &r.viewer.panes[0].screen;
+        (s.frame.is_none(), s.glass.is_none(), s.fade_from.is_none())
+    };
+    assert_eq!(h.read(screen), (true, true, true));
+}

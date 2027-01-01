@@ -10,7 +10,7 @@ use crate::assets::Icon;
 use crate::boards::{TileDrag, TileGhost};
 use crate::browser::Browser;
 use crate::entries::EntryIx;
-use crate::features::{Favorites, On, Stars};
+use crate::features::{Favorites, On, Stars, Tags};
 use crate::i18n::{clock, human_size, t};
 use crate::library::{Library, Scope};
 use crate::navigation::Navigation;
@@ -21,20 +21,21 @@ use crate::ui::STAR;
 use crate::ui::{DrawnAs as _, icon};
 use rosier_media::media::Kind;
 
-/// Where a button of a tile is: at its top, `right` from its right, or at its bottom right.
+/// Where a button of a tile is: at its top or its bottom, `right` from its right.
 #[derive(Clone, Copy)]
 enum At {
     Top(f32),
-    Bottom,
+    Bottom(f32),
 }
 
-/// A round button of the tile of `file`. Unless it `stays`, it shows while the pointer is on the
-/// tile.
-fn tile_button(id: (&'static str, usize), at: At, stays: bool, mark: impl IntoElement) -> gpui::Stateful<Div> {
+/// A round button of the tile of `file`. One that shows only while the pointer is on the tile is
+/// made only then, by `ui::under_pointer`, which asks where the pointer is at each frame: so it
+/// is right after the tiles moved under a pointer that stayed, as after Page Down.
+fn tile_button(id: (&'static str, usize), at: At, mark: impl IntoElement) -> gpui::Stateful<Div> {
     let button = div().id(id).absolute();
     let button = match at {
         At::Top(right) => button.top(px(BUTTON_TOP)).right(px(right)),
-        At::Bottom => button.bottom(px(BUTTON_BOTTOM)).right(px(EYE_RIGHT)),
+        At::Bottom(right) => button.bottom(px(BUTTON_BOTTOM)).right(px(right)),
     };
     button
         .p(px(BUTTON_PAD))
@@ -42,7 +43,6 @@ fn tile_button(id: (&'static str, usize), at: At, stays: bool, mark: impl IntoEl
         .bg(theme::scrim_light())
         .cursor_pointer()
         .hover(|s| s.bg(theme::scrim()))
-        .when(!stays, |d| d.opacity(0.0).group_hover("tile", |s| s.opacity(1.0)))
         .child(mark)
         .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
 }
@@ -64,17 +64,18 @@ fn on_file(
     }
 }
 
-/// The heart of tile `i`. A click makes its file a favorite, or no longer.
+/// The heart of tile `i`, `right` from its right. A click makes its file a favorite, or no
+/// longer.
 fn heart(
     on: On<Favorites>,
     i: EntryIx,
     file: &std::rc::Rc<Path>,
-    is_fav: bool,
+    (is_fav, right): (bool, f32),
     view: &gpui::WeakEntity<Rosier>,
 ) -> gpui::Stateful<Div> {
     let group = format!("tile-fav-{i}");
     let mark = crate::ui::heart(is_fav, ICON, group.clone(), gpui::rgba(0xffffffe0));
-    tile_button(("tile-fav", i.row()), At::Bottom, is_fav, mark)
+    tile_button(("tile-fav", i.row()), At::Bottom(right), mark)
         .group(group)
         .floats_as(|| format!("tile-fav-{i}"))
         .on_click(on_file(file, view, move |this, i, cx| {
@@ -85,12 +86,48 @@ fn heart(
         }))
 }
 
+/// The tag of tile `i`, right of the heart. A click opens the tags of its file over the tile, and
+/// closes them again. It stays while they are open and while the file has a tag, as the heart of
+/// a favorite does.
+fn tag_button(
+    on: On<Tags>,
+    i: EntryIx,
+    file: &std::rc::Rc<Path>,
+    (open, tagged): (bool, bool),
+    view: &gpui::WeakEntity<Rosier>,
+) -> gpui::Stateful<Div> {
+    let group = format!("tile-tags-{i}");
+    let mark = crate::ui::tag_mark((open, tagged), ICON, group.clone(), (gpui::rgba(0xffffffe0), theme::accent()));
+    let (file, view) = (file.clone(), view.clone());
+    tile_button(("tile-tags", i.row()), At::Bottom(EYE_RIGHT), mark)
+        .group(group)
+        .floats_as(move || format!("tile-tags-{i}"))
+        .when(!open, |d| d.tooltip(crate::ui::tip(t("side.tags"))))
+        .on_click(move |ev, window, cx| {
+            cx.stop_propagation();
+            let _ = view.update(cx, |this, cx| {
+                let Some(i) = this.lib.find(&file) else { return };
+                // As the heart's, its tile becomes the selected one.
+                this.browser.select(i);
+                if !this.input.click_closed(ev, "tag-list") {
+                    this.open_tag_list(on, crate::tagging::TagsOf::Tile(file.to_path_buf()), window, cx);
+                }
+                cx.notify();
+            });
+        })
+}
+
+/// How far from a tile's right the heart is: in line with the eye, or left of the tag.
+fn heart_right(tags: bool) -> f32 {
+    if tags { EYE_RIGHT + 2.0 * BUTTON_PAD + ICON + ICON_GAP } else { EYE_RIGHT }
+}
+
 /// How wide a tile is at least that has stars to click.
 const STARS_FROM: f32 = 130.0;
 
 /// The eye is at a tile's top right, `EYE_RIGHT` from the right. At the bottom are the five stars
-/// on the left and the heart on the right, in line with the eye, and the file's name and size
-/// over them. Each button has `BUTTON_PAD` round its icon.
+/// on the left and the heart and the tag on the right, the tag in line with the eye, and the
+/// file's name and size over them. Each button has `BUTTON_PAD` round its icon.
 const EYE_RIGHT: f32 = 8.0;
 const BUTTON_TOP: f32 = 8.0;
 const BUTTON_PAD: f32 = 2.0;
@@ -112,14 +149,11 @@ const INFO_LOW: f32 = 8.0;
 const STAR_PAD: f32 = ICON_GAP / 2.0;
 const STAR_BOX: f32 = STAR + 2.0 * STAR_PAD;
 
-/// How much a star's shape sits above the middle of its box, by which it is put lower.
-const STAR_LOW: f32 = 1.0;
-
 /// Where the stars of a tile are: at its bottom left, the first as far in from the left as the
 /// heart is from the right.
 fn star_row() -> Div {
     let left = EYE_RIGHT + BUTTON_PAD - STAR_PAD;
-    div().absolute().bottom(px(ROW_MIDDLE - STAR_BOX / 2.0 - STAR_LOW)).left(px(left)).flex().flex_row()
+    div().absolute().bottom(px(ROW_MIDDLE - STAR_BOX / 2.0)).left(px(left)).flex().flex_row()
 }
 
 /// Star `n` of a tile whose `lit` stars are lit, in its box.
@@ -173,7 +207,7 @@ fn hide_button(
     view: &gpui::WeakEntity<Rosier>,
 ) -> gpui::Stateful<Div> {
     let mark = icon(if hidden { Icon::EyeOff } else { Icon::Eye }, 14.0, gpui::rgba(0xffffffe0));
-    tile_button(("tile-hide", i.row()), At::Top(EYE_RIGHT), hidden, mark)
+    tile_button(("tile-hide", i.row()), At::Top(EYE_RIGHT), mark)
         .floats_as(|| format!("tile-hide-{i}"))
         .on_click(on_file(file, view, |this, i, cx| this.marker().toggle_tile_hidden(i, cx)))
 }
@@ -196,7 +230,7 @@ fn board_mark(i: EntryIx) -> Div {
 fn drop_button(i: EntryIx, file: &std::rc::Rc<Path>, view: &gpui::WeakEntity<Rosier>) -> gpui::Stateful<Div> {
     // Its icon `ICON_GAP` left of the eye's.
     let right = EYE_RIGHT + 2.0 * BUTTON_PAD + ICON + ICON_GAP;
-    tile_button(("tile-drop", i.row()), At::Top(right), false, icon(Icon::Close, ICON, gpui::rgba(0xffffffe0)))
+    tile_button(("tile-drop", i.row()), At::Top(right), icon(Icon::Close, ICON, gpui::rgba(0xffffffe0)))
         .tooltip(crate::ui::tip(t("tip.drop-continue")))
         .on_click(on_file(file, view, |this, i, cx| this.marker().drop_from_continue(i, cx)))
 }
@@ -220,8 +254,6 @@ fn name_and_size(file: &Path, named: bool, size: u64, over_stars: bool) -> Div {
         ))
         .text_xs()
         .text_color(gpui::white())
-        .opacity(0.0)
-        .group_hover("tile", |s| s.opacity(1.0))
         .children(name.map(|name| div().truncate().child(name)))
         .child(div().text_color(gpui::rgba(0xffffffb0)).child(human_size(size)))
 }
@@ -469,10 +501,14 @@ impl Rosier {
         let file: std::rc::Rc<Path> = entry.path.as_path().into();
         let side = self.browser.grid.cell_w - theme::TILE_GAP;
         let (tile_w, px_size) = self.browser.grid.tile_size_of(i);
-        // Heart and eye: always shown on a favorite and on a hidden file, else on
+        // Heart, tag and eye: always shown on a favorite, a tagged and a hidden file, else on
         // hover, with the name and size.
         let features = self.settings.features();
         let (favorites, stars) = (features.favorites(), features.stars().map(|on| (on, self.lib.rating(i))));
+        let tags = features.tags();
+        let right = heart_right(tags.is_some());
+        let tags_open = self.tagging.open_for_tile(&entry.path);
+        let tagged = tags.is_some() && self.lib.marks.tags().any_on(entry.id);
         let (is_fav, is_hidden) = (favorites.is_some() && self.lib.is_favorite(i), self.lib.is_hidden(i));
         // Too small a tile has no room for them.
         let stars = stars.filter(|_| tile_w >= STARS_FROM);
@@ -481,8 +517,13 @@ impl Rosier {
         let board =
             self.boards.stand.is_open().then(|| self.boards.holds_all(&self.browser.tiles.sources_of(&self.lib, i)));
         let always = [
-            is_hidden.then(|| hide_button(i, &file, true, &view)),
-            favorites.filter(|_| is_fav).map(|on| heart(on, i, &file, true, &view)),
+            is_hidden.then(|| hide_button(i, &file, true, &view).into_any_element()),
+            favorites.filter(|_| is_fav).map(|on| heart(on, i, &file, (true, right), &view).into_any_element()),
+            // With its list, which stays while the pointer is on it.
+            tags.filter(|_| tags_open || tagged).map(|on| {
+                let list = tags_open.then(|| super::tags::tag_list(on, &self.lib, &self.tagging, &[i], cx));
+                tag_button(on, i, &file, (tags_open, tagged), &view).children(list).into_any_element()
+            }),
         ];
         // The name and size under the pointer, under all that is clicked on the tile.
         let info = crate::ui::under_pointer({
@@ -496,7 +537,11 @@ impl Rosier {
             move || {
                 let all = div().size_full().relative();
                 all.children((!is_hidden).then(|| hide_button(i, &file, false, &view)))
-                    .children(favorites.filter(|_| !is_fav).map(|on| heart(on, i, &file, false, &view)))
+                    .children(favorites.filter(|_| !is_fav).map(|on| heart(on, i, &file, (false, right), &view)))
+                    .children(
+                        tags.filter(|_| !tags_open && !tagged)
+                            .map(|on| tag_button(on, i, &file, (false, false), &view)),
+                    )
                     .children(stars.map(|(on, stars)| star_buttons(on, i, &file, (stars, over_star), &view)))
                     .children(of_continue.then(|| drop_button(i, &file, &view)))
                     .into_any_element()

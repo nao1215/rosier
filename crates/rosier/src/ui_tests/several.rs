@@ -621,3 +621,56 @@ fn a_file_just_hidden_is_not_counted(cx: &mut TestAppContext) {
         assert_eq!(r.browser.tiles.shown().len(), 0);
     });
 }
+
+/// The tag under the pointer on a tile opens the tags of its file over the tile, as the one under
+/// a picture does, and leaves the tiles picked as they are. A click on it again closes them.
+#[gpui::test]
+fn the_tag_on_a_tile_opens_its_tags(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let b = h.read(|r| r.browser.tiles.shown()[2]);
+    click(&mut h, 1, shortcut_mods());
+    let press_tag = |h: &mut Harness| {
+        let tile = crate::ui::drawn_bounds(&format!("tile-{b}")).unwrap().center();
+        h.cx.simulate_mouse_move(tile, None, Modifiers::none());
+        h.settle();
+        let name = format!("tile-tags-{b}");
+        let at = crate::ui::floating().into_iter().find(|(n, _)| *n == name).expect("the tag").1;
+        h.cx.simulate_mouse_move(at.center(), None, Modifiers::none());
+        h.cx.simulate_click(at.center(), Modifiers::none());
+        h.settle();
+        at
+    };
+    let at = press_tag(&mut h);
+    let path = h.read(|r| r.lib.path(b).unwrap().to_path_buf());
+    assert!(h.read(|r| r.tagging.open == Some(crate::tagging::TagsOf::Tile(path.clone()))
+        && r.browser.picks().files.len() == 1
+        && !r.browser.picks().files.contains(&path)
+        && r.nav.screen() == Screen::Browse));
+    write(&mut h, "owl");
+    let id = h.read(|r| r.lib.entries()[b].id);
+    assert_eq!(h.read(|r| r.lib.marks.tags().of(id)), vec!["owl".to_string()], "on that file alone");
+    let list = crate::ui::floating().into_iter().find(|(n, _)| n == "tag-list").expect("the list stays open").1;
+    assert!(list.bottom() <= at.top() && (list.left() - at.left()).abs() < px(2.0), "{list:?} {at:?}");
+    press(&mut h, "tag-pick-0", gpui::MouseButton::Left);
+    assert!(h.read(|r| r.lib.marks.tags().of(id).is_empty()));
+    press_tag(&mut h);
+    assert!(h.read(|r| r.tagging.open.is_none()));
+}
+
+/// Under a picture the stars, the heart, the tag and the eye come in the order of the bar under
+/// the library, and the eye hides the file as Delete does, with the note to bring it back.
+#[gpui::test]
+fn the_eye_in_the_viewer_hides_the_file(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_named(&mut h, "img_1.jpg");
+    let i = h.read(|r| r.viewer.panes[0].current().unwrap());
+    h.cx.simulate_mouse_move(point(px(600.0), px(400.0)), None, Modifiers::none());
+    h.settle();
+    let left_of = |name: &str| crate::ui::drawn_bounds(name).unwrap_or_else(|| panic!("{name} is drawn")).left();
+    let xs = ["stars-0", "fav-0", "tags-0", "hide-0"].map(left_of);
+    assert!(xs.windows(2).all(|w| w[0] < w[1]), "{xs:?}");
+    press(&mut h, "hide-0", gpui::MouseButton::Left);
+    assert!(h.read(|r| r.lib.is_hidden(i) && r.undo.hidden().is_some() && r.viewer.panes[0].current() != Some(i)));
+    h.keys("ctrl-z");
+    assert!(h.read(|r| !r.lib.is_hidden(i)));
+}

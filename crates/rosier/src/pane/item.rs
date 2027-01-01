@@ -34,6 +34,14 @@ impl Pane {
         self.jump(pos);
     }
 
+    /// Lets go of what it showed when it was left, as it goes to another file unseen: that could
+    /// be a picture not to be seen again, and a video would show it until its first frame.
+    pub fn let_go_of_what_it_showed(&mut self, next: Option<EntryIx>) {
+        if self.screen.shown != next {
+            self.state.screen.let_go_of_pictures();
+        }
+    }
+
     /// Takes over what depends on the file it goes to, at `now`, which is opened in private
     /// mode or not.
     pub(super) fn come_to(&mut self, now: Option<&Path>, private: bool) {

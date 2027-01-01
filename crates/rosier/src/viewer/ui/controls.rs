@@ -64,6 +64,17 @@ fn bar_toggle(id: SharedString, ic: Icon, on: bool, tip: Option<&'static str>) -
     }
 }
 
+/// The tag of the bar, lit while the tag list is open or the file has a tag.
+fn bar_tag(id: SharedString, (open, tagged): (bool, bool)) -> gpui::Stateful<gpui::Div> {
+    let colors = (gpui::rgba(0xffffffd0), theme::accent_hover());
+    crate::ui::round_button(id.clone(), 32.0)
+        .tooltip(crate::ui::tip(t("side.tags")))
+        .when(open || tagged, |d| d.bg(gpui::rgba(0xffffff26)))
+        .hover(|s| s.bg(gpui::rgba(0xffffff30)))
+        .group(id.clone())
+        .child(crate::ui::tag_mark((open, tagged), 17.0, id, colors))
+}
+
 impl crate::viewer::details::Details {
     /// "LIVE" in the corner of a motion photo, which plays its motion again.
     /// None while the info panel covers the width of a narrow pane.
@@ -553,8 +564,8 @@ fn interval_steps(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) -> AnyEl
         .into_any_element()
 }
 
-/// The heart, the stars and the tags, whose list opens over their button where
-/// `with_list`.
+/// The stars, the heart, the tags, whose list opens over their button where `with_list`, and
+/// the eye that hides the file, in the order of the bar under the library.
 #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
 fn mark_buttons(
     viewer: &Viewer,
@@ -569,43 +580,52 @@ fn mark_buttons(
     let pane = &viewer.panes[ix];
     let fav = pane.current().is_some_and(|i| lib.is_favorite(i));
     let features = settings.features();
-    let heart = features.favorites().map(|on| {
-        bar_toggle(format!("fav-{ix}").into(), Icon::Heart, fav, Some("help.fav"))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(i) = this.viewer.panes.pages(&this.lib, ix).and_then(|p| p.mark_target()) {
-                    this.marker().toggle_favorite(on, i, cx);
-                }
-            }))
-            .into_any_element()
-    });
-    let mut marks: Vec<AnyElement> = heart.into_iter().collect();
-    if let Some(i) = pane.current() {
-        if let Some(on) = features.stars() {
-            marks.push(viewer.controls.star_row(
-                on,
-                ix,
-                (lib.rating(i), input.stars().at(crate::stars::Row::Pane(ix))),
-                cx,
-            ));
-        }
-        let kept = |e: &&rosier_media::media::Entry| crate::library::kept(e.id);
-        if let Some((tags, e)) = features.tags().zip(lib.entries().get(i).filter(kept)) {
-            let (open, on) = (tagging.open_for_pane(ix), lib.marks.tags().any_on(e.id));
-            marks.push(
-                div()
-                    .drawn_as(|| format!("tags-{ix}"))
-                    .relative()
-                    .child(bar_toggle(format!("tags-{ix}").into(), Icon::Tag, open || on, Some("side.tags")).on_click(
-                        cx.listener(move |this, ev, window, cx| {
-                            if !this.input.click_closed(ev, "tag-list") {
-                                this.open_pane_tags(tags, ix, window, cx);
-                            }
-                        }),
-                    ))
-                    .children((open && with_list).then(|| tag_list(tags, lib, tagging, &[i], cx)))
-                    .into_any_element(),
-            );
-        }
+    let mut marks: Vec<AnyElement> = Vec::new();
+    if let Some((on, i)) = features.stars().zip(pane.current()) {
+        marks.push(viewer.controls.star_row(
+            on,
+            ix,
+            (lib.rating(i), input.stars().at(crate::stars::Row::Pane(ix))),
+            cx,
+        ));
+    }
+    if let Some(on) = features.favorites() {
+        marks.push(
+            bar_toggle(format!("fav-{ix}").into(), Icon::Heart, fav, Some("help.fav"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(i) = this.viewer.panes.pages(&this.lib, ix).and_then(|p| p.mark_target()) {
+                        this.marker().toggle_favorite(on, i, cx);
+                    }
+                }))
+                .into_any_element(),
+        );
+    }
+    let Some(i) = pane.current() else { return marks };
+    let kept = |e: &&rosier_media::media::Entry| crate::library::kept(e.id);
+    if let Some((tags, e)) = features.tags().zip(lib.entries().get(i).filter(kept)) {
+        let (open, on) = (tagging.open_for_pane(ix), lib.marks.tags().any_on(e.id));
+        marks.push(
+            div()
+                .drawn_as(|| format!("tags-{ix}"))
+                .relative()
+                .child(bar_tag(format!("tags-{ix}").into(), (open, on)).on_click(cx.listener(
+                    move |this, ev, window, cx| {
+                        if !this.input.click_closed(ev, "tag-list") {
+                            this.open_pane_tags(tags, ix, window, cx);
+                        }
+                    },
+                )))
+                .children((open && with_list).then(|| tag_list(tags, lib, tagging, &[i], cx)))
+                .into_any_element(),
+        );
+    }
+    // What Delete hides, with the same note to bring it back.
+    if crate::flows::hide::target(lib, &viewer.panes, ix).is_some() {
+        marks.push(
+            bar_toggle(format!("hide-{ix}").into(), Icon::Eye, false, Some("names.hide"))
+                .on_click(cx.listener(move |this, _, _, cx| this.marker().hide_shown(ix, cx)))
+                .into_any_element(),
+        );
     }
     marks
 }
