@@ -228,6 +228,69 @@ fn the_grid_lays_out_files_without_the_database() {
     stays_off("src/grid.rs", &["src/db.rs"]);
 }
 
+/// The settings that turn a feature off. The rest of rosier asks `Features`, which are made of them
+/// in one place.
+const SWITCHES: [&str; 6] = ["favorites", "stars", "tags", "folder_colors", "boards", "seek_frames"];
+
+/// Whether `text` reads one of the `SWITCHES` off the settings, as `settings.stars` does.
+fn reads_a_switch(text: &str) -> bool {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    text.match_indices("settings").any(|(at, of)| {
+        let rest = text[at + of.len()..].trim_start_matches("()").trim_start();
+        let Some(rest) = rest.strip_prefix('.') else { return false };
+        let name: String = rest.trim_start().chars().take_while(|&c| word(c)).collect();
+        SWITCHES.contains(&name.as_str())
+    })
+}
+
+/// Only the settings themselves, their session lines and their window read whether a feature is
+/// on from its setting. The rest goes by `Features`, which turns a list off in one place.
+#[test]
+fn only_the_settings_read_the_switches_of_features() {
+    // The files as they are, with the paths of their folders, in the workspace.
+    let at = |path: &str| format!("crates/rosier/src/{path}");
+    let own = ["prefs.rs", "session.rs", "shell/settings.rs", "shell/settings/**"];
+    let tests = ["ui_tests.rs", "ui_tests/**", "**/tests.rs", "**/tests/**", "*_tests.rs"];
+    let rule = files_in(env!("CARGO_MANIFEST_DIR"))
+        .in_path(pattern(at("**")).except_all(own.into_iter().chain(tests).map(at)))
+        .should()
+        .adhere_to(|file| !reads_a_switch(&without_tests(&file.content)), "ask Features whether a feature is on");
+    assert_passes!(rule);
+    assert!(reads_a_switch("if self.base.settings.boards {") && reads_a_switch("settings().stars"));
+    assert!(!reads_a_switch("settings.features().stars()") && !reads_a_switch("settings.starship"));
+}
+
+/// Whether `text` makes an `On`, the proof that a feature is on.
+fn makes_a_proof(text: &str) -> bool {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    text.match_indices("On(").any(|(at, _)| !text[..at].ends_with(word))
+}
+
+/// The proof that a feature is on, which its actions ask for, is made where the features are
+/// known to be on. Its field is private, so this holds the file to that too.
+#[test]
+fn only_the_features_make_their_proof() {
+    let rule = files_in(&*SHIPPED)
+        .in_path(pattern("src/**").except("src/features.rs"))
+        .should()
+        .adhere_to(|file| !makes_a_proof(&file.content), "get an On from Features, which makes it");
+    assert_passes!(rule);
+    assert!(makes_a_proof("Some(On(PhantomData))") && !makes_a_proof("TurnOn(x)"));
+}
+
+/// Which features are on goes by the settings and the lists of the library alone, below everything
+/// that draws or keeps state.
+#[test]
+fn the_features_know_only_the_settings_and_the_lists() {
+    let known = ["src/features.rs", "src/prefs.rs", "src/library.rs"];
+    let rule = files_in(&*SHIPPED)
+        .in_file("src/features.rs")
+        .should_not()
+        .depend_on_files()
+        .in_path(pattern("src/**").except_all(known));
+    assert_passes!(rule);
+}
+
 /// The owners of the window's state. Every new field goes into one of them.
 const OWNERS: [&str; 8] = ["browser", "viewer", "pictures", "shell", "input", "window", "ingest", "saver"];
 
