@@ -1434,7 +1434,7 @@ fn regression_removed_video_restarts_and_rejects_old_progress(cx: &mut TestAppCo
             if favorites {
                 r.base.lib.toggle_favorite(nr(0));
                 r.base.lib.toggle_favorite(nr(1));
-                r.browser.list(Scope::Favorites);
+                r.browser.list(Scope::Favorites, r.base.settings.features());
             }
             r.play_in_pane(0, nr(0), cx);
             // Paused at once: the clip lasts a second, and played to its

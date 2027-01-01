@@ -7,8 +7,9 @@
 //! a feature left on files stays.
 
 use std::marker::PhantomData;
+use std::path::PathBuf;
 
-use crate::library::Scope;
+use crate::library::{ListOf, PaneSource, Scope};
 
 /// What can be turned off as a whole, and is gone from the screen and the keys then. What it
 /// left on files stays.
@@ -97,6 +98,29 @@ impl Features {
     pub fn list(self, scope: Scope) -> Scope {
         if scope.feature().is_some_and(|f| !self.has(f)) { Scope::All } else { scope }
     }
+
+    /// Whether a pane from `source` through `list` goes through a feature turned off.
+    pub fn leaves_pane(self, source: &PaneSource, list: Option<&ListOf>) -> bool {
+        let off = |f: Option<Feature>| f.is_some_and(|f| !self.has(f));
+        off(source.feature()) || off(list.and_then(|l| l.scope.feature()))
+    }
+
+    /// Where a pane goes from `source` through `list`. A list of a feature turned off is
+    /// gone, and the favorites turned off are the folder of its file, `folder`. None when that
+    /// is not known.
+    pub fn pane(
+        self,
+        source: PaneSource,
+        list: Option<ListOf>,
+        folder: impl FnOnce() -> Option<PathBuf>,
+    ) -> Option<(PaneSource, Option<ListOf>)> {
+        let list = list.filter(|l| l.scope.feature().is_none_or(|f| self.has(f)));
+        let source = match source.feature() {
+            Some(f) if !self.has(f) => PaneSource::Folder(folder()?),
+            _ => source,
+        };
+        Some((source, list))
+    }
 }
 
 /// A feature that an action asks to be on.
@@ -171,5 +195,32 @@ mod tests {
             assert_eq!(Features::of(|_| true).list(scope.clone()), scope);
         }
         assert_eq!(none.list(Scope::Hidden), Scope::Hidden);
+    }
+
+    #[test]
+    fn a_pane_turned_off_goes_through_its_folder() {
+        use crate::library::{KindFilter, Orientation, SortBy, Subfolders};
+        let list = |scope| ListOf {
+            scope,
+            subfolders: Subfolders::Included,
+            kind: KindFilter::All,
+            orientation: Orientation::All,
+            sort: SortBy::Name,
+            dir: None,
+            query: Default::default(),
+        };
+        let dir = || Some(PathBuf::from("/a"));
+        let none = with(&[]);
+        let folder = PaneSource::Folder("/b".into());
+        assert_eq!(none.pane(folder.clone(), Some(list(Scope::Rated)), dir), Some((folder.clone(), None)));
+        assert_eq!(none.pane(PaneSource::Favorites, None, dir), Some((PaneSource::Folder("/a".into()), None)));
+        assert_eq!(none.pane(PaneSource::Favorites, None, || None), None);
+        let kept = Some(list(Scope::All));
+        assert_eq!(none.pane(folder.clone(), kept.clone(), dir), Some((folder.clone(), kept.clone())));
+        let all = Features::of(|_| true);
+        assert_eq!(all.pane(PaneSource::Favorites, None, dir), Some((PaneSource::Favorites, None)));
+        assert!(none.leaves_pane(&PaneSource::Favorites, None));
+        assert!(none.leaves_pane(&folder, Some(&list(Scope::Tag(None)))));
+        assert!(!none.leaves_pane(&folder, kept.as_ref()) && !all.leaves_pane(&PaneSource::Favorites, None));
     }
 }

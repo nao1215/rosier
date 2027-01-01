@@ -23,6 +23,7 @@ pub(crate) use ui::{tag_list, tile_badge};
 use gpui::Entity;
 
 use crate::entries::EntryIx;
+use crate::features::Features;
 use crate::library::{KindFilter, ListOf, Orientation, Replaced, Scope, SortBy, Subfolders};
 use crate::query::Query;
 use crate::session::Session;
@@ -50,8 +51,8 @@ pub(crate) struct Browser {
 
 impl Browser {
     /// Lists what the last session did, in the same order and size.
-    pub(crate) fn restore(&mut self, s: &Session) {
-        self.listing.scope = s.scope.clone();
+    pub(crate) fn restore(&mut self, s: &Session, features: Features) {
+        self.list(s.scope.clone(), features);
         (self.listing.kind, self.listing.orientation) = (s.kind, s.orientation);
         (self.listing.sort, self.listing.dir) = (s.sort, s.sort_dir);
         self.grid.tile_size = s.tile_size.clamp(theme::TILE_MIN, theme::TILE_MAX);
@@ -65,9 +66,10 @@ impl Browser {
         &self.listing
     }
 
-    /// Changes what is listed, before the list is made again.
-    pub(crate) fn list(&mut self, scope: Scope) {
-        self.listing.scope = scope;
+    /// Changes what is listed, before the list is made again. The list of a feature turned off
+    /// is all files.
+    pub(crate) fn list(&mut self, scope: Scope, features: Features) {
+        self.listing.scope = features.list(scope);
     }
 
     pub(crate) fn filter_kind(&mut self, kind: KindFilter) {

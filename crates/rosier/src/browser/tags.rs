@@ -226,7 +226,7 @@ impl Marker<'_> {
     pub(crate) fn rename_tag(&mut self, from: String, to: String) {
         let (was, now) = (Scope::Tag(Some(from.clone())), Scope::Tag(Some(to.clone())));
         if self.browser.listing.scope == was {
-            self.browser.list(now.clone());
+            self.browser.list(now.clone(), self.base.settings.features());
         }
         if self.browser.sidebar.cursor.as_ref() == Some(&was) {
             self.browser.sidebar.put_cursor(now.clone());
@@ -274,7 +274,7 @@ impl Marker<'_> {
             self.browser.sidebar.put_cursor(to.clone());
         }
         if list {
-            self.browser.list(to);
+            self.browser.list(to, self.base.settings.features());
             self.viewer.settle_hidden(self.base, cx);
             self.browser.tiles.deselect();
             self.browser.recompute_shown(self.base);

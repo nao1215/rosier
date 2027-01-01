@@ -148,7 +148,12 @@ impl crate::boards::list::Gallery {
 impl crate::boards::Boards {
     /// Reads which boards there are, for the number beside them in the sidebar. The board
     /// itself is read once it is opened.
-    pub(crate) fn list_boards(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+    pub(crate) fn list_boards(
+        &mut self,
+        _: crate::features::On<crate::features::Boards>,
+        base: &mut crate::app::Base,
+        cx: &mut Context<Rosier>,
+    ) {
         let known = |b: &Self| b.shelf.loaded || b.shelf.counted;
         if known(self) || base.private.on() {
             return;
@@ -158,8 +163,10 @@ impl crate::boards::Boards {
         let gate = base.gate("boards");
         let read = gate.hold(async move { boards::list(&db::open(&db_path)?) });
         jobs::run(cx, read, move |this: &mut Rosier, read, cx| match read {
-            // A board was opened meanwhile, which has the list of them.
+            // A board was opened meanwhile, which has the list of them. Turned off, they are
+            // read again once they are on.
             _ if known(&this.boards) || this.base.private.on() => {}
+            _ if this.base.settings.features().boards().is_none() => {}
             Ok(list) => {
                 (this.boards.shelf.list, this.boards.shelf.counted) = (list, true);
                 cx.notify();

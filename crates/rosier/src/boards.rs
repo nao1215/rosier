@@ -761,7 +761,9 @@ impl Rosier {
                         self.boards.have_board(&mut self.base);
                     }
                     // A list that was read during the mode was thrown away.
-                    self.boards.list_boards(&mut self.base, cx);
+                    if let Some(on) = self.base.settings.features().boards() {
+                        self.boards.list_boards(on, &mut self.base, cx);
+                    }
                 }
             }
             // Nothing opened from the private board stays in the panes.

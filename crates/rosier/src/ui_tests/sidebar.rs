@@ -731,7 +731,7 @@ fn the_lists_go_from_the_chosen_to_the_unfinished_and_the_hidden(cx: &mut TestAp
             let marked = r.base.lib.change_tags(crate::tags::Change::New { name: "owl".into(), private: false });
             r.base.keep(marked);
         }
-        r.browser.list(Scope::Continue);
+        r.browser.list(Scope::Continue, r.base.settings.features());
         r.browser.recompute_shown(&mut r.base);
     });
     h.settle();

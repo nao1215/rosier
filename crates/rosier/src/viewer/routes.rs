@@ -8,10 +8,42 @@ use std::path::{Path, PathBuf};
 
 use super::panes::Panes;
 use crate::entries::EntryIx;
+use crate::features::Features;
 use crate::flows::lists::Favorites;
 use crate::library::{Library, ListOf, Replaced, Scope};
 use crate::lists::{NewOrders, OldOrders};
 use crate::pane::{Pane, PaneSource};
+
+/// Has pane `p` go through the folder of its file where it goes through a feature turned off:
+/// the list of the stars, of the hearts or of a tag, or the hearts themselves. It stays on its
+/// file. Returns whether it did.
+pub(crate) fn leave_features_off(p: &mut Pane, lib: &Library, features: Features) -> bool {
+    let Some(source) = p.source.clone().filter(|s| features.leaves_pane(s, p.opened_from.as_ref())) else {
+        return false;
+    };
+    let on = p.current();
+    let folder = || Some(lib.path(on?)?.parent()?.to_path_buf());
+    let Some((source, _)) = features.pane(source, None, folder) else { return false };
+    // Its files were given, and it keeps them.
+    if p.given {
+        let listed = p.listed;
+        p.list_mut().list_is_from(Some(source), listed);
+        return true;
+    }
+    let mut items = lib.items_for(&source);
+    // A hidden file is not in its folder's list, which is in the order of the files.
+    if let Some(i) = on
+        && let Err(at) = items.binary_search(&i)
+    {
+        items.insert(at, i);
+    }
+    if items.is_empty() {
+        return false;
+    }
+    let pos = on.and_then(|i| items.iter().position(|&k| k == i)).unwrap_or(0);
+    p.list_mut().open_again(source, items, pos, None);
+    true
+}
 
 /// Where a pane is.
 #[derive(Clone, Copy, PartialEq, Eq)]

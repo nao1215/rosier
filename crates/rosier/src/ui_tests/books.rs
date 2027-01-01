@@ -2383,7 +2383,7 @@ fn regression_removed_book_reloads_without_a_shown_photo(cx: &mut TestAppContext
                         r.base.lib.toggle_favorite(nr(i));
                     }
                 }
-                r.browser.list(Scope::Favorites);
+                r.browser.list(Scope::Favorites, r.base.settings.features());
             }
             r.play_in_pane(0, nr(i), cx);
             r.viewer.reader_of(&mut r.base, 0).set_layout(Some(rosier_media::book::Layout::default()), cx);

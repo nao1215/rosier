@@ -49,12 +49,20 @@ impl Rosier {
         if !off.is_empty() && features.list(self.browser.listing().scope.clone()) != self.browser.listing().scope {
             self.set_scope(crate::library::Scope::All, cx);
         }
+        if self.viewer.leave_features_off(&self.base.lib, features) {
+            for ix in 0..self.viewer.panes.len() {
+                self.viewer.strip_of(&mut self.base, ix).fill(cx);
+            }
+        }
         if off.has(Feature::Boards) {
             // What the panes showed before pictures of the board were compared comes back.
             self.back_from_board(cx);
             self.boards.put_away(&mut self.base, cx);
         }
         // On again, they are read anew: a folder's may have changed meanwhile.
+        if let Some(boards) = self.base.settings.features().boards().filter(|_| on.has(Feature::Boards)) {
+            self.boards.list_boards(boards, &mut self.base, cx);
+        }
         if on.has(Feature::FolderColors) {
             self.browser.colors.attributes_changed(&mut self.base, crate::watch::Changed::Unknown, cx);
         }

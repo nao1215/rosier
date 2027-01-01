@@ -95,6 +95,8 @@ impl SetAside {
     fn come_back(self, base: &Base) -> Pane {
         let (lib, private) = (&base.lib, base.private.on());
         let mut p = self.pane;
+        // A list turned off while it was away is not there to go through.
+        super::routes::leave_features_off(&mut p, lib, base.settings.features());
         let on = p.current();
         let favorites = p.source == Some(PaneSource::Favorites);
         if p.listed && favorites {

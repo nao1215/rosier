@@ -133,7 +133,7 @@ impl Browser {
         cx: &mut Context<crate::app::Rosier>,
     ) {
         if hidden && matches!(&self.listing().scope, Scope::Folder(p) if p.starts_with(&path)) {
-            self.list(Scope::All);
+            self.list(Scope::All, base.settings.features());
             base.lib.settle_hidden();
         }
         base.change_db(move |conn| db::set_excluded(conn, &path, hidden), |_, ()| (), cx);

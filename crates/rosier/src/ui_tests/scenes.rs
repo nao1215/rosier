@@ -86,7 +86,7 @@ fn scenes_are_listed_once_the_settings_say_so(cx: &mut TestAppContext) {
     h.update(|r, _| {
         r.browser.filter_kind(crate::library::KindFilter::All);
         r.base.settings.scenes = crate::prefs::ScenesOf::None;
-        r.browser.list(Scope::All);
+        r.browser.list(Scope::All, r.base.settings.features());
         r.browser.recompute_shown(&mut r.base);
     });
     assert_eq!(h.read(row), None);
