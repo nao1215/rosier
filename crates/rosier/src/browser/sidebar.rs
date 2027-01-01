@@ -374,7 +374,7 @@ impl Rosier {
             "c" => {
                 let Scope::Folder(dir) = &row.scope else { return false };
                 self.browser.sidebar.put_cursor(row.scope.clone());
-                self.open_color_menu(dir.clone(), cx);
+                self.overlays().open_color_menu(dir.clone(), cx);
                 self.browser.sidebar.cursor_moved = true;
                 return true;
             }

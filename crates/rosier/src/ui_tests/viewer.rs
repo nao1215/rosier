@@ -1384,7 +1384,14 @@ fn the_keys_of_an_animation_are_in_the_help(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter");
     assert!(h.wait_frame(0));
-    let titles = |h: &mut Harness| h.read(|r| r.help_groups().iter().filter_map(|g| g.0).collect::<Vec<_>>());
+    let titles = |h: &mut Harness| {
+        h.read(|r| {
+            crate::shell::help::help_groups(&r.nav, &r.browser, &r.viewer, &r.lib, &r.settings)
+                .iter()
+                .filter_map(|g| g.0)
+                .collect::<Vec<_>>()
+        })
+    };
     let of_a_picture = titles(&mut h);
     assert!(of_a_picture.contains(&"help.slideshow") && !of_a_picture.contains(&"help.animation"));
     open_gif(&mut h, 4, 8);

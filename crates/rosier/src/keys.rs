@@ -49,7 +49,8 @@ impl Rosier {
     /// Whether the board or a text box takes `press`. The few shortcuts that work inside a box
     /// run here.
     fn key_is_anothers(&mut self, press: Press, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.dock_takes_key(press, window, cx) {
+        let dock_shows = self.nav.in_library() && !self.shell.dialog_open();
+        if self.boards.dock_takes_key(press, dock_shows, window, cx) {
             return true;
         }
         // Letters typed in the search box are its text, not shortcuts.
@@ -64,7 +65,7 @@ impl Rosier {
                     Some(Command::Search) => self.browser.focus_search(window, cx),
                     Some(Command::Settings) => {
                         window.focus(self.window.focus(), cx);
-                        self.open_settings(cx);
+                        self.overlays().open_settings(cx);
                     }
                     _ => {}
                 }
@@ -190,7 +191,10 @@ impl Rosier {
             // Esc closes a menu, and only it.
             Some(Command::Close) if self.overlays().close_menus() => cx.notify(),
             // The other keys stay with it. They move through the rows of some and pick one.
-            _ if over == Over::Folder => self.folder_menu_key(press.key, cx),
+            _ if over == Over::Folder => {
+                let home = self.home.clone();
+                self.overlays().folder_menu_key(&home, press.key, cx);
+            }
             _ if over == Over::Tags => self.tags_key(press.key, window, cx),
             // The fit menu shows the keys of some of its rows.
             _ if over == Over::Menu
@@ -271,8 +275,8 @@ impl Rosier {
                 window.toggle_fullscreen();
                 cx.notify();
             }
-            Command::Help => self.toggle_help(cx),
-            Command::Settings => self.open_settings(cx),
+            Command::Help => self.overlays().toggle_help(cx),
+            Command::Settings => self.overlays().open_settings(cx),
             Command::Search => self.browser.focus_search(window, cx),
             Command::Close => _ = self.overlays().close_menus(),
             Command::Stars(stars) => {
@@ -299,7 +303,9 @@ impl Rosier {
                 }
                 self.set_split(n, cx);
             }
-            Command::LittleWindow => self.toggle_pip(cx),
+            Command::LittleWindow => {
+                self.viewer.toggle_pip(self.shell.lock.unlocked(), &mut self.tagging, &mut self.window, cx);
+            }
             Command::AddToBoard => {
                 let Some(on) = features.boards() else { return };
                 if viewing {

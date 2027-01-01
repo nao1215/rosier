@@ -170,7 +170,12 @@ fn help_and_the_sidebar_keys(cx: &mut TestAppContext) {
     h.keys("?");
     assert!(h.read(|r| r.shell.help_open()));
     // Only the library's keys over the library.
-    let titles = |r: &Rosier| r.help_groups().into_iter().filter_map(|(t, _)| t).collect::<Vec<_>>();
+    let titles = |r: &Rosier| {
+        crate::shell::help::help_groups(&r.nav, &r.browser, &r.viewer, &r.lib, &r.settings)
+            .into_iter()
+            .filter_map(|(t, _)| t)
+            .collect::<Vec<_>>()
+    };
     let shown = h.read(titles);
     assert!(shown.contains(&"help.choosing") && !shown.contains(&"help.panes"), "{shown:?}");
     // The sheet keeps the keys: nothing behind it moves or gets stars.
@@ -464,8 +469,9 @@ fn a_color_picked_twice_quickly_ends_where_it_started(cx: &mut TestAppContext) {
     let src = h.read(|r| r.lib.sources()[0].path.clone());
     h.update(|r, cx| {
         for _ in 0..2 {
-            r.open_color_menu(src.clone(), cx);
-            r.pick_color_menu_row(0, cx);
+            r.overlays().open_color_menu(src.clone(), cx);
+            let home = r.home.clone();
+            r.overlays().pick_color_menu_row(&home, 0, cx);
         }
         assert!(r.browser.colors.busy(), "busy until the folder is read back");
     });

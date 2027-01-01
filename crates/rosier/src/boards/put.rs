@@ -58,7 +58,7 @@ impl crate::boards::put::Carried {
 
 impl crate::browser::Tiles {
     /// The pictures that tile `i` stands for. A burst is all its photos.
-    fn sources_of(&self, lib: &Library, i: EntryIx) -> Vec<Source> {
+    pub(crate) fn sources_of(&self, lib: &Library, i: EntryIx) -> Vec<Source> {
         let of = |i: EntryIx| lib.entries().get(i);
         let burst = self.burst(i);
         let source = |e: &Entry| Source { path: e.path.clone(), page: (e.kind == Kind::Book).then_some(0) };
@@ -166,20 +166,19 @@ impl crate::boards::window::Stand {
     }
 }
 
-impl Rosier {
-    /// Whether what tile `i` stands for is on the board.
-    pub(crate) fn tile_on_board(&self, i: EntryIx) -> bool {
-        let sources = self.browser.tiles.sources_of(&self.lib, i);
+impl Boards {
+    /// Whether all of `sources`, what a tile stands for, are on the board. There is one at least.
+    pub(crate) fn holds_all(&self, sources: &[Source]) -> bool {
         // A book is there at any of its pages.
         let there = |s: &Source| match s.page {
-            Some(_) => {
-                self.boards.desk.board.items().iter().any(|i| i.source.as_ref().is_some_and(|i| i.of_file(&s.path)))
-            }
-            None => self.boards.desk.board.find(s).is_some(),
+            Some(_) => self.desk.board.items().iter().any(|i| i.source.as_ref().is_some_and(|i| i.of_file(&s.path))),
+            None => self.desk.board.find(s).is_some(),
         };
         !sources.is_empty() && sources.iter().all(there)
     }
+}
 
+impl Rosier {
     /// Puts the pictures of the tiles that were dragged on the board, the first at `at` of
     /// its plane and the others around it, or all where there is room.
     pub(crate) fn drop_tiles(

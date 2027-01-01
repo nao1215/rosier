@@ -431,7 +431,7 @@ fn the_pane_chosen_for_picture_in_picture_takes_the_next_picture(cx: &mut TestAp
     h.update(|r, cx| r.open(i, cx));
     h.keys("2 escape");
     assert_eq!(h.read(|r| r.viewer.picking_for()), Some(1));
-    h.update(|r, cx| r.toggle_pip(cx));
+    h.update(|r, cx| r.viewer.toggle_pip(r.shell.lock.unlocked(), &mut r.tagging, &mut r.window, cx));
     assert!(h.wait_for(|r| r.viewer.pip.window().is_some().then_some(())).is_some());
     h.update(|r, cx| r.viewer.aim_pip(&mut r.tagging, &mut r.window, 0, cx));
     let j = h.read(|r| r.lib.find(&r.lib.sources()[0].path.join("trip/img_2.jpg")).unwrap());
@@ -450,7 +450,7 @@ fn picture_in_picture_closes_with_the_main_window(cx: &mut TestAppContext) {
     let view = h.view.clone();
     h.cx.update(|window, cx| crate::pip::closes_with(&view, window, cx));
     h.update(|r, cx| r.open(i, cx));
-    h.update(|r, cx| r.toggle_pip(cx));
+    h.update(|r, cx| r.viewer.toggle_pip(r.shell.lock.unlocked(), &mut r.tagging, &mut r.window, cx));
     let pip = h.wait_for(|r| r.viewer.pip.window()).unwrap();
     assert!(h.cx.simulate_close());
     h.cx.run_until_parked();

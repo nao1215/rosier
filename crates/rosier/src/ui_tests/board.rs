@@ -2171,7 +2171,7 @@ fn nothing_goes_through_to_the_board(cx: &mut TestAppContext) {
     // Settings and the list of keys, opened from the board by their keys.
     for open in ["ctrl-,", "?"] {
         if open == "?" {
-            h.update(|r, cx| r.toggle_help(cx));
+            h.update(|r, cx| r.overlays().toggle_help(cx));
         } else {
             h.keys(open);
         }

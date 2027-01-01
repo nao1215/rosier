@@ -194,7 +194,7 @@ fn the_search_box_keeps_to_the_library_it_narrows(cx: &mut TestAppContext) {
     // With help opened from the title bar while the box has the keys, Esc
     // closes the help and leaves the words.
     h.keys("ctrl-f");
-    h.update(|r, cx| r.toggle_help(cx));
+    h.update(|r, cx| r.overlays().toggle_help(cx));
     h.keys("escape");
     assert!(h.read(|r| !r.shell.help_open()));
     let text = h.cx.update(|_, cx| view.read(cx).browser.search.input().read(cx).text());

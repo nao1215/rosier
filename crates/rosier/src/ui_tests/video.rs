@@ -275,7 +275,7 @@ fn p_and_esc_close_picture_in_picture(cx: &mut TestAppContext) {
     h.keys("right enter");
     assert!(h.wait_frame(0));
     for key in ["p", "escape"] {
-        h.update(|r, cx| r.toggle_pip(cx));
+        h.update(|r, cx| r.viewer.toggle_pip(r.shell.lock.unlocked(), &mut r.tagging, &mut r.window, cx));
         let handle = h.wait_for(|r| r.viewer.pip.window()).expect("it opens");
         let mut pip = VisualTestContext::from_window(handle.into(), cx);
         pip.run_until_parked();
@@ -823,12 +823,22 @@ fn video_plays_seeks_and_moves_on(cx: &mut TestAppContext) {
     h.update(|r, _| r.viewer.panes[0].play_pause());
     assert!(h.read(|r| r.viewer.panes[0].play.video.is_some() && r.viewer.panes[0].play.paused));
     // The shortcut sheet adds a video's keys.
-    let titles = h.read(|r| r.help_groups().into_iter().filter_map(|(t, _)| t).collect::<Vec<_>>());
+    let titles = h.read(|r| {
+        crate::shell::help::help_groups(&r.nav, &r.browser, &r.viewer, &r.lib, &r.settings)
+            .into_iter()
+            .filter_map(|(t, _)| t)
+            .collect::<Vec<_>>()
+    });
     assert!(titles.contains(&"help.video") && titles.contains(&"help.sound"), "{titles:?}");
     // No key listed twice with two meanings (Page Up/Down are chapters,
     // Up/Down the volume): the picture-only rows are left out.
-    let labels: Vec<(Vec<&str>, &str)> =
-        h.read(|r| r.help_groups().into_iter().flat_map(|(_, rows)| rows).map(|(k, l)| (k.to_vec(), l)).collect());
+    let labels: Vec<(Vec<&str>, &str)> = h.read(|r| {
+        crate::shell::help::help_groups(&r.nav, &r.browser, &r.viewer, &r.lib, &r.settings)
+            .into_iter()
+            .flat_map(|(_, rows)| rows)
+            .map(|(k, l)| (k.to_vec(), l))
+            .collect()
+    });
     for keys in [vec!["PgUp", "PgDn"], vec!["↑", "↓"]] {
         let meanings: Vec<&str> = labels.iter().filter(|(k, _)| *k == keys).map(|(_, l)| *l).collect();
         assert_eq!(meanings.len(), 1, "{keys:?}: {meanings:?}");

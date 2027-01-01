@@ -44,15 +44,12 @@ impl crate::boards::window::Stand {
     }
 }
 
-impl Rosier {
-    /// Whether `press` is for the board beside the library, which has keys of its own. Those of
-    /// the window go on.
-    pub(crate) fn dock_takes_key(&self, press: Press, window: &Window, cx: &App) -> bool {
-        let Some(board) = &self.boards.stand.dock else { return false };
-        self.nav.in_library()
-            && !self.shell.dialog_open()
-            && board.read(cx).has_keys(window, cx)
-            && !command::passes_board(press, board.read(cx).writes())
+impl Boards {
+    /// Whether `press` is for the board beside the library, which has keys of its own, while it
+    /// `shows` with nothing over it. Those of the window go on.
+    pub(crate) fn dock_takes_key(&self, press: Press, shows: bool, window: &Window, cx: &App) -> bool {
+        let Some(board) = &self.stand.dock else { return false };
+        shows && board.read(cx).has_keys(window, cx) && !command::passes_board(press, board.read(cx).writes())
     }
 }
 

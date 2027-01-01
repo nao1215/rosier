@@ -478,7 +478,8 @@ impl Rosier {
         let stars = stars.filter(|_| tile_w >= STARS_FROM);
         let over_star = self.input.stars().at(crate::stars::Row::Tile(i));
         let view = cx.entity().downgrade();
-        let board = self.boards.stand.is_open().then(|| self.tile_on_board(i));
+        let board =
+            self.boards.stand.is_open().then(|| self.boards.holds_all(&self.browser.tiles.sources_of(&self.lib, i)));
         let always = [
             is_hidden.then(|| hide_button(i, &file, true, &view)),
             favorites.filter(|_| is_fav).map(|on| heart(on, i, &file, true, &view)),

@@ -330,16 +330,16 @@ macro_rules! under {
 }
 
 under! {
-    keys_under_the_help, "library-help", library_open, |r, cx| r.toggle_help(cx);
+    keys_under_the_help, "library-help", library_open, |r, cx| r.overlays().toggle_help(cx);
     keys_under_the_remove_dialog, "library-remove", library_open, |r, _| r.shell.ask_to_remove(r.lib.sources()[0].clone());
     keys_under_the_folder_menu, "library-folder-menu", library_open, |r, cx| {
         let dir = r.lib.sources()[0].path.clone();
-        r.open_folder_menu(dir, point(px(40.0), px(200.0)), cx);
+        r.overlays().open_folder_menu(dir, point(px(40.0), px(200.0)), cx);
     };
     keys_under_the_filter_menu, "library-filter-menu", library_open, |r, _| r.shell.menus.open_filter_menu(crate::shell::Filter::Kind);
-    keys_under_the_settings, "library-settings", library_open, |r, cx| r.open_settings(cx);
-    keys_under_the_settings_of_the_viewer, "picture-settings", viewer_open, |r, cx| r.open_settings(cx);
-    keys_under_the_help_of_the_viewer, "picture-help", viewer_open, |r, cx| r.toggle_help(cx);
+    keys_under_the_settings, "library-settings", library_open, |r, cx| r.overlays().open_settings(cx);
+    keys_under_the_settings_of_the_viewer, "picture-settings", viewer_open, |r, cx| r.overlays().open_settings(cx);
+    keys_under_the_help_of_the_viewer, "picture-help", viewer_open, |r, cx| r.overlays().toggle_help(cx);
     keys_under_the_fit_menu, "picture-fit-menu", viewer_open, |r, _| r.viewer.controls.open_menu(0, PaneMenu::Fit);
     keys_under_the_book_menu, "picture-book-menu", viewer_open, |r, _| r.viewer.controls.open_menu(0, PaneMenu::Book);
     keys_under_the_layout_menu, "picture-layout-menu", viewer_open, |r, _| r.viewer.controls.layouts = true;

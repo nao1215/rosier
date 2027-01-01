@@ -76,7 +76,9 @@ impl Rosier {
                     16.0,
                     if self.viewer.pip.window.is_some() { theme::accent() } else { theme::text_dim() },
                 ))
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_pip(cx)))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.viewer.toggle_pip(this.shell.lock.unlocked(), &mut this.tagging, &mut this.window, cx);
+                }))
                 .into_any_element()
         };
         // Narrow, they go into a "…" menu instead of away.

@@ -141,6 +141,11 @@ impl Rosier {
         self.ingest.is_reading(self.record.reads_library())
     }
 
+    /// Whether what tile `i` stands for is on the board.
+    fn tile_on_board(&self, i: EntryIx) -> bool {
+        self.boards.holds_all(&self.browser.tiles.sources_of(&self.lib, i))
+    }
+
     /// Whether a menu that has the keys is open.
     fn menu_open(&self) -> bool {
         crate::app::menu_open(&self.viewer, &self.settings, &self.shell, &self.tagging, &self.browser)

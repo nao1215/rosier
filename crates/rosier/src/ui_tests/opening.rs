@@ -612,7 +612,13 @@ fn onboarding_adds_the_picked_folders(cx: &mut TestAppContext) {
     // says so: Enter and full screen only.
     h.keys("right 2 ctrl-enter");
     assert_eq!(h.read(|r| r.nav.screen()), Screen::Onboarding);
-    assert_eq!(h.read(|r| r.help_groups().iter().map(|(_, rows)| rows.len()).sum::<usize>()), 2);
+    assert_eq!(
+        h.read(|r| crate::shell::help::help_groups(&r.nav, &r.browser, &r.viewer, &r.lib, &r.settings)
+            .iter()
+            .map(|(_, rows)| rows.len())
+            .sum::<usize>()),
+        2
+    );
     // Enter presses "Open" once a folder is listed.
     h.keys("enter");
     assert_eq!(h.read(|r| r.nav.screen()), Screen::Browse);
