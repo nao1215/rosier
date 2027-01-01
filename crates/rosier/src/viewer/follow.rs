@@ -1,7 +1,6 @@
 //! The panes, the tiles and the selection follow their files when the library
 //! changes.
 
-use crate::viewer::drive;
 use crate::viewer::fill_column;
 use crate::viewer::growing::follow_a_growing_file;
 use crate::viewer::prefetch::prefetch_picture;
@@ -13,15 +12,16 @@ use crate::app::Queues;
 use crate::app::Rosier;
 use crate::entries::Entries;
 use crate::flows::lists::Favorites;
-use crate::library::{Before, Fresh, ListOf};
+use crate::library::{Before, Library, ListOf, Replaced};
 use crate::lists::{JustListed, NewOrders, OldOrders};
 use crate::pane::PaneSource;
+use crate::viewer::Viewer;
 use crate::viewer::jobs_on_a_pane::Follower;
 use crate::viewer::routes::{Became, Check, Following, Went, folder_now, scope_renamed};
 use rosier_media::media::{Entry, Kind};
 
 /// What a pane had before the library changed.
-struct PaneBefore {
+pub(crate) struct PaneBefore {
     /// The file it was on, to tell one written over.
     wanted: Option<Entry>,
     /// The pictures of a folder it shows side by side.
@@ -29,83 +29,42 @@ struct PaneBefore {
     went: Went,
 }
 
-impl Rosier {
-    /// Gives the library a new list. The selection and the panes keep
-    /// pointing at the same files.
-    ///
-    /// The panes that follow are settled now, or were before folders were renamed, which the panes
-    /// know already. The grid was listed for it.
-    pub(crate) fn replace_library(
-        &mut self,
-        fresh: Fresh,
-        following: Option<Following>,
-        cx: &mut Context<Self>,
-    ) -> JustListed {
-        let following = following.unwrap_or_else(|| self.queues().following());
-        self.browser.tile_player(&self.lib, &self.settings, &self.nav, &self.window, &self.pictures).hover(
-            None,
-            (0, 0),
-            cx,
-        );
-        // The pages under the pointer stop, and its next move starts them again.
-        self.viewer.recent.row.iter_mut().for_each(|row| row.flips = None);
-        // The file each pane is on, as it was, to tell one written over.
-        let old_wanted: Vec<Option<Entry>> =
-            self.viewer.panes.iter().map(|p| p.current().and_then(|i| self.lib.entries().get(i)).cloned()).collect();
-        // The tile at the top of the grid, so a rescan landing mid-scroll
-        // (Page Down through a folder still being read) leaves the view
-        // where it was instead of back at the top.
-        let old_top = self.browser.grid.anchor_at(1.0, 0.0).map(|(i, frac, _)| (i, frac));
-        let old_scroll = self.browser.grid.scroll_top();
-        let pairs: Vec<_> =
-            (0..self.viewer.panes.len()).map(|ix| self.viewer.panes[ix].pages(&self.lib).pair_versions()).collect();
-        let old = self.lib.install(fresh);
-        self.ingest.names_on_screen(&self.lib);
-        self.shell.follow_folders(&self.lib);
-        let pairs_raw = self.settings.raw_with_jpeg;
-        let to = old.replaced(&self.lib);
-        let shown = self.viewer.panes.iter().zip(old_wanted).zip(pairs);
-        let before: Vec<PaneBefore> = shown
+/// What the panes showed as the library was about to be replaced, each in its place.
+pub(crate) struct Shown {
+    /// The file each was on, as it was, to tell one written over.
+    wanted: Vec<Option<Entry>>,
+    pairs: Vec<Option<Vec<Entry>>>,
+}
+
+impl Viewer {
+    /// What the panes show of `lib`, as it is about to be replaced. The pages under the pointer
+    /// stop, and its next move starts them again.
+    pub(crate) fn shown_before(&mut self, lib: &Library) -> Shown {
+        self.recent.row.iter_mut().for_each(|row| row.flips = None);
+        let wanted = self.panes.iter().map(|p| p.current().and_then(|i| lib.entries().get(i)).cloned()).collect();
+        let pairs = (0..self.panes.len()).map(|ix| self.panes[ix].pages(lib).pair_versions()).collect();
+        Shown { wanted, pairs }
+    }
+
+    /// Has the panes follow the library replaced `to`, from what they had `shown`. Returns what
+    /// each had, for its own work to follow (see `drive::follow_library`).
+    pub(crate) fn follow_replaced(&mut self, shown: Shown, to: &Replaced, raw_with_jpeg: bool) -> Vec<PaneBefore> {
+        let shown = self.panes.iter().zip(shown.wanted).zip(shown.pairs);
+        let before = shown
             .map(|((p, wanted), pair)| {
-                let went = Went::of(p, wanted.as_ref().map(|e| e.path.as_path()), &to, pairs_raw);
+                let went = Went::of(p, wanted.as_ref().map(|e| e.path.as_path()), to, raw_with_jpeg);
                 PaneBefore { wanted, pair, went }
             })
             .collect();
-        self.viewer.follow(&to, pairs_raw);
-        self.undo.follow(&to);
-        self.pictures.follow(&to);
-        self.browser.follow(&to, old_top, old_scroll);
-        let found = self.ingest.some_ready(&self.lib);
-        let showed_something = before.iter().any(|was| was.went.current.is_some());
-        for (ix, was) in before.into_iter().enumerate() {
-            drive::follower(ix, self).follow(&old, was, cx);
-        }
-        self.browser.leave_gone_folder(&mut self.lib, &self.settings, &self.ingest);
-        self.marker().leave_gone_tag(cx);
-        // The folder the keys are on may have gone, or been hidden.
-        self.settle_side_cursor();
-        let just = self.browser.recompute_shown(&self.lib, &self.settings, &mut self.record, &mut self.tagging);
-        self.queues().take_in_new(&following, Some(just), cx);
-        self.lib.learned.listed_shapes();
-        // Every file the viewer showed went and nothing took its place (its
-        // folder is empty now): the library, not a pane loading forever.
-        if self.nav.in_player() && showed_something && !found && self.viewer.panes.iter().all(|p| p.current().is_none())
-        {
-            self.screens().browse(None, cx);
-        }
-        // Once the library is read: before it, the list is the one picture
-        // rosier was started on.
-        if self.ingest.is_loaded() {
-            self.ingest.try_away_again();
-            self.ingest.probe_durations(&self.lib, &self.home, cx);
-            self.ingest.read_taken(&self.lib, &self.home, cx);
-            self.queues().read_prompts(cx);
-            self.queues().read_shapes(cx);
-            self.browser.colors.read_new(&self.ingest, &self.settings, &mut self.lib, &self.home, cx);
-        }
-        self.open_ready(cx);
-        cx.notify();
-        just
+        self.follow(to, raw_with_jpeg);
+        before
+    }
+}
+
+impl PaneBefore {
+    /// Whether the pane showed a file.
+    pub(crate) fn showed_something(&self) -> bool {
+        self.went.current.is_some()
     }
 }
 
@@ -151,7 +110,7 @@ impl Follower<'_> {
 
     /// Has the pane follow its files after the library changed from `old`. A file
     /// that went gives way to the next, and one written over is read again.
-    fn follow(&mut self, old: &Before, was: PaneBefore, cx: &mut Context<Rosier>) {
+    pub(super) fn follow(&mut self, old: &Before, was: PaneBefore, cx: &mut Context<Rosier>) {
         let PaneBefore { wanted, pair, went } = was;
         let shown = self.viewer.panes[self.ix].screen.shown.and_then(|i| old.get(i)).cloned();
         // Given at the start, it was shown before anything was known of its folder.

@@ -468,7 +468,7 @@ const JOB_ENTRIES: [&str; 5] = ["src/keys.rs", "src/pip.rs", "src/shell/**", "sr
 const JOBS_BUILT_ELSEWHERE: [(&str, usize); 14] = [
     ("src/app/screens.rs", 1),
     ("src/viewer/clock.rs", 1),
-    ("src/viewer/follow.rs", 8),
+    ("src/viewer/follow.rs", 7),
     ("src/viewer/growing.rs", 1),
     ("src/viewer/hide.rs", 5),
     ("src/viewer/load.rs", 1),
@@ -562,6 +562,13 @@ fn the_viewer_lends_many_owners_in_one_place() {
         }
     }
     assert_eq!(names, WIDE_IN_DRIVE, "WIDE_IN_DRIVE names each function in drive.rs that lends many owners");
+}
+
+/// What reads the library says what is read and what waits. What the owners do with it is in
+/// `app/intake`, so the reading knows neither the library screen nor the boards nor the shell.
+#[test]
+fn what_reads_the_library_knows_none_of_those_that_show_it() {
+    stays_off("src/ingest.rs", &["src/browser.rs", "src/boards.rs", "src/shell.rs"]);
 }
 
 /// The proof that the lock is not up comes from the shell to what acts on it, and the parts that

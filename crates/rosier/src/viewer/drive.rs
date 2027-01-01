@@ -49,6 +49,18 @@ pub(crate) fn follower(ix: usize, app: &mut Rosier) -> Follower<'_> {
     app.viewer.follower_of(&app.lib, &app.settings, &app.record, &app.nav, ix)
 }
 
+/// Has each pane follow its files, as the library changed from `old` and the pane had `before`.
+pub(crate) fn follow_library(
+    app: &mut Rosier,
+    old: &crate::library::Before,
+    before: Vec<crate::viewer::PaneBefore>,
+    cx: &mut Context<Rosier>,
+) {
+    for (ix, was) in before.into_iter().enumerate() {
+        follower(ix, app).follow(old, was, cx);
+    }
+}
+
 /// Puts the page `read` in the column of pane `ix` it was read for. One turned while it was read is
 /// read again as it is now.
 pub(super) fn column_page_read(

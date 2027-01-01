@@ -164,6 +164,13 @@ impl PrivateMode {
         &mut self.files
     }
 
+    /// Whether what a list needs counts, for a list opened in private mode or not as
+    /// `opened_private` says. One opened in it counts only while it lasts, as what is read after it
+    /// is saved.
+    pub(crate) fn counts_list(&self, opened_private: bool) -> bool {
+        self.on() || !opened_private
+    }
+
     /// Whether `path` is known only through private mode.
     pub(crate) fn in_private_source(&self, lib: &Library, path: &Path) -> bool {
         self.files.has(path, || lib.holds(path))
