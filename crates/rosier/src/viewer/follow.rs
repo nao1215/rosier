@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use gpui::Context;
 
 use super::work::run_for;
-use crate::app::{Base, Rosier, Screen};
+use crate::app::{Base, Rosier};
 use crate::both::Queues;
 use crate::entries::Entries;
 use crate::flows::lists::Favorites;
@@ -86,7 +86,7 @@ impl Rosier {
         self.base.lib.learned.listed_shapes();
         // Every file the viewer showed went and nothing took its place (its
         // folder is empty now): the library, not a pane loading forever.
-        if self.base.screen == Screen::Split
+        if self.base.nav.in_player()
             && showed_something
             && !found
             && self.viewer.panes.iter().all(|p| p.current().is_none())

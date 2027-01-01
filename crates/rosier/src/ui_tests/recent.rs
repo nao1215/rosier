@@ -245,7 +245,7 @@ fn one_taken_off_stays_off(cx: &mut TestAppContext) {
     }
     assert!(h.read(|r| r.menu_open() && r.viewer.magnifier.loupe().is_none()));
     h.keys("escape");
-    assert!(h.read(|r| !r.menu_open() && r.base.screen == Screen::Split), "Esc closes the menu alone");
+    assert!(h.read(|r| !r.menu_open() && r.base.nav.in_player()), "Esc closes the menu alone");
     h.cx.simulate_mouse_down(at, gpui::MouseButton::Right, Modifiers::none());
     h.cx.simulate_mouse_up(at, gpui::MouseButton::Right, Modifiers::none());
     h.settle();

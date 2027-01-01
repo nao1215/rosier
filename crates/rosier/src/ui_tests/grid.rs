@@ -44,7 +44,7 @@ fn tiled_planar_tiff_finishes_and_other_images_still_open(cx: &mut TestAppContex
 #[gpui::test]
 fn the_grid_moves_with_the_keyboard(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    assert_eq!(h.read(|r| (r.base.screen, r.browser.tiles.shown().len())), (Screen::Browse, 11));
+    assert_eq!(h.read(|r| (r.base.nav.screen(), r.browser.tiles.shown().len())), (Screen::Browse, 11));
     assert_eq!(h.selected_name(), "broken.jpg");
     h.keys("right");
     assert_eq!(h.selected_name(), "shot_0.png");
@@ -122,9 +122,9 @@ fn the_search_box_narrows_the_grid_as_you_type(cx: &mut TestAppContext) {
     // After a picture is opened and closed, the library comes back with
     // the same words in the box and the same tiles.
     h.keys("enter enter");
-    assert_eq!(h.read(|r| r.base.screen), Screen::Split);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Split);
     h.keys("escape");
-    assert_eq!(h.read(|r| (r.base.screen, r.browser.tiles.shown().len())), (Screen::Browse, 1));
+    assert_eq!(h.read(|r| (r.base.nav.screen(), r.browser.tiles.shown().len())), (Screen::Browse, 1));
     let view = h.view.clone();
     let text = h.cx.update(|_, cx| view.read(cx).browser.search.input().read(cx).text());
     assert_eq!(text, "ｉｍｇ＿３");
@@ -463,7 +463,7 @@ fn favorites_toggle_from_the_grid_and_the_player(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.browser.tiles.shown().len()), 1);
     // Open it: the pane plays the favorites.
     h.keys("enter");
-    assert_eq!(h.read(|r| r.base.screen), Screen::Split);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Split);
     assert_eq!(h.read(|r| r.viewer.panes[0].source.clone()), Some(crate::pane::PaneSource::Favorites));
     assert!(h.wait_frame(0));
     // Unfavorite from the player: the favorites list empties.
@@ -509,7 +509,7 @@ fn opening_from_the_library_goes_through_its_tiles(cx: &mut TestAppContext) {
     let first = h.read(|r| r.base.lib.find(&r.base.lib.sources()[0].path.join("trip/img_2.jpg")).unwrap());
     h.update(|r, _| r.browser.select(first));
     h.keys("enter");
-    assert_eq!(h.read(|r| r.base.screen), Screen::Split);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Split);
     assert!(h.wait_frame(0));
     // What the library lists, in its order: every folder, not just trip/.
     let (items, shown, pos) =
@@ -552,9 +552,9 @@ fn opening_from_the_library_goes_through_its_tiles(cx: &mut TestAppContext) {
     h.keys("0");
     assert_eq!(h.read(|r| r.viewer.panes[0].view.zoom), 1.0);
     h.keys("escape");
-    assert_eq!(h.read(|r| r.base.screen), Screen::Browse);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Browse);
     h.keys("escape escape");
-    assert_eq!(h.read(|r| r.base.screen), Screen::Browse, "Esc has nothing to close there");
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Browse, "Esc has nothing to close there");
 }
 
 /// Enter in the library right after leaving the player goes on as it was, with
@@ -580,7 +580,7 @@ fn enter_goes_back_to_the_panes_as_they_were(cx: &mut TestAppContext) {
     };
     let before = h.read(was);
     h.keys("escape enter");
-    assert_eq!(h.read(|r| r.base.screen), Screen::Split);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Split);
     assert_eq!(h.read(was), before);
     // Also with an empty pane beside them, and not once the pane went on by itself.
     h.update(|r, cx| r.set_split(4, cx));
@@ -604,15 +604,15 @@ fn enter_goes_back_to_the_panes_as_they_were(cx: &mut TestAppContext) {
     });
     h.keys("enter");
     h.settle();
-    assert_eq!(h.read(|r| (r.base.screen, r.viewer.panes[0].view.zoom)), (Screen::Split, 1.0));
+    assert_eq!(h.read(|r| (r.base.nav.screen(), r.viewer.panes[0].view.zoom)), (Screen::Split, 1.0));
     // One that asked for a file takes it back with Esc. An empty one that did
     // not leaves the library there.
     h.update(|r, cx| r.screens().browse(Some(1), cx));
     h.keys("escape");
-    assert_eq!(h.read(|r| r.base.screen), Screen::Split);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Split);
     h.update(|r, cx| r.set_split(4, cx));
     h.keys("escape escape");
-    assert_eq!(h.read(|r| r.base.screen), Screen::Browse);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Browse);
 }
 
 /// Scrolled away from the selection with the wheel, the keys go on from the
@@ -902,7 +902,7 @@ fn a_narrow_window_moves_controls_into_more_menus(cx: &mut TestAppContext) {
         assert_eq!(h.read(|r| r.viewer.panes[0].current()), at, "{name}: the keys stay with the menu");
         h.keys("escape");
         assert!(!h.read(|r| r.menu_open()), "{name}");
-        assert_eq!(h.read(|r| r.base.screen), Screen::Split, "{name}: Esc closed only the menu");
+        assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Split, "{name}: Esc closed only the menu");
     }
 }
 
@@ -1046,9 +1046,9 @@ fn the_viewer_takes_the_keys_from_the_search_box(cx: &mut TestAppContext) {
     h.keys("ctrl-f");
     h.update(|r, cx| r.open(i, cx));
     assert!(h.wait_frame(0));
-    assert_eq!(h.read(|r| r.base.screen), Screen::Split);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Split);
     h.keys("escape");
-    assert_eq!(h.read(|r| r.base.screen), Screen::Browse, "Esc went back");
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Browse, "Esc went back");
 }
 
 /// A rescan deletes the thumbnails of a picture that is gone from the disk
@@ -1181,7 +1181,7 @@ fn a_picture_is_read_as_the_button_goes_down(cx: &mut TestAppContext) {
     let left = gpui::MouseButton::Left;
     h.cx.simulate_mouse_down(at, left, Modifiers::none());
     h.settle();
-    assert!(h.read(|r| r.viewer.early().is_some() && r.base.screen == Screen::Browse));
+    assert!(h.read(|r| r.viewer.early().is_some() && r.base.nav.in_library()));
     h.cx.simulate_mouse_up(at, left, Modifiers::none());
     assert!(h.wait_frame(0));
     assert!(h.read(|r| r.viewer.early().is_none()
@@ -1203,7 +1203,7 @@ fn a_picture_is_read_as_the_button_goes_down(cx: &mut TestAppContext) {
     h.settle();
     std::thread::sleep(Duration::from_millis(1100));
     h.update(|r, cx| r.tick(cx));
-    assert!(h.read(|r| r.viewer.early().is_none() && r.base.screen == Screen::Browse));
+    assert!(h.read(|r| r.viewer.early().is_none() && r.base.nav.in_library()));
 }
 
 /// A picture written over while it is read is read again.

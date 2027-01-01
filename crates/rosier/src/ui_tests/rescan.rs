@@ -85,12 +85,12 @@ fn the_library_opens_when_the_viewers_folder_is_gone(cx: &mut TestAppContext) {
     }
     let mut h = Harness::open_in(cx, dir, vec![outside.join("p0.png")]);
     assert!(h.wait_frame(0));
-    assert_eq!(h.read(|r| r.base.screen), Screen::Split);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Split);
     probe::hold_rescans(true);
     std::fs::remove_dir_all(&outside).unwrap();
     // Far enough that nothing was decoded ahead.
     h.update(|r, cx| r.viewer.stepper_of(&mut r.base, 0).advance(Step::by_hand(7), cx));
-    assert!(h.wait_for(|r| (r.base.screen == Screen::Onboarding).then_some(())).is_some(), "back in the library");
+    assert!(h.wait_for(|r| (r.base.nav.onboarding()).then_some(())).is_some(), "back in the library");
 }
 
 /// A rescan finishing while the grid is scrolled down (Page Down through a
@@ -438,7 +438,7 @@ fn regression_late_prefetch_cannot_fill_another_files_slot(cx: &mut TestAppConte
 fn regression_library_replacement_cancels_tile_hover(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, false);
     h.update(|r, cx| {
-        r.base.screen = Screen::Browse;
+        r.base.nav.set(Screen::Browse);
         r.base.lib.hold(vec![crate::library::tests::entry(1, "/missing.webm", rosier_media::media::Kind::Video, 1, 1)]);
         r.browser.tile_player(&mut r.base).hover(Some(nr(0)), (96, 96), cx);
         remove_from_library(r, Path::new("/missing.webm"), cx);
@@ -496,7 +496,7 @@ fn regression_recreated_pane_rejects_old_detail(cx: &mut TestAppContext) {
     let (tx, rx) = async_channel::unbounded();
     h.update(|r, cx| {
         r.set_split(2, cx);
-        r.base.screen = Screen::Browse;
+        r.base.nav.set(Screen::Browse);
         probe::close_gate("detail", rx);
         let p = &mut r.viewer.panes[1];
         prepare_detail(p, 0);
@@ -509,7 +509,7 @@ fn regression_recreated_pane_rejects_old_detail(cx: &mut TestAppContext) {
         let generation = r.viewer.panes[1].generation;
         r.set_split(1, cx);
         r.set_split(2, cx);
-        r.base.screen = Screen::Browse;
+        r.base.nav.set(Screen::Browse);
         assert_ne!(r.viewer.panes[1].generation, generation);
         prepare_detail(&mut r.viewer.panes[1], 0);
         r.viewer.panes[1].state_mut().sharp.making.busy = true;
@@ -600,7 +600,7 @@ fn regression_recreated_pane_rejects_old_full_resolution(cx: &mut TestAppContext
     let (tx, rx) = async_channel::unbounded();
     let entry = h.update(|r, cx| {
         r.set_split(2, cx);
-        r.base.screen = Screen::Browse;
+        r.base.nav.set(Screen::Browse);
         probe::close_gate("full_res", rx);
         let entry = r.base.lib.entries().named("img_1.jpg").unwrap();
         prepare_detail(&mut r.viewer.panes[1], entry.row());
@@ -609,7 +609,7 @@ fn regression_recreated_pane_rejects_old_full_resolution(cx: &mut TestAppContext
         let generation = r.viewer.panes[1].generation;
         r.set_split(1, cx);
         r.set_split(2, cx);
-        r.base.screen = Screen::Browse;
+        r.base.nav.set(Screen::Browse);
         assert_ne!(r.viewer.panes[1].generation, generation);
         prepare_detail(&mut r.viewer.panes[1], entry.row());
         r.viewer.panes[1].state_mut().sharp.loading = Some(entry);
@@ -1384,7 +1384,7 @@ fn regression_a_drive_plugged_in_while_browsing_is_read(cx: &mut TestAppContext)
     std::fs::rename(&src, &away).unwrap();
     let mut h = h.restart(cx);
     assert!(h.wait_for(|r| (!r.base.ingest.is_reading() && r.base.lib.entries().is_empty()).then_some(())).is_some());
-    assert_eq!(h.read(|r| r.base.screen), Screen::Browse);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Browse);
     std::fs::rename(&away, &src).unwrap();
     let deadline = Instant::now() + Duration::from_secs(30);
     while h.read(|r| r.base.lib.entries().is_empty()) && Instant::now() < deadline {

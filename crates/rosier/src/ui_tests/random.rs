@@ -139,7 +139,7 @@ fn check(r: &Rosier) {
             assert_eq!(set(order), set(&p.items), "pane {ix}: two orders of the same files");
         }
     }
-    if r.viewer.panes.sync_settings() && r.base.screen == Screen::Split {
+    if r.viewer.panes.sync_settings() && r.base.nav.in_player() {
         let mut set = r.viewer.panes.iter().filter(|p| p.source.is_some()).map(|p| p.shared_settings());
         if let Some(first) = set.next() {
             assert!(set.all(|s| s == first), "in sync, but the settings differ");
@@ -153,7 +153,7 @@ fn check(r: &Rosier) {
     if let Some(crate::tagging::TagsOf::Pane(ix, path)) = &r.base.tagging.open {
         let now = r.viewer.panes.get(*ix).and_then(|p| p.current()).and_then(|i| r.base.lib.path(i));
         assert!(
-            r.base.screen == Screen::Split && *ix == r.viewer.panes.focused(),
+            r.base.nav.in_player() && *ix == r.viewer.panes.focused(),
             "the tags of pane {ix}, with the keys on {}",
             r.viewer.panes.focused()
         );
@@ -259,7 +259,7 @@ fn scenes(h: &mut Harness, rng: &mut Rng) -> String {
             return format!("the loop of {:?} is {ab:?}", r.base.lib.path(i));
         }
         r.set_settings(|s| s.scenes = crate::prefs::ScenesOf::Both, cx);
-        if r.base.screen == Screen::Browse {
+        if r.base.nav.in_library() {
             r.set_scope(crate::library::Scope::Scenes, cx);
         }
         let k = n % r.base.scenes.lists().len().max(1);
@@ -295,7 +295,7 @@ fn right_pictures(h: &mut Harness) {
         p.current().is_none() || p.on_screen() || p.reading.layout.is_some_and(|l| l.vertical)
     };
     let settled = |r: &Rosier| (0..r.viewer.panes.len()).all(|ix| ready(r, ix)) && !r.base.ingest.is_reading();
-    if h.read(|r| r.base.screen != Screen::Split) {
+    if h.read(|r| !r.base.nav.in_player()) {
         return;
     }
     if h.wait_for(|r| settled(r).then_some(())).is_none() {
@@ -498,7 +498,7 @@ fn listed(r: &Rosier, p: &crate::pane::Pane) -> Vec<PathBuf> {
 /// session as it was before.
 fn kept(r: &Rosier, pages: bool) -> Option<Kept> {
     // Without a folder in the library, rosier starts on the first screen.
-    if r.base.private.on() || r.base.screen == Screen::Onboarding || r.base.lib.sources().is_empty() {
+    if r.base.private.on() || r.base.nav.onboarding() || r.base.lib.sources().is_empty() {
         return None;
     }
     let shown = |p: &crate::pane::Pane| {
@@ -579,7 +579,7 @@ fn restart(mut h: Harness, cx: &mut TestAppContext, pages: bool) -> Harness {
     // Nothing is saved before the library is read.
     h.wait_for(|r| (!r.base.ingest.is_reading() && r.base.ingest.is_loaded()).then_some(()));
     let Some(before) = before else { return h };
-    let browse = h.read(|r| r.base.screen == Screen::Browse);
+    let browse = h.read(|r| r.base.nav.in_library());
     // A book opens with its pane, which waits in the library.
     if browse && before.shown.iter().flatten().any(|s| s.page.is_some()) {
         h.update(|r, cx| r.go_split(cx));
@@ -656,7 +656,7 @@ fn board_step(h: &mut Harness, rng: &mut Rng) -> String {
         }
         0 | 1 => {
             h.update(|r, cx| {
-                if r.base.screen != Screen::Onboarding && !r.base.lib.entries().is_empty() {
+                if !r.base.nav.onboarding() && !r.base.lib.entries().is_empty() {
                     r.tile_to_board(On::test(), nr(n % r.base.lib.entries().len()), cx);
                 }
             });
@@ -755,7 +755,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
         78..=95 => {
             // Presses, on what is there to be pressed or anywhere.
             use gpui::{MouseButton, MouseDownEvent, MouseUpEvent};
-            if h.read(|r| r.base.screen == Screen::Onboarding) {
+            if h.read(|r| r.base.nav.onboarding()) {
                 return "no presses on the first screen".into();
             }
             let window = h.cx.update(|window, _| window.viewport_size());
@@ -843,7 +843,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             ][rng.below(5)]
             .clone();
             h.update(|r, cx| {
-                if r.base.screen == Screen::Browse {
+                if r.base.nav.in_library() {
                     r.set_scope(scope.clone(), cx);
                 }
             });
@@ -1076,7 +1076,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
         20 => {
             let page = rng.below(5);
             h.update(|r, cx| {
-                if r.base.screen == Screen::Split && r.viewer.panes[r.viewer.panes.focused()].reading.book.is_some() {
+                if r.base.nav.in_player() && r.viewer.panes[r.viewer.panes.focused()].reading.book.is_some() {
                     r.viewer.reader_of(&mut r.base, r.viewer.panes.focused()).go_to_page(page, cx);
                 }
             });
@@ -1157,7 +1157,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                 point(px(x + w * part), px(y + ph * part + r.base.window.titlebar_h()))
             };
             h.update(|r, cx| {
-                if r.base.screen == Screen::Split {
+                if r.base.nav.in_player() {
                     r.loupe_at(at(r, 0.5), HeldBy::Button, cx);
                 }
             });
@@ -1194,7 +1194,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                 r.viewer.panes.iter().filter(|p| p.play.video.is_none()).map(|p| (path(p), p.reading.page)).collect()
             };
             h.update(|r, cx| r.lock(cx));
-            let (before, screen) = h.read(|r| (on(r), r.base.screen));
+            let (before, screen) = h.read(|r| (on(r), r.base.nav.screen()));
             let films = h.read(|r| r.viewer.panes.iter().filter(|p| p.play.video.is_some()).count());
             for _ in 0..rng.below(4) {
                 h.keys(KEYS[rng.below(KEYS.len())]);
@@ -1215,8 +1215,8 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             assert!(still, "a video plays on behind the lock");
             h.read(|r| {
                 // The first screen has nothing to lock.
-                assert!(r.shell.lock.is_locked() || r.base.screen == Screen::Onboarding, "a key opened the lock");
-                assert_eq!(r.base.screen, screen, "a key got through the lock");
+                assert!(r.shell.lock.is_locked() || r.base.nav.onboarding(), "a key opened the lock");
+                assert_eq!(r.base.nav.screen(), screen, "a key got through the lock");
                 if films == 0 {
                     assert_eq!(on(r), before, "a key got through the lock");
                 }
@@ -1330,7 +1330,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             // them the pane is on changes as their shapes become known.
             let fit = |r: &Rosier| {
                 let p = &r.viewer.panes[r.viewer.panes.focused()];
-                r.base.screen == Screen::Split
+                r.base.nav.in_player()
                     && !(p.reading.book.is_none() && p.reading.layout.is_some_and(|l| l.spread))
                     && !r.shell.settings_open()
                     && p.current().is_some()
@@ -1426,7 +1426,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                     .book
                     .as_ref()
                     .is_some_and(|b| page < b.own_pages().len());
-                if r.base.screen == Screen::Split && there {
+                if r.base.nav.in_player() && there {
                     r.viewer.reader_of(&mut r.base, r.viewer.panes.focused()).go_to_place(page, cx);
                 }
             });
@@ -1479,7 +1479,7 @@ fn no_trace_of(kept: &TempDir, dir: &Path) {
 /// Checks that the grid lists what it would if it was listed anew now.
 fn the_list_is_up_to_date(h: &mut Harness) {
     h.settle();
-    if h.read(|r| r.base.ingest.is_reading() || r.base.screen != Screen::Browse) {
+    if h.read(|r| r.base.ingest.is_reading() || !r.base.nav.in_library()) {
         return;
     }
     let names = |r: &Rosier| -> Vec<String> {
@@ -1631,7 +1631,7 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
                     .collect();
                 format!(
                     "{:?} sync={} aside={} {on:?}",
-                    r.base.screen,
+                    r.base.nav.screen(),
                     r.viewer.panes.sync_settings(),
                     r.viewer.panes.set_aside().len()
                 )
@@ -1644,7 +1644,7 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
             right_pictures(&mut h);
         }
         the_list_is_up_to_date(&mut h);
-        if h.read(|r| r.base.screen == Screen::Onboarding) {
+        if h.read(|r| r.base.nav.onboarding()) {
             break;
         }
     }

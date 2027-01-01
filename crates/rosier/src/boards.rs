@@ -174,7 +174,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{AppContext as _, Bounds, Context, Entity, Pixels, WindowHandle};
 
-use crate::app::{Base, Rosier, Screen, now_ms};
+use crate::app::{Base, Rosier, now_ms};
 use crate::board::{Board, New, Source, Stamp};
 use crate::db::boards::{self, Listed};
 use crate::features::{self, On};

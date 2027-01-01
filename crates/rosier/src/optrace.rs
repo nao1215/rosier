@@ -10,7 +10,8 @@ use std::time::Instant;
 
 use gpui::{Context, DispatchPhase, IntoElement, Styled, Window};
 
-use crate::app::{Rosier, Screen};
+use crate::app::Rosier;
+use crate::navigation::Screen;
 use crate::pane::{BookKey, Pane, Ready};
 use crate::viewer::Viewer;
 use rosier_media::media::Kind;
@@ -297,7 +298,7 @@ fn settled(r: &Rosier) -> bool {
     {
         return false;
     }
-    if r.base.screen == Screen::Browse
+    if r.base.nav.in_library()
         && (r.browser.grid.is_to_pack()
             || (!r.browser.tiles.shown().is_empty() && r.base.pictures.grid().visible.is_empty())
             || r.base.pictures.grid().visible.iter().any(|&i| r.base.pictures.grid().needs(i)))

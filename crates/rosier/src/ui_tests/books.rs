@@ -1010,7 +1010,7 @@ fn page_keys_step_through_pictures_in_the_viewer(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.viewer.panes[0].pos), n - 1);
     h.keys("home");
     assert_eq!(h.read(|r| r.viewer.panes[0].pos), 0);
-    assert_eq!(h.read(|r| r.base.screen), Screen::Split, "still in the viewer");
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Split, "still in the viewer");
     // A step says nothing over the picture, as the title bar has the name
     // and the place; past the last, that it went round to the first.
     let note = |r: &Rosier| r.viewer.note_over(0).unwrap_or_default();
@@ -1779,10 +1779,10 @@ fn a_finished_book_has_a_check_that_a_click_takes_off(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.base.lib.is_finished(a)));
     h.keys("escape");
     h.settle();
-    assert_eq!(h.read(|r| r.base.screen), Screen::Browse);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Browse);
     h.cx.simulate_click(check, Modifiers::none());
     h.settle();
-    assert_eq!(h.read(|r| r.base.screen), Screen::Browse, "the click does not open the book");
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Browse, "the click does not open the book");
     h.update(|r, _| r.viewer.panes.note_book_pages(&mut r.base, 1));
     assert!(!h.read(|r| r.base.lib.is_finished(a)), "the pane on the last page does not put it back");
     // Nor does it with another pane at another page of the book.
@@ -2081,7 +2081,7 @@ fn two_pages_in_a_folder_leave_a_book_among_them_alone(cx: &mut TestAppContext) 
     let a = h.wait_for(|r| r.base.lib.find(&a)).unwrap();
     let book = h.wait_for(|r| r.base.lib.find(&book)).unwrap();
     // Opened outside the library: the pane goes through the folder alone.
-    h.update(|r, _| r.base.screen = Screen::Split);
+    h.update(|r, _| r.base.nav.set(Screen::Split));
     h.update(|r, cx| r.play_in_pane(0, a, cx));
     assert!(h.wait_frame(0));
     let two = rosier_media::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
@@ -2437,7 +2437,7 @@ fn regression_recreated_pane_rejects_old_strip_page(cx: &mut TestAppContext) {
     let (new_tx, new_rx) = async_channel::unbounded();
     let path = h.update(|r, cx| {
         r.set_split(2, cx);
-        r.base.screen = Screen::Browse;
+        r.base.nav.set(Screen::Browse);
         probe::close_gate("every strip", rx);
         let entry = r.base.lib.entries().named("img_1.jpg").unwrap();
         let path = r.base.lib.entries()[entry].path.clone();
@@ -2446,7 +2446,7 @@ fn regression_recreated_pane_rejects_old_strip_page(cx: &mut TestAppContext) {
         let generation = r.viewer.panes[1].generation;
         r.set_split(1, cx);
         r.set_split(2, cx);
-        r.base.screen = Screen::Browse;
+        r.base.nav.set(Screen::Browse);
         assert_ne!(r.viewer.panes[1].generation, generation);
         prepare_strip(&mut r.viewer.panes[1], entry.row());
         probe::close_gate("every strip", new_rx);
@@ -2480,7 +2480,7 @@ fn regression_budget_limited_strip_stops_after_one_redecode(cx: &mut TestAppCont
     );
     let (tx, rx) = async_channel::unbounded();
     h.update(|r, cx| {
-        r.base.screen = Screen::Browse;
+        r.base.nav.set(Screen::Browse);
         probe::close_gate("every strip", rx);
         prepare_strip(&mut r.viewer.panes[0], 0);
         r.viewer.strip_of(&mut r.base, 0).fill(cx);
@@ -2508,7 +2508,7 @@ fn regression_budget_limited_strip_stops_after_one_redecode(cx: &mut TestAppCont
 fn regression_vertical_scroll_keeps_ready_image_uploaded(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let id = h.update(|r, cx| {
-        r.base.screen = Screen::Browse;
+        r.base.nav.set(Screen::Browse);
         let entry = r.base.lib.entries().named("img_1.jpg").unwrap();
         let old = ready_color(entry.row(), 10);
         let id = old.image.id;

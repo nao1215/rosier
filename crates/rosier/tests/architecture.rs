@@ -229,6 +229,12 @@ fn where_rosier_writes_needs_nothing_of_the_app() {
     stays_off("src/home.rs", &["src/*.rs"]);
 }
 
+/// Which screen shows is a value of its own, with nothing of the app in it.
+#[test]
+fn the_screen_shown_needs_nothing_of_the_app() {
+    stays_off("src/navigation.rs", &["src/*.rs"]);
+}
+
 /// What finds the small files beside the database asks `Home`, not the saver, where they are.
 #[test]
 fn the_small_files_are_found_without_the_saver() {
@@ -321,7 +327,7 @@ fn the_main_object_holds_only_the_owners() {
     };
     assert_eq!(held("Rosier"), ["base", "boards", "browser", "viewer", "shell"]);
     let base = [
-        "screen",
+        "nav",
         "lib",
         "settings",
         "scenes",

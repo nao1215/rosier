@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use gpui::Context;
 
-use super::{Rosier, Screen, now_secs};
+use super::{Rosier, now_secs};
 use crate::jobs;
 
 impl crate::ingest::Ingest {
@@ -47,7 +47,7 @@ impl Rosier {
         self.browser.tile_player(&mut self.base).note_scroll();
         let on = self.shell.tiles_move(&self.base);
         self.browser.tile_player(&mut self.base).turn(on, cx);
-        let away = self.base.screen != Screen::Split && !self.viewer.pip.is_open();
+        let away = !self.base.nav.in_player() && !self.viewer.pip.is_open();
         self.viewer.panes.keep_videos_paused(away);
         if self.boards.plays.any() {
             self.used(cx);
@@ -64,7 +64,7 @@ impl Rosier {
         self.viewer.want_glass(&self.base);
         // A tile preview stops once the library is left.
         let on_row = self.viewer.recent.flipping();
-        if self.base.screen != Screen::Browse && self.browser.plays.pointed_plays() && !on_row {
+        if !self.base.nav.in_library() && self.browser.plays.pointed_plays() && !on_row {
             self.browser.tile_player(&mut self.base).hover(None, (0, 0), cx);
         }
         let now = now_secs();

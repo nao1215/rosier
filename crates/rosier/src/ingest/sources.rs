@@ -5,10 +5,11 @@ use std::path::PathBuf;
 
 use gpui::{Context, PathPromptOptions};
 
-use crate::app::{Base, Order, Rosier, Screen};
+use crate::app::{Base, Order, Rosier};
 use crate::browser::Browser;
 use crate::jobs;
 use crate::library::Scope;
+use crate::navigation::Screen;
 use crate::{db, desktop, i18n};
 
 impl crate::ingest::Ingest {}
@@ -55,7 +56,7 @@ impl Rosier {
     }
 
     pub(crate) fn folders_picked(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
-        if self.base.screen == Screen::Onboarding {
+        if self.base.nav.onboarding() {
             for p in paths {
                 if !self.base.ingest.pending_sources.contains(&p) {
                     self.base.ingest.pending_sources.push(p);
@@ -83,7 +84,7 @@ impl Rosier {
             });
         }
         // Reading is quick; the library fills in as it goes.
-        self.base.screen = Screen::Browse;
+        self.base.nav.set(Screen::Browse);
         self.viewer.controls.leave_bar();
         self.load_library(add, cx);
         cx.notify();

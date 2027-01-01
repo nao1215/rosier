@@ -10,7 +10,7 @@ use gpui::Context;
 
 use super::books::Books;
 use super::decode::decode_pages_zoomed;
-use crate::app::{Rosier, Screen};
+use crate::app::Rosier;
 use crate::jobs;
 use crate::pane::{Making, Pane};
 use crate::render_images::{Drawable, to_render_image};
@@ -339,7 +339,7 @@ impl Magnifier {
     ) {
         let Some(loupe) = &self.loupe else { return };
         let Some(parts) =
-            panes.get(loupe.pane).and_then(|p| parts(p, books, &base.lib)).filter(|_| base.screen == Screen::Split)
+            panes.get(loupe.pane).and_then(|p| parts(p, books, &base.lib)).filter(|_| base.nav.in_player())
         else {
             self.close(cx);
             return;
@@ -434,7 +434,7 @@ impl Rosier {
     /// pane's corner), if it shows a still picture or pages.
     fn loupe_up(&mut self, ix: usize, at: (f32, f32), held_by: HeldBy, cx: &mut Context<Self>) {
         if self.viewer.magnifier.loupe.is_some()
-            || self.base.screen != Screen::Split
+            || !self.base.nav.in_player()
             || self.shell.dialog_open()
             || self.menu_open()
         {

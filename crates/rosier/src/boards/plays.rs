@@ -1,6 +1,6 @@
 //! Videos and books on the board, which play and are turned where they lie.
 
-use super::{Boards, Context, Screen, Shows, Source, jobs};
+use super::{Boards, Context, Shows, Source, jobs};
 use crate::app::{Base, Rosier};
 use crate::library::Library;
 use crate::prefs::Settings;
@@ -177,7 +177,7 @@ impl crate::boards::Boards {
 
     /// Has the videos of the board rest while the viewer covers it, and go on after.
     pub(crate) fn rest_board_plays(&mut self, base: &mut crate::app::Base) {
-        let rests = base.screen == Screen::Split && self.stand.dock.is_some();
+        let rests = base.nav.in_player() && self.stand.dock.is_some();
         if std::mem::replace(&mut self.plays.resting, rests) != rests {
             for play in &self.plays.all {
                 if let Some(v) = &play.video {

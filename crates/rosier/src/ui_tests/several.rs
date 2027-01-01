@@ -310,7 +310,7 @@ fn one_file_gets_a_tag_in_the_viewer(cx: &mut TestAppContext) {
         (vec!["owl".to_string()], 0)
     );
     h.keys("escape");
-    assert!(h.read(|r| r.base.tagging.open.is_none() && r.base.screen == Screen::Split));
+    assert!(h.read(|r| r.base.tagging.open.is_none() && r.base.nav.in_player()));
     // The bar comes up under the pointer.
     h.cx.simulate_mouse_move(point(px(600.0), px(400.0)), None, Modifiers::none());
     press(&mut h, "tags-0", left);

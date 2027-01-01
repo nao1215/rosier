@@ -496,7 +496,7 @@ fn a_dot_file_given_in_private_stays_out_of_its_folder_dropped_after(cx: &mut Te
     h.settle();
     h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&dir), None, cx));
     h.settle();
-    assert_eq!(h.read(|r| r.base.screen), Screen::Browse);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Browse);
     assert_eq!(names(&mut h, |r| r.browser.tiles.shown().to_vec()), ["b.png"]);
     h.update(|r, cx| {
         let tile = r.browser.tiles.shown()[0];
@@ -586,7 +586,7 @@ fn a_raw_takes_over_from_its_deleted_jpeg(cx: &mut TestAppContext) {
     std::fs::remove_file(src.join("a.jpg")).unwrap();
     read_again(&mut h);
     assert_eq!(names(&mut h, |r| r.viewer.panes[0].items.clone()), ["a.CR2"]);
-    assert!(h.read(|r| r.base.screen == Screen::Split && probe::counted(Count::Loads) > loads));
+    assert!(h.read(|r| r.base.nav.in_player() && probe::counted(Count::Loads) > loads));
     h.update(|r, cx| r.set_split(2, cx));
     h.settle();
     assert_eq!(names(&mut h, |r| r.viewer.panes[1].items.clone()), ["a.CR2"]);

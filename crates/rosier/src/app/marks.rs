@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use gpui::Context;
 
-use super::{Order, Rosier, Screen};
+use super::{Order, Rosier};
 use crate::entries::EntryIx;
 use crate::features::{Favorites, On, Stars};
 use crate::jobs;
@@ -48,7 +48,7 @@ impl Rosier {
     /// In the library they were saved on the way out. Taking their place again
     /// would put back an older one than another rosier may have saved since.
     pub(crate) fn save_video_places(&mut self) {
-        if self.base.screen == Screen::Split || self.viewer.pip.is_open() {
+        if self.base.nav.in_player() || self.viewer.pip.is_open() {
             self.viewer.panes.note_video_places(&mut self.base);
         }
         self.browser.save_watch(&mut self.base);
@@ -340,7 +340,7 @@ impl Marker<'_> {
             self.browser.count_again();
         }
         self.queues().take_favorites(&changed, just, cx);
-        if self.base.screen == Screen::Split && self.viewer.panes.iter().all(|p| p.current().is_none()) {
+        if self.base.nav.in_player() && self.viewer.panes.iter().all(|p| p.current().is_none()) {
             self.screens().browse(None, cx);
         }
         cx.notify();

@@ -100,7 +100,7 @@ impl Viewer {
     /// Brings the main window forward on the library, ready to send a file to
     /// the focused PiP pane.
     pub(crate) fn show_library_for_pip(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
-        base.screen = base.library_screen();
+        base.nav.set(base.library_screen());
         self.controls.leave_bar();
         self.stop_picking();
         base.window.to_front(cx);

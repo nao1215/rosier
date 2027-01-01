@@ -16,7 +16,7 @@ mod reset;
 mod support;
 
 use super::Lock;
-use crate::app::{Base, Rosier, Screen};
+use crate::app::{Base, Rosier};
 use crate::assets::Icon;
 use crate::i18n::t;
 use crate::theme;
@@ -335,7 +335,7 @@ impl Rosier {
     pub(crate) fn open_settings(&mut self, cx: &mut Context<Self>) {
         let covered =
             self.shell.settings_window.is_some() || self.shell.confirm_remove.is_some() || self.shell.lock.is_locked();
-        if covered || self.base.screen == Screen::Onboarding {
+        if covered || self.base.nav.onboarding() {
             return;
         }
         self.close_menus();

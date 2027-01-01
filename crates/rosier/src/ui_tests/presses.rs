@@ -32,7 +32,7 @@ struct Under {
 
 fn under(h: &mut Harness) -> Under {
     h.read(|r| Under {
-        screen: r.base.screen,
+        screen: r.base.nav.screen(),
         focused: r.viewer.panes.focused(),
         held: r.viewer.panes.iter().map(|p| p.view.drag.is_some()).collect(),
         shown: r.viewer.panes.iter().map(|p| p.current()).collect(),
@@ -247,7 +247,7 @@ fn a_press_on_or_beside_a_menu_of_the_library_leaves_the_tiles(cx: &mut TestAppC
     // With no menu the same press opens a file.
     let tile = h.read(|r| point(px(r.browser.sidebar().shown_width + 90.0), px(r.base.window.titlebar_h() + 150.0)));
     press(&mut h, tile, 1);
-    assert_eq!(h.read(|r| r.base.screen), Screen::Split);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Split);
 }
 
 /// The second press of a double click does not fall on what the first one
@@ -263,7 +263,7 @@ fn the_second_press_of_a_double_click_is_not_for_what_came_up(cx: &mut TestAppCo
     // A tile: it opens, and the pane that came up is not made full screen.
     let tile = h.read(|r| point(px(r.browser.sidebar().shown_width + 300.0), px(r.base.window.titlebar_h() + 150.0)));
     twice(&mut h, tile);
-    assert_eq!(h.read(|r| r.base.screen), Screen::Split);
+    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Split);
     assert!(!full(&mut h), "the tile's double click");
     assert!(h.wait_frame(0));
 
@@ -276,7 +276,7 @@ fn the_second_press_of_a_double_click_is_not_for_what_came_up(cx: &mut TestAppCo
     let empty = h.read(|r| r.viewer.panes.iter().position(|p| p.source.is_none())).expect("an empty pane");
     if let Some(pick) = drawn_bounds(&format!("pane-pick-{empty}")) {
         twice(&mut h, pick.center());
-        assert_eq!(h.read(|r| r.base.screen), Screen::Browse);
+        assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Browse);
         assert!(h.read(|r| r.viewer.panes[empty].source.is_none()), "no tile was opened");
         h.keys("escape");
     }

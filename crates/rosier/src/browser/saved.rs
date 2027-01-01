@@ -2,7 +2,7 @@
 
 use gpui::{App, Context, Entity, Window, prelude::*};
 
-use crate::app::{Base, Rosier, Screen};
+use crate::app::{Base, Rosier};
 use crate::i18n;
 use crate::library::{KindFilter, Library, ListOf, Orientation, Scope};
 use crate::saved::{Change, Search};
@@ -169,10 +169,10 @@ impl Rosier {
             Some(Next::Keep) => self.browser.search.keep(&mut self.base, &self.browser.listing, window, cx),
             None => {}
         }
-        if self.base.screen != Screen::Browse {
+        if !self.base.nav.in_library() {
             self.browser.search.close();
         }
-        let keys = self.base.screen == Screen::Browse && self.browser.search.input.read(cx).is_focused(window);
+        let keys = self.base.nav.in_library() && self.browser.search.input.read(cx).is_focused(window);
         self.browser.search.open = keys || self.browser.search.open && self.browser.search.pressed;
         // The arrows go through the list only while nothing is typed, or Down could not go on
         // to the tiles.

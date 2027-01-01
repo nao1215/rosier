@@ -29,7 +29,7 @@ pub(super) fn open_of(mut h: Harness, cx: &mut TestAppContext) -> Open {
 pub(super) fn of(mut h: Harness, cx: &mut TestAppContext) -> Open {
     let Some(window) = h.wait_for(|r| r.boards.window()) else {
         let state = |r: &Rosier| {
-            (r.boards.unread(), r.boards.apart(), r.boards.place(), r.shell.lock.is_locked(), r.base.screen)
+            (r.boards.unread(), r.boards.apart(), r.boards.place(), r.shell.lock.is_locked(), r.base.nav.screen())
         };
         panic!("the board does not open: {:?}", h.read(state));
     };
@@ -425,7 +425,7 @@ fn a_tile_is_dragged_onto_the_board(cx: &mut TestAppContext) {
     h.settle();
     let at = middle("board-item-1");
     assert!(close(f32::from(at.x), f32::from(to.x)) && close(f32::from(at.y), f32::from(to.y)), "{at:?} {to:?}");
-    assert!(h.read(|r| r.tile_on_board(tiles[0]) && r.base.screen == Screen::Browse));
+    assert!(h.read(|r| r.tile_on_board(tiles[0]) && r.base.nav.in_library()));
     // The next one leaves it where it is.
     let from = middle(&format!("tile-{}", tiles[1]));
     drag_in(&mut h, from, on_plane(260.0, 300.0));
@@ -435,13 +435,13 @@ fn a_tile_is_dragged_onto_the_board(cx: &mut TestAppContext) {
     // On another tile it is let go of for nothing.
     let (one, other) = (middle(&format!("tile-{}", tiles[2])), middle(&format!("tile-{}", tiles[0])));
     drag_in(&mut h, one, other);
-    assert!(h.read(|r| r.boards.board().items().len() == 2 && r.base.screen == Screen::Browse));
+    assert!(h.read(|r| r.boards.board().items().len() == 2 && r.base.nav.in_library()));
     drag_in(&mut h, one, one + point(px(5.0), px(2.0)));
-    assert!(h.read(|r| r.base.screen == Screen::Split), "it slipped, and is opened");
+    assert!(h.read(|r| r.base.nav.in_player()), "it slipped, and is opened");
     // The board waits in the library.
     h.keys("escape");
     h.settle();
-    assert!(h.read(|r| r.base.screen == Screen::Browse && r.boards.dock().is_some()));
+    assert!(h.read(|r| r.base.nav.in_library() && r.boards.dock().is_some()));
     assert_eq!(middle("board-item-1"), at);
 }
 
@@ -724,7 +724,7 @@ fn picked_pictures_open_in_the_panes_and_back(cx: &mut TestAppContext) {
     b.h.update(|r, cx| r.back_from_board(cx));
     b.settle();
     assert_eq!(b.h.read(shown), [Some("img_4.jpg".to_string())]);
-    assert!(b.h.read(|r| r.base.screen == Screen::Split && r.boards.lent_panes().is_none()));
+    assert!(b.h.read(|r| r.base.nav.in_player() && r.boards.lent_panes().is_none()));
     assert_eq!((b.items(), b.h.read(|r| (r.boards.board().view, r.boards.picked().len()))), (items, (view, 3)));
 }
 
@@ -2032,7 +2032,7 @@ fn nothing_goes_through_to_the_board(cx: &mut TestAppContext) {
     // In the viewer, reached from the board, the keys are the viewer's.
     h.keys("ctrl-a p");
     h.settle();
-    assert!(h.read(|r| r.base.screen == Screen::Split && r.boards.lent_panes().is_some()));
+    assert!(h.read(|r| r.base.nav.in_player() && r.boards.lent_panes().is_some()));
     h.keys("delete 1");
     assert_eq!(h.read(|r| (r.viewer.panes.len(), r.boards.board().items().len())), (1, 2));
     // A press on the board does nothing to the library under or beside it.
@@ -2041,7 +2041,7 @@ fn nothing_goes_through_to_the_board(cx: &mut TestAppContext) {
     let selected = h.read(|r| r.browser.tiles.selected());
     h.cx.simulate_click(on_plane(20.0, 400.0), Modifiers::none());
     h.settle();
-    assert_eq!(h.read(|r| (r.browser.tiles.selected(), r.base.screen == Screen::Browse)), (selected, true));
+    assert_eq!(h.read(|r| (r.browser.tiles.selected(), r.base.nav.in_library())), (selected, true));
 }
 
 /// How long a frame takes with a full library beside the board (by hand, with
@@ -2126,10 +2126,7 @@ fn picked_tiles_go_on_the_board_together(cx: &mut TestAppContext) {
     h.cx.simulate_click(at(tiles[0].row()), shortcut_mods());
     h.cx.simulate_click(at(tiles[2].row()), Modifiers::shift());
     h.settle();
-    assert_eq!(
-        h.read(|r| (r.browser.tiles.picked_tiles(&r.base.lib).len(), r.base.screen == Screen::Browse)),
-        (3, true)
-    );
+    assert_eq!(h.read(|r| (r.browser.tiles.picked_tiles(&r.base.lib).len(), r.base.nav.in_library())), (3, true));
     h.cx.simulate_click(at(tiles[1].row()), shortcut_mods());
     h.settle();
     assert_eq!(h.read(|r| r.browser.tiles.picked_tiles(&r.base.lib).len()), 2);
@@ -2146,7 +2143,7 @@ fn picked_tiles_go_on_the_board_together(cx: &mut TestAppContext) {
     h.cx.simulate_click(at(tiles[0].row()), shortcut_mods());
     h.cx.simulate_click(at(tiles[1].row()), Modifiers::none());
     h.settle();
-    assert!(h.read(|r| r.browser.picks().files.is_empty() && r.base.screen == Screen::Split));
+    assert!(h.read(|r| r.browser.picks().files.is_empty() && r.base.nav.in_player()));
 }
 
 /// Text that is still written is kept however the writing ends: by another board, by the
@@ -2261,10 +2258,7 @@ fn the_tile_held_goes_under_the_pointer(cx: &mut TestAppContext) {
     h.cx.simulate_mouse_up(from + point(px(5.0), px(1.0)), gpui::MouseButton::Left, shortcut_mods());
     h.cx.simulate_modifiers_change(Modifiers::none());
     h.settle();
-    assert_eq!(
-        h.read(|r| (r.browser.tiles.picked_tiles(&r.base.lib).len(), r.base.screen == Screen::Browse)),
-        (2, true)
-    );
+    assert_eq!(h.read(|r| (r.browser.tiles.picked_tiles(&r.base.lib).len(), r.base.nav.in_library())), (2, true));
     drag_in(&mut h, from, on_plane(200.0, 220.0));
     assert!(h.wait_for(|r| (r.boards.board().items().len() == 2).then_some(())).is_some());
     let held = h.read(|r| r.base.lib.path(tiles[2]).unwrap().to_path_buf());
@@ -2302,9 +2296,10 @@ fn a_file_given_leaves_the_boards_window_for_later(cx: &mut TestAppContext) {
         Harness::open_in(cx, dir, vec![file])
     };
     assert!(
-        h.wait_for(|r| (r.base.screen == Screen::Split && r.base.ingest.is_loaded() && !r.base.ingest.is_reading())
-            .then_some(()))
-            .is_some()
+        h.wait_for(
+            |r| (r.base.nav.in_player() && r.base.ingest.is_loaded() && !r.base.ingest.is_reading()).then_some(())
+        )
+        .is_some()
     );
     h.settle();
     assert!(h.read(|r| r.boards.window().is_none() && r.boards.dock().is_none()));
@@ -2321,9 +2316,10 @@ fn a_file_given_leaves_the_boards_window_for_later(cx: &mut TestAppContext) {
         Harness::open_in(cx, dir, vec![file])
     };
     assert!(
-        h.wait_for(|r| (r.base.screen == Screen::Split && r.base.ingest.is_loaded() && !r.base.ingest.is_reading())
-            .then_some(()))
-            .is_some()
+        h.wait_for(
+            |r| (r.base.nav.in_player() && r.base.ingest.is_loaded() && !r.base.ingest.is_reading()).then_some(())
+        )
+        .is_some()
     );
     h.keys("escape g");
     h.settle();
@@ -2357,7 +2353,7 @@ fn a_video_out_of_sight_rests(cx: &mut TestAppContext) {
     let tile = pictures_shown(&mut h)[0];
     h.cx.simulate_click(middle(&format!("tile-{tile}")), Modifiers::none());
     h.settle();
-    assert!(h.read(|r| r.base.screen == Screen::Split));
+    assert!(h.read(|r| r.base.nav.in_player()));
     assert_eq!(h.read(rests), Some(true));
     h.keys("escape");
     h.settle();
