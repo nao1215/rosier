@@ -3,12 +3,14 @@
   "info": {
     "title": "Rosier library API",
     "version": "1.0.0",
-    "description": "The wire major in the URL and api_version is independent of the database schema, desktop, app and crate versions. Support every capability revision of the current major and keep its predecessor for at least 12 months after the successor's first stable release. Within a major, add only optional fields or operations. Never remove or reinterpret fields, change units, narrow limits or extend closed enums. Serve a new URL major for breaking changes. Ignore unknown response fields and operation names. Increment capability_version for additions and send new requests only when advertised. A retired major returns 410 upgrade_required with an upgrade message even on login. Stop and ask the user to upgrade on that error or a mismatched major.\n\nThe examples directory contains ordered exchanges. Each operation gives the method and path template relative to /api/v1. Parameters and response headers use their typed values. Request and response are JSON bodies. The session cookie is implicit and binary payloads are omitted."
+    "description": "The wire major in the URL and api_version is independent of the database schema, desktop, app and crate versions. Support every capability revision of the current major and keep its predecessor for at least 12 months after the successor's first stable release. Within a major, add only optional fields or operations. Never remove or reinterpret fields, change units, narrow limits or extend closed enums. Serve a new URL major for breaking changes. Ignore unknown response fields and operation names. Increment capability_version for additions and send new requests only when advertised. A retired major returns 410 upgrade_required with an upgrade message even on login. Stop and ask the user to upgrade on that error or a mismatched major.\n\nAll errors, including media failures, use RFC 9457 Problem Details (application/problem+json). The type URI reference is /api/v1/problems/{code} and status matches the HTTP response. Branch on the stable code extension. Keep title consistent for each type and use the optional detail for recovery instructions. Both must be safe to show the user. Never echo credentials, paths, queries, stack traces or other internal data.\n\nThe examples directory contains ordered exchanges. Each operation gives the method and path template relative to /api/v1. Parameters (including request headers) and response headers use their typed values. Request and response are JSON bodies. The session cookie is implicit and binary payloads are omitted.",
+    "contact": {"name": "Rosier project", "url": "https://github.com/nao1215/rosier/issues"}
   },
   "servers": [
     {
       "url": "/api/v1",
-      "description": "Same-origin HTTPS. Send JSON as application/json. Authenticate media requests with the same cookie. Never put credentials in URLs."
+      "description": "Production server for the owner's Web and Android clients over same-origin HTTPS. Send requests with JSON bodies as application/json. Authenticate media requests with the same cookie. Never put credentials in URLs.",
+      "x-internal": true
     }
   ],
   "security": [{"session": []}],
@@ -19,23 +21,24 @@
     },
     {
       "name": "Library",
-      "description": "IDs, item versions and revisions are opaque tokens of 1 to 128 ASCII letters, digits, underscores or hyphens, scoped to library_id. Tokens must not encode file names or internal identifiers. Discard saved IDs, cursors and pending writes when it changes. Return only explicitly shared, visible sources and items. Use safe display labels and shared tags. Never expose absolute paths, SQL, native metadata blobs or desktop settings in bodies, headers, errors or tokens. Authenticate and check visibility before versions, parameters, ranges or writes. Omit hidden items from all lists. Hidden, unshared and unknown IDs have identical 404 status, headers and body on every route.\n\nOrder sources by name and items by title, then by opaque ID ascending, all by UTF-8 bytes. Search uses the same order. Filters combine with AND. Omit cursor to start. Repeat the same filters, query and limit with next_cursor until it is absent. Treat cursor strings as opaque. Each cursor binds the session, library, operation, parameters, last sort key and visible snapshot for at most five minutes. Expiry, mismatch or a changed result or visibility returns 409 stale. Discard the partial list and restart without the cursor. Reject out-of-range limits with 400. Never silently truncate a request."
+      "description": "IDs and item versions are opaque tokens of 1 to 128 ASCII letters, digits, underscores or hyphens, scoped to library_id. Tokens and entity tags must not encode file names or internal identifiers. Discard saved IDs, cursors and pending writes when it changes. Return only explicitly shared, visible sources and items. Use safe display labels and shared tags. Never expose absolute paths, SQL, native metadata blobs or desktop settings in bodies, headers, errors or tokens. Authenticate and check visibility before validators, versions, parameters, ranges or writes. Omit hidden items from all lists. Hidden, unshared and unknown IDs have identical 404 status, headers and body on every route.\n\nOrder sources by name and items by title, then by opaque ID ascending, all by UTF-8 bytes. Search uses the same order. Filters combine with AND. Omit cursor to start. Repeat the same filters, query and limit with next_cursor until it is absent. Treat cursor strings as opaque. Each cursor binds the session, library, operation, parameters, last sort key and visible snapshot for at most five minutes. Expiry, mismatch or a changed result or visibility returns 409 stale. Discard the partial list and restart without the cursor. Reject out-of-range limits with 400. Never silently truncate a request."
     },
     {
       "name": "Media",
-      "description": "Every request requires the current item_version. Replace it whenever content, page order or representation bytes change. On 409 stale discard cached media and read the item and manifest again. Recheck visibility for each page and range. Serve only the advertised representations stripped of private metadata. Unsupported formats or item kinds return 422. Failures always use JSON."
+      "description": "Every media URL requires the item_version query parameter as its cache key. Change it whenever content, page order or representation bytes change. Never reuse it for different bytes. Mark changes leave it unchanged. Cache successful responses privately for five minutes, varying by cookie. Discard cached media on logout, loss of access or library change. On 409 stale discard the old version and read the item and manifest again. Recheck visibility for each request, including pages and byte ranges. Serve only advertised representations stripped of private metadata. Unsupported formats or item kinds return 422."
     },
     {
       "name": "Marks",
-      "description": "Send the explicit desired value and both tokens from the last item read. Check item_version first (409 stale), then revision (412 conflict), atomically with the write. A mismatch changes nothing, even for a repeated value. With matching tokens, return the full item and advance revision only for a change. All writers, including desktop changes, invalidate the corresponding tokens. After a conflict, disconnect or uncertain result, read the item again. If the desired value is present, stop. Otherwise reconcile with the user before issuing a fresh write. Never toggle or blindly replay a write. After 429 or 503, wait at least Retry-After seconds before retrying reads or reconciling writes."
+      "description": "Each item has one opaque strong ETag shared by its favorite, stars and position resources. The server binds it to the item, its content version and its complete state. All writers, including the desktop, change the tag whenever that representation changes. Copy etag from a list or the ETag header of a single item, including quotes, into If-Match. Send only the desired value in the body.\n\nCheck the tag atomically with the write. Missing If-Match returns 428 precondition_required. A mismatch returns 412 and changes nothing, even for a repeated value. Clients distinguish the causes by the problem code without parsing the tag. The server returns stale if the content changed (even if marks also changed) or the tag is unknown for this item. It returns conflict if only marks or other item state changed. With a match, save the value unchanged and return the full item and its ETag. A no-op preserves the tag.\n\nAfter 412, disconnection or an uncertain result, read the item again. For stale, discard old media and refresh any manifest before choosing a new position. If the desired value is present, stop. Otherwise reconcile with the user before issuing a fresh write. Never toggle or blindly replay a write. After 429 or 503 wait at least Retry-After seconds before retrying reads or reconciling writes."
     }
   ],
   "paths": {
-    "/session": {
+    "/sessions": {
       "post": {
         "tags": ["Sessions"],
         "operationId": "login",
         "summary": "Create a device session.",
+        "description": "Check the password and set a session cookie for this device. Save the returned library ID and capability limits.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -47,18 +50,23 @@
           "401": {"$ref": "#/components/responses/Unauthenticated"},
           "410": {"$ref": "#/components/responses/Upgrade"},
           "429": {"$ref": "#/components/responses/RateLimited"},
+          "500": {"$ref": "#/components/responses/Internal"},
           "503": {"$ref": "#/components/responses/Busy"}
         }
-      },
+      }
+    },
+    "/sessions/current": {
       "get": {
         "tags": ["Sessions"],
         "operationId": "currentSession",
         "summary": "Read the current session.",
+        "description": "Refresh grants and capabilities after reconnecting. Discard saved library state if library_id changed.",
         "responses": {
           "200": {"$ref": "#/components/responses/Session"},
           "401": {"$ref": "#/components/responses/Unauthenticated"},
           "410": {"$ref": "#/components/responses/Upgrade"},
           "429": {"$ref": "#/components/responses/RateLimited"},
+          "500": {"$ref": "#/components/responses/Internal"},
           "503": {"$ref": "#/components/responses/Busy"}
         }
       },
@@ -66,11 +74,13 @@
         "tags": ["Sessions"],
         "operationId": "logout",
         "summary": "End the current session.",
+        "description": "Invalidate this device's session and expire its cookie. Discard private cached media.",
         "responses": {
           "204": {"$ref": "#/components/responses/LoggedOut"},
           "401": {"$ref": "#/components/responses/Unauthenticated"},
           "410": {"$ref": "#/components/responses/Upgrade"},
           "429": {"$ref": "#/components/responses/RateLimited"},
+          "500": {"$ref": "#/components/responses/Internal"},
           "503": {"$ref": "#/components/responses/Busy"}
         }
       }
@@ -80,6 +90,7 @@
         "tags": ["Sessions"],
         "operationId": "revokeSession",
         "summary": "Revoke an owner's device using its public handle from local administration.",
+        "description": "Invalidate the selected device's cookie on its next request. The handle current is reserved for logout.",
         "parameters": [{"$ref": "#/components/parameters/Session"}],
         "responses": {
           "204": {"$ref": "#/components/responses/Revoked"},
@@ -88,6 +99,7 @@
           "410": {"$ref": "#/components/responses/Upgrade"},
           "422": {"$ref": "#/components/responses/Unsupported"},
           "429": {"$ref": "#/components/responses/RateLimited"},
+          "500": {"$ref": "#/components/responses/Internal"},
           "503": {"$ref": "#/components/responses/Busy"}
         }
       }
@@ -97,6 +109,7 @@
         "tags": ["Library"],
         "operationId": "listSources",
         "summary": "List shared sources.",
+        "description": "Follow next_cursor to page through visible sources in name and ID order.",
         "parameters": [{"$ref": "#/components/parameters/Limit"}, {"$ref": "#/components/parameters/Cursor"}],
         "responses": {
           "200": {"$ref": "#/components/responses/Sources"},
@@ -106,6 +119,7 @@
           "410": {"$ref": "#/components/responses/Upgrade"},
           "422": {"$ref": "#/components/responses/Unsupported"},
           "429": {"$ref": "#/components/responses/RateLimited"},
+          "500": {"$ref": "#/components/responses/Internal"},
           "503": {"$ref": "#/components/responses/Busy"}
         }
       }
@@ -115,6 +129,7 @@
         "tags": ["Library"],
         "operationId": "listItems",
         "summary": "Browse the filtered library.",
+        "description": "Combine filters with AND. Each item includes its own quoted etag for conditional writes.",
         "parameters": [
           {"$ref": "#/components/parameters/Limit"},
           {"$ref": "#/components/parameters/Cursor"},
@@ -133,6 +148,7 @@
           "410": {"$ref": "#/components/responses/Upgrade"},
           "422": {"$ref": "#/components/responses/Unsupported"},
           "429": {"$ref": "#/components/responses/RateLimited"},
+          "500": {"$ref": "#/components/responses/Internal"},
           "503": {"$ref": "#/components/responses/Busy"}
         }
       }
@@ -142,6 +158,7 @@
         "tags": ["Library"],
         "operationId": "search",
         "summary": "Search visible items.",
+        "description": "Search titles and shared tags in library order. Each result includes the item's quoted etag.",
         "parameters": [
           {"$ref": "#/components/parameters/Limit"},
           {"$ref": "#/components/parameters/Cursor"},
@@ -161,6 +178,7 @@
           "410": {"$ref": "#/components/responses/Upgrade"},
           "422": {"$ref": "#/components/responses/Unsupported"},
           "429": {"$ref": "#/components/responses/RateLimited"},
+          "500": {"$ref": "#/components/responses/Internal"},
           "503": {"$ref": "#/components/responses/Busy"}
         }
       }
@@ -170,6 +188,7 @@
         "tags": ["Library"],
         "operationId": "getItem",
         "summary": "Read an item's current state.",
+        "description": "The ETag header equals the quoted etag in the body. Use it to update any mark on this item.",
         "parameters": [{"$ref": "#/components/parameters/Item"}],
         "responses": {
           "200": {"$ref": "#/components/responses/Item"},
@@ -178,6 +197,7 @@
           "410": {"$ref": "#/components/responses/Upgrade"},
           "422": {"$ref": "#/components/responses/Unsupported"},
           "429": {"$ref": "#/components/responses/RateLimited"},
+          "500": {"$ref": "#/components/responses/Internal"},
           "503": {"$ref": "#/components/responses/Busy"}
         }
       }
@@ -187,6 +207,7 @@
         "tags": ["Media"],
         "operationId": "thumbnail",
         "summary": "Read a sized thumbnail.",
+        "description": "Use a size advertised by the session. The result fits the requested long edge without upscaling.",
         "parameters": [
           {"$ref": "#/components/parameters/Item"},
           {"$ref": "#/components/parameters/Version"},
@@ -201,6 +222,7 @@
           "410": {"$ref": "#/components/responses/Upgrade"},
           "422": {"$ref": "#/components/responses/Unsupported"},
           "429": {"$ref": "#/components/responses/RateLimited"},
+          "500": {"$ref": "#/components/responses/Internal"},
           "503": {"$ref": "#/components/responses/Busy"}
         }
       }
@@ -210,6 +232,7 @@
         "tags": ["Media"],
         "operationId": "stillImage",
         "summary": "Read the full still image.",
+        "description": "Use the content version from the item to retrieve the full image without private metadata.",
         "parameters": [{"$ref": "#/components/parameters/Item"}, {"$ref": "#/components/parameters/Version"}],
         "responses": {
           "200": {"$ref": "#/components/responses/Image"},
@@ -220,6 +243,7 @@
           "410": {"$ref": "#/components/responses/Upgrade"},
           "422": {"$ref": "#/components/responses/Unsupported"},
           "429": {"$ref": "#/components/responses/RateLimited"},
+          "500": {"$ref": "#/components/responses/Internal"},
           "503": {"$ref": "#/components/responses/Busy"}
         }
       }
@@ -229,6 +253,7 @@
         "tags": ["Media"],
         "operationId": "bookManifest",
         "summary": "Read the book manifest.",
+        "description": "Use page_count and item_version together to address pages in this edition.",
         "parameters": [{"$ref": "#/components/parameters/Item"}, {"$ref": "#/components/parameters/Version"}],
         "responses": {
           "200": {"$ref": "#/components/responses/Manifest"},
@@ -239,6 +264,7 @@
           "410": {"$ref": "#/components/responses/Upgrade"},
           "422": {"$ref": "#/components/responses/Unsupported"},
           "429": {"$ref": "#/components/responses/RateLimited"},
+          "500": {"$ref": "#/components/responses/Internal"},
           "503": {"$ref": "#/components/responses/Busy"}
         }
       }
@@ -248,6 +274,7 @@
         "tags": ["Media"],
         "operationId": "bookPage",
         "summary": "Read a single original book page.",
+        "description": "Select a zero-based original page with the version from the manifest. Refetch the manifest on 409 stale.",
         "parameters": [
           {"$ref": "#/components/parameters/Item"},
           {"$ref": "#/components/parameters/Version"},
@@ -262,6 +289,7 @@
           "410": {"$ref": "#/components/responses/Upgrade"},
           "422": {"$ref": "#/components/responses/Unsupported"},
           "429": {"$ref": "#/components/responses/RateLimited"},
+          "500": {"$ref": "#/components/responses/Internal"},
           "503": {"$ref": "#/components/responses/Busy"}
         }
       }
@@ -271,6 +299,7 @@
         "tags": ["Media"],
         "operationId": "video",
         "summary": "Read a whole video or seek to a byte range.",
+        "description": "Omit Range for the whole video. A single satisfiable range returns 206 and an out-of-bounds range returns 416 with the current length.",
         "parameters": [
           {"$ref": "#/components/parameters/Item"},
           {"$ref": "#/components/parameters/Version"},
@@ -287,6 +316,7 @@
           "416": {"$ref": "#/components/responses/Range"},
           "422": {"$ref": "#/components/responses/Unsupported"},
           "429": {"$ref": "#/components/responses/RateLimited"},
+          "500": {"$ref": "#/components/responses/Internal"},
           "503": {"$ref": "#/components/responses/Busy"}
         }
       }
@@ -296,7 +326,8 @@
         "tags": ["Marks"],
         "operationId": "setFavorite",
         "summary": "Set the heart to true or false.",
-        "parameters": [{"$ref": "#/components/parameters/Item"}],
+        "description": "Send the desired favorite flag with the item's current ETag in If-Match. The response includes the resulting item and ETag.",
+        "parameters": [{"$ref": "#/components/parameters/Item"}, {"$ref": "#/components/parameters/IfMatch"}],
         "requestBody": {
           "required": true,
           "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SetFavorite"}}}
@@ -306,11 +337,12 @@
           "400": {"$ref": "#/components/responses/Invalid"},
           "401": {"$ref": "#/components/responses/Unauthenticated"},
           "404": {"$ref": "#/components/responses/Unavailable"},
-          "409": {"$ref": "#/components/responses/Stale"},
           "410": {"$ref": "#/components/responses/Upgrade"},
-          "412": {"$ref": "#/components/responses/Conflict"},
+          "412": {"$ref": "#/components/responses/PreconditionFailed"},
           "422": {"$ref": "#/components/responses/Unsupported"},
+          "428": {"$ref": "#/components/responses/PreconditionRequired"},
           "429": {"$ref": "#/components/responses/RateLimited"},
+          "500": {"$ref": "#/components/responses/Internal"},
           "503": {"$ref": "#/components/responses/Busy"}
         }
       }
@@ -320,7 +352,8 @@
         "tags": ["Marks"],
         "operationId": "setStars",
         "summary": "Set one through five stars, or zero to clear.",
-        "parameters": [{"$ref": "#/components/parameters/Item"}],
+        "description": "Send the desired rating with the item's current ETag in If-Match. Clearing the rating leaves other marks intact.",
+        "parameters": [{"$ref": "#/components/parameters/Item"}, {"$ref": "#/components/parameters/IfMatch"}],
         "requestBody": {
           "required": true,
           "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SetStars"}}}
@@ -330,11 +363,12 @@
           "400": {"$ref": "#/components/responses/Invalid"},
           "401": {"$ref": "#/components/responses/Unauthenticated"},
           "404": {"$ref": "#/components/responses/Unavailable"},
-          "409": {"$ref": "#/components/responses/Stale"},
           "410": {"$ref": "#/components/responses/Upgrade"},
-          "412": {"$ref": "#/components/responses/Conflict"},
+          "412": {"$ref": "#/components/responses/PreconditionFailed"},
           "422": {"$ref": "#/components/responses/Unsupported"},
+          "428": {"$ref": "#/components/responses/PreconditionRequired"},
           "429": {"$ref": "#/components/responses/RateLimited"},
+          "500": {"$ref": "#/components/responses/Internal"},
           "503": {"$ref": "#/components/responses/Busy"}
         }
       }
@@ -344,7 +378,8 @@
         "tags": ["Marks"],
         "operationId": "setPosition",
         "summary": "Set a book page or elapsed video milliseconds.",
-        "parameters": [{"$ref": "#/components/parameters/Item"}],
+        "description": "For books use unit page and index below page_count. second_half is true only for the second half of a wide page. For videos use unit milliseconds with offset below duration_ms. Use zero (and second_half false for books) to clear the resume point. Changing the resume point leaves completion history alone. Out-of-bounds positions give 400. Images, mismatched units and videos of unknown duration give 422.",
+        "parameters": [{"$ref": "#/components/parameters/Item"}, {"$ref": "#/components/parameters/IfMatch"}],
         "requestBody": {
           "required": true,
           "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SetPosition"}}}
@@ -354,14 +389,14 @@
           "400": {"$ref": "#/components/responses/Invalid"},
           "401": {"$ref": "#/components/responses/Unauthenticated"},
           "404": {"$ref": "#/components/responses/Unavailable"},
-          "409": {"$ref": "#/components/responses/Stale"},
           "410": {"$ref": "#/components/responses/Upgrade"},
-          "412": {"$ref": "#/components/responses/Conflict"},
+          "412": {"$ref": "#/components/responses/PreconditionFailed"},
           "422": {"$ref": "#/components/responses/Unsupported"},
+          "428": {"$ref": "#/components/responses/PreconditionRequired"},
           "429": {"$ref": "#/components/responses/RateLimited"},
+          "500": {"$ref": "#/components/responses/Internal"},
           "503": {"$ref": "#/components/responses/Busy"}
-        },
-        "description": "For books use unit page and index below page_count. second_half is true only for the second half of a wide page. For videos use unit milliseconds with offset below duration_ms. Use zero (and second_half false for books) to clear the resume point. Changing the resume point leaves completion history alone. Out-of-bounds positions give 400. Images, mismatched units and videos of unknown duration give 422."
+        }
       }
     }
   },
@@ -373,56 +408,56 @@
         "in": "path",
         "required": true,
         "description": "Opaque item ID.",
-        "schema": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"}
+        "schema": {"type": "string", "maxLength": 128, "pattern": "^[A-Za-z0-9_-]+$"}
       },
       "Session": {
         "name": "session_id",
         "in": "path",
         "required": true,
         "description": "Opaque revocation handle.",
-        "schema": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"}
+        "schema": {"type": "string", "maxLength": 128, "pattern": "^[A-Za-z0-9_-]+$", "not": {"const": "current"}}
       },
       "Page": {
         "name": "page",
         "in": "path",
         "required": true,
         "description": "Zero-based original page index below page_count.",
-        "schema": {"type": "integer", "minimum": 0, "maximum": 4294967294}
+        "schema": {"type": "integer", "minimum": 0, "maximum": 4294967294, "format": "int64"}
       },
       "Version": {
         "name": "item_version",
         "in": "query",
         "required": true,
-        "description": "Content token from the item or manifest.",
-        "schema": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"}
+        "description": "Media cache key from the item or manifest. Independent of marks and position.",
+        "schema": {"type": "string", "maxLength": 128, "pattern": "^[A-Za-z0-9_-]+$"}
       },
       "Size": {
         "name": "size",
         "in": "query",
         "required": true,
         "description": "Advertised longest edge in pixels. Preserve aspect ratio without upscaling.",
-        "schema": {"type": "integer", "enum": [128, 256, 512]}
+        "schema": {"type": "integer", "enum": [128, 256, 512], "format": "int32", "minimum": 128, "maximum": 512}
       },
       "Limit": {
         "name": "limit",
         "in": "query",
         "required": false,
         "description": "At most max_page_size. Defaults to the smaller of 50 and that maximum.",
-        "schema": {"type": "integer", "minimum": 1, "maximum": 100}
+        "schema": {"type": "integer", "minimum": 1, "maximum": 100, "format": "int32"}
       },
       "Cursor": {
         "name": "cursor",
         "in": "query",
         "required": false,
         "description": "Opaque continuation token.",
-        "schema": {"type": "string", "minLength": 1, "maxLength": 1024}
+        "schema": {"type": "string", "minLength": 1, "maxLength": 1024, "pattern": "^[A-Za-z0-9_-]+$"}
       },
       "Source": {
         "name": "source_id",
         "in": "query",
         "required": false,
         "description": "Only items in this shared source.",
-        "schema": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"}
+        "schema": {"type": "string", "maxLength": 128, "pattern": "^[A-Za-z0-9_-]+$"}
       },
       "Kind": {
         "name": "kind",
@@ -450,39 +485,50 @@
         "in": "query",
         "required": false,
         "description": "Exact shared tag. Tags are read-only.",
-        "schema": {"type": "string", "minLength": 1, "maxLength": 60}
+        "schema": {"type": "string", "minLength": 1, "maxLength": 60, "pattern": "^[^\\x00-\\x1f\\x7f]+$"}
       },
       "Search": {
         "name": "q",
         "in": "query",
         "required": true,
         "description": "Case-insensitive literal substring of a title or shared tag. At most max_search_chars Unicode scalar values.",
-        "schema": {"type": "string", "minLength": 1, "maxLength": 256}
+        "schema": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[^\\x00-\\x1f\\x7f]+$"}
       },
       "Range": {
         "name": "Range",
         "in": "header",
         "required": false,
         "description": "One inclusive byte range. Support closed, open-ended and suffix forms. Clip the end to the last byte. Reject malformed or multiple ranges with 400.",
-        "schema": {"type": "string", "pattern": "^bytes=([0-9]+-[0-9]*|-[0-9]+)$"}
+        "schema": {"type": "string", "pattern": "^bytes=([0-9]+-[0-9]*|-[0-9]+)$", "maxLength": 64}
+      },
+      "IfMatch": {
+        "name": "If-Match",
+        "in": "header",
+        "required": true,
+        "description": "One strong item ETag, including the quotes. Missing gives 428. Reject wildcards, lists, weak tags and malformed values with 400. A nonmatching tag gives 412.",
+        "schema": {"maxLength": 130, "pattern": "^\"[A-Za-z0-9_-]{1,128}\"$", "type": "string"}
       }
     },
     "headers": {
-      "Set-Cookie": {"description": "Session cookie scoped to /api/v1.", "required": true, "schema": {"type": "string"}},
+      "Set-Cookie": {
+        "description": "Session cookie scoped to /api/v1.",
+        "required": true,
+        "schema": {"type": "string", "maxLength": 4096, "pattern": "^rosier_session=[^;\\r\\n]*;[^\\r\\n]+$"}
+      },
       "Retry-After": {
         "description": "Minimum delay in seconds.",
         "required": true,
-        "schema": {"type": "integer", "minimum": 1}
+        "schema": {"type": "integer", "minimum": 1, "format": "int32", "maximum": 2147483647}
       },
       "Cache-Control": {
-        "description": "Do not store media in shared or browser caches.",
+        "description": "Cache versioned media only in a private cache for five minutes.",
         "required": true,
-        "schema": {"type": "string", "const": "private, no-store"}
+        "schema": {"type": "string", "const": "private, max-age=300, immutable"}
       },
       "Content-Length": {
         "description": "Number of bytes in this response body.",
         "required": true,
-        "schema": {"type": "integer", "minimum": 1}
+        "schema": {"type": "integer", "minimum": 1, "format": "int64", "maximum": 9223372036854775807}
       },
       "Accept-Ranges": {
         "description": "Byte seeks are supported.",
@@ -492,38 +538,48 @@
       "Content-Range": {
         "description": "Inclusive first and last byte and total representation length.",
         "required": true,
-        "schema": {"type": "string", "pattern": "^bytes [0-9]+-[0-9]+/[0-9]+$"}
+        "schema": {"type": "string", "pattern": "^bytes [0-9]+-[0-9]+/[0-9]+$", "maxLength": 66}
       },
       "UnsatisfiedRange": {
         "description": "Length of the visible video.",
         "required": true,
-        "schema": {"type": "string", "pattern": "^bytes [*]/[0-9]+$"}
+        "schema": {"type": "string", "pattern": "^bytes [*]/[0-9]+$", "maxLength": 32}
+      },
+      "Vary": {
+        "description": "Keep cached media separate for each session cookie.",
+        "required": true,
+        "schema": {"type": "string", "const": "Cookie"}
+      },
+      "ETag": {
+        "description": "Strong entity tag of the returned item, identical to its etag field.",
+        "required": true,
+        "schema": {"maxLength": 130, "pattern": "^\"[A-Za-z0-9_-]{1,128}\"$", "type": "string"}
       }
     },
     "responses": {
       "Invalid": {
-        "description": "invalid. Correct the request, including missing preconditions, invalid positions or limits.",
-        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}
+        "description": "invalid. Correct malformed parameters, validators, positions or limits.",
+        "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}
       },
       "Unauthenticated": {
         "description": "unauthenticated. Clear the cookie and log in again.",
-        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}
+        "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}
       },
       "Unavailable": {
-        "description": "unavailable. Always return the message 'Resource unavailable.' without identifying details or media headers.",
-        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}
+        "description": "unavailable. Always use the title 'Resource unavailable.' and omit detail and media headers.",
+        "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}
       },
       "Stale": {
-        "description": "stale. Restart paging or refetch the item. No write took effect.",
-        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}
+        "description": "stale. Restart paging or refetch the item and versioned media.",
+        "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}
       },
       "Upgrade": {
         "description": "upgrade_required. This wire major is retired. Upgrade the client.",
-        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}
+        "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}
       },
-      "Conflict": {
-        "description": "conflict. Refetch the item to reconcile a newer mark revision.",
-        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}
+      "PreconditionFailed": {
+        "description": "If-Match failed. The problem code is stale for changed content or an unknown tag and conflict for changed marks or other state on the same content. No write took effect.",
+        "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}
       },
       "Range": {
         "description": "range_not_satisfiable. No bytes overlap the requested range.",
@@ -531,21 +587,29 @@
           "Accept-Ranges": {"$ref": "#/components/headers/Accept-Ranges"},
           "Content-Range": {"$ref": "#/components/headers/UnsatisfiedRange"}
         },
-        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}
+        "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}
       },
       "Unsupported": {
         "description": "unsupported. Check allowed operations, format, kind and position unit.",
-        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}
+        "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}
+      },
+      "PreconditionRequired": {
+        "description": "precondition_required. Read the item and supply its quoted entity tag in If-Match. Do not cache this response.",
+        "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}
       },
       "RateLimited": {
         "description": "rate_limited. Wait for the request budget to recover.",
         "headers": {"Retry-After": {"$ref": "#/components/headers/Retry-After"}},
-        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}
+        "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}
+      },
+      "Internal": {
+        "description": "internal. Unexpected server failure. Return a generic summary without diagnostic details.",
+        "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}
       },
       "Busy": {
         "description": "busy. Temporary contention or service outage.",
         "headers": {"Retry-After": {"$ref": "#/components/headers/Retry-After"}},
-        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}
+        "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}
       },
       "Created": {
         "description": "Authenticated device session.",
@@ -570,18 +634,24 @@
         "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ItemPage"}}}
       },
       "Item": {
-        "description": "Current item including version and revision.",
-        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Item"}}}
+        "description": "Current item with its strong entity tag and media version.",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Item"}}},
+        "headers": {"ETag": {"$ref": "#/components/headers/ETag"}}
       },
       "Manifest": {
         "description": "Stable page order for one version of this book.",
-        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookManifest"}}}
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookManifest"}}},
+        "headers": {
+          "Cache-Control": {"$ref": "#/components/headers/Cache-Control"},
+          "Vary": {"$ref": "#/components/headers/Vary"}
+        }
       },
       "Image": {
         "description": "Single JPEG image.",
         "headers": {
           "Content-Length": {"$ref": "#/components/headers/Content-Length"},
-          "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}
+          "Cache-Control": {"$ref": "#/components/headers/Cache-Control"},
+          "Vary": {"$ref": "#/components/headers/Vary"}
         },
         "content": {"image/jpeg": {"schema": {"type": "string", "format": "binary"}}}
       },
@@ -590,7 +660,8 @@
         "headers": {
           "Content-Length": {"$ref": "#/components/headers/Content-Length"},
           "Cache-Control": {"$ref": "#/components/headers/Cache-Control"},
-          "Accept-Ranges": {"$ref": "#/components/headers/Accept-Ranges"}
+          "Accept-Ranges": {"$ref": "#/components/headers/Accept-Ranges"},
+          "Vary": {"$ref": "#/components/headers/Vary"}
         },
         "content": {"video/mp4": {"schema": {"type": "string", "format": "binary"}}}
       },
@@ -600,26 +671,62 @@
           "Content-Length": {"$ref": "#/components/headers/Content-Length"},
           "Cache-Control": {"$ref": "#/components/headers/Cache-Control"},
           "Accept-Ranges": {"$ref": "#/components/headers/Accept-Ranges"},
-          "Content-Range": {"$ref": "#/components/headers/Content-Range"}
+          "Content-Range": {"$ref": "#/components/headers/Content-Range"},
+          "Vary": {"$ref": "#/components/headers/Vary"}
         },
         "content": {"video/mp4": {"schema": {"type": "string", "format": "binary"}}}
       }
     },
     "schemas": {
       "ApiError": {
-        "description": "JSON body for every error, including failed media requests.",
+        "description": "RFC 9457 Problem Details for every error, including failed media requests.",
         "properties": {
           "code": {"$ref": "#/components/schemas/ErrorCode", "description": "Stable machine-readable reason."},
-          "message": {"description": "Safe explanation for the user.", "type": "string"}
+          "detail": {
+            "description": "User-safe explanation of this occurrence. Never expose internal details.",
+            "maxLength": 1024,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+            "type": "string"
+          },
+          "status": {
+            "description": "HTTP status code of this response.",
+            "format": "uint16",
+            "maximum": 599,
+            "minimum": 400,
+            "type": "integer"
+          },
+          "title": {
+            "description": "Short, user-safe summary shared by all problems of this type.",
+            "maxLength": 128,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+            "type": "string"
+          },
+          "type": {
+            "description": "Same-origin problem type URI reference ending in the stable code.",
+            "format": "uri-reference",
+            "maxLength": 128,
+            "pattern": "^/api/v1/problems/[a-z_]+$",
+            "type": "string"
+          }
         },
-        "required": ["code", "message"],
+        "required": ["type", "title", "status", "code"],
         "type": "object"
       },
       "BookManifest": {
         "description": "The complete address space of one version of a book.",
         "properties": {
-          "item_id": {"description": "ID of the book.", "type": "string"},
-          "item_version": {"description": "Pass this token on every page request.", "type": "string"},
+          "item_id": {
+            "description": "ID of the book.",
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
+          "item_version": {
+            "description": "Pass this token on every page request.",
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "page_count": {
             "description": "Original page indices run from zero up to this count, exclusive.",
             "format": "uint32",
@@ -646,36 +753,22 @@
             "type": "string"
           },
           {"const": "stale", "description": "Expired cursor or changed item content.", "type": "string"},
-          {"const": "conflict", "description": "The mark revision changed.", "type": "string"},
-          {
-            "const": "rate_limited",
-            "description": "The client exceeded its request budget.",
-            "type": "string"
-          },
-          {
-            "const": "busy",
-            "description": "The server is temporarily unable to serve the request.",
-            "type": "string"
-          },
-          {
-            "const": "unsupported",
-            "description": "Unsupported operation, media kind or unit.",
-            "type": "string"
-          },
+          {"const": "conflict", "description": "The item changed without a change of content.", "type": "string"},
+          {"const": "precondition_required", "description": "A conditional write omitted If-Match.", "type": "string"},
+          {"const": "rate_limited", "description": "The client exceeded its request budget.", "type": "string"},
+          {"const": "busy", "description": "The server is temporarily unable to serve the request.", "type": "string"},
+          {"const": "internal", "description": "An unexpected server error prevented the request.", "type": "string"},
+          {"const": "unsupported", "description": "Unsupported operation, media kind or unit.", "type": "string"},
           {
             "const": "range_not_satisfiable",
             "description": "Requested byte range lies outside the video.",
             "type": "string"
           },
-          {
-            "const": "upgrade_required",
-            "description": "This wire major is no longer served.",
-            "type": "string"
-          }
+          {"const": "upgrade_required", "description": "This wire major is no longer served.", "type": "string"}
         ]
       },
       "Item": {
-        "description": "A visible item and the two tokens needed for conditional writes.",
+        "description": "A visible item with a validator for conditional writes.",
         "properties": {
           "duration_ms": {
             "description": "Video duration in milliseconds, when known.",
@@ -684,24 +777,46 @@
             "minimum": 0,
             "type": "integer"
           },
+          "etag": {
+            "description": "Strong entity tag for this item. Copy it including quotes into If-Match.",
+            "maxLength": 130,
+            "pattern": "^\"[A-Za-z0-9_-]{1,128}\"$",
+            "type": "string"
+          },
           "favorite": {"description": "Whether the heart is set.", "type": "boolean"},
-          "id": {"description": "Opaque item ID.", "type": "string"},
-          "item_version": {"description": "Content version, also used for media reads.", "type": "string"},
+          "id": {"description": "Opaque item ID.", "maxLength": 128, "pattern": "^[A-Za-z0-9_-]+$", "type": "string"},
+          "item_version": {
+            "description": "Content version for media URLs. Mark changes leave it unchanged.",
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "kind": {"$ref": "#/components/schemas/Kind", "description": "Media representation."},
           "position": {
             "$ref": "#/components/schemas/Position",
             "description": "Resume point for a book or video. Absent on images."
           },
-          "revision": {
-            "description": "Revision shared by all marks and the resume position on this item.",
+          "source_id": {
+            "description": "Shared source containing this item.",
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_-]+$",
             "type": "string"
           },
-          "source_id": {"description": "Shared source containing this item.", "type": "string"},
           "stars": {"$ref": "#/components/schemas/Stars", "description": "Rating, or zero if unrated."},
-          "tags": {"description": "Shared tags only.", "items": {"type": "string"}, "type": "array"},
-          "title": {"description": "Display title safe to share.", "type": "string"}
+          "tags": {
+            "description": "Shared tags only.",
+            "items": {"maxLength": 60, "pattern": "^[^\\x00-\\x1f\\x7f]+$", "type": "string"},
+            "maxItems": 256,
+            "type": "array"
+          },
+          "title": {
+            "description": "Display title safe to share.",
+            "maxLength": 1024,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+            "type": "string"
+          }
         },
-        "required": ["id", "source_id", "title", "kind", "item_version", "revision", "favorite", "stars", "tags"],
+        "required": ["id", "source_id", "title", "kind", "item_version", "etag", "favorite", "stars", "tags"],
         "type": "object"
       },
       "ItemPage": {
@@ -713,7 +828,12 @@
             "maxItems": 100,
             "type": "array"
           },
-          "next_cursor": {"description": "Omitted on the last page.", "type": "string"}
+          "next_cursor": {
+            "description": "Omitted on the last page.",
+            "maxLength": 1024,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "type": "string"
+          }
         },
         "required": ["items"],
         "type": "object"
@@ -730,8 +850,19 @@
         "additionalProperties": false,
         "description": "Credentials for a new device session. Never log the password.",
         "properties": {
-          "device_name": {"description": "A label the owner can recognize when revoking the session.", "type": "string"},
-          "password": {"description": "Owner password.", "type": "string"}
+          "device_name": {
+            "description": "A label the owner can recognize when revoking the session.",
+            "maxLength": 128,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+            "type": "string"
+          },
+          "password": {
+            "description": "Owner password.",
+            "format": "password",
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          }
         },
         "required": ["password", "device_name"],
         "type": "object"
@@ -742,15 +873,22 @@
           "byte_ranges": {"description": "Whether the server supports single byte ranges on videos.", "type": "boolean"},
           "image_types": {
             "description": "MIME types for stills and book pages.",
-            "items": {"type": "string"},
+            "items": {"maxLength": 128, "pattern": "^image/[A-Za-z0-9.+-]+$", "type": "string"},
+            "maxItems": 32,
             "type": "array"
           },
           "thumbnail_sizes": {
             "description": "Allowed thumbnail long edges in pixels.",
             "items": {"format": "uint16", "maximum": 65535, "minimum": 0, "type": "integer"},
+            "maxItems": 16,
             "type": "array"
           },
-          "video_types": {"description": "MIME types for seekable video.", "items": {"type": "string"}, "type": "array"}
+          "video_types": {
+            "description": "MIME types for seekable video.",
+            "items": {"maxLength": 128, "pattern": "^video/[A-Za-z0-9.+-]+$", "type": "string"},
+            "maxItems": 32,
+            "type": "array"
+          }
         },
         "required": ["thumbnail_sizes", "image_types", "video_types", "byte_ranges"],
         "type": "object"
@@ -796,7 +934,8 @@
         "properties": {
           "allowed_operations": {
             "description": "OpenAPI operation IDs. Ignore unfamiliar names.",
-            "items": {"type": "string"},
+            "items": {"maxLength": 128, "pattern": "^[A-Za-z0-9_-]+$", "type": "string"},
+            "maxItems": 256,
             "type": "array"
           },
           "api_version": {
@@ -813,7 +952,12 @@
             "minimum": 0,
             "type": "integer"
           },
-          "library_id": {"description": "Namespace for all source and item IDs.", "type": "string"},
+          "library_id": {
+            "description": "Namespace for all source and item IDs.",
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "max_page_size": {
             "description": "Largest accepted page size.",
             "format": "uint16",
@@ -831,6 +975,9 @@
           "media": {"$ref": "#/components/schemas/MediaSupport", "description": "Available media representations."},
           "session_id": {
             "description": "Public handle for revocation. Only the cookie authenticates requests.",
+            "maxLength": 128,
+            "not": {"const": "current"},
+            "pattern": "^[A-Za-z0-9_-]+$",
             "type": "string"
           }
         },
@@ -848,51 +995,50 @@
       },
       "SetFavorite": {
         "additionalProperties": false,
-        "description": "Replace one value only if both tokens still match the item.",
+        "description": "Replace one value subject to the If-Match request header.",
         "properties": {
-          "item_version": {"description": "Content version last read.", "type": "string"},
-          "revision": {"description": "Mark revision last read.", "type": "string"},
           "value": {
             "description": "Desired favorite (bool), rating (Stars) or resume point (Position).",
             "type": "boolean"
           }
         },
-        "required": ["item_version", "revision", "value"],
+        "required": ["value"],
         "type": "object"
       },
       "SetPosition": {
         "additionalProperties": false,
-        "description": "Replace one value only if both tokens still match the item.",
+        "description": "Replace one value subject to the If-Match request header.",
         "properties": {
-          "item_version": {"description": "Content version last read.", "type": "string"},
-          "revision": {"description": "Mark revision last read.", "type": "string"},
           "value": {
             "$ref": "#/components/schemas/Position",
             "description": "Desired favorite (bool), rating (Stars) or resume point (Position)."
           }
         },
-        "required": ["item_version", "revision", "value"],
+        "required": ["value"],
         "type": "object"
       },
       "SetStars": {
         "additionalProperties": false,
-        "description": "Replace one value only if both tokens still match the item.",
+        "description": "Replace one value subject to the If-Match request header.",
         "properties": {
-          "item_version": {"description": "Content version last read.", "type": "string"},
-          "revision": {"description": "Mark revision last read.", "type": "string"},
           "value": {
             "$ref": "#/components/schemas/Stars",
             "description": "Desired favorite (bool), rating (Stars) or resume point (Position)."
           }
         },
-        "required": ["item_version", "revision", "value"],
+        "required": ["value"],
         "type": "object"
       },
       "Source": {
         "description": "A source shared with this session.",
         "properties": {
-          "id": {"description": "Opaque source ID.", "type": "string"},
-          "name": {"description": "Display label chosen for sharing.", "type": "string"}
+          "id": {"description": "Opaque source ID.", "maxLength": 128, "pattern": "^[A-Za-z0-9_-]+$", "type": "string"},
+          "name": {
+            "description": "Display label chosen for sharing.",
+            "maxLength": 256,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+            "type": "string"
+          }
         },
         "required": ["id", "name"],
         "type": "object"
@@ -900,7 +1046,12 @@
       "SourcePage": {
         "description": "One page of visible sources.",
         "properties": {
-          "next_cursor": {"description": "Omitted on the last page.", "type": "string"},
+          "next_cursor": {
+            "description": "Omitted on the last page.",
+            "maxLength": 1024,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "sources": {
             "description": "Sources in display order.",
             "items": {"$ref": "#/components/schemas/Source"},

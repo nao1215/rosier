@@ -14,6 +14,7 @@ use super::{
 mod scenarios;
 
 const DOCS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/api/v1");
+const PROBLEM_JSON: &str = "application/problem+json";
 
 fn openapi() -> Value {
     serde_json::from_slice(&fs::read(format!("{DOCS}/openapi.json")).unwrap()).unwrap()
@@ -100,6 +101,12 @@ fn conforms(doc: &Value, schema: &Value, value: &Value, at: &str) {
     if !schema["const"].is_null() {
         assert_eq!(value, &schema["const"], "{at}");
     }
+    if let Some(excluded) = schema["not"].get("const") {
+        assert_ne!(value, excluded, "{at}");
+    }
+    if let Some(choices) = schema["enum"].as_array() {
+        assert!(choices.contains(value), "{at}");
+    }
     let types: Vec<&str> = match &schema["type"] {
         Value::String(one) => vec![one.as_str()],
         Value::Array(many) => many.iter().map(|t| t.as_str().unwrap()).collect(),
@@ -121,6 +128,14 @@ fn conforms(doc: &Value, schema: &Value, value: &Value, at: &str) {
         assert!(schema["minimum"].as_f64().is_none_or(|min| n >= min), "{at} below minimum");
         assert!(schema["maximum"].as_f64().is_none_or(|max| n <= max), "{at} above maximum");
     }
+    if let Some(text) = value.as_str() {
+        let n = text.chars().count() as u64;
+        assert!(schema["minLength"].as_u64().is_none_or(|min| n >= min), "{at} too short");
+        assert!(schema["maxLength"].as_u64().is_none_or(|max| n <= max), "{at} too long");
+        if let Some(pattern) = schema["pattern"].as_str() {
+            assert!(regex::Regex::new(pattern).unwrap().is_match(text), "{at} must match {pattern}");
+        }
+    }
     if let Some(list) = value.as_array() {
         assert!(schema["maxItems"].as_u64().is_none_or(|max| list.len() as u64 <= max), "{at} too long");
         for (i, item) in list.iter().enumerate() {
@@ -141,12 +156,12 @@ fn conforms(doc: &Value, schema: &Value, value: &Value, at: &str) {
 }
 
 fn check_body(doc: &Value, content: &Value, body: &Value) {
-    let reference = &content["application/json"]["schema"]["$ref"];
-    let Some(name) = reference.as_str() else {
-        assert!(content["application/json"].is_null() && body.is_null());
+    let Some(media) = content.get("application/json").or_else(|| content.get(PROBLEM_JSON)) else {
+        assert!(body.is_null());
         return;
     };
-    conforms(doc, &content["application/json"]["schema"], body, name);
+    let name = media["schema"]["$ref"].as_str().unwrap();
+    conforms(doc, &media["schema"], body, name);
     match name.strip_prefix("#/components/schemas/").unwrap() {
         "Login" => round_trip::<Login>(body),
         "Session" => round_trip::<Session>(body),
@@ -168,35 +183,12 @@ fn resolve<'a>(doc: &'a Value, reference: &Value) -> &'a Value {
 }
 
 // Parameters and HTTP headers are scalars outside the generated body schemas.
-fn check_scalar(schema: &Value, value: &Value) {
+fn check_scalar(doc: &Value, schema: &Value, value: &Value, name: &str) {
+    conforms(doc, schema, value, name);
     match schema["$ref"].as_str() {
-        Some("#/components/schemas/Kind") => return round_trip::<Kind>(value),
-        Some("#/components/schemas/Stars") => return round_trip::<Stars>(value),
-        _ => {}
-    }
-    match schema["type"].as_str().unwrap() {
-        "integer" => {
-            let n = value.as_u64().unwrap();
-            assert!(n >= schema["minimum"].as_u64().unwrap_or(0));
-            assert!(n <= schema["maximum"].as_u64().unwrap_or(u64::MAX));
-        }
-        "string" => {
-            let text = value.as_str().unwrap();
-            let n = text.chars().count();
-            assert!(n >= schema["minLength"].as_u64().unwrap_or(0) as usize);
-            assert!(n <= schema["maxLength"].as_u64().unwrap_or(u64::MAX) as usize);
-            if let Some(pattern) = schema["pattern"].as_str() {
-                assert!(regex::Regex::new(pattern).unwrap().is_match(text), "{text} must match {pattern}");
-            }
-        }
-        "boolean" => assert!(value.is_boolean()),
-        other => panic!("unexpected scalar {other}"),
-    }
-    if let Some(choices) = schema["enum"].as_array() {
-        assert!(choices.contains(value));
-    }
-    if !schema["const"].is_null() {
-        assert_eq!(value, &schema["const"]);
+        Some("#/components/schemas/Kind") => round_trip::<Kind>(value),
+        Some("#/components/schemas/Stars") => round_trip::<Stars>(value),
+        _ => assert!(value.is_string() || value.is_u64() || value.is_boolean(), "{name}"),
     }
 }
 
@@ -204,11 +196,15 @@ fn check_exchange(doc: &Value, operation: &Value, mut example: Exchange) {
     for reference in operation["parameters"].as_array().into_iter().flatten() {
         let parameter = resolve(doc, reference);
         let name = parameter["name"].as_str().unwrap();
+        if example.status == 428 && name == "If-Match" {
+            assert!(!example.parameters.contains_key(name));
+            continue;
+        }
         if let Some(value) = example.parameters.remove(name) {
             if example.status == 400 && name == "limit" {
                 assert!(value.as_u64().unwrap() > parameter["schema"]["maximum"].as_u64().unwrap());
             } else {
-                check_scalar(&parameter["schema"], &value);
+                check_scalar(doc, &parameter["schema"], &value, name);
             }
         } else {
             assert_ne!(parameter["required"], true, "missing {name}");
@@ -220,8 +216,16 @@ fn check_exchange(doc: &Value, operation: &Value, mut example: Exchange) {
     let response = resolve(doc, &operation["responses"][example.status.to_string()]);
     check_body(doc, &response["content"], &example.response);
     if example.status >= 400 {
+        assert_eq!(example.headers.remove("Content-Type").unwrap(), PROBLEM_JSON);
+        assert_eq!(
+            example.response["type"],
+            format!("/api/v{API_VERSION}/problems/{}", example.response["code"].as_str().unwrap())
+        );
         let error: ApiError = serde_json::from_value(example.response).unwrap();
-        assert_eq!(example.status, status(error.code));
+        assert_eq!(example.status, error.status);
+        assert_eq!(example.status, status(error.code, example.operation.starts_with("PUT ")));
+    } else if let Some(tag) = example.response.get("etag") {
+        assert_eq!(&example.headers["ETag"], tag);
     } else if example.status != 204 && example.response.is_null() {
         let mime = example.headers.remove("Content-Type").unwrap();
         assert_eq!(response["content"][mime.as_str().unwrap()]["schema"]["format"], "binary");
@@ -230,23 +234,25 @@ fn check_exchange(doc: &Value, operation: &Value, mut example: Exchange) {
         for (name, reference) in headers {
             let header = resolve(doc, reference);
             assert_eq!(header["required"], true);
-            check_scalar(&header["schema"], &example.headers.remove(name).unwrap());
+            check_scalar(doc, &header["schema"], &example.headers.remove(name).unwrap(), name);
         }
     }
     assert!(example.headers.is_empty(), "unexpected headers {:?}", example.headers);
 }
 
-fn status(code: ErrorCode) -> u16 {
+fn status(code: ErrorCode, write: bool) -> u16 {
     match code {
         ErrorCode::Invalid => 400,
         ErrorCode::Unauthenticated => 401,
         ErrorCode::Unavailable => 404,
-        ErrorCode::Stale => 409,
+        ErrorCode::Stale if !write => 409,
         ErrorCode::UpgradeRequired => 410,
-        ErrorCode::Conflict => 412,
+        ErrorCode::Stale | ErrorCode::Conflict => 412,
         ErrorCode::RangeNotSatisfiable => 416,
         ErrorCode::Unsupported => 422,
+        ErrorCode::PreconditionRequired => 428,
         ErrorCode::RateLimited => 429,
+        ErrorCode::Internal => 500,
         ErrorCode::Busy => 503,
     }
 }
@@ -257,15 +263,26 @@ fn every_example_round_trips_and_covers_the_contract() {
     assert_eq!(doc["security"], json!([{"session": []}]));
     let mut missing = BTreeSet::new();
     let mut errors = BTreeSet::new();
+    let mut codes: BTreeSet<_> = doc["components"]["schemas"]["ErrorCode"]["oneOf"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|variant| variant["const"].as_str().unwrap())
+        .collect();
     for (path, methods) in doc["paths"].as_object().unwrap() {
         for (method, operation) in methods.as_object().unwrap() {
             let name = format!("{} {path}", method.to_uppercase());
-            assert_eq!(operation.get("security"), (name == "POST /session").then_some(&json!([])));
-            for status in operation["responses"].as_object().unwrap().keys() {
+            assert_eq!(operation.get("security"), (name == "POST /sessions").then_some(&json!([])));
+            for (status, reference) in operation["responses"].as_object().unwrap() {
                 if status.starts_with('2') {
                     missing.insert((name.clone(), status.parse::<u16>().unwrap()));
                 } else {
                     errors.insert(status.parse::<u16>().unwrap());
+                    assert_eq!(
+                        resolve(&doc, reference)["content"],
+                        json!({PROBLEM_JSON: {"schema": {"$ref": "#/components/schemas/ApiError"}}}),
+                        "{name} {status}"
+                    );
                 }
             }
         }
@@ -278,11 +295,69 @@ fn every_example_round_trips_and_covers_the_contract() {
             let operation = &doc["paths"][path][method.to_lowercase()];
             missing.remove(&(example.operation.clone(), example.status));
             errors.remove(&example.status);
+            if example.status >= 400 {
+                codes.remove(example.response["code"].as_str().unwrap());
+            }
             check_exchange(&doc, operation, example);
         }
     }
     assert!(missing.is_empty(), "missing success examples {missing:?}");
     assert!(errors.is_empty(), "missing error examples {errors:?}");
+    assert!(codes.is_empty(), "missing error codes {codes:?}");
+}
+
+#[test]
+fn all_mark_writes_require_the_same_strong_item_validator() {
+    let doc = openapi();
+    let components = &doc["components"];
+    let etag = &components["headers"]["ETag"];
+    let if_match = &components["parameters"]["IfMatch"];
+    assert_eq!(if_match["name"], "If-Match");
+    assert_eq!(if_match["in"], "header");
+    assert_eq!(if_match["required"], true);
+    assert_eq!(if_match["schema"], etag["schema"]);
+    let field = &components["schemas"]["Item"]["properties"]["etag"];
+    assert_eq!(etag["schema"]["pattern"], field["pattern"]);
+    assert_eq!(etag["schema"]["maxLength"], field["maxLength"]);
+    let pattern = regex::Regex::new(field["pattern"].as_str().unwrap()).unwrap();
+    for invalid in ["*", "bare", r#"W/"weak""#, r#""one", "two""#] {
+        assert!(!pattern.is_match(invalid));
+    }
+    for mark in ["favorite", "stars", "position"] {
+        let put = &doc["paths"][format!("/items/{{item_id}}/{mark}")]["put"];
+        assert!(put["parameters"].as_array().unwrap().iter().any(|p| resolve(&doc, p) == if_match));
+        assert!(put["responses"]["409"].is_null());
+        assert_eq!(resolve(&doc, &put["responses"]["412"]), &components["responses"]["PreconditionFailed"]);
+        assert_eq!(resolve(&doc, &put["responses"]["428"]), &components["responses"]["PreconditionRequired"]);
+    }
+}
+
+#[test]
+fn versioned_media_is_immutable_only_on_success() {
+    let doc = openapi();
+    let version = &doc["components"]["parameters"]["Version"];
+    assert_eq!(version["name"], "item_version");
+    assert_eq!(version["in"], "query");
+    assert_eq!(version["required"], true);
+    for methods in doc["paths"].as_object().unwrap().values() {
+        let get = &methods["get"];
+        if get["tags"][0] != "Media" {
+            continue;
+        }
+        assert!(get["parameters"].as_array().unwrap().iter().any(|p| resolve(&doc, p) == version));
+        for (status, reference) in get["responses"].as_object().unwrap() {
+            let headers = &resolve(&doc, reference)["headers"];
+            if status.starts_with('2') {
+                assert_eq!(
+                    resolve(&doc, &headers["Cache-Control"])["schema"]["const"],
+                    "private, max-age=300, immutable"
+                );
+                assert_eq!(resolve(&doc, &headers["Vary"])["schema"]["const"], "Cookie");
+            } else {
+                assert!(headers["Cache-Control"].is_null());
+            }
+        }
+    }
 }
 
 #[test]

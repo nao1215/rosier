@@ -1,0 +1,31 @@
+extends:
+  - spectral:oas
+  - "@stoplight/spectral-owasp-ruleset"
+
+rules:
+  # Same-origin clients only. No cross-origin reads, even with a session cookie.
+  owasp:api8:2023-define-cors-origin: off
+  # Every operation has 429 with Retry-After. We don't publish per-client
+  # quotas on successful responses or disclose them on hidden-item errors.
+  owasp:api4:2023-rate-limit: off
+  owasp:api4:2023-rate-limit-responses-429: error
+
+overrides:
+  # Login checks the password and issues the cookie required everywhere else.
+  - files: ["openapi.json#/paths/~1sessions/post/security"]
+    rules:
+      owasp:api2:2023-write-restricted: off
+  # Current-session operations have no parameters or request body to validate.
+  # An invalid cookie gets 401.
+  - files:
+      - "openapi.json#/paths/~1sessions~1current/get/responses"
+      - "openapi.json#/paths/~1sessions~1current/delete/responses"
+    rules:
+      owasp:api8:2023-define-error-validation: off
+  # Raw bytes have a Content-Length in octets. maxLength counts text characters.
+  - files:
+      - "openapi.json#/components/responses/Image/content/image~1jpeg/schema"
+      - "openapi.json#/components/responses/Video/content/video~1mp4/schema"
+      - "openapi.json#/components/responses/Partial/content/video~1mp4/schema"
+    rules:
+      owasp:api4:2023-string-limit: off

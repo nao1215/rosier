@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 base=$(git rev-parse --verify "${1:-origin/main}^{commit}")
 contract=docs/api/v1/openapi.json
 
-# The api job alone runs when only this crate changes, so it lints it too.
+# The desktop job skips changes confined to the API, so lint the crate here.
 cargo fmt --check -p rosier-api
 cargo clippy --locked -p rosier-api --all-targets -- -D warnings
 cargo test --locked -p rosier-api
@@ -25,6 +25,14 @@ if [[ ! -f $archive ]] || ! echo "$sha256  $archive" | sha256sum --check --statu
 fi
 tar -C "$out" -xzf "$archive" oasdiff
 "$out/oasdiff" validate --allow-external-refs=false --fail-on WARN "$contract"
+
+# Resolve both rulesets locally. npm ci verifies the locked tarballs, including
+# transitive dependencies, and can reuse the npm cache on subsequent runs.
+spectral="${CARGO_TARGET_DIR:-target}/tools/spectral"
+mkdir -p "$spectral"
+cp scripts/spectral/package{,-lock}.json .spectral.yaml "$spectral/"
+npm ci --prefix "$spectral" --ignore-scripts --no-audit --no-fund --prefer-offline
+"$spectral/node_modules/.bin/spectral" lint --ruleset "$spectral/.spectral.yaml" --fail-severity error "$contract"
 
 # Only the first introduction of v1 has no previous contract. Fail on Git errors.
 previous=$(git ls-tree --name-only "$base" -- "$contract")

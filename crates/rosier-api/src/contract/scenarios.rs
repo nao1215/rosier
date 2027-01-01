@@ -5,17 +5,16 @@ use crate::{
     API_VERSION, ApiError, BookManifest, CAPABILITY_VERSION, ErrorCode, Item, Kind, Position, Session, Stars, Update,
 };
 
-// A server with a single supported major. Even a retired URL returns the
-// old error envelope, so the client can explain how to recover.
+// A retired URL still returns Problem Details so the client can explain how to recover.
 fn current_session(server: &Value, requested: u16) -> (u16, Value) {
     if server["api_version"] == requested {
         (200, server.clone())
     } else {
         let retired = examples("errors.json")
             .into_iter()
-            .find(|e| e.operation == "GET /session" && e.status == 410)
-            .expect("an example of GET /session answering 410");
-        assert!(!super::openapi()["paths"]["/session"]["get"]["responses"]["410"].is_null());
+            .find(|e| e.operation == "GET /sessions/current" && e.status == 410)
+            .expect("an example of GET /sessions/current answering 410");
+        assert!(!super::openapi()["paths"]["/sessions/current"]["get"]["responses"]["410"].is_null());
         (retired.status, retired.response)
     }
 }
@@ -26,7 +25,13 @@ fn read_session((status, body): (u16, Value)) -> Result<Session, ApiError> {
     }
     // Check the major before decoding any fields that might have changed.
     if body["api_version"] != API_VERSION {
-        return Err(ApiError { code: ErrorCode::UpgradeRequired, message: "Upgrade Rosier to continue.".into() });
+        return Err(ApiError {
+            problem_type: "/api/v1/problems/upgrade_required".into(),
+            title: "Upgrade required".into(),
+            status: 410,
+            detail: Some("Upgrade Rosier to continue.".into()),
+            code: ErrorCode::UpgradeRequired,
+        });
     }
     Ok(from_value(body).unwrap())
 }
@@ -54,7 +59,7 @@ fn incompatible_major_gives_an_actionable_upgrade_error() {
     for response in [retired, (200, newer)] {
         let error = read_session(response).unwrap_err();
         assert_eq!(error.code, ErrorCode::UpgradeRequired);
-        assert!(error.message.contains("Upgrade Rosier"));
+        assert!(error.detail.unwrap().contains("Upgrade Rosier"));
     }
 }
 
@@ -65,16 +70,19 @@ fn hidden_and_missing_items_share_one_external_result() {
     let unknown = &errors[1];
     let items = [(hidden.parameters["item_id"].clone(), false)];
     let lookup = |id: &Value| {
-        items
-            .iter()
-            .find(|(key, visible)| key == id && *visible)
-            .ok_or_else(|| ApiError { code: ErrorCode::Unavailable, message: "Resource unavailable.".into() })
+        items.iter().find(|(key, visible)| key == id && *visible).ok_or_else(|| ApiError {
+            problem_type: "/api/v1/problems/unavailable".into(),
+            title: "Resource unavailable.".into(),
+            status: 404,
+            detail: None,
+            code: ErrorCode::Unavailable,
+        })
     };
     assert_ne!(hidden.parameters, unknown.parameters);
     for request in [hidden, unknown] {
         let error = lookup(&request.parameters["item_id"]).unwrap_err();
         assert_eq!(request.status, 404);
-        assert!(request.headers.is_empty());
+        assert_eq!(json!(request.headers), json!({"Content-Type": "application/problem+json"}));
         assert_eq!(request.response, json!(error));
     }
 }
@@ -95,20 +103,22 @@ fn paging_resumes_after_the_id_tie_break_and_restarts_on_stale() {
 #[test]
 fn a_page_number_cannot_silently_select_different_content() {
     let book = examples("changed-book.json");
+    let (old_page, new_page) = (&book[2], &book[5]);
     let before: BookManifest = from_value(book[0].response.clone()).unwrap();
-    let after: BookManifest = from_value(book[3].response.clone()).unwrap();
+    let after: BookManifest = from_value(book[4].response.clone()).unwrap();
     assert_eq!(before.item_id, after.item_id);
     assert_ne!(before.page_count, after.page_count);
     assert_ne!(before.item_version, after.item_version);
-    assert_eq!(book[1].parameters["item_version"], before.item_version);
-    assert_eq!(book[2].response["item_version"], after.item_version);
-    assert_eq!(book[1].parameters["page"], book[4].parameters["page"]);
-    assert_eq!(book[4].parameters["item_version"], after.item_version);
-    for page in [&book[1], &book[4]] {
+    assert_eq!(old_page.parameters["item_version"], before.item_version);
+    assert_eq!(book[3].response["item_version"], after.item_version);
+    assert_eq!(old_page.parameters["page"], new_page.parameters["page"]);
+    assert_eq!(new_page.parameters["item_version"], after.item_version);
+    for page in [old_page, new_page] {
         assert_eq!(page.parameters["item_id"], after.item_id);
         if page.parameters["item_version"] != after.item_version {
             assert_eq!(page.response["code"], "stale");
-            assert!(page.headers.is_empty());
+            assert_eq!(page.status, 409);
+            assert!(!page.headers.contains_key("Cache-Control"));
         } else {
             assert_eq!(page.status, 200);
             assert_eq!(page.headers["Content-Type"], "image/jpeg");
@@ -145,14 +155,23 @@ fn video_seeks_return_exactly_the_requested_bytes_or_the_current_length() {
     }
 }
 
-fn precondition<T>(item: &Item, update: &Update<T>) -> Result<(), ErrorCode> {
-    if item.item_version != update.item_version {
-        return Err(ErrorCode::Stale);
+#[test]
+fn changed_content_and_changed_marks_give_distinct_precondition_failures() {
+    let library = examples("library.json");
+    let book = examples("changed-book.json");
+    let marks = examples("marks.json");
+    for (before, write, after, code) in [
+        (&library[2].response["items"][0], &book[1], &book[3].response, ErrorCode::Stale),
+        (&marks[0].response, &marks[2], &marks[3].response, ErrorCode::Conflict),
+    ] {
+        assert_eq!(before["id"], write.parameters["item_id"]);
+        assert_eq!(before["id"], after["id"]);
+        assert_eq!(write.parameters["If-Match"], before["etag"]);
+        assert_ne!(before["etag"], after["etag"]);
+        assert_eq!(before["item_version"] != after["item_version"], code == ErrorCode::Stale);
+        assert_eq!(write.status, 412);
+        assert_eq!(write.response["code"], json!(code));
     }
-    if item.revision != update.revision {
-        return Err(ErrorCode::Conflict);
-    }
-    Ok(())
 }
 
 #[test]
@@ -160,23 +179,21 @@ fn reconcile_before_retrying_a_write() {
     let marks = examples("marks.json");
     let mut item: Item = from_value(marks[0].response.clone()).unwrap();
     let favorite: Update<bool> = from_value(marks[1].request.clone()).unwrap();
-    precondition(&item, &favorite).unwrap();
+    assert_eq!(marks[1].parameters["If-Match"], item.etag);
     item.favorite = favorite.value;
-    item.revision = "r3".into();
+    assert_ne!(marks[1].headers["ETag"], item.etag);
+    item.etag = from_value(marks[1].headers["ETag"].clone()).unwrap();
     assert_eq!(json!(item), marks[1].response);
-    assert_eq!(precondition(&item, &favorite), Err(ErrorCode::Conflict));
 
-    let stale: Update<Stars> = from_value(marks[2].request.clone()).unwrap();
-    let error: ApiError = from_value(marks[2].response.clone()).unwrap();
-    assert_eq!(precondition(&item, &stale), Err(error.code));
+    // The failed write changed nothing. Retry the desired value with the fresh tag.
     assert_eq!(json!(item), marks[3].response);
+    assert_eq!(marks[2].request, marks[4].request);
+    assert_eq!(marks[4].parameters["If-Match"], item.etag);
     let fresh: Update<Stars> = from_value(marks[4].request.clone()).unwrap();
-    precondition(&item, &fresh).unwrap();
     item.stars = fresh.value;
-    item.revision = "r4".into();
+    assert_ne!(marks[4].headers["ETag"], item.etag);
+    item.etag = from_value(marks[4].headers["ETag"].clone()).unwrap();
     assert_eq!(json!(item), marks[4].response);
-    item.item_version = "replacement".into();
-    assert_eq!(precondition(&item, &fresh), Err(ErrorCode::Stale));
 }
 
 #[test]
@@ -190,11 +207,12 @@ fn position_writes_use_the_unit_of_the_target_item() {
         let item: Item = from_value(prior.clone()).unwrap();
         let update: Update<Position> = from_value(exchange.request.clone()).unwrap();
         assert_eq!(exchange.parameters["item_id"], item.id);
-        precondition(&item, &update).unwrap();
+        assert_eq!(exchange.parameters["If-Match"], item.etag);
         match (item.kind, update.value) {
             (Kind::Book, Position::Page { .. }) | (Kind::Video, Position::Milliseconds { .. }) => {
                 assert_eq!(exchange.response["position"], json!(update.value));
-                assert_ne!(exchange.response["revision"], item.revision);
+                assert_ne!(exchange.response["etag"], item.etag);
+                assert_eq!(exchange.response["item_version"], item.item_version);
             }
             _ => assert_eq!(exchange.response["code"], "unsupported"),
         }
@@ -202,15 +220,11 @@ fn position_writes_use_the_unit_of_the_target_item() {
 }
 
 #[test]
-fn writes_require_tokens_and_bounded_values() {
-    let mut request = json!({"item_version":"c7","revision":"r2","value":5});
-    assert!(from_value::<Update<Stars>>(request.clone()).is_ok());
-    request["value"] = json!(6);
-    assert!(from_value::<Update<Stars>>(request.clone()).is_err());
-    request["value"] = json!(false);
-    for key in ["revision", "item_version", "value"] {
-        let mut missing = request.clone();
-        missing.as_object_mut().unwrap().remove(key);
-        assert!(from_value::<Update<bool>>(missing).is_err());
+fn writes_accept_only_a_bounded_value_in_the_body() {
+    assert!(from_value::<Update<Stars>>(json!({"value":5})).is_ok());
+    for invalid in
+        [json!({}), json!({"value":6}), json!({"value":1,"revision":"r2"}), json!({"value":1,"item_version":"c7"})]
+    {
+        assert!(from_value::<Update<Stars>>(invalid).is_err());
     }
 }

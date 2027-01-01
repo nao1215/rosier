@@ -9,14 +9,21 @@ pub const API_VERSION: u16 = 1;
 /// Revision of the capability vocabulary returned with a session.
 pub const CAPABILITY_VERSION: u16 = 1;
 
+#[cfg(test)]
+const TOKEN: &str = "^[A-Za-z0-9_-]+$";
+#[cfg(test)]
+const DISPLAY_TEXT: &str = r"^[^\x00-\x1f\x7f]+$";
+
 /// Credentials for a new device session. Never log the password.
 #[derive(Deserialize, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Login {
     /// Owner password.
+    #[cfg_attr(test, schemars(length(min = 1, max = 1024), extend("format" = "password")))]
     pub password: String,
     /// A label the owner can recognize when revoking the session.
+    #[cfg_attr(test, schemars(length(max = 128), regex(pattern = DISPLAY_TEXT)))]
     pub device_name: String,
 }
 
@@ -29,10 +36,13 @@ pub struct Session {
     /// Additive capability revision within this major.
     pub capability_version: u16,
     /// Namespace for all source and item IDs.
+    #[cfg_attr(test, schemars(length(max = 128), regex(pattern = TOKEN)))]
     pub library_id: String,
     /// Public handle for revocation. Only the cookie authenticates requests.
+    #[cfg_attr(test, schemars(length(max = 128), regex(pattern = TOKEN), extend("not" = {"const": "current"})))]
     pub session_id: String,
     /// OpenAPI operation IDs. Ignore unfamiliar names.
+    #[cfg_attr(test, schemars(length(max = 256), inner(length(max = 128), regex(pattern = TOKEN))))]
     pub allowed_operations: Vec<String>,
     /// Largest accepted page size.
     #[cfg_attr(test, schemars(range(min = 1, max = 100)))]
@@ -49,10 +59,19 @@ pub struct Session {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct MediaSupport {
     /// Allowed thumbnail long edges in pixels.
+    #[cfg_attr(test, schemars(length(max = 16)))]
     pub thumbnail_sizes: Vec<u16>,
     /// MIME types for stills and book pages.
+    #[cfg_attr(
+        test,
+        schemars(length(max = 32), inner(length(max = 128), regex(pattern = r"^image/[A-Za-z0-9.+-]+$")))
+    )]
     pub image_types: Vec<String>,
     /// MIME types for seekable video.
+    #[cfg_attr(
+        test,
+        schemars(length(max = 32), inner(length(max = 128), regex(pattern = r"^video/[A-Za-z0-9.+-]+$")))
+    )]
     pub video_types: Vec<String>,
     /// Whether the server supports single byte ranges on videos.
     pub byte_ranges: bool,
@@ -63,8 +82,10 @@ pub struct MediaSupport {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Source {
     /// Opaque source ID.
+    #[cfg_attr(test, schemars(length(max = 128), regex(pattern = TOKEN)))]
     pub id: String,
     /// Display label chosen for sharing.
+    #[cfg_attr(test, schemars(length(max = 256), regex(pattern = DISPLAY_TEXT)))]
     pub name: String,
 }
 
@@ -77,7 +98,7 @@ pub struct SourcePage {
     pub sources: Vec<Source>,
     /// Omitted on the last page.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, schemars(with = "String"))]
+    #[cfg_attr(test, schemars(with = "String", length(max = 1024), regex(pattern = TOKEN)))]
     pub next_cursor: Option<String>,
 }
 
@@ -90,7 +111,7 @@ pub struct ItemPage {
     pub items: Vec<Item>,
     /// Omitted on the last page.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, schemars(with = "String"))]
+    #[cfg_attr(test, schemars(with = "String", length(max = 1024), regex(pattern = TOKEN)))]
     pub next_cursor: Option<String>,
 }
 
@@ -107,27 +128,33 @@ pub enum Kind {
     Video,
 }
 
-/// A visible item and the two tokens needed for conditional writes.
+/// A visible item with a validator for conditional writes.
 #[derive(Debug, Deserialize, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Item {
     /// Opaque item ID.
+    #[cfg_attr(test, schemars(length(max = 128), regex(pattern = TOKEN)))]
     pub id: String,
     /// Shared source containing this item.
+    #[cfg_attr(test, schemars(length(max = 128), regex(pattern = TOKEN)))]
     pub source_id: String,
     /// Display title safe to share.
+    #[cfg_attr(test, schemars(length(max = 1024), regex(pattern = DISPLAY_TEXT)))]
     pub title: String,
     /// Media representation.
     pub kind: Kind,
-    /// Content version, also used for media reads.
+    /// Content version for media URLs. Mark changes leave it unchanged.
+    #[cfg_attr(test, schemars(length(max = 128), regex(pattern = TOKEN)))]
     pub item_version: String,
-    /// Revision shared by all marks and the resume position on this item.
-    pub revision: String,
+    /// Strong entity tag for this item. Copy it including quotes into If-Match.
+    #[cfg_attr(test, schemars(length(max = 130), regex(pattern = r#"^"[A-Za-z0-9_-]{1,128}"$"#)))]
+    pub etag: String,
     /// Whether the heart is set.
     pub favorite: bool,
     /// Rating, or zero if unrated.
     pub stars: Stars,
     /// Shared tags only.
+    #[cfg_attr(test, schemars(length(max = 256), inner(length(max = 60), regex(pattern = DISPLAY_TEXT))))]
     pub tags: Vec<String>,
     /// Resume point for a book or video. Absent on images.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -185,35 +212,45 @@ pub enum Position {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct BookManifest {
     /// ID of the book.
+    #[cfg_attr(test, schemars(length(max = 128), regex(pattern = TOKEN)))]
     pub item_id: String,
     /// Pass this token on every page request.
+    #[cfg_attr(test, schemars(length(max = 128), regex(pattern = TOKEN)))]
     pub item_version: String,
     /// Original page indices run from zero up to this count, exclusive.
     #[cfg_attr(test, schemars(range(min = 1, max = u32::MAX)))]
     pub page_count: u32,
 }
 
-/// Replace one value only if both tokens still match the item.
+/// Replace one value subject to the If-Match request header.
 #[derive(Debug, Deserialize, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Update<T> {
-    /// Content version last read.
-    pub item_version: String,
-    /// Mark revision last read.
-    pub revision: String,
     /// Desired favorite (bool), rating (Stars) or resume point (Position).
     pub value: T,
 }
 
-/// JSON body for every error, including failed media requests.
+/// RFC 9457 Problem Details for every error, including failed media requests.
 #[derive(Debug, Deserialize, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ApiError {
+    /// Same-origin problem type URI reference ending in the stable code.
+    #[serde(rename = "type")]
+    #[cfg_attr(test, schemars(length(max = 128), regex(pattern = "^/api/v1/problems/[a-z_]+$"), extend("format" = "uri-reference")))]
+    pub problem_type: String,
+    /// Short, user-safe summary shared by all problems of this type.
+    #[cfg_attr(test, schemars(length(max = 128), regex(pattern = DISPLAY_TEXT)))]
+    pub title: String,
+    /// HTTP status code of this response.
+    #[cfg_attr(test, schemars(range(min = 400, max = 599)))]
+    pub status: u16,
+    /// User-safe explanation of this occurrence. Never expose internal details.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(with = "String", length(max = 1024), regex(pattern = DISPLAY_TEXT)))]
+    pub detail: Option<String>,
     /// Stable machine-readable reason.
     pub code: ErrorCode,
-    /// Safe explanation for the user.
-    pub message: String,
 }
 
 /// Error codes shared by the two clients and the server.
@@ -229,12 +266,16 @@ pub enum ErrorCode {
     Unavailable,
     /// Expired cursor or changed item content.
     Stale,
-    /// The mark revision changed.
+    /// The item changed without a change of content.
     Conflict,
+    /// A conditional write omitted If-Match.
+    PreconditionRequired,
     /// The client exceeded its request budget.
     RateLimited,
     /// The server is temporarily unable to serve the request.
     Busy,
+    /// An unexpected server error prevented the request.
+    Internal,
     /// Unsupported operation, media kind or unit.
     Unsupported,
     /// Requested byte range lies outside the video.

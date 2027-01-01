@@ -3,36 +3,85 @@
     "operation": "GET /items/{item_id}",
     "parameters": {"item_id": "I8a"},
     "status": 404,
-    "response": {"code": "unavailable", "message": "Resource unavailable."}
+    "headers": {"Content-Type": "application/problem+json"},
+    "response": {
+      "type": "/api/v1/problems/unavailable",
+      "title": "Resource unavailable.",
+      "status": 404,
+      "code": "unavailable"
+    }
   },
   {
     "operation": "GET /items/{item_id}",
     "parameters": {"item_id": "I8b"},
     "status": 404,
-    "response": {"code": "unavailable", "message": "Resource unavailable."}
+    "headers": {"Content-Type": "application/problem+json"},
+    "response": {
+      "type": "/api/v1/problems/unavailable",
+      "title": "Resource unavailable.",
+      "status": 404,
+      "code": "unavailable"
+    }
   },
   {
     "operation": "GET /library",
     "parameters": {"limit": 101},
     "status": 400,
-    "response": {"code": "invalid", "message": "Page size exceeds 100."}
+    "headers": {"Content-Type": "application/problem+json"},
+    "response": {
+      "type": "/api/v1/problems/invalid",
+      "title": "Invalid request",
+      "status": 400,
+      "detail": "Page size exceeds 100.",
+      "code": "invalid"
+    }
   },
   {
     "operation": "GET /search",
     "parameters": {"q": "shore"},
     "status": 429,
-    "headers": {"Retry-After": 30},
-    "response": {"code": "rate_limited", "message": "Try again later."}
+    "headers": {"Content-Type": "application/problem+json", "Retry-After": 30},
+    "response": {
+      "type": "/api/v1/problems/rate_limited",
+      "title": "Too many requests",
+      "status": 429,
+      "detail": "Try again later.",
+      "code": "rate_limited"
+    }
   },
   {
     "operation": "GET /sources",
     "status": 503,
-    "headers": {"Retry-After": 2},
-    "response": {"code": "busy", "message": "Library is busy."}
+    "headers": {"Content-Type": "application/problem+json", "Retry-After": 2},
+    "response": {
+      "type": "/api/v1/problems/busy",
+      "title": "Service unavailable",
+      "status": 503,
+      "detail": "Library is busy.",
+      "code": "busy"
+    }
   },
   {
-    "operation": "GET /session",
+    "operation": "GET /sessions/current",
     "status": 410,
-    "response": {"code": "upgrade_required", "message": "This API version has retired. Upgrade Rosier to continue."}
+    "headers": {"Content-Type": "application/problem+json"},
+    "response": {
+      "type": "/api/v1/problems/upgrade_required",
+      "title": "Upgrade required",
+      "status": 410,
+      "detail": "This API version has retired. Upgrade Rosier to continue.",
+      "code": "upgrade_required"
+    }
+  },
+  {
+    "operation": "GET /library",
+    "status": 500,
+    "headers": {"Content-Type": "application/problem+json"},
+    "response": {
+      "type": "/api/v1/problems/internal",
+      "title": "Internal server error",
+      "status": 500,
+      "code": "internal"
+    }
   }
 ]

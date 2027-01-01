@@ -1,0 +1,8 @@
+{
+  "name": "rosier-api-lint",
+  "private": true,
+  "dependencies": {
+    "@stoplight/spectral-cli": "6.17.1",
+    "@stoplight/spectral-owasp-ruleset": "2.0.1"
+  }
+}

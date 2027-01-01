@@ -3,13 +3,23 @@
     "operation": "GET /items/{item_id}/thumbnail",
     "parameters": {"item_id": "Ix72", "item_version": "c7", "size": 256},
     "status": 200,
-    "headers": {"Content-Type": "image/jpeg", "Content-Length": 4502, "Cache-Control": "private, no-store"}
+    "headers": {
+      "Content-Type": "image/jpeg",
+      "Content-Length": 4502,
+      "Cache-Control": "private, max-age=300, immutable",
+      "Vary": "Cookie"
+    }
   },
   {
     "operation": "GET /items/{item_id}/image",
     "parameters": {"item_id": "Ix72", "item_version": "c7"},
     "status": 200,
-    "headers": {"Content-Type": "image/jpeg", "Content-Length": 682471, "Cache-Control": "private, no-store"}
+    "headers": {
+      "Content-Type": "image/jpeg",
+      "Content-Length": 682471,
+      "Cache-Control": "private, max-age=300, immutable",
+      "Vary": "Cookie"
+    }
   },
   {
     "operation": "GET /items/{item_id}/video",
@@ -18,8 +28,9 @@
     "headers": {
       "Content-Type": "video/mp4",
       "Content-Length": 8000000,
-      "Cache-Control": "private, no-store",
-      "Accept-Ranges": "bytes"
+      "Cache-Control": "private, max-age=300, immutable",
+      "Accept-Ranges": "bytes",
+      "Vary": "Cookie"
     }
   },
   {
@@ -29,9 +40,10 @@
     "headers": {
       "Content-Type": "video/mp4",
       "Content-Length": 1024,
-      "Cache-Control": "private, no-store",
+      "Cache-Control": "private, max-age=300, immutable",
       "Accept-Ranges": "bytes",
-      "Content-Range": "bytes 1024-2047/8000000"
+      "Content-Range": "bytes 1024-2047/8000000",
+      "Vary": "Cookie"
     }
   },
   {
@@ -41,9 +53,10 @@
     "headers": {
       "Content-Type": "video/mp4",
       "Content-Length": 500,
-      "Cache-Control": "private, no-store",
+      "Cache-Control": "private, max-age=300, immutable",
       "Accept-Ranges": "bytes",
-      "Content-Range": "bytes 7999500-7999999/8000000"
+      "Content-Range": "bytes 7999500-7999999/8000000",
+      "Vary": "Cookie"
     }
   },
   {
@@ -53,16 +66,27 @@
     "headers": {
       "Content-Type": "video/mp4",
       "Content-Length": 1000,
-      "Cache-Control": "private, no-store",
+      "Cache-Control": "private, max-age=300, immutable",
       "Accept-Ranges": "bytes",
-      "Content-Range": "bytes 7999000-7999999/8000000"
+      "Content-Range": "bytes 7999000-7999999/8000000",
+      "Vary": "Cookie"
     }
   },
   {
     "operation": "GET /items/{item_id}/video",
     "parameters": {"item_id": "Iy28", "item_version": "m3", "Range": "bytes=8000000-"},
     "status": 416,
-    "headers": {"Accept-Ranges": "bytes", "Content-Range": "bytes */8000000"},
-    "response": {"code": "range_not_satisfiable", "message": "Range outside video."}
+    "headers": {
+      "Content-Type": "application/problem+json",
+      "Accept-Ranges": "bytes",
+      "Content-Range": "bytes */8000000"
+    },
+    "response": {
+      "type": "/api/v1/problems/range_not_satisfiable",
+      "title": "Range not satisfiable",
+      "status": 416,
+      "detail": "Range outside video.",
+      "code": "range_not_satisfiable"
+    }
   }
 ]
