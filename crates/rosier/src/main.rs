@@ -246,21 +246,23 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
     close_own_console();
     let home = home::Home::at(cli::viewer_database_path());
     let db_path = home.db().to_path_buf();
-    // Before anything else: the first picture's decode takes about as long as gpui's window, and
-    // checking the library would only come before both. A new one is made beside them. Early reads
-    // the library only if it is there.
-    let mut early = viewer::Early::start(&initial, &db_path);
+    // A new library is made beside the start, as the first picture is read and the window opens
+    // (see `first_run_in_background`).
     if db_path.try_exists()? {
         db::check_version(&db_path)?;
     } else {
         db::first_run_in_background(&db_path)?;
     }
+    // The lock forgets what a killed private session left before Early reads the turns.
     let _db_lock = cli::viewer_lock(&db_path);
     #[cfg(feature = "devtools")]
     optrace::init()?;
     rosier_media::memory::trim();
     #[cfg(target_os = "linux")]
     let vulkan = graphics::look_for_vulkan();
+
+    // Before gpui starts: its window takes about as long as the decode.
+    let mut early = viewer::Early::start(&initial, &db_path);
     // Where the window was is needed before it opens, long before the rest of the session.
     let last_window = std::fs::read_to_string(home.session()).ok().and_then(|t| session::last_window(&t));
     i18n::init(std::fs::read_to_string(home.lang()).ok().as_deref());
