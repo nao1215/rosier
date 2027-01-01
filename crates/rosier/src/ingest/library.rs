@@ -298,7 +298,7 @@ impl crate::ingest::Ingest {
             true
         });
         jobs::listen(cx, attributes, move |this, changed, cx| {
-            this.browser.colors.attributes_changed(&this.settings, &this.lib, &this.home, changed, cx);
+            crate::app::Learned::Attributes(changed).show(this, cx);
             true
         });
     }

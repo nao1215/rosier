@@ -15,7 +15,7 @@ use gpui::{Context, MouseButton, Window, div, prelude::*, px};
 mod busy;
 mod clock;
 mod intake;
-pub(crate) use intake::{dropped, open_given};
+pub(crate) use intake::{Learned, dropped, open_given, pack_for_shapes, read_prompts, shapes_wanted};
 pub(crate) mod marks;
 mod menus;
 mod offers;

@@ -244,9 +244,9 @@ impl Panes {
     /// Has the panes stay in the folders `renamed` under their new names.
     pub(crate) fn follow_folders(&mut self, renamed: &[(PathBuf, PathBuf)]) {
         for p in self.all_mut() {
-            p.list_mut().folder_renamed(|dir| folder_now(dir, renamed));
+            p.list_mut().folder_renamed(|dir| crate::library::folder_now(dir, renamed));
             if let Some(list) = p.list_mut().opened_from_mut() {
-                scope_renamed(&mut list.scope, renamed);
+                list.scope.follow_renamed(renamed);
             }
         }
     }
@@ -339,24 +339,6 @@ fn favorites_aside(p: &mut Pane, list: Option<&[EntryIx]>, changed: &Favorites) 
     }
     queue.put_last(&new);
     queue.order_as(list);
-}
-
-/// Where `dir` is now that the folders `renamed` have other names.
-pub(crate) fn folder_now(dir: &Path, renamed: &[(PathBuf, PathBuf)]) -> Option<PathBuf> {
-    // The one next to it says most.
-    let at = renamed.iter().filter(|(from, _)| dir.starts_with(from)).max_by_key(|(from, _)| from.as_os_str().len());
-    let (from, to) = at?;
-    let rest = dir.strip_prefix(from).ok()?;
-    Some(if rest.as_os_str().is_empty() { to.clone() } else { to.join(rest) })
-}
-
-/// Has `scope` be of the same folder as before `renamed`.
-pub(crate) fn scope_renamed(scope: &mut Scope, renamed: &[(PathBuf, PathBuf)]) {
-    if let Scope::Folder(dir) = scope
-        && let Some(now) = folder_now(dir, renamed)
-    {
-        *dir = now;
-    }
 }
 
 /// Where file `i`, in the list of `p`, is now. With `raw_with_jpeg` a RAW file takes over from its

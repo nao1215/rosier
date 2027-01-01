@@ -37,6 +37,39 @@ pub enum Scope {
     Folder(PathBuf),
 }
 
+/// Where `dir` is now that the folders `renamed` have other names.
+pub(crate) fn folder_now(dir: &Path, renamed: &[(PathBuf, PathBuf)]) -> Option<PathBuf> {
+    moved(dir, renamed.iter().map(|(from, to)| (from.as_path(), to.as_path())))
+}
+
+/// Where `dir` is after the folders `renamed` (from, to) were: the one next to it says most.
+fn moved<'a>(dir: &Path, renamed: impl Iterator<Item = (&'a Path, &'a Path)>) -> Option<PathBuf> {
+    let (from, to) =
+        renamed.filter(|(from, _)| dir.starts_with(from)).max_by_key(|(from, _)| from.as_os_str().len())?;
+    let rest = dir.strip_prefix(from).ok()?;
+    Some(if rest.as_os_str().is_empty() { to.to_path_buf() } else { to.join(rest) })
+}
+
+impl Scope {
+    /// Has the scope be of the same folder as before the folders `renamed` (from, to).
+    pub(crate) fn follow_renamed(&mut self, renamed: &[(PathBuf, PathBuf)]) {
+        if let Scope::Folder(dir) = self
+            && let Some(now) = folder_now(dir, renamed)
+        {
+            *dir = now;
+        }
+    }
+
+    /// Has the scope be of the folder it was before the folders `renamed` (from, to).
+    pub(crate) fn follow_renamed_back(&mut self, renamed: &[(PathBuf, PathBuf)]) {
+        if let Scope::Folder(dir) = self
+            && let Some(before) = moved(dir, renamed.iter().map(|(from, to)| (to.as_path(), from.as_path())))
+        {
+            *dir = before;
+        }
+    }
+}
+
 /// Whether a folder's grid shows the files in its subfolders too.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Subfolders {

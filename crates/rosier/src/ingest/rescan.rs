@@ -15,7 +15,6 @@ use crate::jobs;
 use crate::library::{Index, Library, ListOf, Looked, SourceIssue};
 use crate::record::Record;
 use crate::saver::{Moment, UpTo};
-use crate::viewer::routes::scope_renamed;
 use crate::{db, i18n, watch};
 
 /// What the folders are read again with.
@@ -227,8 +226,7 @@ impl Ingest {
     pub(crate) fn as_on_screen(&self, list: &ListOf) -> ListOf {
         let mut list = list.clone();
         for renamed in self.index.renamed.iter().rev() {
-            let back: Vec<_> = renamed.iter().map(|(from, to)| (to.clone(), from.clone())).collect();
-            scope_renamed(&mut list.scope, &back);
+            list.scope.follow_renamed_back(renamed);
         }
         list
     }

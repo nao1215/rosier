@@ -572,10 +572,21 @@ fn the_viewer_lends_many_owners_in_one_place() {
 }
 
 /// What reads the library says what is read and what waits. What the owners do with it is in
-/// `app/intake`, so the reading knows neither the library screen nor the boards nor the shell.
+/// `app/intake`, so the reading knows neither the library screen nor the viewer nor the boards nor
+/// the shell. What it learns it tells as a `Learned`, which the app shows.
 #[test]
 fn what_reads_the_library_knows_none_of_those_that_show_it() {
-    stays_off("src/ingest.rs", &["src/browser.rs", "src/boards.rs", "src/shell.rs"]);
+    stays_off("src/ingest.rs", &["src/browser.rs", "src/viewer.rs", "src/boards.rs", "src/shell.rs"]);
+    // A callback gets the whole app, so the types do not stop it reaching in.
+    for f in source_files()
+        .into_iter()
+        .filter(|f| f.ends_with("src/ingest.rs") || f.to_string_lossy().contains("/src/ingest/"))
+    {
+        let text = without_tests(&std::fs::read_to_string(&f).unwrap());
+        for reach in [".viewer.", ".browser.", ".queues()", ".screens()", "impl Viewer", "impl Browser"] {
+            assert!(!text.contains(reach), "{} reaches the owners that show the library: {reach}", f.display());
+        }
+    }
 }
 
 /// The proof that the lock is not up comes from the shell to what acts on it, and the parts that
