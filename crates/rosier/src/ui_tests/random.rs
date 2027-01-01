@@ -170,7 +170,16 @@ fn check(r: &Rosier) {
     // What is kept for the sidebar is what it would be now, or is known not to be. Each of
     // them stood still once when a file was hidden, tagged or written over elsewhere.
     if !r.browser.counts_are_old(&r.base) {
-        assert_eq!(r.base.scenes.lists(), r.base.scene_lists(r.browser.listing().kind), "the scenes in the sidebar");
+        assert_eq!(
+            r.browser.scenes.lists(),
+            crate::scene_lists::lists_of(
+                &r.base.lib,
+                r.base.settings.scenes,
+                r.base.record.private(),
+                r.browser.listing().kind
+            ),
+            "the scenes in the sidebar"
+        );
         assert_eq!(
             r.base.tagging.counts,
             {
@@ -262,11 +271,11 @@ fn scenes(h: &mut Harness, rng: &mut Rng) -> String {
         if r.base.nav.in_library() {
             r.set_scope(crate::library::Scope::Scenes, cx);
         }
-        let k = n % r.base.scenes.lists().len().max(1);
+        let k = n % r.browser.scenes.lists().len().max(1);
         if what == 2 {
             r.open_scenes(k, cx);
         }
-        format!("scenes {k} of {}, opened: {}", r.base.scenes.lists().len(), what == 2)
+        format!("scenes {k} of {}, opened: {}", r.browser.scenes.lists().len(), what == 2)
     })
 }
 

@@ -43,6 +43,8 @@ pub(crate) struct Browser {
     pub(crate) search: saved::SearchBox,
     pub(crate) sidebar: Sidebar,
     pub(crate) colors: Colors,
+    /// The lists of scenes the sidebar has, to play one after another.
+    pub(crate) scenes: crate::scene_lists::Scenes,
     /// The tile the player was left at, and the list it is in. Opened again from
     /// there, the panes go on as they were.
     left_at: Option<(i64, ListOf)>,
@@ -116,6 +118,7 @@ impl Browser {
             search: saved::SearchBox::new(search),
             sidebar: Default::default(),
             colors,
+            scenes: Default::default(),
             left_at: None,
             plays: tile_play::Plays::new(),
         }
@@ -136,6 +139,7 @@ impl Browser {
             search: _,
             sidebar: _,
             colors: _,
+            scenes: _,
             left_at: _,
         } = self;
         tiles.follow(to);

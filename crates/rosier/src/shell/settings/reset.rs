@@ -67,8 +67,8 @@ impl Rosier {
         let now = self.viewer.kept(&self.base);
         if now.language != to.language {
             match to.language {
-                Some(language) => self.base.set_language(language, cx),
-                None => self.base.follow_system_language(cx),
+                Some(language) => self.base.window.set_language(language, &self.base.home, cx),
+                None => self.base.window.follow_system_language(&self.base.home, cx),
             }
         }
         self.base.window.choose_scheme(to.light);

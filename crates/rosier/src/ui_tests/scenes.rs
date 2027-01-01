@@ -56,7 +56,7 @@ fn scenes_are_listed_once_the_settings_say_so(cx: &mut TestAppContext) {
     let Some((mut h, videos)) = with_scenes(cx) else { return };
     let row = |r: &Rosier| r.side_lists().into_iter().find(|l| l.0 == Scope::Scenes).map(|l| l.4);
     assert_eq!(h.read(row), Some(2));
-    let folders = |r: &Rosier| r.base.scenes.lists().iter().map(|l| l.folder.clone()).collect::<Vec<_>>();
+    let folders = |r: &Rosier| r.browser.scenes.lists().iter().map(|l| l.folder.clone()).collect::<Vec<_>>();
     let dirs: Vec<_> = videos.iter().map(|v| v.parent().map(Path::to_path_buf)).collect();
     assert_eq!(h.read(folders), [None, dirs[0].clone(), dirs[1].clone()]);
     // Turned off in private mode, the list noted before is not where the next start opens.
@@ -75,14 +75,14 @@ fn scenes_are_listed_once_the_settings_say_so(cx: &mut TestAppContext) {
             r.base.settings.scenes = of;
             r.browser.count_narrowed(&mut r.base);
         });
-        assert_eq!(h.read(|r| r.base.scenes.scene_count()), n, "{of:?}");
+        assert_eq!(h.read(|r| r.browser.scenes.scene_count()), n, "{of:?}");
     }
     h.update(|r, cx| {
         r.set_scope(Scope::Scenes, cx);
         r.browser.filter_kind(crate::library::KindFilter::Photos);
         r.browser.recompute_shown(&mut r.base);
     });
-    assert_eq!(h.read(|r| r.base.scenes.scene_count()), 0, "pictures have none");
+    assert_eq!(h.read(|r| r.browser.scenes.scene_count()), 0, "pictures have none");
     h.update(|r, _| {
         r.browser.filter_kind(crate::library::KindFilter::All);
         r.base.settings.scenes = crate::prefs::ScenesOf::None;
@@ -189,7 +189,7 @@ fn a_video_that_went_leaves_no_scene(cx: &mut TestAppContext) {
     h.keys("pagedown");
     h.wait_for(playing).unwrap();
     assert_eq!(
-        h.read(|r| (r.base.scenes.scene_count(), r.viewer.panes[0].play.reel.as_ref().map(|p| p.reel.len()))),
+        h.read(|r| (r.browser.scenes.scene_count(), r.viewer.panes[0].play.reel.as_ref().map(|p| p.reel.len()))),
         (1, Some(1))
     );
 }
@@ -234,7 +234,7 @@ fn a_scene_past_the_end_of_its_video_is_left_out(cx: &mut TestAppContext) {
             r.base.lib.set_duration(id, 30.0);
         }
         r.browser.count_narrowed(&mut r.base);
-        assert_eq!(r.base.scenes.scene_count(), 0);
+        assert_eq!(r.browser.scenes.scene_count(), 0);
     });
 }
 
@@ -310,9 +310,9 @@ fn private_mode_has_no_scenes(cx: &mut TestAppContext) {
         r.set_scope(Scope::Scenes, cx);
         r.toggle_private(cx);
     });
-    assert_eq!(h.read(|r| r.base.scenes.lists().len()), 0);
+    assert_eq!(h.read(|r| r.browser.scenes.lists().len()), 0);
     h.update(|r, cx| r.toggle_private(cx));
-    assert_eq!(h.read(|r| r.base.scenes.lists().len()), 3);
+    assert_eq!(h.read(|r| r.browser.scenes.lists().len()), 3);
 }
 
 /// Ctrl+Z after Delete goes on with the scenes where they were.
@@ -419,7 +419,7 @@ fn a_loop_just_set_is_listed(cx: &mut TestAppContext) {
         r.play_in_pane(0, at[0], cx);
         r.viewer.panes[0].play_pause();
     });
-    assert_eq!(h.read(|r| r.base.scenes.scene_count()), 0);
+    assert_eq!(h.read(|r| r.browser.scenes.scene_count()), 0);
     ticked(&mut h, |r| (r.viewer.panes[0].play.time.1 > 0.0).then_some(())).unwrap();
     h.update(|r, cx| {
         r.viewer.film_of(&mut r.base, 0).toggle_ab(cx);
@@ -427,7 +427,7 @@ fn a_loop_just_set_is_listed(cx: &mut TestAppContext) {
         r.viewer.film_of(&mut r.base, 0).ab_dropped(cx);
         r.screens().browse(None, cx);
     });
-    assert_eq!(h.read(|r| r.base.scenes.scene_count()), 1);
+    assert_eq!(h.read(|r| r.browser.scenes.scene_count()), 1);
 }
 
 /// Played in order, they stop at the end of the last one, as a list of videos does. Played
@@ -465,7 +465,7 @@ fn places_follow_their_scene_when_another_goes(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         let _ = r.base.lib.set_loop(i, Some((1.0, 2.0)));
         r.browser.count_narrowed(&mut r.base);
-        r.base.scenes.put_at(Some(3));
+        r.browser.scenes.put_at(Some(3));
         r.open_scenes(0, cx);
         r.viewer.panes[0].play_pause();
     });
@@ -473,7 +473,7 @@ fn places_follow_their_scene_when_another_goes(cx: &mut TestAppContext) {
     h.keys("pagedown");
     h.wait_for(|r| playing(r).filter(|now| now.0 == 1)).unwrap();
     h.update(|r, cx| {
-        r.base.scenes.put_at(Some(3));
+        r.browser.scenes.put_at(Some(3));
         r.viewer.controls.set_slider(Some(crate::viewer::Slider::Seek(0)));
         // The middle of the last one, of 1, 1.5 and 1.5 seconds.
         r.viewer.film_of(&mut r.base, 0).seek(3.25 / 4.0);
@@ -483,7 +483,7 @@ fn places_follow_their_scene_when_another_goes(cx: &mut TestAppContext) {
         assert_eq!(reel(r), Some((0, 2)));
         assert!((r.viewer.panes[0].play.bar_time().0 - 2.25).abs() < 1e-6, "{}", r.viewer.panes[0].play.bar_time().0);
     });
-    let on = |r: &Rosier| r.base.scenes.at().and_then(|k| r.base.scenes.lists()[k].folder.clone());
+    let on = |r: &Rosier| r.browser.scenes.at().and_then(|k| r.browser.scenes.lists()[k].folder.clone());
     h.update(|r, _| r.browser.count_narrowed(&mut r.base));
     assert_eq!(h.read(on).as_deref(), videos[1].parent());
 }
@@ -500,10 +500,10 @@ fn resetting_the_page_takes_the_scenes_away(cx: &mut TestAppContext) {
     h.click("settings-reset");
     assert!(h.read(|r| r.base.settings.scenes == crate::prefs::ScenesOf::None
         && r.browser.listing().scope == Scope::All
-        && r.base.scenes.scene_count() == 0));
+        && r.browser.scenes.scene_count() == 0));
     // Pressed again, it is as it was.
     h.click("settings-reset");
-    assert_eq!(h.read(|r| r.base.scenes.scene_count()), 2);
+    assert_eq!(h.read(|r| r.browser.scenes.scene_count()), 2);
 }
 
 /// The place in a scene is not taken over by another video under its name.

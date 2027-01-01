@@ -20,7 +20,7 @@ fn rosier_writes_only_what_its_home_says(cx: &mut TestAppContext) {
     let mut h = b.h;
     let picture = h.read(|r| r.base.lib.sources()[0].path.join("trip/img_1.jpg"));
     h.update(|r, cx| {
-        r.base.set_language(1, cx);
+        r.base.window.set_language(1, &r.base.home, cx);
         r.shell.lock.set_password(&r.base.home, Some(Password::new("1234").unwrap())).unwrap();
         crate::lock::keep_picture(&r.base.home, &crate::lock::picture_of(&picture).unwrap(), &picture).unwrap();
     });

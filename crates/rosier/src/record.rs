@@ -156,7 +156,13 @@ impl Record {
         self.saver.write_settings(now);
     }
 
-    pub(crate) fn save_error_mut(&mut self) -> &mut crate::note::Note {
-        self.saver.save_error_mut()
+    /// Tells that a save failed, until it is taken back.
+    pub(crate) fn say_save_error(&mut self, text: String) -> crate::note::Said {
+        self.saver.say_save_error(text)
+    }
+
+    /// Takes back what was `said` of a failed save, unless something was said since.
+    pub(crate) fn take_back_save_error(&mut self, said: crate::note::Said) -> bool {
+        self.saver.take_back_save_error(said)
     }
 }

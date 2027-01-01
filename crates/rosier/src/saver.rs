@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::library::Marked;
-use crate::note::Note;
+use crate::note::{Note, Said};
 use crate::private_mode::Cleared;
 use crate::session::{self, Session};
 
@@ -112,9 +112,14 @@ impl Saver {
         self.save_error.text()
     }
 
-    /// Where the last save that failed is told of.
-    pub(crate) fn save_error_mut(&mut self) -> &mut Note {
-        &mut self.save_error
+    /// Tells that a save failed, until it is taken back.
+    pub(crate) fn say_save_error(&mut self, text: String) -> Said {
+        self.save_error.say(text)
+    }
+
+    /// Takes back what was `said` of a failed save, unless something was said since.
+    pub(crate) fn take_back_save_error(&mut self, said: Said) -> bool {
+        self.save_error.take_back(said)
     }
 
     /// The session as last given to be written, with `now` for what it does not say.

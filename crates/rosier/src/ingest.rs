@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::library::Library;
-use crate::note::Note;
+use crate::note::{Note, Said};
 use crate::session::Session;
 use crate::watch;
 
@@ -166,8 +166,14 @@ impl Ingest {
         self.sync_note.text()
     }
 
-    pub(crate) fn note_mut(&mut self) -> &mut Note {
-        &mut self.sync_note
+    /// Says `text` in the status bar until it is closed or taken back.
+    pub(crate) fn say_note(&mut self, text: String) -> Said {
+        self.sync_note.say(text)
+    }
+
+    /// Takes back what was `said`, unless something was said since. True when the bar changed.
+    pub(crate) fn take_back_note(&mut self, said: Said) -> bool {
+        self.sync_note.take_back(said)
     }
 
     pub(crate) fn close_note(&mut self) {

@@ -82,7 +82,7 @@ impl Base {
     /// Says that a save failed, in the library's status bar and over the
     /// viewer.
     pub(crate) fn save_failed(&mut self, note: String, cx: &mut Context<crate::app::Rosier>) {
-        self.show_a_while(|base| base.record.save_error_mut(), note.clone(), cx);
+        self.show_a_while(super::Notes::SaveError, note.clone(), cx);
         self.flash_note(note, cx);
     }
 }

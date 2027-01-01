@@ -552,7 +552,7 @@ impl Browser {
     pub(crate) fn count_narrowed(&mut self, base: &mut Base) {
         self.narrowed = base.lib.narrowed(self.listing.kind, self.listing.orientation);
         self.count_tags(base);
-        base.list_scenes(self.listing.kind);
+        self.scenes.list(&base.lib, base.settings.scenes, base.record.private(), self.listing.kind);
         self.counted_at = Some(base.record.revisions().lists());
     }
 }
