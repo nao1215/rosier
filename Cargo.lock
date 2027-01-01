@@ -5929,6 +5929,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rosier-api"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "rosier-media"
 version = "0.27.0"
 dependencies = [

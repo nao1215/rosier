@@ -1,0 +1,38 @@
+[
+  {
+    "operation": "GET /items/{item_id}",
+    "parameters": {"item_id": "I8a"},
+    "status": 404,
+    "response": {"code": "unavailable", "message": "Resource unavailable."}
+  },
+  {
+    "operation": "GET /items/{item_id}",
+    "parameters": {"item_id": "I8b"},
+    "status": 404,
+    "response": {"code": "unavailable", "message": "Resource unavailable."}
+  },
+  {
+    "operation": "GET /library",
+    "parameters": {"limit": 101},
+    "status": 400,
+    "response": {"code": "invalid", "message": "Page size exceeds 100."}
+  },
+  {
+    "operation": "GET /search",
+    "parameters": {"q": "shore"},
+    "status": 429,
+    "headers": {"Retry-After": 30},
+    "response": {"code": "rate_limited", "message": "Try again later."}
+  },
+  {
+    "operation": "GET /sources",
+    "status": 503,
+    "headers": {"Retry-After": 2},
+    "response": {"code": "busy", "message": "Library is busy."}
+  },
+  {
+    "operation": "GET /session",
+    "status": 410,
+    "response": {"code": "upgrade_required", "message": "This API version has retired. Upgrade Rosier to continue."}
+  }
+]

@@ -195,6 +195,29 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
 
+  api:
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            crates
+            docs/api
+            scripts
+
+      - name: Check the wire types, examples and backwards compatibility
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before || 'refs/heads/main' }}
+        run: |
+          git fetch --no-tags --depth=1 --filter=blob:none origin "${BASE}"
+          rustup toolchain install --no-self-update
+          rustup target add wasm32-unknown-unknown aarch64-linux-android x86_64-linux-android
+          scripts/check-api.sh FETCH_HEAD
+
   server:
     needs: changes
     if: needs.changes.outputs.server == 'true'
@@ -301,7 +324,7 @@ jobs:
 
   rust-ok:
     name: rust ok
-    needs: [changes, test, clippy, fmt, server, web, android]
+    needs: [changes, test, clippy, fmt, api, server, web, android]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -310,12 +333,14 @@ jobs:
         env:
           CHANGES: ${{ needs.changes.result }}
           RUST_SELECTED: ${{ needs.changes.outputs.rust }}
+          API_SELECTED: ${{ needs.changes.outputs.api }}
           SERVER_SELECTED: ${{ needs.changes.outputs.server }}
           WEB_SELECTED: ${{ needs.changes.outputs.web }}
           ANDROID_SELECTED: ${{ needs.changes.outputs.android }}
           TEST: ${{ needs.test.result }}
           CLIPPY: ${{ needs.clippy.result }}
           FMT: ${{ needs.fmt.result }}
+          API: ${{ needs.api.result }}
           SERVER: ${{ needs.server.result }}
           WEB: ${{ needs.web.result }}
           ANDROID: ${{ needs.android.result }}
@@ -331,6 +356,7 @@ jobs:
           check test "${RUST_SELECTED}" "${TEST}"
           check clippy "${RUST_SELECTED}" "${CLIPPY}"
           check fmt "${RUST_SELECTED}" "${FMT}"
+          check api "${API_SELECTED}" "${API}"
           check server "${SERVER_SELECTED}" "${SERVER}"
           check web "${WEB_SELECTED}" "${WEB}"
           check android "${ANDROID_SELECTED}" "${ANDROID}"

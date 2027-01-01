@@ -1,0 +1,119 @@
+[
+  {
+    "operation": "GET /items/{item_id}",
+    "parameters": {"item_id": "Ix72"},
+    "status": 200,
+    "response": {
+      "id": "Ix72",
+      "source_id": "S1a",
+      "title": "夕日",
+      "kind": "image",
+      "item_version": "c7",
+      "revision": "r2",
+      "favorite": true,
+      "stars": 4,
+      "tags": ["coast"]
+    }
+  },
+  {
+    "operation": "PUT /items/{item_id}/favorite",
+    "parameters": {"item_id": "Ix72"},
+    "request": {"item_version": "c7", "revision": "r2", "value": false},
+    "status": 200,
+    "response": {
+      "id": "Ix72",
+      "source_id": "S1a",
+      "title": "夕日",
+      "kind": "image",
+      "item_version": "c7",
+      "revision": "r3",
+      "favorite": false,
+      "stars": 4,
+      "tags": ["coast"]
+    }
+  },
+  {
+    "operation": "PUT /items/{item_id}/stars",
+    "parameters": {"item_id": "Ix72"},
+    "request": {"item_version": "c7", "revision": "r2", "value": 0},
+    "status": 412,
+    "response": {"code": "conflict", "message": "Read the latest item before writing."}
+  },
+  {
+    "operation": "GET /items/{item_id}",
+    "parameters": {"item_id": "Ix72"},
+    "status": 200,
+    "response": {
+      "id": "Ix72",
+      "source_id": "S1a",
+      "title": "夕日",
+      "kind": "image",
+      "item_version": "c7",
+      "revision": "r3",
+      "favorite": false,
+      "stars": 4,
+      "tags": ["coast"]
+    }
+  },
+  {
+    "operation": "PUT /items/{item_id}/stars",
+    "parameters": {"item_id": "Ix72"},
+    "request": {"item_version": "c7", "revision": "r3", "value": 0},
+    "status": 200,
+    "response": {
+      "id": "Ix72",
+      "source_id": "S1a",
+      "title": "夕日",
+      "kind": "image",
+      "item_version": "c7",
+      "revision": "r4",
+      "favorite": false,
+      "stars": 0,
+      "tags": ["coast"]
+    }
+  },
+  {
+    "operation": "PUT /items/{item_id}/position",
+    "parameters": {"item_id": "Iw15"},
+    "request": {"item_version": "b4", "revision": "r6", "value": {"unit": "page", "index": 7, "second_half": true}},
+    "status": 200,
+    "response": {
+      "id": "Iw15",
+      "source_id": "S1a",
+      "title": "Voyage",
+      "kind": "book",
+      "item_version": "b4",
+      "revision": "r7",
+      "favorite": false,
+      "stars": 0,
+      "tags": [],
+      "position": {"unit": "page", "index": 7, "second_half": true}
+    }
+  },
+  {
+    "operation": "PUT /items/{item_id}/position",
+    "parameters": {"item_id": "Iy28"},
+    "request": {"item_version": "m3", "revision": "r1", "value": {"unit": "milliseconds", "offset": 15500}},
+    "status": 200,
+    "response": {
+      "id": "Iy28",
+      "source_id": "S1a",
+      "title": "Waves",
+      "kind": "video",
+      "item_version": "m3",
+      "revision": "r2",
+      "favorite": false,
+      "stars": 0,
+      "tags": ["coast"],
+      "position": {"unit": "milliseconds", "offset": 15500},
+      "duration_ms": 98000
+    }
+  },
+  {
+    "operation": "PUT /items/{item_id}/position",
+    "parameters": {"item_id": "Ix72"},
+    "request": {"item_version": "c7", "revision": "r4", "value": {"unit": "milliseconds", "offset": 15500}},
+    "status": 422,
+    "response": {"code": "unsupported", "message": "This item has no resume position."}
+  }
+]

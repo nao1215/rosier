@@ -25,6 +25,7 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(names, {"rosier", "rosier-media"})
 
         graph = ci.Graph(root, resolve=False)
+        self.assertEqual(graph.jobs("crates/rosier-api/src/lib.rs"), {"api", "server", "web", "android"})
         self.assertEqual(graph.jobs("crates/rosier/src/main.rs"), ci.DESKTOP)
         self.assertEqual(graph.jobs("crates/rosier-server/src/main.rs"), {"server"})
         self.assertEqual(graph.jobs("crates/rosier-web/src/lib.rs"), {"web"})
@@ -104,6 +105,8 @@ name = "{name}"
             ("docs/decision.md", set()),
             ("README.md", set()),
             ("docs/privacy/index.html", {"rust"}),
+            ("docs/api/v1/openapi.json", ci.CONTRACT),
+            ("docs/api/v1/examples/media.json", ci.CONTRACT),
             ("docs/example.rs", ci.ALL),
             ("tests/screens/__screens__/linux-x11/a.png", {"screens"}),
             ("tests/screens/player.kago.yaml", {"screens"}),
@@ -118,7 +121,7 @@ name = "{name}"
             (".github/workflows/screens-host.yml", ci.CLIENTS),
             (".github/workflows/screens.yml", {"screens", "web", "android"}),
             (".github/workflows/screens-run.yml", {"screens"}),
-            (".github/workflows/rust.yml", {"rust", "server", "web", "android"}),
+            (".github/workflows/rust.yml", {"rust", "api", "server", "web", "android"}),
             ("tests/fixtures/a.jpg", ci.DESKTOP),
             ("tests/fixtures/contract/request.json", ci.CONTRACT),
             ("packaging/linux/rosier-server.service", {"server"}),
@@ -134,6 +137,7 @@ name = "{name}"
             ("scripts/build-server.sh", {"server"}),
             ("scripts/build-web.sh", {"web"}),
             ("scripts/build-android.sh", {"android"}),
+            ("scripts/check-api.sh", {"api"}),
             ("scripts/check-targets.sh", ci.ALL),
             ("scripts/ci_changes.py", ci.ALL),
             ("scripts/test_ci_changes.py", ci.ALL),
@@ -150,6 +154,11 @@ name = "{name}"
         before = self.tree()
         Path("web").rename("android")
         self.assertEqual(ci.classify(before, self.tree()), ci.CLIENTS)
+
+    def test_api_examples_are_checked_even_when_removed(self):
+        self.write("docs/api/v1/examples/marks.json", "[]")
+        jobs = ci.outputs(ci.classify(self.tree(), self.base))
+        self.assertTrue(jobs["api"] and not jobs["docs-only"] and not jobs["desktop"])
 
     def test_docs_and_mixed_changes(self):
         self.write("docs/guide.md", "guide")

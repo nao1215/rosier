@@ -7,6 +7,8 @@ on:
         value: ${{ jobs.select.outputs.rust }}
       screens:
         value: ${{ jobs.select.outputs.screens }}
+      api:
+        value: ${{ jobs.select.outputs.api }}
       server:
         value: ${{ jobs.select.outputs.server }}
       web:
@@ -25,6 +27,7 @@ jobs:
     outputs:
       rust: ${{ steps.diff.outputs.rust }}
       screens: ${{ steps.diff.outputs.screens }}
+      api: ${{ steps.diff.outputs.api }}
       server: ${{ steps.diff.outputs.server }}
       web: ${{ steps.diff.outputs.web }}
       android: ${{ steps.diff.outputs.android }}
