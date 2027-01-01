@@ -77,6 +77,11 @@ jobs:
         if: inputs.target == 'android'
         run: |
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          # The runner's KVM is nested, and the emulator would cover the app
+          # with a dialog about it.
+          conf="$HOME/.config/Android Open Source Project"
+          mkdir -p "$conf"
+          printf '[set]\nshowNestedWarning=false\n' > "$conf/Emulator.conf"
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$sdkmanager" --licenses > /dev/null
           "$sdkmanager" 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;30.0.16248370' 'system-images;android-36;google_apis;x86_64'
