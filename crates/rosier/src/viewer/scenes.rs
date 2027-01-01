@@ -86,7 +86,6 @@ impl Viewer {
         lib: &mut Library,
         settings: &crate::prefs::Settings,
         record: &mut crate::record::Record,
-        ingest: &crate::ingest::Ingest,
         tagging: &mut crate::tagging::Tagging,
         cx: &mut Context<Rosier>,
     ) {
@@ -99,7 +98,7 @@ impl Viewer {
                 && pane.play.seek_preview.at.is_some()
             {
                 let f = pane.play.seek_preview.at;
-                self.film_of(lib, settings, record, ingest, tagging, ix).hover_seek(f, cx);
+                self.film_of(lib, settings, record, tagging, ix).hover_seek(f, cx);
             }
         }
     }
@@ -133,7 +132,6 @@ impl Viewer {
         settings: &crate::prefs::Settings,
         record: &mut crate::record::Record,
         nav: &crate::navigation::Navigation,
-        ingest: &crate::ingest::Ingest,
         cx: &mut Context<Rosier>,
     ) {
         for ix in 0..self.panes.len() {
@@ -145,7 +143,7 @@ impl Viewer {
             let Some(secs) = playing.sought else { continue };
             let (k, pos) = playing.reel.find(secs);
             if k != playing.reel.at() {
-                self.stepper_of(lib, settings, record, nav, ingest, ix).go_scene(k, Some(pos), cx);
+                self.stepper_of(lib, settings, record, nav, ix).go_scene(k, Some(pos), cx);
             } else if playing.from.is_none() {
                 pane.seek_to(secs);
             }

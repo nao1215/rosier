@@ -81,7 +81,6 @@ impl crate::viewer::Viewer {
         settings: &crate::prefs::Settings,
         record: &mut crate::record::Record,
         nav: &crate::navigation::Navigation,
-        ingest: &crate::ingest::Ingest,
         cx: &mut Context<Rosier>,
     ) {
         self.panes.sync_settings = !self.panes.sync_settings;
@@ -92,7 +91,7 @@ impl crate::viewer::Viewer {
             self.note_key(self.panes.focused, text.to_string(), cx);
         }
         if on {
-            self.share_settings(lib, settings, record, nav, ingest, cx);
+            self.share_settings(lib, settings, record, nav, cx);
         }
         cx.notify();
     }
@@ -109,7 +108,6 @@ impl crate::viewer::Viewer {
         chosen: &crate::prefs::Settings,
         record: &mut crate::record::Record,
         nav: &crate::navigation::Navigation,
-        ingest: &crate::ingest::Ingest,
         cx: &mut Context<Rosier>,
     ) {
         if !self.panes.settings_differ() {
@@ -133,7 +131,7 @@ impl crate::viewer::Viewer {
             // Pages side by side come in the new order (see
             // `cycle_play_order`).
             if filled && (before.order == PlayOrder::Shuffle) != (settings.order == PlayOrder::Shuffle) {
-                self.stepper_of(lib, chosen, record, nav, ingest, ix).order_changed(cx);
+                self.stepper_of(lib, chosen, record, nav, ix).order_changed(cx);
             }
             if before.fit != settings.fit {
                 self.sight_of(lib, chosen, ix).set_fit(settings.fit, cx);
@@ -185,9 +183,7 @@ impl Stepper<'_> {
     /// `advance`, as each pane keeps its own time.
     pub(crate) fn by_hand(&mut self, delta: isize, cx: &mut Context<Rosier>) {
         for i in self.viewer.panes.stepped_with(self.ix) {
-            self.viewer
-                .stepper_of(self.lib, self.settings, self.record, self.nav, self.ingest, i)
-                .advance(Step::by_hand(delta), cx);
+            self.viewer.stepper_of(self.lib, self.settings, self.record, self.nav, i).advance(Step::by_hand(delta), cx);
         }
     }
 
@@ -202,7 +198,7 @@ impl Stepper<'_> {
     /// while in sync.
     pub(crate) fn end_by_hand(&mut self, end: bool, cx: &mut Context<Rosier>) {
         for i in self.viewer.panes.stepped_with(self.ix) {
-            self.viewer.stepper_of(self.lib, self.settings, self.record, self.nav, self.ingest, i).go_to_end(end, cx);
+            self.viewer.stepper_of(self.lib, self.settings, self.record, self.nav, i).go_to_end(end, cx);
         }
     }
 }

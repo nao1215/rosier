@@ -127,6 +127,6 @@ impl Rosier {
             (self.boards.busy(), "board"),
             (self.shell.settings_loading(), "settings"),
         ];
-        self.base.ingest.busy_with().into_iter().chain(rest).find_map(|(on, why)| on.then_some(why))
+        self.base.ingest.busy_with(self.base.record.reads_library()).chain(rest).find_map(|(on, why)| on.then_some(why))
     }
 }

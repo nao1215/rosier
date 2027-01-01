@@ -982,10 +982,7 @@ fn the_board_survives_rough_hands(cx: &mut TestAppContext) {
             std::fs::copy(clip, src.join("clip.webm")).unwrap();
         }
         let mut h = Harness::open_in(cx, dir, vec![src]);
-        assert!(
-            h.wait_for(|r| (!r.base.ingest.is_reading() && !r.browser.tiles.shown().is_empty()).then_some(()))
-                .is_some()
-        );
+        assert!(h.wait_for(|r| (!r.is_reading() && !r.browser.tiles.shown().is_empty()).then_some(())).is_some());
         h.keys("g");
         let dir = h.read(|r| r.base.lib.sources()[0].path.clone());
         let mut b = Rough {

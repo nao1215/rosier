@@ -98,7 +98,7 @@ fn a_folder_dropped_in_private_mode_is_marked_at_once(cx: &mut TestAppContext) {
             cx,
         );
     });
-    assert!(h.wait_for(|r| (r.base.lib.sources().len() == 2 && !r.base.ingest.is_reading()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.base.lib.sources().len() == 2 && !r.is_reading()).then_some(())).is_some());
     let root = h.read(|r| r.base.lib.sources()[1].path.clone());
     let db = h.read(|r| r.base.home.db().to_path_buf());
     let conn = crate::db::open(&db).unwrap();
@@ -367,11 +367,11 @@ fn a_private_drop_added_again_in_public_stays(cx: &mut TestAppContext) {
             cx,
         );
     });
-    assert!(h.wait_for(|r| (r.base.lib.sources().len() == 2 && !r.base.ingest.is_reading()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.base.lib.sources().len() == 2 && !r.is_reading()).then_some(())).is_some());
     h.update(|r, cx| r.toggle_private(cx));
     let id = h.read(|r| r.base.lib.sources().iter().find(|s| s.path.ends_with("Elsewhere")).unwrap().id);
     h.update(|r, cx| r.browser.remove_source(&mut r.base.lib, &r.base.settings, &r.base.record, &r.base.home, id, cx));
-    assert!(h.wait_for(|r| (r.base.lib.sources().len() == 1 && !r.base.ingest.is_reading()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.base.lib.sources().len() == 1 && !r.is_reading()).then_some(())).is_some());
     h.update(|r, cx| {
         r.viewer.dropped(
             r.base.record.private(),
@@ -382,7 +382,7 @@ fn a_private_drop_added_again_in_public_stays(cx: &mut TestAppContext) {
             cx,
         );
     });
-    assert!(h.wait_for(|r| (r.base.lib.sources().len() == 2 && !r.base.ingest.is_reading()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.base.lib.sources().len() == 2 && !r.is_reading()).then_some(())).is_some());
     let mut h = h.restart(cx);
     h.settle();
     assert_eq!(h.read(|r| r.base.lib.sources().len()), 2, "the folder added in public stays");
@@ -412,22 +412,20 @@ fn a_folder_added_inside_a_private_one_stays(cx: &mut TestAppContext) {
             cx,
         );
     });
-    assert!(h.wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.base.ingest.is_reading())).is_some());
+    assert!(h.wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.is_reading())).is_some());
     h.update(|r, cx| r.toggle_private(cx));
     h.update(|r, cx| r.folders_picked(vec![secret.join("Keep")], r.base.record.private().origin(), cx));
     h.settle();
-    let i = h.wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.base.ingest.is_reading())).unwrap();
+    let i = h.wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.is_reading())).unwrap();
     h.update(|r, cx| {
         r.browser.set_rating(On::test(), &mut r.base, i, 5, cx);
-        r.base.save(crate::library::Mark::Bookmarks(book.clone(), vec![(1, true)]));
-        r.base.save(crate::library::Mark::Bookmarks(secret.join("d.cbz"), vec![(1, true)]));
+        r.base.record.save(&r.base.lib, crate::library::Mark::Bookmarks(book.clone(), vec![(1, true)]));
+        r.base.record.save(&r.base.lib, crate::library::Mark::Bookmarks(secret.join("d.cbz"), vec![(1, true)]));
     });
     assert!(h.read(|r| r.base.record.private().in_private_source(&r.base.lib, &secret.join("a.png"))
         && !r.base.record.private().in_private_source(&r.base.lib, &photo)));
     let mut h = h.restart(cx);
-    let i = h
-        .wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.base.ingest.is_reading()))
-        .expect("the folder added stays");
+    let i = h.wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.is_reading())).expect("the folder added stays");
     assert_eq!(h.read(|r| r.base.lib.rating(i)), 5);
     assert!(h.read(|r| r.base.lib.find(&secret.join("a.png")).is_none()), "the rest is forgotten");
     let conn = crate::db::open(&h.read(|r| r.base.home.db().to_path_buf())).unwrap();
@@ -453,7 +451,7 @@ fn a_private_drop_of_a_folder_above_the_library_adds_nothing(cx: &mut TestAppCon
             cx,
         );
     });
-    assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.is_reading()).then_some(())).is_some());
     let sources = h.read(|r| r.base.lib.sources().iter().map(|s| s.path.clone()).collect::<Vec<_>>());
     assert_eq!(sources.len(), 1);
     assert!(sources[0].ends_with("Pictures"), "the library keeps its own folder: {sources:?}");
@@ -537,10 +535,10 @@ fn a_bookmark_made_as_rosier_quits_goes_with_the_private_folder(cx: &mut TestApp
             cx,
         );
     });
-    assert!(h.wait_for(|r| r.base.lib.find(&book).filter(|_| !r.base.ingest.is_reading())).is_some());
+    assert!(h.wait_for(|r| r.base.lib.find(&book).filter(|_| !r.is_reading())).is_some());
     h.keys("ctrl-shift-n");
     h.update(|r, _| {
-        r.base.save(crate::library::Mark::Bookmarks(book.clone(), vec![(1, true)]));
+        r.base.record.save(&r.base.lib, crate::library::Mark::Bookmarks(book.clone(), vec![(1, true)]));
         r.base.record.forget_private_sources();
     });
     let mut h = h.restart(cx);
@@ -559,14 +557,14 @@ fn private_mode_leaves_older_bookmarks(cx: &mut TestAppContext) {
     rosier_media::book::tests::zip_of(&out.join("a.cbz"), &[("01.pgm", PAGE), ("02.pgm", PAGE)]);
     let book = out.canonicalize().unwrap().join("a.cbz");
     h.update(|r, cx| r.folders_picked(vec![out.clone()], r.base.record.private().origin(), cx));
-    assert!(h.wait_for(|r| r.base.lib.find(&book).filter(|_| !r.base.ingest.is_reading())).is_some());
-    h.update(|r, _| r.base.save(crate::library::Mark::Bookmarks(book.clone(), vec![(1, true)])));
+    assert!(h.wait_for(|r| r.base.lib.find(&book).filter(|_| !r.is_reading())).is_some());
+    h.update(|r, _| r.base.record.save(&r.base.lib, crate::library::Mark::Bookmarks(book.clone(), vec![(1, true)])));
     h.settle();
     h.update(|r, cx| {
         let id = r.base.lib.sources().iter().find(|s| book.starts_with(&s.path)).unwrap().id;
         r.browser.remove_source(&mut r.base.lib, &r.base.settings, &r.base.record, &r.base.home, id, cx);
     });
-    assert!(h.wait_for(|r| (!r.base.ingest.is_reading() && r.base.lib.find(&book).is_none()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.is_reading() && r.base.lib.find(&book).is_none()).then_some(())).is_some());
     h.keys("ctrl-shift-n");
     h.update(|r, cx| {
         r.viewer.dropped(
@@ -578,9 +576,9 @@ fn private_mode_leaves_older_bookmarks(cx: &mut TestAppContext) {
             cx,
         );
     });
-    assert!(h.wait_for(|r| r.base.lib.find(&book).filter(|_| !r.base.ingest.is_reading())).is_some());
+    assert!(h.wait_for(|r| r.base.lib.find(&book).filter(|_| !r.is_reading())).is_some());
     h.update(|r, _| {
-        r.base.save(crate::library::Mark::Bookmarks(book.clone(), vec![(0, true)]));
+        r.base.record.save(&r.base.lib, crate::library::Mark::Bookmarks(book.clone(), vec![(0, true)]));
         r.base.record.forget_private_sources();
     });
     let mut h = h.restart(cx);
@@ -611,12 +609,12 @@ fn a_mark_made_just_before_a_private_folder_goes_is_gone_too(cx: &mut TestAppCon
             cx,
         );
     });
-    assert!(h.wait_for(|r| r.base.lib.find(&book).filter(|_| !r.base.ingest.is_reading())).is_some());
+    assert!(h.wait_for(|r| r.base.lib.find(&book).filter(|_| !r.is_reading())).is_some());
     h.update(|r, cx| {
         for page in 0..40 {
-            r.base.save(crate::library::Mark::Bookmarks(book.clone(), vec![(page, true)]));
+            r.base.record.save(&r.base.lib, crate::library::Mark::Bookmarks(book.clone(), vec![(page, true)]));
         }
-        r.base.save(crate::library::Mark::Crop(book.clone(), true));
+        r.base.record.save(&r.base.lib, crate::library::Mark::Crop(book.clone(), true));
         let id = r.base.lib.sources().iter().find(|s| book.starts_with(&s.path)).unwrap().id;
         r.browser.remove_source(&mut r.base.lib, &r.base.settings, &r.base.record, &r.base.home, id, cx);
     });
@@ -634,7 +632,7 @@ fn a_mark_made_just_before_a_private_folder_goes_is_gone_too(cx: &mut TestAppCon
 fn a_folder_picked_in_private_mode_goes_with_it(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let photo = h.read(|r| r.base.lib.sources()[0].path.join("trip/img_2.jpg"));
-    let i = h.wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.base.ingest.is_reading())).unwrap();
+    let i = h.wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.is_reading())).unwrap();
     h.update(|r, cx| r.browser.set_rating(On::test(), &mut r.base, i, 5, cx));
     let library = h.read(|r| r.base.lib.sources()[0].path.clone());
     let (parent, secret) = (library.parent().unwrap().to_path_buf(), h._dir.0.join("secret"));
@@ -643,7 +641,7 @@ fn a_folder_picked_in_private_mode_goes_with_it(cx: &mut TestAppContext) {
         r.toggle_private(cx);
         r.folders_picked(vec![parent.clone(), secret.clone()], r.base.record.private().origin(), cx);
     });
-    assert!(h.wait_for(|r| (!r.base.ingest.is_reading() && r.base.lib.sources().len() == 2).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.is_reading() && r.base.lib.sources().len() == 2).then_some(())).is_some());
     let secret = rosier_media::media::canonical_or_original(&secret);
     assert!(h.read(|r| r.base.lib.sources().iter().all(|s| s.path != parent)), "the library's parent is not added");
     assert!(h.read(|r| r.base.record.private().files().added().contains(&secret)), "the new one is private");
@@ -654,9 +652,7 @@ fn a_folder_picked_in_private_mode_goes_with_it(cx: &mut TestAppContext) {
     assert!(crate::db::sources(&c).unwrap().iter().all(|s| s.path != secret), "forgotten");
     drop(c);
     let mut h = h.restart(cx);
-    let i = h
-        .wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.base.ingest.is_reading()))
-        .expect("the photo is still there");
+    let i = h.wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.is_reading())).expect("the photo is still there");
     assert_eq!(h.read(|r| r.base.lib.rating(i)), 5);
     assert_eq!(h.read(|r| r.base.lib.sources().iter().map(|s| s.path.clone()).collect::<Vec<_>>()), [library]);
 }
@@ -682,7 +678,7 @@ fn a_folder_dropped_before_private_mode_stays(cx: &mut TestAppContext) {
     });
     h.update(|r, cx| r.toggle_private(cx));
     open.try_send(()).unwrap();
-    assert!(h.wait_for(|r| (r.base.lib.sources().len() == 2 && !r.base.ingest.is_reading()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.base.lib.sources().len() == 2 && !r.is_reading()).then_some(())).is_some());
     let other = rosier_media::media::canonical_or_original(&other);
     assert!(h.read(|r| !r.base.record.private().files().added().contains(&other)), "not private mode's");
 }
@@ -707,7 +703,7 @@ fn a_folder_private_in_another_rosier_is_not_shown(cx: &mut TestAppContext) {
     let seen = |r: &Rosier| (r.base.lib.sources().len(), r.base.lib.find(&file).is_some());
     assert_eq!(h.read(seen), (1, false), "after a rescan");
     let mut h = h.restart(cx);
-    assert!(h.wait_for(|r| (!r.base.ingest.is_reading() && r.base.lib.find(&new).is_some()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.is_reading() && r.base.lib.find(&new).is_some()).then_some(())).is_some());
     assert_eq!(h.read(seen), (1, false), "at the start");
     // Added here outside private mode, it is the library's.
     h.update(|r, cx| {
@@ -735,7 +731,7 @@ fn bookmarks_made_in_private_mode_leave_no_thumbnail(cx: &mut TestAppContext) {
     };
     rosier_media::book::tests::zip_of(&path, &[("0.jpg", &page), ("1.jpg", &page)]);
     h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    let i = h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).unwrap();
+    let i = h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.is_reading())).unwrap();
     h.update(|r, cx| {
         r.toggle_private(cx);
         r.open(i, cx);
@@ -771,7 +767,7 @@ fn a_motion_photo_opened_in_private_mode_leaves_no_video(cx: &mut TestAppContext
     let path = h.read(|r| r.base.lib.sources()[0].path.join("PXL_private.MP.jpg"));
     std::fs::write(&path, rosier_media::motion::tests::pixel_motion_photo(&mp4)).unwrap();
     h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    let i = h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).unwrap();
+    let i = h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.is_reading())).unwrap();
     h.update(|r, cx| {
         r.toggle_private(cx);
         r.open(i, cx);
@@ -838,7 +834,7 @@ fn a_folder_dropped_in_private_mode_is_never_in_the_session(cx: &mut TestAppCont
             cx,
         );
     });
-    assert!(h.wait_for(|r| (r.base.lib.sources().len() == 2 && !r.base.ingest.is_reading()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.base.lib.sources().len() == 2 && !r.is_reading()).then_some(())).is_some());
     h.keys("ctrl-shift-n");
     assert!(!h.read(|r| r.base.record.private().on()));
     open_named(&mut h, "secret/a.png");
@@ -1039,7 +1035,7 @@ fn home_in_a_book_opened_in_private_mode_notes_nothing(cx: &mut TestAppContext) 
     let path = h.read(|r| r.base.lib.sources()[0].path.join("quiet.cbz"));
     comic(&path, (1..=4).map(|k| png(60, 90, k * 30)));
     h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    let i = h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).unwrap();
+    let i = h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.is_reading())).unwrap();
     h.keys("ctrl-shift-n");
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].reading.book.as_ref().map(|_| ())).is_some());
@@ -1063,7 +1059,7 @@ fn a_folder_hidden_in_private_mode_is_not_named_elsewhere(cx: &mut TestAppContex
     // The library is read again.
     h.update(|r, cx| r.browser.set_hidden(&mut r.base, dir.join("none"), false, cx));
     h.settle();
-    assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.is_reading()).then_some(())).is_some());
     assert_eq!(h.read(|r| (r.base.lib.sources().len(), r.base.lib.excluded().to_vec())), (1, vec![]));
 }
 
@@ -1091,7 +1087,7 @@ fn the_log_names_nothing_private(cx: &mut TestAppContext) {
             cx,
         );
     });
-    assert!(h.wait_for(|r| (r.base.lib.sources().len() == 2 && !r.base.ingest.is_reading()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.base.lib.sources().len() == 2 && !r.is_reading()).then_some(())).is_some());
     h.keys("ctrl-shift-n");
     assert_eq!(name(&mut h, &secret.join("a.png")), "a private file");
     assert_eq!(name(&mut h, &public), public.display().to_string());
@@ -1111,7 +1107,7 @@ fn a_folder_dropped_in_private_mode_is_not_for_the_next_time(cx: &mut TestAppCon
         r.toggle_private(cx);
     });
     h.settle();
-    assert!(h.wait_for(|r| (!r.base.ingest.looks_at_drops() && !r.base.ingest.is_reading()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.base.ingest.looks_at_drops() && !r.is_reading()).then_some(())).is_some());
     h.settle();
     assert_eq!(h.read(|r| r.base.lib.sources().len()), sources);
 }
@@ -1135,7 +1131,7 @@ fn a_private_drop_dropped_again_in_public_stays(cx: &mut TestAppContext) {
             cx,
         );
     });
-    assert!(h.wait_for(|r| (r.base.lib.sources().len() == 2 && !r.base.ingest.is_reading()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.base.lib.sources().len() == 2 && !r.is_reading()).then_some(())).is_some());
     h.update(|r, cx| r.toggle_private(cx));
     h.update(|r, cx| {
         r.viewer.dropped(
@@ -1149,11 +1145,11 @@ fn a_private_drop_dropped_again_in_public_stays(cx: &mut TestAppContext) {
     });
     let photo = folder.join("a.png");
     h.settle();
-    let i = h.wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.base.ingest.is_reading())).unwrap();
+    let i = h.wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.is_reading())).unwrap();
     assert!(!h.read(|r| r.base.record.private().in_private_source(&r.base.lib, &photo)));
     h.update(|r, cx| r.browser.set_rating(On::test(), &mut r.base, i, 4, cx));
     let mut h = h.restart(cx);
-    let i = h.wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.base.ingest.is_reading())).expect("the folder stays");
+    let i = h.wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.is_reading())).expect("the folder stays");
     assert_eq!(h.read(|r| r.base.lib.rating(i)), 4);
 }
 
@@ -1203,7 +1199,7 @@ fn add_folder_of(h: &mut Harness, folder: &Path, file: &Path, private: bool) -> 
     });
     let kept = |r: &Rosier| {
         let i = r.base.lib.find(file)?;
-        (crate::library::kept(r.base.lib.entries()[i].id) && !r.base.ingest.is_reading()).then_some(i)
+        (crate::library::kept(r.base.lib.entries()[i].id) && !r.is_reading()).then_some(i)
     };
     h.wait_for(kept).expect("the folder is in the library")
 }
@@ -1239,7 +1235,7 @@ fn a_picture_turned_in_private_is_upright_in_the_library(cx: &mut TestAppContext
     assert_eq!(rosier_media::turn::of(&photo), 0, "the library shows it as it has it");
     h.update(|r, _| {
         let marked = r.base.lib.turn(i, 1);
-        r.base.keep(marked);
+        r.base.record.keep(&r.base.lib, marked);
     });
     let turns = saved(&mut h, |c| crate::db::turns(c).unwrap());
     assert_eq!(turns.get(&photo), Some(&1), "a quarter, not two");
@@ -1351,7 +1347,7 @@ fn a_turn_another_rosier_saved_stays_after_private_mode(cx: &mut TestAppContext)
     assert_eq!(rosier_media::turn::of(&photo), 1, "as the other rosier left it");
     h.update(|r, _| {
         let marked = r.base.lib.turn(i, 1);
-        r.base.keep(marked);
+        r.base.record.keep(&r.base.lib, marked);
     });
     let turns = saved(&mut h, |c| crate::db::turns(c).unwrap());
     assert_eq!(turns.get(&photo), Some(&2));
@@ -1444,7 +1440,7 @@ fn a_picture_of_the_library_opened_again_keeps_its_turn(cx: &mut TestAppContext)
     let i = h.read(|r| r.base.lib.find(&photo).unwrap());
     h.update(|r, _| {
         let marked = r.base.lib.turn(i, 1);
-        r.base.keep(marked);
+        r.base.record.keep(&r.base.lib, marked);
     });
     look_at_in_private(&mut h, &photo);
     h.update(|r, cx| r.toggle_private(cx));
@@ -1498,13 +1494,12 @@ fn a_book_taken_off_continue_watching_in_private_mode_stays_off(cx: &mut TestApp
     h.update(|r, cx| r.tick(cx));
     h.keys("escape");
     let mut h = h.restart(cx);
-    let a = h
-        .wait_for(|r| r.base.lib.find(&dir.join("a.cbz").canonicalize().ok()?).filter(|_| !r.base.ingest.is_reading()))
-        .unwrap();
+    let a =
+        h.wait_for(|r| r.base.lib.find(&dir.join("a.cbz").canonicalize().ok()?).filter(|_| !r.is_reading())).unwrap();
     assert_eq!(h.read(|r| r.base.lib.continue_entries()), vec![a], "kept from before");
     h.update(|r, cx| r.toggle_private(cx));
     h.update(|r, cx| r.marker().drop_from_continue(a, cx));
     let mut h = h.restart(cx);
-    assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.is_reading()).then_some(())).is_some());
     assert!(h.read(|r| r.base.lib.continue_entries().is_empty()), "taken off for good");
 }

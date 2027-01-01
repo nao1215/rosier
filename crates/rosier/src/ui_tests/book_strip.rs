@@ -673,7 +673,7 @@ fn skipping_a_page_leaves_another_pane_where_it_was(cx: &mut TestAppContext) {
     let path = h.read(|r| r.base.lib.sources()[0].path.join("tall.cbz"));
     comic(&path, (1..=5).map(|k| png(60, 900, k * 30)));
     h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    let i = h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).unwrap();
+    let i = h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.is_reading())).unwrap();
     h.keys("2");
     h.update(|r, cx| {
         for ix in 0..2 {

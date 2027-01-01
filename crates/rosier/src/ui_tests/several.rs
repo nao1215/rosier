@@ -206,7 +206,6 @@ fn the_sidebar_lists_the_files_of_one_tag(cx: &mut TestAppContext) {
             &r.base.settings,
             &mut r.base.record,
             &mut r.base.tagging,
-            &r.base.ingest,
             "owl",
             true,
             cx,
@@ -220,7 +219,6 @@ fn the_sidebar_lists_the_files_of_one_tag(cx: &mut TestAppContext) {
             &r.base.settings,
             &mut r.base.record,
             &mut r.base.tagging,
-            &r.base.ingest,
             "bear",
             true,
             cx,
@@ -260,7 +258,6 @@ fn the_sidebar_lists_the_files_of_one_tag(cx: &mut TestAppContext) {
             &r.base.settings,
             &mut r.base.record,
             &mut r.base.tagging,
-            &r.base.ingest,
             "a snowy owl",
             false,
             cx,
@@ -477,7 +474,7 @@ fn a_video_that_ended_stays_near_its_end(cx: &mut TestAppContext) {
     let clip = h.read(|r| r.base.lib.sources()[0].path.join("trip/a_clip.mkv"));
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/tracks.mkv"), &clip).unwrap();
     h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    let video = h.wait_for(|r| r.base.lib.find(&clip).filter(|_| !r.base.ingest.is_reading())).unwrap();
+    let video = h.wait_for(|r| r.base.lib.find(&clip).filter(|_| !r.is_reading())).unwrap();
     h.update(|r, cx| r.open(video, cx));
     let status = |r: &Rosier| r.viewer.panes[0].play.video.as_ref().map(|v| v.status()).filter(|s| s.1 > 0.0);
     let length = h.wait_for(status).unwrap().1;
@@ -586,7 +583,6 @@ fn a_tag_of_private_mode_is_gone_after_a_quit(cx: &mut TestAppContext) {
             &r.base.settings,
             &mut r.base.record,
             &mut r.base.tagging,
-            &r.base.ingest,
             "used",
             true,
             cx,
@@ -610,7 +606,7 @@ fn the_keys_go_through_many_tags(cx: &mut TestAppContext) {
             {
                 let marked =
                     r.base.lib.change_tags(crate::tags::Change::New { name: format!("tag {k}"), private: false });
-                r.base.keep(marked);
+                r.base.record.keep(&r.base.lib, marked);
             }
         }
     });
@@ -637,7 +633,7 @@ fn files_moved_stay_chosen(cx: &mut TestAppContext) {
     std::fs::rename(src.join("trip/img_3.jpg"), src.join("best/img_3.jpg")).unwrap();
     h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let there = src.join("best/img_3.jpg");
-    h.wait_for(|r| r.base.lib.find(&there).filter(|_| !r.base.ingest.is_reading())).unwrap();
+    h.wait_for(|r| r.base.lib.find(&there).filter(|_| !r.is_reading())).unwrap();
     assert_eq!(h.read(|r| r.browser.picks().files.clone()), [there.clone(), src.join("trip/img_1.jpg")].into());
     assert_eq!(h.read(|r| r.browser.picks().from.clone()), Some(there));
 }
@@ -651,12 +647,12 @@ fn a_file_just_hidden_is_not_counted(cx: &mut TestAppContext) {
         let i = r.browser.tiles.shown()[1];
         {
             let marked = r.base.lib.change_tags(crate::tags::Change::New { name: "print".into(), private: false });
-            r.base.keep(marked);
+            r.base.record.keep(&r.base.lib, marked);
         }
         let id = r.base.lib.entries()[i].id;
         {
             let marked = r.base.lib.change_tags(crate::tags::Change::Put { id, name: "print".into(), on: true });
-            r.base.keep(marked);
+            r.base.record.keep(&r.base.lib, marked);
         }
         r.marker().set_favorites(On::test(), &[i], true, cx);
         r.browser.count_narrowed(

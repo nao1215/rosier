@@ -33,7 +33,7 @@ fn a_slideshow_goes_on_after_a_video_that_fails(cx: &mut TestAppContext) {
     let clip = h.read(|r| r.base.lib.sources()[0].path.join("trip/a_clip.mp4"));
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/motion.mp4"), &clip).unwrap();
     h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    let i = h.wait_for(|r| r.base.lib.find(&clip).filter(|_| !r.base.ingest.is_reading())).unwrap();
+    let i = h.wait_for(|r| r.base.lib.find(&clip).filter(|_| !r.is_reading())).unwrap();
     h.update(|r, cx| {
         r.play_in_pane(0, i, cx);
         let p = &mut r.viewer.panes[0];
@@ -187,7 +187,7 @@ fn live_plays_the_motion_and_nothing_else(cx: &mut TestAppContext) {
     let path = h.read(|r| r.base.lib.sources()[0].path.join("PXL_live.MP.jpg"));
     std::fs::write(&path, rosier_media::motion::tests::pixel_motion_photo(&mp4)).unwrap();
     h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    let i = h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).unwrap();
+    let i = h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.is_reading())).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].motion.has.then_some(())).is_some());
     let (x0, y0, w, _) = h.read(|r| r.viewer.panes[0].view.rect);
@@ -1675,7 +1675,7 @@ pub(super) fn a_long_video(cx: &mut TestAppContext, name: &str) -> Option<(Harne
     let film = h.read(|r| r.base.lib.sources()[0].path.join(name));
     std::fs::copy(rosier_media::test_dir::from_root("tests/screens/replaced/long.webm"), &film).unwrap();
     h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    let i = h.wait_for(|r| r.base.lib.find(&film).filter(|_| !r.base.ingest.is_reading())).unwrap();
+    let i = h.wait_for(|r| r.base.lib.find(&film).filter(|_| !r.is_reading())).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     Some((h, film))
@@ -1739,8 +1739,7 @@ fn a_video_written_over_does_not_come_back_at_the_old_place(cx: &mut TestAppCont
     std::fs::write(&film, longer).unwrap();
     h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     assert!(
-        h.wait_for(|r| (!r.base.ingest.is_reading() && r.base.lib.entries()[r.base.lib.find(&film)?].size != was)
-            .then_some(()))
+        h.wait_for(|r| (!r.is_reading() && r.base.lib.entries()[r.base.lib.find(&film)?].size != was).then_some(()))
             .is_some()
     );
     h.update(|r, cx| {
@@ -1787,7 +1786,7 @@ fn page_up_names_the_chapter_it_goes_to(cx: &mut TestAppContext) {
     let film = h.read(|r| r.base.lib.sources()[0].path.join("tracks.mkv"));
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/tracks.mkv"), &film).unwrap();
     h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    let i = h.wait_for(|r| r.base.lib.find(&film).filter(|_| !r.base.ingest.is_reading())).unwrap();
+    let i = h.wait_for(|r| r.base.lib.find(&film).filter(|_| !r.is_reading())).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_for(|r| (r.viewer.panes[0].play.video.as_ref()?.chapters().len() > 1).then_some(())).is_some());
     let marks = h.read(|r| r.viewer.panes[0].play.video.as_ref().unwrap().chapters());

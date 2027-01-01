@@ -514,7 +514,7 @@ impl Marker<'_> {
         let Some((i, entry)) = target.and_then(|i| Some((i, self.base.lib.entries().get(i)?.clone()))) else { return };
         self.viewer.panes[ix].turned(entry.path);
         let marked = self.base.lib.turn(i, by);
-        self.base.keep(marked);
+        self.base.record.keep(&self.base.lib, marked);
         self.show_turned(i, cx);
     }
 

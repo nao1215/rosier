@@ -502,7 +502,7 @@ impl Stepper<'_> {
             // A jump by the user, like a key: shown at once, no fade.
             self.pane().jump_by_hand(k);
             self.viewer.opener_of(self.lib, self.settings, self.record, self.nav, self.ix).load(cx);
-            self.viewer.note_opened(self.lib, self.record, self.ingest, self.ix);
+            self.viewer.note_opened(self.lib, self.record, self.ix);
         }
     }
 }

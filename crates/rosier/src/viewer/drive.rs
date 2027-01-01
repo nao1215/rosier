@@ -23,7 +23,7 @@ pub(crate) fn strip(ix: usize, app: &mut Rosier) -> Strip<'_> {
 /// The `Reader` of pane `ix`.
 pub(crate) fn reader(ix: usize, app: &mut Rosier) -> Reader<'_> {
     let b = &mut app.base;
-    app.viewer.reader_of(&mut b.lib, &b.settings, &mut b.record, &b.nav, &b.ingest, ix)
+    app.viewer.reader_of(&mut b.lib, &b.settings, &mut b.record, &b.nav, ix)
 }
 
 /// The `Sight` of pane `ix`.
@@ -34,7 +34,7 @@ pub(crate) fn sight(ix: usize, app: &mut Rosier) -> Sight<'_> {
 /// The `Stepper` of pane `ix`.
 pub(crate) fn stepper(ix: usize, app: &mut Rosier) -> Stepper<'_> {
     let b = &mut app.base;
-    app.viewer.stepper_of(&mut b.lib, &b.settings, &mut b.record, &b.nav, &b.ingest, ix)
+    app.viewer.stepper_of(&mut b.lib, &b.settings, &mut b.record, &b.nav, ix)
 }
 
 /// The `Opener` of pane `ix`.
@@ -46,7 +46,7 @@ pub(crate) fn opener(ix: usize, app: &mut Rosier) -> Opener<'_> {
 /// The `Film` of pane `ix`.
 pub(crate) fn film(ix: usize, app: &mut Rosier) -> Film<'_> {
     let b = &mut app.base;
-    app.viewer.film_of(&mut b.lib, &b.settings, &mut b.record, &b.ingest, &mut b.tagging, ix)
+    app.viewer.film_of(&mut b.lib, &b.settings, &mut b.record, &mut b.tagging, ix)
 }
 
 /// The `Follower` of pane `ix`.

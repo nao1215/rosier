@@ -14,11 +14,13 @@ pub(crate) struct Record {
     private: PrivateMode,
     saver: Saver,
     revisions: Revisions,
+    /// How many reads of the database are under way. Each is given the marks saved while it reads.
+    reads: usize,
 }
 
 impl Record {
     pub(crate) fn new(saver: Saver) -> Self {
-        Self { private: PrivateMode::default(), saver, revisions: Revisions::default() }
+        Self { private: PrivateMode::default(), saver, revisions: Revisions::default(), reads: 0 }
     }
 
     pub(crate) fn private(&self) -> &PrivateMode {
@@ -49,21 +51,49 @@ impl Record {
     }
 
     /// Has what the library just changed saved, as far as private mode lets it,
-    /// and counted for those that list it. `reads_library` is whether a read
-    /// under way still needs what was given to be saved.
-    pub(crate) fn keep(&mut self, lib: &Library, marked: impl IntoIterator<Item = Marked>, reads_library: bool) {
+    /// and counted for those that list it.
+    pub(crate) fn keep(&mut self, lib: &Library, marked: impl IntoIterator<Item = Marked>) {
         for marked in marked {
             self.revisions.count(marked.mark());
             if let Some(cleared) = self.private.clear(marked, lib) {
                 self.saver.save(cleared);
             }
         }
-        self.let_go_of_saved(reads_library);
+        self.let_go_of_saved();
+    }
+
+    /// Makes `mark` without the library having it, as if another rosier had.
+    #[cfg(test)]
+    pub(crate) fn save(&mut self, lib: &Library, mark: crate::library::Mark) {
+        let marked = lib.as_marked(mark);
+        self.keep(lib, [marked]);
+    }
+
+    /// Whether the library is being read from the database.
+    pub(crate) fn reads_library(&self) -> bool {
+        self.reads > 0
+    }
+
+    /// A read of the database begins.
+    pub(crate) fn begin_read(&mut self) {
+        self.reads += 1;
+    }
+
+    /// A read of the database ends. What was saved meanwhile is no longer given to the next.
+    pub(crate) fn end_read(&mut self) {
+        self.reads = self.reads.saturating_sub(1);
+        self.let_go_of_saved();
+    }
+
+    /// How many reads of the database are under way.
+    #[cfg(test)]
+    pub(crate) fn reads(&self) -> usize {
+        self.reads
     }
 
     /// Lets go of the marks saved, unless a read under way still needs them.
-    pub(crate) fn let_go_of_saved(&mut self, reads_library: bool) {
-        if !reads_library {
+    fn let_go_of_saved(&mut self) {
+        if self.reads == 0 {
             self.saver.given().let_go_of_saved();
         }
     }

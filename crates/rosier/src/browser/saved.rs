@@ -227,7 +227,7 @@ impl Rosier {
                 .base
                 .lib
                 .change_searches(Change::Used(s, self.base.lib.kept.search_used_at(crate::app::now_secs() * 1000)));
-            self.base.keep([marked]);
+            self.base.record.keep(&self.base.lib, [marked]);
         }
         cx.notify();
     }
@@ -268,7 +268,7 @@ impl crate::browser::Browser {
             }
         };
         let marked = lib.change_searches(change);
-        record.keep(lib, [marked], ingest.reads_library());
+        record.keep(lib, [marked]);
     }
 
     /// Deletes the kept search `name` once its × is clicked a second time.
@@ -276,7 +276,6 @@ impl crate::browser::Browser {
         &mut self,
         lib: &mut Library,
         record: &mut Record,
-        ingest: &Ingest,
         name: &str,
         cx: &mut Context<Rosier>,
     ) {
@@ -284,7 +283,7 @@ impl crate::browser::Browser {
             self.search.sure = None;
             if let Some(search) = lib.kept.searches().iter().find(|s| s.name == name).cloned() {
                 let marked = lib.change_searches(Change::Delete(search));
-                record.keep(lib, [marked], ingest.reads_library());
+                record.keep(lib, [marked]);
             }
         } else {
             self.search.sure = Some(name.into());

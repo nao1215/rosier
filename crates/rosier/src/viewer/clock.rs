@@ -155,14 +155,13 @@ impl Viewer {
         settings: &crate::prefs::Settings,
         record: &mut crate::record::Record,
         nav: &crate::navigation::Navigation,
-        ingest: &crate::ingest::Ingest,
         cx: &mut Context<Rosier>,
     ) {
         let due: Vec<usize> = (0..self.panes.len())
             .filter(|&i| self.panes[i].slide_due() && self.panes.pages(lib, i).is_some_and(|p| p.mark_ready()))
             .collect();
         for i in due {
-            self.stepper_of(lib, settings, record, nav, ingest, i).advance(Step::AUTO, cx);
+            self.stepper_of(lib, settings, record, nav, i).advance(Step::AUTO, cx);
         }
     }
 }

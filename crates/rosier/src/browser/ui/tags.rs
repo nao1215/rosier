@@ -320,7 +320,6 @@ pub(crate) fn tag_list(
                         &this.base.settings,
                         &mut this.base.record,
                         &mut this.base.tagging,
-                        &this.base.ingest,
                         &picked,
                         cx,
                     );

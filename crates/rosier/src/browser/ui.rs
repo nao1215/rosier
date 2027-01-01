@@ -247,7 +247,7 @@ impl Rosier {
             .child(self.browser.render_status(
                 &self.base.lib,
                 &self.base.settings,
-                self.base.record.private(),
+                &self.base.record,
                 &self.base.tagging,
                 &self.base.ingest,
                 &self.base.input,
@@ -417,7 +417,10 @@ impl Rosier {
     /// The tiles, with their scrollbar and the month scrolled to.
     fn render_grid(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let view = cx.entity().downgrade();
-        if self.base.ingest.is_loaded() && self.browser.tiles.shown.is_empty() && !self.base.ingest.is_reading() {
+        if self.base.ingest.is_loaded()
+            && self.browser.tiles.shown.is_empty()
+            && !self.base.ingest.is_reading(self.base.record.reads_library())
+        {
             div()
                 .flex_grow_1()
                 .flex()

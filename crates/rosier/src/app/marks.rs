@@ -55,31 +55,6 @@ impl Rosier {
     }
 }
 
-impl Base {
-    /// Has what the library just changed saved, and counted for those that list it.
-    pub(crate) fn keep(&mut self, marked: impl IntoIterator<Item = Marked>) {
-        self.record.keep(&self.lib, marked, self.ingest.reads_library());
-    }
-
-    /// A read of the database ends. What was saved meanwhile is no longer given to the next.
-    pub(crate) fn end_read(&mut self) {
-        self.ingest.end_read();
-        self.let_go_of_saved();
-    }
-
-    /// Lets go of the marks saved, which no read under way still needs.
-    fn let_go_of_saved(&mut self) {
-        self.record.let_go_of_saved(self.ingest.reads_library());
-    }
-
-    /// Makes `mark` without the library having it, as if another rosier had.
-    #[cfg(test)]
-    pub(crate) fn save(&mut self, mark: crate::library::Mark) {
-        let marked = self.lib.as_marked(mark);
-        self.keep([marked]);
-    }
-}
-
 /// Runs `change` on the database in the background, then reloads.
 pub(crate) fn change_db<T: Send + 'static>(
     home: &crate::home::Home,
@@ -147,10 +122,10 @@ impl Browser {
             }
             _ => false,
         };
-        base.keep(saved.into_values().map(Marked::from));
+        base.record.keep(&base.lib, saved.into_values().map(Marked::from));
         for (id, of) in watched {
             let heat = base.lib.heat_to_save(id, of);
-            base.keep(heat);
+            base.record.keep(&base.lib, heat);
         }
         if listed {
             self.reshow(&base.lib, &base.settings, &mut base.record, &mut base.tagging);
@@ -194,10 +169,10 @@ impl Browser {
         for &i in files {
             let Some(marked) = base.lib.set_rating(i, stars) else { continue };
             rated = true;
-            base.keep([marked]);
+            base.record.keep(&base.lib, [marked]);
             for raw in self.raws_with(&base.lib, &base.settings, i) {
                 let marked = base.lib.set_rating(raw, stars);
-                base.keep(marked);
+                base.record.keep(&base.lib, marked);
             }
         }
         if !rated {
@@ -318,7 +293,7 @@ impl Marker<'_> {
         if changed.marked.is_empty() {
             return;
         }
-        self.base.keep(std::mem::take(&mut changed.marked));
+        self.base.record.keep(&self.base.lib, std::mem::take(&mut changed.marked));
         let mut just = None;
         if self.browser.listing().scope == Scope::Favorites {
             just = Some(self.browser.recompute_keeping_place(
@@ -341,7 +316,7 @@ impl Marker<'_> {
     pub(crate) fn toggle_hidden(&mut self, i: EntryIx, cx: &mut Context<Rosier>) {
         let with = self.browser.raws_with(&self.base.lib, &self.base.settings, i);
         let marked = crate::flows::hide::toggle(&mut self.base.lib, &mut self.viewer.panes, i, &with);
-        self.base.keep(marked);
+        self.base.record.keep(&self.base.lib, marked);
         cx.notify();
     }
 
@@ -368,7 +343,7 @@ impl Marker<'_> {
         if let Some(at) = self.viewer.panes.leaves_continue(&self.base.lib, i) {
             self.base.record.dropped_at(id, at);
         }
-        self.base.keep([Marked::from(place).erasing()]);
+        self.base.record.keep(&self.base.lib, [Marked::from(place).erasing()]);
         if self.browser.listing().scope == Scope::Continue {
             self.browser.reshow(&self.base.lib, &self.base.settings, &mut self.base.record, &mut self.base.tagging);
         }
@@ -382,9 +357,9 @@ impl Marker<'_> {
         let Some((unfinished, place)) = self.base.lib.unfinish(i) else { return };
         // Only a place not saved yet. Another rosier may have saved a later one.
         if self.base.record.take_place(place.id()).is_some() {
-            self.base.keep([place.into()]);
+            self.base.record.keep(&self.base.lib, [place.into()]);
         }
-        self.base.keep([unfinished.erasing()]);
+        self.base.record.keep(&self.base.lib, [unfinished.erasing()]);
         self.viewer.panes.end_of_file_was_seen(i);
         if self.browser.listing().scope == Scope::Unfinished {
             self.browser.reshow(&self.base.lib, &self.base.settings, &mut self.base.record, &mut self.base.tagging);

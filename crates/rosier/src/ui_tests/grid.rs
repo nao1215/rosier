@@ -71,28 +71,28 @@ fn the_grid_moves_with_the_keyboard(cx: &mut TestAppContext) {
     assert!(
         h.read(|r| r
             .browser
-            .status_meta(&r.base.lib, &r.base.settings, r.base.record.private(), &r.base.ingest, &r.base.pictures)
+            .status_meta(&r.base.lib, &r.base.settings, &r.base.record, &r.base.ingest, &r.base.pictures)
             .iter()
             .any(|m| m.starts_with("shot_0.png ("))),
         "{:?}",
         h.read(|r| r.browser.status_meta(
             &r.base.lib,
             &r.base.settings,
-            r.base.record.private(),
+            &r.base.record,
             &r.base.ingest,
             &r.base.pictures
         ))
     );
     h.keys("left");
     // While folders are read it says so.
-    h.update(|r, _| r.base.ingest.begin_read());
+    h.update(|r, _| r.base.record.begin_read());
     assert!(h.read(|r| {
         r.browser
-            .status_meta(&r.base.lib, &r.base.settings, r.base.record.private(), &r.base.ingest, &r.base.pictures)
+            .status_meta(&r.base.lib, &r.base.settings, &r.base.record, &r.base.ingest, &r.base.pictures)
             .iter()
             .any(|m| m == "Checking folders…")
     }));
-    h.update(|r, _| r.base.ingest.end_read());
+    h.update(|r, _| r.base.record.end_read());
     // Thumbnails were made for every readable tile on screen.
     let (made, failed) = h.read(|r| {
         let made = (0..11).filter(|&i| r.base.pictures.grid().get(nr(i)).is_some()).count();
@@ -1139,8 +1139,7 @@ fn dates_are_read_again_once_the_drive_is_back(cx: &mut TestAppContext) {
     std::fs::rename(&drive, &out).unwrap();
     let mut h = Harness::open_in(cx, dir, Vec::new());
     assert!(
-        h.wait_for(|r| (r.base.ingest.is_loaded() && !r.base.ingest.is_reading() && r.base.lib.entries().is_empty())
-            .then_some(()))
+        h.wait_for(|r| (r.base.ingest.is_loaded() && !r.is_reading() && r.base.lib.entries().is_empty()).then_some(()))
             .is_some()
     );
     let dir = h.close();

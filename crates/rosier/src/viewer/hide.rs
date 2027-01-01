@@ -65,7 +65,7 @@ impl Marker<'_> {
         let private = self.base.record.private().on();
         let Hidden { marked, regroup, mut undo } =
             hide::hide(&mut self.base.lib, &mut self.viewer.panes, target, &with, private);
-        self.base.keep(marked);
+        self.base.record.keep(&self.base.lib, marked);
         self.browser.reshow(&self.base.lib, &self.base.settings, &mut self.base.record, &mut self.base.tagging);
         for mut regroup in regroup {
             let ix = regroup.ix;
@@ -99,7 +99,7 @@ impl Marker<'_> {
     pub(crate) fn unhide_last(&mut self, cx: &mut Context<Rosier>) {
         let Some(Undoable::Hidden(last)) = self.base.undo.take(Kind::Hidden) else { return };
         let Back { marked, files } = hide::undo(&mut self.base.lib, &last);
-        self.base.keep(marked);
+        self.base.record.keep(&self.base.lib, marked);
         self.browser.reshow(&self.base.lib, &self.base.settings, &mut self.base.record, &mut self.base.tagging);
         let tile = files[0].and_then(|i| self.browser.tiles.listed_tile_of(i));
         if let Some(i) = tile.filter(|_| self.base.nav.in_library()) {

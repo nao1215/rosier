@@ -315,7 +315,6 @@ fn layout_button(viewer: &Viewer, cx: &mut Context<Rosier>) -> AnyElement {
                         &this.base.settings,
                         &mut this.base.record,
                         &this.base.nav,
-                        &this.base.ingest,
                         cx,
                     );
                 })),

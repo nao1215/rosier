@@ -37,7 +37,7 @@ fn a_file_that_cannot_be_opened_says_why(cx: &mut TestAppContext) {
 fn a_picture_opened_half_copied_shows_once_it_is_whole(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let path = h.read(|r| r.base.lib.sources()[0].path.join("broken.jpg"));
-    let i = h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).unwrap();
+    let i = h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.is_reading())).unwrap();
     h.update(|r, cx| r.open(i, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].notes.error.is_some().then_some(())).is_some());
     picture(&path, 77, 55, 200);
@@ -724,9 +724,7 @@ fn marks_of_a_removed_folder_do_not_go_to_a_new_picture(cx: &mut TestAppContext)
         picture(&other.join(format!("other_{i}.png")), 30, 30, i);
     }
     h.update(|r, cx| r.folders_picked(vec![other], r.base.record.private().origin(), cx));
-    assert!(
-        h.wait_for(|r| (r.base.lib.entries().len() == n + 4 && !r.base.ingest.is_reading()).then_some(())).is_some()
-    );
+    assert!(h.wait_for(|r| (r.base.lib.entries().len() == n + 4 && !r.is_reading()).then_some(())).is_some());
     h.update(|r, cx| {
         let theirs = |r: &Rosier| {
             (0..n + 4).filter(|&i| !r.base.lib.entries()[nr(i)].path.starts_with(&src)).collect::<Vec<_>>()
@@ -741,19 +739,15 @@ fn marks_of_a_removed_folder_do_not_go_to_a_new_picture(cx: &mut TestAppContext)
     // One of them is gone from the list before the folder is.
     std::fs::remove_file(h._dir.0.join("Other/other_3.png")).unwrap();
     h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    assert!(
-        h.wait_for(|r| (r.base.lib.entries().len() == n + 3 && !r.base.ingest.is_reading()).then_some(())).is_some()
-    );
+    assert!(h.wait_for(|r| (r.base.lib.entries().len() == n + 3 && !r.is_reading()).then_some(())).is_some());
     let id = h.read(|r| r.base.lib.sources().iter().find(|s| s.path != src).unwrap().id);
     h.update(|r, cx| r.browser.remove_source(&mut r.base.lib, &r.base.settings, &r.base.record, &r.base.home, id, cx));
-    assert!(h.wait_for(|r| (r.base.lib.entries().len() == n && !r.base.ingest.is_reading()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.base.lib.entries().len() == n && !r.is_reading()).then_some(())).is_some());
     for i in 0..4 {
         picture(&src.join(format!("trip/new_{i}.png")), 30, 30, 9);
     }
     h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    assert!(
-        h.wait_for(|r| (r.base.lib.entries().len() == n + 4 && !r.base.ingest.is_reading()).then_some(())).is_some()
-    );
+    assert!(h.wait_for(|r| (r.base.lib.entries().len() == n + 4 && !r.is_reading()).then_some(())).is_some());
     for i in 0..n + 4 {
         let marks = h.read(|r| (r.base.lib.is_favorite(nr(i)), r.base.lib.rating(nr(i)), r.base.lib.is_hidden(nr(i))));
         assert_eq!(marks, (false, 0, false), "picture {i}, just come in, has marks");
@@ -1616,14 +1610,14 @@ fn actual_size_stays_when_another_setting_is_shared(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
         job::sight(0, r).set_fit(Fit::Stretch, cx);
-        r.viewer.share_settings(&mut r.base.lib, &r.base.settings, &mut r.base.record, &r.base.nav, &r.base.ingest, cx);
+        r.viewer.share_settings(&mut r.base.lib, &r.base.settings, &mut r.base.record, &r.base.nav, cx);
     });
     assert_eq!(h.read(|r| r.viewer.panes[1].view.fit), Fit::Stretch, "shared");
     h.update(|r, cx| {
         job::sight(0, r).toggle_actual_size(cx);
         r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 1);
         r.viewer.panes[1].state_mut().play.volume = 40.0;
-        r.viewer.share_settings(&mut r.base.lib, &r.base.settings, &mut r.base.record, &r.base.nav, &r.base.ingest, cx);
+        r.viewer.share_settings(&mut r.base.lib, &r.base.settings, &mut r.base.record, &r.base.nav, cx);
     });
     let now = h.read(|r| {
         (
@@ -1673,8 +1667,7 @@ fn the_next_picture_is_as_sharp_as_its_fit(cx: &mut TestAppContext) {
     // Before anything is decoded for a larger one.
     h.cx.simulate_resize(gpui::size(px(800.0), px(600.0)));
     assert!(
-        h.wait_for(|r| (r.base.ingest.is_loaded() && !r.base.ingest.is_reading() && r.base.lib.entries().len() == 2)
-            .then_some(()))
+        h.wait_for(|r| (r.base.ingest.is_loaded() && !r.is_reading() && r.base.lib.entries().len() == 2).then_some(()))
             .is_some()
     );
     h.keys("home enter");
@@ -1709,8 +1702,10 @@ fn a_zoom_decodes_a_picture_once(cx: &mut TestAppContext) {
     let mut h = Harness::open_in(cx, dir, vec![src]);
     h.cx.simulate_resize(gpui::size(px(800.0), px(600.0)));
     assert!(
-        h.wait_for(|r| (r.base.ingest.is_loaded() && !r.base.ingest.is_reading() && !r.base.lib.entries().is_empty())
-            .then_some(()))
+        h.wait_for(|r| (r.base.ingest.is_loaded()
+            && !r.is_reading()
+            && !r.base.lib.entries().is_empty())
+        .then_some(()))
             .is_some()
     );
     h.keys("home enter");
@@ -1764,10 +1759,7 @@ fn a_picture_is_mirrored_and_gray(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let path = h.read(|r| r.base.lib.sources()[0].path.join("trip/img_0.jpg"));
     let open = |h: &mut Harness| {
-        assert!(
-            h.wait_for(|r| (!r.base.ingest.is_reading() && !r.browser.tiles.shown().is_empty()).then_some(()))
-                .is_some()
-        );
+        assert!(h.wait_for(|r| (!r.is_reading() && !r.browser.tiles.shown().is_empty()).then_some(())).is_some());
         let i = h.read(|r| r.base.lib.find(&path).unwrap());
         h.update(|r, cx| r.play_in_pane(0, i, cx));
         h.settle();
@@ -2003,7 +1995,7 @@ fn a_panorama_stepped_back_to_is_looked_around_in(cx: &mut TestAppContext) {
     bytes.splice(2..2, [&[0xff, 0xe1][..], &len, told].concat());
     std::fs::write(&wide, bytes).unwrap();
     h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    let i = h.wait_for(|r| r.base.lib.find(&wide).filter(|_| !r.base.ingest.is_reading())).unwrap();
+    let i = h.wait_for(|r| r.base.lib.find(&wide).filter(|_| !r.is_reading())).unwrap();
     h.update(|r, cx| r.open(i, cx));
     let round = |r: &Rosier| r.viewer.panes[0].around.mode.is_some().then_some(());
     assert!(h.wait_for(round).is_some(), "it is no panorama");

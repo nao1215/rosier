@@ -21,7 +21,7 @@ fn with_scenes(cx: &mut TestAppContext) -> Option<(Harness, Vec<PathBuf>)> {
     }
     h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
     let known = |r: &Rosier| videos.iter().map(|v| r.base.lib.find(v)).collect::<Option<Vec<_>>>();
-    let at = h.wait_for(|r| known(r).filter(|_| !r.base.ingest.is_reading())).unwrap();
+    let at = h.wait_for(|r| known(r).filter(|_| !r.is_reading())).unwrap();
     h.update(|r, cx| {
         let _ = r.base.lib.set_loop(at[0], Some((0.2, 1.7)));
         let _ = r.base.lib.set_loop(at[1], Some((0.5, 2.0)));
@@ -153,11 +153,11 @@ fn the_seek_bar_and_the_keys_go_to_another_scene(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.viewer.controls.set_slider(Some(crate::viewer::Slider::Seek(0)));
         job::film(0, r).seek(0.75);
-        r.viewer.settle_scenes(&mut r.base.lib, &r.base.settings, &mut r.base.record, &r.base.nav, &r.base.ingest, cx);
+        r.viewer.settle_scenes(&mut r.base.lib, &r.base.settings, &mut r.base.record, &r.base.nav, cx);
         assert_eq!(r.viewer.panes[0].play.reel.as_ref().unwrap().reel.at(), 0, "still held");
         assert!((r.viewer.panes[0].play.bar_time().0 - 2.25).abs() < 1e-6);
         r.viewer.controls.let_go_of_slider();
-        r.viewer.settle_scenes(&mut r.base.lib, &r.base.settings, &mut r.base.record, &r.base.nav, &r.base.ingest, cx);
+        r.viewer.settle_scenes(&mut r.base.lib, &r.base.settings, &mut r.base.record, &r.base.nav, cx);
         assert_eq!(r.viewer.panes[0].play.reel.as_ref().unwrap().reel.at(), 1);
     });
     h.wait_for(|r| playing(r).filter(|now| now.0 == 1)).unwrap();
@@ -201,7 +201,7 @@ fn a_video_that_went_leaves_no_scene(cx: &mut TestAppContext) {
     h.wait_for(|r| playing(r).map(|_| ())).unwrap();
     std::fs::remove_file(&videos[0]).unwrap();
     h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    h.wait_for(|r| (r.base.lib.find(&videos[0]).is_none() && !r.base.ingest.is_reading()).then_some(())).unwrap();
+    h.wait_for(|r| (r.base.lib.find(&videos[0]).is_none() && !r.is_reading()).then_some(())).unwrap();
     let left = h.wait_for(|r| playing(r).filter(|now| now.1 == "a_two.mkv"));
     assert!(left.is_some(), "{:?}", h.read(playing));
     h.keys("pagedown");
@@ -281,7 +281,7 @@ fn a_pane_set_aside_comes_back_to_its_scene(cx: &mut TestAppContext) {
     h.wait_for(|r| r.viewer.panes[1].on_screen().then_some(())).unwrap();
     h.update(|r, cx| {
         job::film(1, r).seek(0.9);
-        r.viewer.settle_scenes(&mut r.base.lib, &r.base.settings, &mut r.base.record, &r.base.nav, &r.base.ingest, cx);
+        r.viewer.settle_scenes(&mut r.base.lib, &r.base.settings, &mut r.base.record, &r.base.nav, cx);
     });
     ticked(&mut h, |r| r.viewer.panes[1].play.reel.as_ref()?.from.is_none().then_some(())).unwrap();
     let before = h.read(|r| r.viewer.panes[1].play.bar_time().0);
@@ -385,9 +385,9 @@ fn the_seek_bar_goes_before_the_next_scene(cx: &mut TestAppContext) {
     assert!((h.read(place) - 2.7).abs() < 0.01, "{}", h.read(place));
     h.update(|r, cx| {
         job::film(0, r).seek(0.0);
-        r.viewer.settle_scenes(&mut r.base.lib, &r.base.settings, &mut r.base.record, &r.base.nav, &r.base.ingest, cx);
+        r.viewer.settle_scenes(&mut r.base.lib, &r.base.settings, &mut r.base.record, &r.base.nav, cx);
         job::film(0, r).seek(1.0);
-        r.viewer.settle_scenes(&mut r.base.lib, &r.base.settings, &mut r.base.record, &r.base.nav, &r.base.ingest, cx);
+        r.viewer.settle_scenes(&mut r.base.lib, &r.base.settings, &mut r.base.record, &r.base.nav, cx);
     });
     assert_eq!(h.read(reel), Some((1, 2)));
     assert!(h.read(place) > 2.8, "{}", h.read(place));
@@ -509,7 +509,7 @@ fn places_follow_their_scene_when_another_goes(cx: &mut TestAppContext) {
     std::fs::create_dir_all(first.parent().unwrap()).unwrap();
     std::fs::copy(&videos[0], &first).unwrap();
     h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    let i = h.wait_for(|r| r.base.lib.find(&first).filter(|_| !r.base.ingest.is_reading())).unwrap();
+    let i = h.wait_for(|r| r.base.lib.find(&first).filter(|_| !r.is_reading())).unwrap();
     h.update(|r, cx| {
         let _ = r.base.lib.set_loop(i, Some((1.0, 2.0)));
         r.browser.count_narrowed(

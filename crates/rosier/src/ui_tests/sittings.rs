@@ -789,7 +789,7 @@ fn a_file_given_as_rosier_starts_stays(cx: &mut TestAppContext) {
     let mut h = Harness { view, cx: VisualTestContext::from_window(window.into(), cx), _dir: dir };
     assert!(h.wait_frame(0));
     h.settle();
-    assert!(h.wait_for(|r| (r.base.ingest.is_loaded() && !r.base.ingest.is_reading()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.base.ingest.is_loaded() && !r.is_reading()).then_some(())).is_some());
     let on = h.read(|r| r.viewer.panes[0].current().and_then(|i| r.base.lib.path(i)).map(Path::to_path_buf));
     assert_eq!(on, Some(file));
 }

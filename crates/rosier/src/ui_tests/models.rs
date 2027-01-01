@@ -74,9 +74,7 @@ impl Replay {
             r.base.nav.set(Screen::Browse);
             r.load_library(vec![first], cx);
         });
-        assert!(
-            this.h.wait_for(|r| (r.base.ingest.is_loaded() && !r.base.ingest.is_reading()).then_some(())).is_some()
-        );
+        assert!(this.h.wait_for(|r| (r.base.ingest.is_loaded() && !r.is_reading()).then_some(())).is_some());
         this
     }
 
@@ -196,11 +194,11 @@ impl Replay {
         let (before, wanted) = (self.waited, (reads.len() + self.asked.len(), scanning));
         let now = self.until(|r| {
             let (read, scanned) = waited();
-            r.base.ingest.under_way() == wanted
+            (r.base.record.reads(), r.base.ingest.scanning()) == wanted
                 && read == before.0 + new.len()
                 && scanned == before.1 + usize::from(scans)
         });
-        let is = self.h.read(|r| (r.base.ingest.under_way(), waited()));
+        let is = self.h.read(|r| ((r.base.record.reads(), r.base.ingest.scanning()), waited()));
         assert!(now, "{at}: under way {is:?}, wanted {wanted:?} after {before:?}");
         if let Some((read, scan)) = self.next.take() {
             new.first().map(|at| self.held.insert(*at, read));

@@ -78,6 +78,6 @@ impl Film<'_> {
         }
         let ab = p.play.ab_marks().filter(|&ab| !p.play.is_whole(ab));
         let marked = self.lib.set_loop(i, ab);
-        self.record.keep(self.lib, marked, self.ingest.reads_library());
+        self.record.keep(self.lib, marked);
     }
 }

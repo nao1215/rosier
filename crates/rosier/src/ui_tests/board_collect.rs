@@ -284,7 +284,7 @@ fn a_board_without_a_library_comes_back(cx: &mut TestAppContext) {
         let id = r.base.lib.sources()[0].id;
         r.browser.remove_source(&mut r.base.lib, &r.base.settings, &r.base.record, &r.base.home, id, cx);
     });
-    assert!(b.h.wait_for(|r| (r.base.lib.sources().is_empty() && !r.base.ingest.is_reading()).then_some(())).is_some());
+    assert!(b.h.wait_for(|r| (r.base.lib.sources().is_empty() && !r.is_reading()).then_some(())).is_some());
     let mut b = b.restart(cx);
     assert!(b.h.read(|r| r.base.nav.onboarding()));
     let shown = |r: &Rosier| r.boards.pictures().values().filter(|p| p.image.is_some()).count() == 1;
@@ -325,7 +325,7 @@ fn a_dropped_folder_is_sorted_first(cx: &mut TestAppContext) {
             cx,
         );
     });
-    assert!(b.h.wait_for(|r| (r.base.lib.sources().len() == 2 && !r.base.ingest.is_reading()).then_some(())).is_some());
+    assert!(b.h.wait_for(|r| (r.base.lib.sources().len() == 2 && !r.is_reading()).then_some(())).is_some());
     b.h.keys("ctrl-shift-n");
     b.settle();
     for what in [secret.clone(), secret.join("a.png")] {
@@ -365,7 +365,7 @@ fn only_what_is_shown_is_copied(cx: &mut TestAppContext) {
 #[gpui::test]
 fn undo_after_a_paste_is_the_boards(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.is_reading()).then_some(())).is_some());
     h.keys("g");
     h.settle();
     h.update(|r, cx| r.marker().toggle_hidden(nr(0), cx));
@@ -412,7 +412,7 @@ fn a_board_closed_over_the_first_screen_stays_closed(cx: &mut TestAppContext) {
         let id = r.base.lib.sources()[0].id;
         r.browser.remove_source(&mut r.base.lib, &r.base.settings, &r.base.record, &r.base.home, id, cx);
     });
-    assert!(b.h.wait_for(|r| (r.base.lib.sources().is_empty() && !r.base.ingest.is_reading()).then_some(())).is_some());
+    assert!(b.h.wait_for(|r| (r.base.lib.sources().is_empty() && !r.is_reading()).then_some(())).is_some());
     let mut b = b.restart(cx);
     assert!(b.h.read(|r| r.base.nav.onboarding() && r.boards.window().is_some()));
     b.board.update(|window, _| window.remove_window());

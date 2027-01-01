@@ -8,7 +8,6 @@ use crate::browser::Browser;
 use crate::entries::EntryIx;
 use crate::features::{On, Tags};
 use crate::i18n;
-use crate::ingest::Ingest;
 use crate::library::{Library, Scope};
 use crate::prefs::Settings;
 use crate::record::Record;
@@ -141,7 +140,6 @@ impl Rosier {
                         &self.base.settings,
                         &mut self.base.record,
                         &mut self.base.tagging,
-                        &self.base.ingest,
                         name,
                         cx,
                     ),
@@ -159,10 +157,10 @@ impl Rosier {
 }
 
 impl Browser {
-    fn make_tag(&mut self, lib: &mut Library, record: &mut Record, ingest: &Ingest, name: &str) {
+    fn make_tag(&mut self, lib: &mut Library, record: &mut Record, name: &str) {
         record.private_mut().tag_made(name);
         let marked = lib.change_tags(Change::New { name: name.into(), private: record.private().on() });
-        record.keep(lib, marked, ingest.reads_library());
+        record.keep(lib, marked);
     }
 
     /// Puts the tag `name` on all files the list is for, or takes it off them.
@@ -174,7 +172,6 @@ impl Browser {
         settings: &Settings,
         record: &mut Record,
         tagging: &mut Tagging,
-        ingest: &Ingest,
         name: &str,
         on: bool,
         cx: &mut Context<Rosier>,
@@ -185,7 +182,7 @@ impl Browser {
         for i in files {
             let Some(id) = lib.entries().get(i).map(|e| e.id) else { continue };
             let marked = lib.change_tags(Change::Put { id, name: name.into(), on });
-            record.keep(lib, marked, ingest.reads_library());
+            record.keep(lib, marked);
         }
         self.tags_changed(lib, settings, record, tagging, cx);
     }
@@ -213,14 +210,13 @@ impl Browser {
         settings: &Settings,
         record: &mut Record,
         tagging: &mut Tagging,
-        ingest: &Ingest,
         name: &str,
         cx: &mut Context<Rosier>,
     ) {
         // Another rosier may have deleted it since the list was drawn.
         if lib.marks.tags().has(name) {
             let on = tag_on_chosen(lib, &self.files_to_tag(lib, tagging), name) != Some(true);
-            self.tag_chosen(tags, lib, settings, record, tagging, ingest, name, on, cx);
+            self.tag_chosen(tags, lib, settings, record, tagging, name, on, cx);
         }
     }
 }
@@ -242,14 +238,13 @@ impl Marker<'_> {
         match what {
             Writes::ForChosen => {
                 let name = there.unwrap_or(name);
-                self.browser.make_tag(&mut self.base.lib, &mut self.base.record, &self.base.ingest, &name);
+                self.browser.make_tag(&mut self.base.lib, &mut self.base.record, &name);
                 self.browser.tag_chosen(
                     on,
                     &mut self.base.lib,
                     &self.base.settings,
                     &mut self.base.record,
                     &mut self.base.tagging,
-                    &self.base.ingest,
                     &name,
                     true,
                     cx,
@@ -257,7 +252,7 @@ impl Marker<'_> {
             }
             Writes::New => {
                 if there.is_none() {
-                    self.browser.make_tag(&mut self.base.lib, &mut self.base.record, &self.base.ingest, &name);
+                    self.browser.make_tag(&mut self.base.lib, &mut self.base.record, &name);
                 }
             }
             Writes::Rename(from) if from == name => {}
@@ -286,7 +281,7 @@ impl Marker<'_> {
         public.into_iter().chain(of_panes).filter(|scope| **scope == was).for_each(|scope| *scope = now.clone());
         self.base.record.private_mut().tag_renamed(&from, &to);
         let marked = self.base.lib.change_tags(Change::Rename { from, to });
-        self.base.keep(marked);
+        self.base.record.keep(&self.base.lib, marked);
     }
 
     /// Deletes the tag `name` once its × is clicked a second time.
@@ -302,7 +297,7 @@ impl Marker<'_> {
 
     pub(crate) fn delete_tag(&mut self, name: &str, cx: &mut Context<Rosier>) {
         let marked = self.base.lib.change_tags(Change::Delete(name.into()));
-        self.base.keep(marked);
+        self.base.record.keep(&self.base.lib, marked);
         self.leave_gone_tag(cx);
         self.browser.count_tags(&self.base.lib, &mut self.base.tagging);
         self.browser.tags_changed(

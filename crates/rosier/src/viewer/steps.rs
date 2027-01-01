@@ -117,7 +117,7 @@ impl Stepper<'_> {
             if round {
                 self.viewer.note(self.ix, Some(delta > 0), cx);
             }
-            self.viewer.note_opened(self.lib, self.record, self.ingest, self.ix);
+            self.viewer.note_opened(self.lib, self.record, self.ix);
         }
     }
 
@@ -263,7 +263,7 @@ impl Stepper<'_> {
             p.go_to_place(to);
             self.viewer.opener_of(self.lib, self.settings, self.record, self.nav, self.ix).load(cx);
         }
-        self.viewer.note_opened(self.lib, self.record, self.ingest, self.ix);
+        self.viewer.note_opened(self.lib, self.record, self.ix);
     }
 
     /// Goes to the next play order for the pane (R), see `Pane::next_mode`.
