@@ -3,13 +3,14 @@
     "operation": "GET /items/{item_id}",
     "parameters": {"item_id": "Ix72"},
     "status": 200,
+    "headers": {"ETag": "\"jQ83Dz\""},
     "response": {
       "id": "Ix72",
       "source_id": "S1a",
       "title": "夕日",
       "kind": "image",
       "item_version": "c7",
-      "revision": "r2",
+      "etag": "\"jQ83Dz\"",
       "favorite": true,
       "stars": 4,
       "tags": ["coast"]
@@ -17,16 +18,17 @@
   },
   {
     "operation": "PUT /items/{item_id}/favorite",
-    "parameters": {"item_id": "Ix72"},
-    "request": {"item_version": "c7", "revision": "r2", "value": false},
+    "parameters": {"item_id": "Ix72", "If-Match": "\"jQ83Dz\""},
+    "request": {"value": false},
     "status": 200,
+    "headers": {"ETag": "\"tV9gfE\""},
     "response": {
       "id": "Ix72",
       "source_id": "S1a",
       "title": "夕日",
       "kind": "image",
       "item_version": "c7",
-      "revision": "r3",
+      "etag": "\"tV9gfE\"",
       "favorite": false,
       "stars": 4,
       "tags": ["coast"]
@@ -34,22 +36,30 @@
   },
   {
     "operation": "PUT /items/{item_id}/stars",
-    "parameters": {"item_id": "Ix72"},
-    "request": {"item_version": "c7", "revision": "r2", "value": 0},
+    "parameters": {"item_id": "Ix72", "If-Match": "\"jQ83Dz\""},
+    "request": {"value": 0},
     "status": 412,
-    "response": {"code": "conflict", "message": "Read the latest item before writing."}
+    "headers": {"Content-Type": "application/problem+json"},
+    "response": {
+      "type": "/api/v1/problems/conflict",
+      "title": "Item state changed",
+      "status": 412,
+      "detail": "Read the latest item before writing.",
+      "code": "conflict"
+    }
   },
   {
     "operation": "GET /items/{item_id}",
     "parameters": {"item_id": "Ix72"},
     "status": 200,
+    "headers": {"ETag": "\"tV9gfE\""},
     "response": {
       "id": "Ix72",
       "source_id": "S1a",
       "title": "夕日",
       "kind": "image",
       "item_version": "c7",
-      "revision": "r3",
+      "etag": "\"tV9gfE\"",
       "favorite": false,
       "stars": 4,
       "tags": ["coast"]
@@ -57,16 +67,17 @@
   },
   {
     "operation": "PUT /items/{item_id}/stars",
-    "parameters": {"item_id": "Ix72"},
-    "request": {"item_version": "c7", "revision": "r3", "value": 0},
+    "parameters": {"item_id": "Ix72", "If-Match": "\"tV9gfE\""},
+    "request": {"value": 0},
     "status": 200,
+    "headers": {"ETag": "\"aL4cnH\""},
     "response": {
       "id": "Ix72",
       "source_id": "S1a",
       "title": "夕日",
       "kind": "image",
       "item_version": "c7",
-      "revision": "r4",
+      "etag": "\"aL4cnH\"",
       "favorite": false,
       "stars": 0,
       "tags": ["coast"]
@@ -74,16 +85,17 @@
   },
   {
     "operation": "PUT /items/{item_id}/position",
-    "parameters": {"item_id": "Iw15"},
-    "request": {"item_version": "b4", "revision": "r6", "value": {"unit": "page", "index": 7, "second_half": true}},
+    "parameters": {"item_id": "Iw15", "If-Match": "\"uN2MwW\""},
+    "request": {"value": {"unit": "page", "index": 7, "second_half": true}},
     "status": 200,
+    "headers": {"ETag": "\"yW9Kcj\""},
     "response": {
       "id": "Iw15",
       "source_id": "S1a",
       "title": "Voyage",
       "kind": "book",
       "item_version": "b4",
-      "revision": "r7",
+      "etag": "\"yW9Kcj\"",
       "favorite": false,
       "stars": 0,
       "tags": [],
@@ -92,16 +104,17 @@
   },
   {
     "operation": "PUT /items/{item_id}/position",
-    "parameters": {"item_id": "Iy28"},
-    "request": {"item_version": "m3", "revision": "r1", "value": {"unit": "milliseconds", "offset": 15500}},
+    "parameters": {"item_id": "Iy28", "If-Match": "\"s5Cp4P\""},
+    "request": {"value": {"unit": "milliseconds", "offset": 15500}},
     "status": 200,
+    "headers": {"ETag": "\"gY2wjR\""},
     "response": {
       "id": "Iy28",
       "source_id": "S1a",
       "title": "Waves",
       "kind": "video",
       "item_version": "m3",
-      "revision": "r2",
+      "etag": "\"gY2wjR\"",
       "favorite": false,
       "stars": 0,
       "tags": ["coast"],
@@ -111,9 +124,30 @@
   },
   {
     "operation": "PUT /items/{item_id}/position",
-    "parameters": {"item_id": "Ix72"},
-    "request": {"item_version": "c7", "revision": "r4", "value": {"unit": "milliseconds", "offset": 15500}},
+    "parameters": {"item_id": "Ix72", "If-Match": "\"aL4cnH\""},
+    "request": {"value": {"unit": "milliseconds", "offset": 15500}},
     "status": 422,
-    "response": {"code": "unsupported", "message": "This item has no resume position."}
+    "headers": {"Content-Type": "application/problem+json"},
+    "response": {
+      "type": "/api/v1/problems/unsupported",
+      "title": "Unsupported operation",
+      "status": 422,
+      "detail": "This item has no resume position.",
+      "code": "unsupported"
+    }
+  },
+  {
+    "operation": "PUT /items/{item_id}/favorite",
+    "parameters": {"item_id": "Ix72"},
+    "request": {"value": true},
+    "status": 428,
+    "headers": {"Content-Type": "application/problem+json"},
+    "response": {
+      "type": "/api/v1/problems/precondition_required",
+      "title": "Precondition required",
+      "status": 428,
+      "detail": "Read the item and send its ETag in If-Match.",
+      "code": "precondition_required"
+    }
   }
 ]

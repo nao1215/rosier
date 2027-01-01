@@ -1,6 +1,6 @@
 [
   {
-    "operation": "POST /session",
+    "operation": "POST /sessions",
     "request": {"password": "example-only", "device_name": "Tablet"},
     "status": 201,
     "headers": {"Set-Cookie": "rosier_session=example-session; Path=/api/v1; Secure; HttpOnly; SameSite=Strict"},
@@ -37,7 +37,7 @@
     }
   },
   {
-    "operation": "GET /session",
+    "operation": "GET /sessions/current",
     "status": 200,
     "response": {
       "api_version": 1,
@@ -73,13 +73,20 @@
   },
   {"operation": "DELETE /sessions/{session_id}", "parameters": {"session_id": "Sb3g"}, "status": 204},
   {
-    "operation": "DELETE /session",
+    "operation": "DELETE /sessions/current",
     "status": 204,
     "headers": {"Set-Cookie": "rosier_session=; Max-Age=0; Path=/api/v1; Secure; HttpOnly; SameSite=Strict"}
   },
   {
-    "operation": "GET /session",
+    "operation": "GET /sessions/current",
     "status": 401,
-    "response": {"code": "unauthenticated", "message": "Please sign in."}
+    "headers": {"Content-Type": "application/problem+json"},
+    "response": {
+      "type": "/api/v1/problems/unauthenticated",
+      "title": "Authentication required",
+      "status": 401,
+      "detail": "Please sign in.",
+      "code": "unauthenticated"
+    }
   }
 ]

@@ -23,7 +23,7 @@
           "title": "Voyage",
           "kind": "book",
           "item_version": "b4",
-          "revision": "r6",
+          "etag": "\"uN2MwW\"",
           "favorite": false,
           "stars": 0,
           "tags": [],
@@ -37,7 +37,14 @@
     "operation": "GET /library",
     "parameters": {"limit": 1, "source_id": "S1a", "cursor": "p23"},
     "status": 409,
-    "response": {"code": "stale", "message": "Restart the list."}
+    "headers": {"Content-Type": "application/problem+json"},
+    "response": {
+      "type": "/api/v1/problems/stale",
+      "title": "Content or list changed",
+      "status": 409,
+      "detail": "Restart the list.",
+      "code": "stale"
+    }
   },
   {
     "operation": "GET /library",
@@ -51,7 +58,7 @@
           "title": "夕日",
           "kind": "image",
           "item_version": "c7",
-          "revision": "r2",
+          "etag": "\"jQ83Dz\"",
           "favorite": true,
           "stars": 4,
           "tags": ["coast"]
@@ -71,7 +78,7 @@
           "title": "夕日",
           "kind": "image",
           "item_version": "c7",
-          "revision": "r2",
+          "etag": "\"jQ83Dz\"",
           "favorite": true,
           "stars": 4,
           "tags": ["coast"]
@@ -83,13 +90,14 @@
     "operation": "GET /items/{item_id}",
     "parameters": {"item_id": "Iy28"},
     "status": 200,
+    "headers": {"ETag": "\"s5Cp4P\""},
     "response": {
       "id": "Iy28",
       "source_id": "S1a",
       "title": "Waves",
       "kind": "video",
       "item_version": "m3",
-      "revision": "r1",
+      "etag": "\"s5Cp4P\"",
       "favorite": false,
       "stars": 0,
       "tags": ["coast"],

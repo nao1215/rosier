@@ -3,25 +3,48 @@
     "operation": "GET /items/{item_id}/book",
     "parameters": {"item_id": "Iw15", "item_version": "b4"},
     "status": 200,
+    "headers": {"Cache-Control": "private, max-age=300, immutable", "Vary": "Cookie"},
     "response": {"item_id": "Iw15", "item_version": "b4", "page_count": 15}
+  },
+  {
+    "operation": "PUT /items/{item_id}/position",
+    "parameters": {"item_id": "Iw15", "If-Match": "\"uN2MwW\""},
+    "request": {"value": {"unit": "page", "index": 7, "second_half": true}},
+    "status": 412,
+    "headers": {"Content-Type": "application/problem+json"},
+    "response": {
+      "type": "/api/v1/problems/stale",
+      "title": "Content or list changed",
+      "status": 412,
+      "detail": "Read the new manifest before choosing a page.",
+      "code": "stale"
+    }
   },
   {
     "operation": "GET /items/{item_id}/book/pages/{page}",
     "parameters": {"item_id": "Iw15", "item_version": "b4", "page": 7},
     "status": 409,
-    "response": {"code": "stale", "message": "Read the new manifest."}
+    "headers": {"Content-Type": "application/problem+json"},
+    "response": {
+      "type": "/api/v1/problems/stale",
+      "title": "Content or list changed",
+      "status": 409,
+      "detail": "Read the new manifest.",
+      "code": "stale"
+    }
   },
   {
     "operation": "GET /items/{item_id}",
     "parameters": {"item_id": "Iw15"},
     "status": 200,
+    "headers": {"ETag": "\"w8Z5me\""},
     "response": {
       "id": "Iw15",
       "source_id": "S1a",
       "title": "Voyage",
       "kind": "book",
       "item_version": "b5",
-      "revision": "r7",
+      "etag": "\"w8Z5me\"",
       "favorite": false,
       "stars": 0,
       "tags": [],
@@ -32,12 +55,18 @@
     "operation": "GET /items/{item_id}/book",
     "parameters": {"item_id": "Iw15", "item_version": "b5"},
     "status": 200,
+    "headers": {"Cache-Control": "private, max-age=300, immutable", "Vary": "Cookie"},
     "response": {"item_id": "Iw15", "item_version": "b5", "page_count": 14}
   },
   {
     "operation": "GET /items/{item_id}/book/pages/{page}",
     "parameters": {"item_id": "Iw15", "item_version": "b5", "page": 7},
     "status": 200,
-    "headers": {"Content-Type": "image/jpeg", "Content-Length": 83038, "Cache-Control": "private, no-store"}
+    "headers": {
+      "Content-Type": "image/jpeg",
+      "Content-Length": 83038,
+      "Cache-Control": "private, max-age=300, immutable",
+      "Vary": "Cookie"
+    }
   }
 ]

@@ -218,7 +218,7 @@ def cargo_jobs(base, head, changes, push):
 def other_jobs(path):
     if path.startswith("docs/api/"):
         return CONTRACT
-    if path in {"scripts/check-api.sh", "scripts/api_compat.py"}:
+    if path in {".spectral.yaml", "scripts/check-api.sh", "scripts/api_compat.py"} or path.startswith("scripts/spectral/"):
         return {"api"}
     if path.endswith(".rs") and not path.startswith("fuzz/"):
         return ALL  # Rust outside the known Cargo projects
