@@ -4,13 +4,15 @@
 
 Keep desktop on crates.io GPUI 0.3.0. Share the Rust model, item IDs,
 assets and interaction contract. Keep desktop screens in desktop.
-Both new hosts can run the same GPUI fixture. That is the limit of view
-sharing for now.
+Both new hosts can run the same GPUI fixture, so Web and Android share
+the client views in `rosier-ui`. On Web, a DOM layer over the canvas
+carries the names of the search field and buttons, as the canvas alone
+hides them.
 
 | Target | Support for #562 | Choice for client screens |
 |:--|:--|:--|
 | Desktop | Existing desktop suites | Keep GPUI and offline operation. |
-| Web, Chrome on Linux | Run the fixture on WebGL2. | Use a DOM view adapter. The canvas omits accessible controls. |
+| Web, Chrome on Linux | Run the fixture on WebGL2. | Keep the GPUI canvas and add a thin DOM layer that names its controls for assistive technology. |
 | WebGPU | Diagnostic only. Headless Chrome produced blank frames. | Leave off by default. |
 | Android x86_64 | Run the fixture on the API 36 emulator with Vulkan. | Keep GPUI behind the Android host while testing density changes and TalkBack. |
 | Android arm64-v8a | Build and package only. No phone was connected. | Require a device run before adopting the adapter. |
@@ -104,7 +106,8 @@ glyphs from the browser. The test machine had Noto Sans CJK JP.
   to this headless setup.
 * Inspect the default page with `Accessibility.getFullAXTree`. Chrome
   exposed a canvas and an unnamed textbox. The GPUI search label and
-  photo buttons were absent. This rules out a canvas alone for Web.
+  photo buttons were absent. That is why Web adds a DOM layer of names
+  over the canvas.
 * Chrome DevTools Protocol composed `ゆうひ` with `Input.imeSetComposition`
   and committed `夕日` with `Input.insertText`. Focus left the field on
   preview and returned on click. Pasting ` 0001` after `夕日`

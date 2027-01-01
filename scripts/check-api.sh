@@ -5,7 +5,11 @@ cd "$(dirname "$0")/.."
 base=$(git rev-parse --verify "${1:-origin/main}^{commit}")
 contract=docs/api/v1/openapi.json
 
+# The api job alone runs when only this crate changes, so it lints it too.
+cargo fmt --check -p rosier-api
+cargo clippy --locked -p rosier-api --all-targets -- -D warnings
 cargo test --locked -p rosier-api
+python3 scripts/api_compat.py --self-test
 cargo build --locked -p rosier-api --target wasm32-unknown-unknown \
     --target aarch64-linux-android --target x86_64-linux-android
 
@@ -27,6 +31,7 @@ previous=$(git ls-tree --name-only "$base" -- "$contract")
 if [[ -n $previous ]]; then
     git show "$base:$contract" > "$out/base.json"
     "$out/oasdiff" breaking --allow-external-refs=false --fail-on WARN "$out/base.json" "$contract"
+    python3 scripts/api_compat.py "$out/base.json" "$contract"
 else
     echo "No v1 contract in $base yet."
 fi

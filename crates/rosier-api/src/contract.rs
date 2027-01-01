@@ -86,12 +86,67 @@ fn round_trip<T: DeserializeOwned + Serialize>(body: &Value) {
     assert_eq!(json!(android), *body);
 }
 
-fn check_body(content: &Value, body: &Value) {
+// The keywords the generated schemas use. Serde checks shapes, not bounds,
+// so an example outside a documented range fails here instead.
+fn conforms(doc: &Value, schema: &Value, value: &Value, at: &str) {
+    if let Some(reference) = schema["$ref"].as_str() {
+        let target = doc.pointer(reference.strip_prefix('#').unwrap()).unwrap();
+        return conforms(doc, target, value, at);
+    }
+    if let Some(choices) = schema["oneOf"].as_array() {
+        let fits = |choice: &Value| std::panic::catch_unwind(|| conforms(doc, choice, value, at)).is_ok();
+        assert_eq!(choices.iter().filter(|c| fits(c)).count(), 1, "{at} must match one choice");
+    }
+    if !schema["const"].is_null() {
+        assert_eq!(value, &schema["const"], "{at}");
+    }
+    let types: Vec<&str> = match &schema["type"] {
+        Value::String(one) => vec![one.as_str()],
+        Value::Array(many) => many.iter().map(|t| t.as_str().unwrap()).collect(),
+        _ => vec![],
+    };
+    if !types.is_empty() {
+        let kind = match value {
+            Value::Null => "null",
+            Value::Bool(_) => "boolean",
+            Value::Number(n) if n.is_u64() || n.is_i64() => "integer",
+            Value::Number(_) => "number",
+            Value::String(_) => "string",
+            Value::Array(_) => "array",
+            Value::Object(_) => "object",
+        };
+        assert!(types.contains(&kind) || (kind == "integer" && types.contains(&"number")), "{at} is {kind}");
+    }
+    if let Some(n) = value.as_f64() {
+        assert!(schema["minimum"].as_f64().is_none_or(|min| n >= min), "{at} below minimum");
+        assert!(schema["maximum"].as_f64().is_none_or(|max| n <= max), "{at} above maximum");
+    }
+    if let Some(list) = value.as_array() {
+        assert!(schema["maxItems"].as_u64().is_none_or(|max| list.len() as u64 <= max), "{at} too long");
+        for (i, item) in list.iter().enumerate() {
+            conforms(doc, &schema["items"], item, &format!("{at}[{i}]"));
+        }
+    }
+    if let Some(fields) = value.as_object() {
+        for name in schema["required"].as_array().into_iter().flatten() {
+            assert!(fields.contains_key(name.as_str().unwrap()), "{at} lacks {name}");
+        }
+        for (name, field) in fields {
+            match schema["properties"].get(name) {
+                Some(property) => conforms(doc, property, field, &format!("{at}.{name}")),
+                None => assert_ne!(schema["additionalProperties"], false, "{at} has {name}"),
+            }
+        }
+    }
+}
+
+fn check_body(doc: &Value, content: &Value, body: &Value) {
     let reference = &content["application/json"]["schema"]["$ref"];
     let Some(name) = reference.as_str() else {
         assert!(content["application/json"].is_null() && body.is_null());
         return;
     };
+    conforms(doc, &content["application/json"]["schema"], body, name);
     match name.strip_prefix("#/components/schemas/").unwrap() {
         "Login" => round_trip::<Login>(body),
         "Session" => round_trip::<Session>(body),
@@ -160,10 +215,10 @@ fn check_exchange(doc: &Value, operation: &Value, mut example: Exchange) {
         }
     }
     assert!(example.parameters.is_empty(), "unknown parameters {:?}", example.parameters);
-    check_body(&operation["requestBody"]["content"], &example.request);
+    check_body(doc, &operation["requestBody"]["content"], &example.request);
 
     let response = resolve(doc, &operation["responses"][example.status.to_string()]);
-    check_body(&response["content"], &example.response);
+    check_body(doc, &response["content"], &example.response);
     if example.status >= 400 {
         let error: ApiError = serde_json::from_value(example.response).unwrap();
         assert_eq!(example.status, status(error.code));

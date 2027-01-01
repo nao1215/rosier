@@ -138,6 +138,7 @@ name = "{name}"
             ("scripts/build-web.sh", {"web"}),
             ("scripts/build-android.sh", {"android"}),
             ("scripts/check-api.sh", {"api"}),
+            ("scripts/api_compat.py", {"api"}),
             ("scripts/check-targets.sh", ci.ALL),
             ("scripts/ci_changes.py", ci.ALL),
             ("scripts/test_ci_changes.py", ci.ALL),
