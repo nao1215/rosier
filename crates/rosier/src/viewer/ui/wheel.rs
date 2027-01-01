@@ -54,15 +54,37 @@ impl Viewer {
 }
 
 impl Sight<'_> {
-    /// Makes the pane's picture `factor` times as large around `at` in the
-    /// window, for Ctrl + wheel or a pinch. A video stays as it is.
-    pub(super) fn zoom_under(&mut self, factor: f32, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Rosier>) {
+    /// Makes the pane's picture `factor` times as large around `at` in the window, whose title bar
+    /// is `titlebar_h` high, for Ctrl + wheel or a pinch. A video stays as it is.
+    ///
+    /// Returns false for a column of pages, which grows or shrinks instead (`Strip::zoom`).
+    pub(crate) fn zoom_under(
+        &mut self,
+        factor: f32,
+        at: gpui::Point<gpui::Pixels>,
+        titlebar_h: f32,
+        cx: &mut Context<Rosier>,
+    ) -> bool {
         if self.viewer.panes[self.ix].around.mode.is_some() {
             // A sphere's camera sees narrower (closer) or wider.
             self.zoom_sphere(Some(1.0 / factor), cx);
         } else if self.viewer.panes[self.ix].play.video.is_some() {
         } else if self.viewer.panes.in_column(self.lib, self.ix) {
-            // A column of pages grows or shrinks instead.
+            return false;
+        } else {
+            let at = from_pane_center(at, self.viewer.panes[self.ix].view.rect, titlebar_h);
+            self.zoom(factor, at, cx);
+        }
+        true
+    }
+}
+
+impl Hand<'_> {
+    /// Makes what the pane shows `factor` times as large around `at` in the window: its picture,
+    /// or the column of its pages.
+    fn zoom_under(&mut self, factor: f32, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Rosier>) {
+        let titlebar_h = self.window.titlebar_h();
+        if !self.viewer.sight_of(self.lib, self.settings, self.ix).zoom_under(factor, at, titlebar_h, cx) {
             self.viewer
                 .strip_of(
                     self.lib,
@@ -76,9 +98,6 @@ impl Sight<'_> {
                     self.ix,
                 )
                 .zoom(factor, cx);
-        } else {
-            let at = from_pane_center(at, self.viewer.panes[self.ix].view.rect, self.window.titlebar_h());
-            self.zoom(factor, at, cx);
         }
     }
 }
@@ -154,37 +173,13 @@ impl Hand<'_> {
             // reports many small moves.
             let n = self.input.notches(WheelOver::Picture(self.ix), &ev.delta);
             if n != 0 {
-                self.viewer
-                    .sight_of(
-                        self.lib,
-                        self.settings,
-                        self.record,
-                        self.nav,
-                        self.ingest,
-                        self.home,
-                        self.window,
-                        self.tagging,
-                        self.ix,
-                    )
-                    .zoom_under(1.15_f32.powi(n), ev.position, cx);
+                self.zoom_under(1.15_f32.powi(n), ev.position, cx);
             }
             return;
         }
         if held && !swapped {
             if let Some(factor) = wheel_factor(1.15, &ev.delta) {
-                self.viewer
-                    .sight_of(
-                        self.lib,
-                        self.settings,
-                        self.record,
-                        self.nav,
-                        self.ingest,
-                        self.home,
-                        self.window,
-                        self.tagging,
-                        self.ix,
-                    )
-                    .zoom_under(factor, ev.position, cx);
+                self.zoom_under(factor, ev.position, cx);
             }
             return;
         }

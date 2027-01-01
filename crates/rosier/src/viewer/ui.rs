@@ -548,7 +548,7 @@ fn pane_frame(viewer: &Viewer, ix: usize, w: f32, h: f32, cx: &mut Context<Rosie
             // What the fingers scrolled on the way into the pinch is not
             // the start of a step to the next picture.
             this.base.input.forget_scrolled();
-            drive::sight(ix, this).zoom_under(pinch_factor(ev.delta), ev.position, cx);
+            drive::zoom_under(ix, this, pinch_factor(ev.delta), ev.position, cx);
         }))
         .on_mouse_down(
             MouseButton::Left,

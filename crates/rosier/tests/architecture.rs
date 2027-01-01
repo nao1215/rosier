@@ -283,7 +283,7 @@ fn what_is_borrowed_together_stays_small() {
 const JOB_OWNERS: [(&str, &[&str]); 8] = [
     ("Strip", &OWNERS_OF_A_JOB),
     ("Reader", &OWNERS_OF_A_JOB),
-    ("Sight", &OWNERS_OF_A_JOB),
+    ("Sight", &["viewer: &mut Viewer", "lib: &Library", "settings: &Settings", "ix: usize"]),
     ("Stepper", &OWNERS_OF_A_JOB),
     ("Opener", &OWNERS_OF_A_JOB),
     ("Film", &OWNERS_OF_A_JOB_WITH_INPUT),
@@ -322,13 +322,12 @@ const OWNERS_OF_A_JOB_WITH_INPUT: [&str; 11] = [
 
 /// Which job builds which other one in its methods, whether at once or in a callback. It only
 /// shrinks: what one job does for another goes to a function that borrows what that work needs.
-const JOBS_BUILT_BY_JOBS: [(&str, &[&str]); 8] = [
+const JOBS_BUILT_BY_JOBS: [(&str, &[&str]); 7] = [
     ("Film", &["Opener", "Sight", "Stepper"]),
     ("Follower", &["Opener", "Reader"]),
     ("Hand", &["Sight", "Stepper", "Strip"]),
     ("Opener", &["Reader", "Strip"]),
     ("Reader", &["Opener", "Strip"]),
-    ("Sight", &["Strip"]),
     ("Stepper", &["Opener", "Strip"]),
     ("Strip", &["Opener"]),
 ];
@@ -391,7 +390,7 @@ fn a_job_on_a_pane_borrows_only_its_owners() {
 /// take apart, and one that goes comes off it.
 #[test]
 fn a_job_on_a_pane_builds_no_more_jobs() {
-    let jobs: Vec<&str> = JOBS_BUILT_BY_JOBS.iter().map(|(name, _)| *name).collect();
+    let jobs: Vec<&str> = JOB_OWNERS.iter().map(|(name, _)| *name).collect();
     let mut built: Vec<(String, String)> = Vec::new();
     for file in source_files() {
         let text = without_tests(&std::fs::read_to_string(&file).unwrap());
@@ -412,7 +411,7 @@ fn a_job_on_a_pane_builds_no_more_jobs() {
     }
     assert!(built.len() > 1, "no job was found: the rule reads the files wrongly");
     for (owner, other) in &built {
-        let allowed = JOBS_BUILT_BY_JOBS.iter().find(|(name, _)| name == owner).unwrap().1;
+        let allowed = JOBS_BUILT_BY_JOBS.iter().find(|(name, _)| name == owner).map_or(&[][..], |(_, others)| others);
         assert!(allowed.contains(&other.as_str()), "{owner} builds {other}: give it what that work needs instead");
     }
     for (owner, others) in JOBS_BUILT_BY_JOBS {
@@ -515,18 +514,17 @@ fn a_job_on_a_pane_is_built_in_few_places() {
 }
 
 /// The functions in the viewer that take more arguments than clippy allows, by file. Such a function
-/// lends many owners at once, which is what `viewer/drive.rs` is for, so the list only shrinks.
-const WIDE_IN_THE_VIEWER: [(&str, usize); 15] = [
+/// lends many owners at once, which is what `viewer/drive.rs` is for, so the list only shrinks. The
+/// jobs are left to `JOB_OWNERS`.
+const WIDE_IN_THE_VIEWER: [(&str, usize); 13] = [
     ("src/viewer/clock.rs", 1),
     ("src/viewer/frames.rs", 2),
     ("src/viewer/hide.rs", 1),
-    ("src/viewer/jobs_on_a_pane.rs", 1),
     ("src/viewer/loupe.rs", 1),
     ("src/viewer/pages.rs", 4),
-    ("src/viewer/present.rs", 1),
     ("src/viewer/scenes.rs", 2),
     ("src/viewer/session.rs", 2),
-    ("src/viewer/sync.rs", 3),
+    ("src/viewer/sync.rs", 2),
     ("src/viewer/ui.rs", 1),
     ("src/viewer/ui/controls.rs", 3),
     ("src/viewer/ui/controls/slider.rs", 1),
@@ -545,7 +543,7 @@ fn the_viewer_lends_many_owners_in_one_place() {
     let wide = |text: &str| text.matches("clippy::too_many_arguments").count();
     let mut found: Vec<(String, usize)> = files_under(crate_dir.join("src/viewer"))
         .into_iter()
-        .filter(|f| !f.ends_with("drive.rs") && !f.ends_with("test_jobs.rs"))
+        .filter(|f| !["drive.rs", "test_jobs.rs", "jobs_on_a_pane.rs"].iter().any(|name| f.ends_with(name)))
         .map(|f| {
             let n = wide(&without_tests(&std::fs::read_to_string(&f).unwrap()));
             (f, n)

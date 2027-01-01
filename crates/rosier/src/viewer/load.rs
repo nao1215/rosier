@@ -304,20 +304,7 @@ impl Opener<'_> {
             _ => None,
         };
         if let Some(r) = pane.ahead_mut().take_ready(entry_ix, long) {
-            show_ready(
-                self.viewer,
-                self.lib,
-                self.settings,
-                self.record,
-                self.nav,
-                self.ingest,
-                self.home,
-                self.window,
-                self.tagging,
-                self.ix,
-                r,
-                cx,
-            );
+            show_ready(self.viewer, self.lib, self.settings, self.record.private(), self.ix, r, cx);
             prefetch_picture(self.viewer, self.lib, self.settings, self.ix, cx);
         } else {
             let (path, read, read_from) = (entry.path.clone(), entry.path.clone(), entry.clone());
@@ -350,14 +337,9 @@ impl Opener<'_> {
                         let short = r.long < long;
                         show_ready(
                             &mut this.viewer,
-                            &mut this.base.lib,
+                            &this.base.lib,
                             &this.base.settings,
-                            &mut this.base.record,
-                            &this.base.nav,
-                            &mut this.base.ingest,
-                            &this.base.home,
-                            &mut this.base.window,
-                            &mut this.base.tagging,
+                            this.base.record.private(),
                             ix,
                             r,
                             cx,

@@ -64,17 +64,7 @@ impl Rosier {
                     if self.viewer.panes.sync_view { theme::accent() } else { theme::text_dim() },
                 ))
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.viewer.toggle_sync_view(
-                        &mut this.base.lib,
-                        &this.base.settings,
-                        &mut this.base.record,
-                        &this.base.nav,
-                        &mut this.base.ingest,
-                        &this.base.home,
-                        &mut this.base.window,
-                        &mut this.base.tagging,
-                        cx,
-                    );
+                    this.viewer.toggle_sync_view(&this.base.lib, &this.base.settings, cx);
                 }))
                 .into_any_element()
         };

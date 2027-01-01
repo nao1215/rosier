@@ -689,19 +689,7 @@ impl Screens<'_> {
                 );
                 // One zoomed in may have let go of its full size.
                 (0..self.viewer.panes.len()).for_each(|ix| {
-                    self.viewer
-                        .sight_of(
-                            &mut self.base.lib,
-                            &self.base.settings,
-                            &mut self.base.record,
-                            &self.base.nav,
-                            &mut self.base.ingest,
-                            &self.base.home,
-                            &mut self.base.window,
-                            &mut self.base.tagging,
-                            ix,
-                        )
-                        .update_detail(cx);
+                    self.viewer.sight_of(&self.base.lib, &self.base.settings, ix).update_detail(cx);
                 });
             }
         }

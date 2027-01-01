@@ -13,17 +13,10 @@ use crate::viewer::jobs_on_a_pane::{Sight, Stepper};
 impl crate::viewer::Viewer {
     /// Turns on or off that zooming or panning one pane does the same in the
     /// others (Y).
-    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     pub(crate) fn toggle_sync_view(
         &mut self,
-        lib: &mut crate::library::Library,
+        lib: &crate::library::Library,
         settings: &crate::prefs::Settings,
-        record: &mut crate::record::Record,
-        nav: &crate::navigation::Navigation,
-        ingest: &mut crate::ingest::Ingest,
-        home: &crate::home::Home,
-        window: &mut crate::window::MainWindow,
-        tagging: &mut crate::tagging::Tagging,
         cx: &mut Context<Rosier>,
     ) {
         self.panes.sync_view = !self.panes.sync_view;
@@ -37,7 +30,7 @@ impl crate::viewer::Viewer {
             } else {
                 (0..self.panes.len()).find(|&j| zoomed(&self.panes[j])).unwrap_or(self.panes.focused)
             };
-            self.sight_of(lib, settings, record, nav, ingest, home, window, tagging, from).mirror_view(cx);
+            self.sight_of(lib, settings, from).mirror_view(cx);
         }
         cx.notify();
     }
@@ -151,7 +144,7 @@ impl crate::viewer::Viewer {
                 self.stepper_of(lib, chosen, record, nav, ingest, home, window, tagging, ix).order_changed(cx);
             }
             if before.fit != settings.fit {
-                self.sight_of(lib, chosen, record, nav, ingest, home, window, tagging, ix).set_fit(settings.fit, cx);
+                self.sight_of(lib, chosen, ix).set_fit(settings.fit, cx);
             }
         }
         cx.notify();
@@ -186,19 +179,7 @@ impl Sight<'_> {
             if zoom > 1.0 && p.screen_mut().request_sharper(need) {
                 self.viewer.sharpen(self.lib, j, need, cx);
             }
-            self.viewer
-                .sight_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    j,
-                )
-                .update_detail(cx);
+            self.viewer.sight_of(self.lib, self.settings, j).update_detail(cx);
         }
     }
 }
