@@ -224,11 +224,15 @@ pub fn change_searches(conn: &Connection, change: &crate::saved::Change) -> Resu
 }
 
 /// Deletes the tag `name`, made in private mode, if no file has it once the mode's own files are
-/// gone. One that is there is as any other from now on.
+/// gone. One on a file of the library is as any other from now on. One only on files of the
+/// private folders of another rosier stays private, and goes with them.
 pub fn forget_private_tag(conn: &Connection, name: &str) -> Result<()> {
     let unused = "DELETE FROM tag WHERE name = ?1 AND private AND NOT EXISTS (SELECT 1 FROM item_tag WHERE tag = name)";
     conn.execute(unused, [name])?;
-    conn.execute("UPDATE tag SET private = 0 WHERE name = ?1", [name])?;
+    let kept = "UPDATE tag SET private = 0 WHERE name = ?1 AND EXISTS (
+                    SELECT 1 FROM item_tag JOIN item ON item.id = item_tag.item_id JOIN source ON source.id = item.source_id
+                    WHERE item_tag.tag = ?1 AND source.private = 0)";
+    conn.execute(kept, [name])?;
     Ok(())
 }
 
