@@ -119,7 +119,7 @@ pub(crate) fn wheel(ix: usize, app: &mut Rosier, over_strip: bool, ev: &gpui::Sc
         };
         // Scrolled back from the end, a slideshow glides on.
         app.viewer.panes[ix].reading_mut().column_mut().stopped = false;
-        drive::strip(ix, app).scroll(dy, cx);
+        drive::scroll(ix, app, dy, cx);
         return;
     }
     let n = app.input.notches(WheelOver::Picture(ix), &ev.delta);

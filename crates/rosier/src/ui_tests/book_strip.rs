@@ -192,7 +192,7 @@ fn end_reaches_the_bottom_of_a_tall_last_page(cx: &mut TestAppContext) {
         h.update(|r, cx| {
             job::stepper(0, r).go_to_end(true, cx);
             if scrolled {
-                job::strip(0, r).scroll(-40.0, cx);
+                job::scroll(0, r, -40.0, cx);
             }
         });
         let read = |r: &Rosier| r.viewer.panes[0].reading.column.aspects.values().any(|&a| a > 9.0).then_some(());
@@ -545,7 +545,7 @@ fn a_skipped_page_leaves_the_column_again(cx: &mut TestAppContext) {
         if h.read(|r| r.viewer.panes[0].reading.orig_page(r.viewer.panes[0].reading.page)) >= 5 {
             break;
         }
-        h.update(|r, cx| job::strip(0, r).scroll(60.0, cx));
+        h.update(|r, cx| job::scroll(0, r, 60.0, cx));
     }
     assert_eq!((len(&mut h), h.read(|r| r.viewer.panes[0].reading.orig_page(r.viewer.panes[0].reading.page))), (7, 5));
 }
@@ -568,7 +568,7 @@ fn a_column_of_pairs_stands_on_a_row_when_a_skipped_page_goes(cx: &mut TestAppCo
         if len(&mut h) == 6 {
             break;
         }
-        h.update(|r, cx| job::strip(0, r).scroll(40.0, cx));
+        h.update(|r, cx| job::scroll(0, r, 40.0, cx));
     }
     assert_eq!(len(&mut h), 6, "it went");
     h.read(|r| {
@@ -685,7 +685,7 @@ fn skipping_a_page_leaves_another_pane_where_it_was(cx: &mut TestAppContext) {
     });
     assert!(h.wait_for(|r| r.viewer.panes.iter().all(|p| !p.reading.column.pages.is_empty()).then_some(())).is_some());
     h.update(|r, cx| {
-        _ = job::strip(1, r).scroll(120.0, cx);
+        _ = job::scroll(1, r, 120.0, cx);
     });
     let at = |r: &Rosier| (r.viewer.panes[1].reading.page, r.viewer.panes[1].reading.column.scroll);
     let before = h.read(at);

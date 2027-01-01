@@ -412,7 +412,7 @@ impl Rosier {
             }
             Command::ColumnWidth { wider } => {
                 if self.viewer.panes.in_column(&self.lib, f) {
-                    drive::strip(f, self).zoom(if wider { 1.15 } else { 1.0 / 1.15 }, cx);
+                    drive::zoom_column(f, self, if wider { 1.15 } else { 1.0 / 1.15 }, cx);
                 }
             }
             Command::Interval(by) => self.viewer.panes.focused_pane_mut().play_mut().step_interval(by),

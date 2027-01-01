@@ -36,6 +36,15 @@ impl crate::viewer::Viewer {
 }
 
 impl Stepper<'_> {
+    /// Opens what the pane's column went on to, a video or a book, then does what was `left` of
+    /// the move (see `drive::open_left`).
+    fn open_left(&mut self, left: Option<crate::viewer::column::AfterLeft>, cx: &mut Context<Rosier>) {
+        if let Some(left) = left {
+            self.viewer.opener_of(self.lib, self.settings, self.record, self.nav, self.ix).load(cx);
+            left.finish(&mut self.viewer.panes[self.ix]);
+        }
+    }
+
     /// Has the video that came to its end stay there, paused, with its loop and its tracks. A scene
     /// starts over.
     pub(super) fn stay_at_end(&mut self, cx: &mut Context<Rosier>) {
@@ -147,12 +156,10 @@ impl Stepper<'_> {
             let before = self.viewer.panes[self.ix].cursor();
             // Moved, even if only up to the end: stay there; already at the
             // end: on to the next item.
-            if !self
-                .viewer
-                .strip_of(self.lib, self.settings, self.record, self.nav, self.ix)
-                .scroll(delta as f32 * h * 0.85, cx)
-                || self.viewer.panes[self.ix].cursor() != before
-            {
+            let scrolled =
+                self.viewer.strip_of(self.lib, self.settings, self.record, self.ix).scroll(delta as f32 * h * 0.85, cx);
+            self.open_left(scrolled.left, cx);
+            if !scrolled.stopped || self.viewer.panes[self.ix].cursor() != before {
                 // On to a book of the same folder, maybe.
                 let to = self.viewer.panes[self.ix].pos;
                 let round = self.viewer.pass_series_behind(self.lib, self.ix, before.pos, None);
@@ -231,9 +238,11 @@ impl Stepper<'_> {
         if self.viewer.panes.in_column(self.lib, self.ix) {
             if end {
                 let private = self.record.private().on();
-                self.viewer.strip_of(self.lib, self.settings, self.record, self.nav, self.ix).go_to_end(private, cx);
+                let left = self.viewer.strip_of(self.lib, self.settings, self.record, self.ix).go_to_end(private, cx);
+                self.open_left(left, cx);
             } else {
-                self.viewer.strip_of(self.lib, self.settings, self.record, self.nav, self.ix).scroll(f32::MIN, cx);
+                let scrolled = self.viewer.strip_of(self.lib, self.settings, self.record, self.ix).scroll(f32::MIN, cx);
+                self.open_left(scrolled.left, cx);
             }
             return;
         }

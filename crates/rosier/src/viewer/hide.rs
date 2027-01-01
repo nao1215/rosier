@@ -47,7 +47,11 @@ impl Opener<'_> {
             self.reload(cx);
         } else if self.viewer.panes.in_column(self.lib, self.ix) {
             // Pages that moved up in a column, whose top may be the second of a pair now.
-            self.viewer.strip_of(self.lib, self.settings, self.record, self.nav, self.ix).keep_within(cx);
+            let left = self.viewer.strip_of(self.lib, self.settings, self.record, self.ix).keep_within(cx);
+            if let Some(left) = left {
+                self.load(cx);
+                left.finish(&mut self.viewer.panes[self.ix]);
+            }
             fill_column(self.viewer, self.lib, self.settings, self.ix, cx);
         }
         others

@@ -301,14 +301,14 @@ fn a_tall_last_page_ends_a_book_taken_off_continue(cx: &mut TestAppContext) {
         if h.read(|r| r.viewer.panes[0].reading.page) == 2 {
             break;
         }
-        h.update(|r, cx| job::strip(0, r).scroll(20.0, cx));
+        h.update(|r, cx| job::scroll(0, r, 20.0, cx));
     }
     h.update(|r, cx| r.tick(cx));
     assert_eq!(h.read(|r| r.lib.resume_page(i)), Some(2));
     h.update(|r, cx| r.marker().drop_from_continue(i, cx));
     h.update(|r, cx| r.tick(cx));
     assert_eq!(h.read(|r| (r.lib.resume_page(i), r.lib.is_finished(i))), (None, false));
-    h.update(|r, cx| job::strip(0, r).scroll(1.0e6, cx));
+    h.update(|r, cx| job::scroll(0, r, 1.0e6, cx));
     assert!(ticked(&mut h, |r| r.lib.is_finished(i)));
 }
 
