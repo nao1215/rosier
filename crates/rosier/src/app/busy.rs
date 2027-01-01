@@ -8,6 +8,7 @@ use gpui::px;
 use super::{Rosier, no_backdrop, place_in};
 use crate::viewer::loupe::HeldBy;
 use rosier_media::media::Kind;
+use rosier_media::video::Video;
 
 /// Keeps ROSIER_BUSY_FILE saying "busy" or "idle" for the screenshot tests
 /// (tests/screens), so a step can wait until rosier has settled.
@@ -123,6 +124,12 @@ impl Rosier {
             (self.viewer.panes.iter().any(crate::optrace::sharpening), "sharper picture"),
             (self.viewer.panes.iter().any(|p| p.around.making.busy || p.around.making.again), "sphere view"),
             (self.viewer.is_enlarging(), "sharp enlarging"),
+            // A paused video sent elsewhere still shows the frame it was at, under the glass of
+            // the bar too, and a shot taken then on a slow machine has that one.
+            (
+                self.viewer.panes.iter().any(|p| p.play.video.as_ref().is_some_and(Video::is_seeking_paused)),
+                "video seek",
+            ),
             (self.viewer.magnifier.is_busy(), "magnifier"),
             (self.boards.busy(), "board"),
             (self.shell.settings_loading(), "settings"),

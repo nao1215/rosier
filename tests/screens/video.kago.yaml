@@ -97,15 +97,18 @@ scenarios:
       - click: [815, 760]
       - move: [640, 400]
       - wait: {delay: 600ms}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: ab-on
       - drag: [397, 756, 490, 756]
       - drag: [732, 756, 653, 756]
       - move: [640, 400]
       - wait: {delay: 600ms}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: ab-dragged
       - click: [815, 760]
       - move: [640, 400]
       - wait: {delay: 600ms}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: ab-off
       # Another file, then this one again: its marks are there, off.
       - key: right

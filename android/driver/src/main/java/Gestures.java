@@ -21,12 +21,21 @@ public final class Gestures extends Instrumentation {
 
     @Override public void onStart() {
         UiAutomation ui = getUiAutomation();
-        switch (step) {
-            case "open" -> click(ui, "夕日 0001");
-            case "close" -> click(ui, "閉じる");
-            case "pinch" -> pinch(ui);
-            case "scrolled" -> checkScroll(ui);
-            default -> throw new AssertionError(step);
+        try {
+            switch (step) {
+                case "open" -> click(ui, "夕日 0001");
+                case "close" -> click(ui, "閉じる");
+                case "pinch" -> pinch(ui);
+                case "scrolled" -> checkScroll(ui);
+                default -> throw new AssertionError(step);
+            }
+        } catch (AssertionError e) {
+            // Thrown out of here, it ends the process, and am instrument says only that it
+            // crashed. The reason goes in the result instead.
+            Bundle failed = new Bundle();
+            failed.putString("failed", step + ": " + e.getMessage());
+            finish(0, failed);
+            return;
         }
         finish(1, new Bundle());
     }
