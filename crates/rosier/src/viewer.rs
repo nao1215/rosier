@@ -15,6 +15,7 @@ mod details;
 mod early;
 mod follow;
 mod frames;
+mod growing;
 mod hidden;
 mod hide;
 mod jobs_on_a_pane;
