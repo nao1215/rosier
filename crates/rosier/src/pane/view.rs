@@ -159,7 +159,13 @@ impl View {
     /// zoom.
     pub fn base(&self, iw: f32, ih: f32) -> (f32, f32, f32, f32) {
         let (_, _, w, h) = self.rect;
-        base_rect(self.fit, iw, ih, w, h, self.full, self.px_size.0 as f32 / w.max(1.0))
+        self.base_in(iw, ih, w, h)
+    }
+
+    /// Where an `iw`x`ih` picture sits under its fit in a pane `w`x`h`, the size it is drawn at
+    /// now, which the last layout may not have yet.
+    pub fn base_in(&self, iw: f32, ih: f32, w: f32, h: f32) -> (f32, f32, f32, f32) {
+        base_rect(self.fit, iw, ih, w, h, self.full, self.px_size.0 as f32 / self.rect.2.max(1.0))
     }
 }
 

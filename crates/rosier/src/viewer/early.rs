@@ -8,6 +8,7 @@ use super::{PRESS_HELD, view_long};
 use crate::db;
 use crate::pane::{Pane, Ready};
 use rosier_media::media::{Entry, Kind};
+use rosier_media::video::{Msg, Video};
 
 /// Long side the early picture decodes at, a full HD screen's.
 const EARLY_LONG: u32 = 1920;
@@ -28,6 +29,17 @@ pub(crate) struct Early {
 pub(super) enum EarlyFile {
     Picture(async_channel::Receiver<anyhow::Result<Ready>>),
     Book(EarlyBook),
+    Video(HeldVideo),
+}
+
+/// A video pressed in the library, opened paused until the button is let go. mpv takes about a
+/// quarter of a second to its first frame, and most of a click is over by then.
+pub(super) struct HeldVideo {
+    pub(super) video: Video,
+    pub(super) rx: async_channel::Receiver<Msg>,
+    /// Where it was opened at, and whether it loops.
+    pub(super) start: f64,
+    pub(super) looping: bool,
 }
 
 pub(super) struct EarlyBook {
@@ -132,8 +144,17 @@ impl Early {
     /// means at once. A book's answer takes a look at the database.
     pub(crate) fn outside(&self) -> Option<async_channel::Receiver<bool>> {
         match &self.what {
-            EarlyFile::Picture(_) => None,
+            EarlyFile::Picture(_) | EarlyFile::Video(_) => None,
             EarlyFile::Book(book) => Some(book.outside.clone()),
+        }
+    }
+
+    /// The video it holds paused, if it is one.
+    #[cfg(test)]
+    pub(crate) fn video(&self) -> Option<&Video> {
+        match &self.what {
+            EarlyFile::Video(held) => Some(&held.video),
+            _ => None,
         }
     }
 }

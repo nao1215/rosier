@@ -405,7 +405,7 @@ fn transport(viewer: &Viewer, lib: &crate::library::Library, ix: usize, cx: &mut
     vec![
         bar_button(format!("prev-{ix}").into(), Icon::Prev, 16.0, left_tip)
             .on_click(cx.listener(move |this, _, _, cx| {
-                drive::stepper(ix, this).sideways(false, cx);
+                drive::stepper(ix, this).bar_step(false, cx);
             }))
             .into_any_element(),
         bar_button(format!("play-{ix}").into(), if playing { Icon::Pause } else { Icon::Play }, 18.0, "help.play")
@@ -417,7 +417,7 @@ fn transport(viewer: &Viewer, lib: &crate::library::Library, ix: usize, cx: &mut
             .into_any_element(),
         bar_button(format!("next-{ix}").into(), Icon::Next, 16.0, right_tip)
             .on_click(cx.listener(move |this, _, _, cx| {
-                drive::stepper(ix, this).sideways(true, cx);
+                drive::stepper(ix, this).bar_step(true, cx);
             }))
             .into_any_element(),
     ]

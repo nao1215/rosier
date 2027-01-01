@@ -129,7 +129,20 @@ impl Video {
         speed: f64,
         start: f64,
     ) -> Result<(Self, async_channel::Receiver<Msg>)> {
-        Self::start_between(path, looping, (muted, volume, speed), (start, None))
+        Self::start_between(path, looping, (muted, volume, speed), (start, None), false)
+    }
+
+    /// Opens a video as `start` does, but paused until `set_paused(false)`. A video
+    /// pressed in the library opens so, and only plays once the button is let go.
+    pub fn start_held(
+        path: &Path,
+        muted: bool,
+        looping: bool,
+        volume: f64,
+        speed: f64,
+        start: f64,
+    ) -> Result<(Self, async_channel::Receiver<Msg>)> {
+        Self::start_between(path, looping, (muted, volume, speed), (start, None), true)
     }
 
     /// Opens the part from `from` to `to` (seconds) of a video, paused. It ends there.
@@ -139,7 +152,7 @@ impl Video {
         sound: (bool, f64, f64),
         (from, to): (f64, f64),
     ) -> Result<(Self, async_channel::Receiver<Msg>)> {
-        Self::start_between(path, false, sound, (from, Some(to)))
+        Self::start_between(path, false, sound, (from, Some(to)), true)
     }
 
     fn start_between(
@@ -147,6 +160,7 @@ impl Video {
         looping: bool,
         (muted, volume, speed): (bool, f64, f64),
         (start, end): (f64, Option<f64>),
+        held: bool,
     ) -> Result<(Self, async_channel::Receiver<Msg>)> {
         let (volume, speed) = (format!("{volume:.0}"), format!("{speed}"));
         let volume_max = format!("{MAX_VOLUME:.0}");
@@ -159,8 +173,9 @@ impl Video {
         ];
         let start = (start > 0.0).then(|| format!("{start:.3}"));
         let end = end.map(|end| format!("{end:.3}"));
-        let part = end.as_deref().map(|end| [("end", end), ("pause", "yes")]);
-        let sound: Vec<_> = sound.into_iter().chain(part.into_iter().flatten()).collect();
+        let end = end.as_deref().map(|end| ("end", end));
+        let pause = held.then_some(("pause", "yes"));
+        let sound: Vec<_> = sound.into_iter().chain(end).chain(pause).collect();
         Self::open(path, looping, start.as_deref(), &sound, (640, 360), (false, false))
     }
 

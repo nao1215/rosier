@@ -588,6 +588,10 @@ impl Rosier {
                     .opacity(0.35)
             }))
             .child(over)
+            .children((entry.kind == Kind::Video && self.browser.plays.pointed.tile == Some(i)).then(|| {
+                let drawn = self.browser.plays.pointed.drawn.clone();
+                gpui::canvas(move |bounds, _, _| drawn.set(Some((i, bounds))), |_, _, _, _| {}).absolute().size_full()
+            }))
             .children((keys_here && !frame).then(|| {
                 let here = div().absolute().top_0().left_0().size_full().rounded(px(theme::R_TILE));
                 here.border_1().border_color(gpui::rgba(0xffffffc0))
@@ -624,7 +628,7 @@ impl Rosier {
                 gpui::MouseButton::Left,
                 cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
                     this.input.tile_pressed(ev.position);
-                    this.viewer.press_picture(&this.lib, i, cx);
+                    this.viewer.press_tile(&this.lib, i, cx);
                 }),
             )
             .when(board.is_some(), |d| self.pictures.tile_drag(d, i, &file, cx))
