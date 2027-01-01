@@ -15,6 +15,7 @@ mod readers;
 mod rescan;
 mod sources;
 
+use crate::app::marks;
 use gpui::Context;
 
 use crate::app::Rosier;
@@ -62,7 +63,7 @@ impl Rosier {
         drive::follow_library(self, &old, before, cx);
         self.browser.leave_gone_folder(&mut self.lib, &self.settings, &self.ingest);
         // Listed below, with the rest.
-        _ = self.marker().leave_gone_tag(cx);
+        _ = marks::leave_gone_tag(self, cx);
         // The folder the keys are on may have gone, or been hidden.
         self.browser.settle_side_cursor(SideOf::new(
             &self.lib,

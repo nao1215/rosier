@@ -3,6 +3,7 @@
 //! the slider the seek bar and volume share.
 
 use super::menus::{contents_menu_el, more_menu_el, speed_menu_el, track_menu_el};
+use crate::app::marks;
 use crate::browser::tag_list;
 use crate::i18n;
 use crate::scene_lists::ui::scene_label;
@@ -173,7 +174,7 @@ impl crate::viewer::controls::Controls {
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(i) = this.viewer.panes.pages(&this.lib, ix).and_then(|p| p.mark_target()) {
                         let now = this.lib.rating(i);
-                        this.marker().set_rating(on, i, after_click(now, n), cx);
+                        marks::set_rating(this, on, i, after_click(now, n), cx);
                     }
                 }))
         }));
@@ -594,7 +595,7 @@ fn mark_buttons(
             bar_toggle(format!("fav-{ix}").into(), Icon::Heart, fav, Some("help.fav"))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(i) = this.viewer.panes.pages(&this.lib, ix).and_then(|p| p.mark_target()) {
-                        this.marker().toggle_favorite(on, i, cx);
+                        marks::toggle_favorite(this, on, i, cx);
                     }
                 }))
                 .into_any_element(),
@@ -623,7 +624,7 @@ fn mark_buttons(
     if crate::flows::hide::target(lib, &viewer.panes, ix).is_some() {
         marks.push(
             bar_toggle(format!("hide-{ix}").into(), Icon::Eye, false, Some("names.hide"))
-                .on_click(cx.listener(move |this, _, _, cx| this.marker().hide_shown(ix, cx)))
+                .on_click(cx.listener(move |this, _, _, cx| marks::hide_shown(this, ix, cx)))
                 .into_any_element(),
         );
     }

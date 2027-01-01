@@ -287,13 +287,13 @@ fn scenes_to_come_go_when_their_video_does(cx: &mut TestAppContext) {
     paused_in_the_first(&mut h);
     h.update(|r, cx| {
         let i = r.lib.find(&videos[1]).unwrap();
-        r.marker().toggle_tile_hidden(i, cx);
+        marks::toggle_tile_hidden(r, i, cx);
         r.tick(cx);
     });
     assert_eq!(h.read(reel), Some((0, 1)));
     h.update(|r, cx| {
         let i = r.lib.find(&videos[1]).unwrap();
-        r.marker().toggle_tile_hidden(i, cx);
+        marks::toggle_tile_hidden(r, i, cx);
     });
     paused_in_the_first(&mut h);
     assert_eq!(h.read(reel), Some((0, 2)));
@@ -484,7 +484,7 @@ fn places_follow_their_scene_when_another_goes(cx: &mut TestAppContext) {
         // The middle of the last one, of 1, 1.5 and 1.5 seconds.
         job::film(0, r).seek(3.25 / 4.0);
         let i = r.lib.find(&first).unwrap();
-        r.marker().toggle_tile_hidden(i, cx);
+        marks::toggle_tile_hidden(r, i, cx);
         r.tick(cx);
         assert_eq!(reel(r), Some((0, 2)));
         assert!((r.viewer.panes[0].play.bar_time().0 - 2.25).abs() < 1e-6, "{}", r.viewer.panes[0].play.bar_time().0);

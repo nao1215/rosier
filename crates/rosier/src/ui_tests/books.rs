@@ -454,7 +454,7 @@ fn a_book_taken_off_continue_watching_stays_off_until_a_page_turns(cx: &mut Test
     h.update(|r, cx| r.tick(cx));
     assert_eq!(h.read(|r| r.lib.continue_entries()), vec![a]);
 
-    h.update(|r, cx| r.marker().drop_from_continue(a, cx));
+    h.update(|r, cx| marks::drop_from_continue(r, a, cx));
     h.update(|r, cx| r.tick(cx));
     h.update(|r, cx| r.toggle_private(cx));
     h.update(|r, cx| r.toggle_private(cx));
@@ -490,7 +490,7 @@ fn a_book_taken_off_continue_watching_is_off_for_another_rosier_too(cx: &mut Tes
         .execute("UPDATE watch SET position = 3, at = at + 1 WHERE item_id = ?1", [id])
         .unwrap();
     std::thread::sleep(Duration::from_millis(1100));
-    h.update(|r, cx| r.marker().drop_from_continue(a, cx));
+    h.update(|r, cx| marks::drop_from_continue(r, a, cx));
     h.update(|r, cx| r.tick(cx));
     h.cx.executor().advance_clock(Duration::from_secs(6));
     assert!(h.wait_for(|_| saved(&conn).filter(|p| *p == 0.0)).is_some(), "{:?}", saved(&conn));
@@ -853,7 +853,7 @@ fn the_first_half_of_a_wide_last_page_keeps_the_place(cx: &mut TestAppContext) {
     h.update(|r, cx| r.tick(cx));
     assert_eq!(h.read(|r| r.lib.resume_page(i)), Some(2), "the last page, half read");
     // Taken off Continue there, its other half still ends it.
-    h.update(|r, cx| r.marker().drop_from_continue(i, cx));
+    h.update(|r, cx| marks::drop_from_continue(r, i, cx));
     h.update(|r, cx| {
         job::reader(0, r).go_to_page(3, cx);
     });
@@ -1929,7 +1929,7 @@ fn a_finished_book_has_a_check_that_a_click_takes_off(cx: &mut TestAppContext) {
     });
     assert!(h.wait_for(|r| r.viewer.panes[1].reading.book.is_some().then_some(())).is_some());
     h.update(|r, _| r.lib.record_page(a, 2, 3, true, true, 1));
-    h.update(|r, cx| r.marker().unfinish(a, cx));
+    h.update(|r, cx| marks::unfinish(r, a, cx));
     for _ in 0..2 {
         h.update(|r, _| r.viewer.panes.note_book_pages(&mut r.lib, &mut r.record, 1));
     }
@@ -1949,7 +1949,7 @@ fn a_finished_book_has_a_check_that_a_click_takes_off(cx: &mut TestAppContext) {
         h.settle();
         h.update(|r, _| r.viewer.panes.note_book_pages(&mut r.lib, &mut r.record, 1));
         assert!(h.read(|r| r.lib.is_finished(one)), "{time}");
-        h.update(|r, cx| r.marker().unfinish(one, cx));
+        h.update(|r, cx| marks::unfinish(r, one, cx));
         h.update(|r, _| r.viewer.panes.note_book_pages(&mut r.lib, &mut r.record, 1));
         assert!(!h.read(|r| r.lib.is_finished(one)), "{time}");
     }
@@ -2551,7 +2551,7 @@ fn regression_removed_book_reloads_without_a_shown_photo(cx: &mut TestAppContext
             assert!(r.viewer.panes[0].screen.shown.is_none());
             let i = r.viewer.panes[0].current().unwrap();
             if favorites {
-                r.marker().toggle_favorite(On::test(), i, cx);
+                marks::toggle_favorite(r, On::test(), i, cx);
             } else {
                 let path = r.lib.path(i).unwrap().to_path_buf();
                 remove_from_library(r, &path, cx);
@@ -3173,7 +3173,7 @@ fn a_page_turned_while_it_is_read_ahead_shows_turned(cx: &mut TestAppContext) {
     });
     // Decoded as it was, and held before it is taken in.
     assert!(h.wait_for(|_| (probe::at_gate("prefetch pages").0 > 0).then_some(())).is_some());
-    h.update(|r, cx| r.marker().turn(1, 1, cx));
+    h.update(|r, cx| marks::turn(r, 1, 1, cx));
     assert!(h.wait_for(|r| (r.viewer.panes[1].view.full == (90, 60)).then_some(())).is_some());
     drop(open);
     h.settle();
@@ -3328,7 +3328,7 @@ fn favorites_in_a_random_order_keep_it_when_one_is_added(cx: &mut TestAppContext
             .collect()
     });
     h.update(|r, cx| {
-        pictures[..3].iter().for_each(|&i| r.marker().toggle_favorite(On::test(), i, cx));
+        pictures[..3].iter().for_each(|&i| marks::toggle_favorite(r, On::test(), i, cx));
         r.set_scope(Scope::Favorites, cx);
         r.set_split(2, cx);
         r.play_in_pane(0, pictures[0], cx);
@@ -3343,7 +3343,7 @@ fn favorites_in_a_random_order_keep_it_when_one_is_added(cx: &mut TestAppContext
     h.settle();
     let before = h.read(|r| (r.viewer.panes[0].items.clone(), r.viewer.panes[0].unshuffled.clone()));
     assert!(before.1.is_some() && h.read(|r| r.viewer.panes.in_column(&r.lib, 0)));
-    h.update(|r, cx| r.marker().toggle_favorite(On::test(), pictures[3], cx));
+    h.update(|r, cx| marks::toggle_favorite(r, On::test(), pictures[3], cx));
     h.settle();
     let and = |mut v: Vec<EntryIx>| {
         v.push(pictures[3]);
@@ -3412,7 +3412,7 @@ fn a_folder_of_pages_is_gray(cx: &mut TestAppContext) {
         job::reader(0, r).set_layout(None, cx);
     });
     assert!(h.wait_for(there).is_some());
-    h.update(|r, cx| r.marker().turn(0, 1, cx));
+    h.update(|r, cx| marks::turn(r, 0, 1, cx));
     assert!(h.wait_for(there).is_some());
     assert!(h.read(|r| r.viewer.panes[0].screen.draws_gray() && r.viewer.panes[0].reading.layout.is_none()));
     h.update(|r, cx| {

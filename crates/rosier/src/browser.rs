@@ -13,7 +13,7 @@ mod tiles;
 mod ui;
 
 pub(crate) use folder_colors::{Colors, start_color_writer};
-pub(crate) use picks::Tiles;
+pub(crate) use picks::{Tiles, toggle_favorites_picked};
 #[cfg(test)]
 pub(crate) use sidebar::SideRow;
 pub(crate) use sidebar::{SideOf, Sidebar};

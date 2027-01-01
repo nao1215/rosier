@@ -1074,7 +1074,7 @@ fn a_video_taken_off_continue_watching_stays_off_while_paused(cx: &mut TestAppCo
     assert_eq!(h.read(|r| r.lib.continue_entries()), vec![i], "at {pos}");
     h.keys("space");
 
-    h.update(|r, cx| r.marker().drop_from_continue(i, cx));
+    h.update(|r, cx| marks::drop_from_continue(r, i, cx));
     assert!(h.read(|r| r.lib.continue_entries().is_empty()));
     h.update(|r, cx| r.tick(cx));
     h.update(|r, cx| r.toggle_private(cx));
@@ -1154,7 +1154,7 @@ fn a_video_seen_to_its_end_is_finished_until_the_mark_is_taken_off(cx: &mut Test
     h.update(|r, _| r.browser.save_watch(&mut r.lib, &r.settings, &mut r.record, &mut r.tagging));
     assert!(h.read(|r| r.browser.tiles.shown().is_empty()), "it left the list");
 
-    h.update(|r, cx| r.marker().unfinish(i, cx));
+    h.update(|r, cx| marks::unfinish(r, i, cx));
     assert_eq!(h.read(|r| r.browser.tiles.shown().to_vec()), vec![i], "back at once");
     h.update(|r, cx| r.tick(cx));
     h.update(|r, _| r.viewer.panes.note_video_places(&mut r.lib, &mut r.record));
@@ -1530,7 +1530,7 @@ fn regression_removed_video_restarts_and_rejects_old_progress(cx: &mut TestAppCo
             let old = r.viewer.panes[0].generation;
             assert!(r.viewer.panes[0].screen.shown.is_none());
             if favorites {
-                r.marker().toggle_favorite(On::test(), nr(0), cx);
+                marks::toggle_favorite(r, On::test(), nr(0), cx);
             } else {
                 remove_from_library(r, &src.join("a.webm"), cx);
             }

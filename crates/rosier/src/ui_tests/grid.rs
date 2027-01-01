@@ -273,7 +273,7 @@ fn unfavoriting_the_shown_picture_shows_the_next_favorite(cx: &mut TestAppContex
     let find = |h: &mut Harness, n: &str| h.read(|r| r.lib.find(&r.lib.sources()[0].path.join(n)).unwrap());
     let favs = [find(&mut h, "trip/img_0.jpg"), find(&mut h, "trip/img_1.jpg"), find(&mut h, "trip/img_2.jpg")];
     for i in favs {
-        h.update(|r, cx| r.marker().toggle_favorite(On::test(), i, cx));
+        h.update(|r, cx| marks::toggle_favorite(r, On::test(), i, cx));
     }
     h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
     h.update(|r, _| r.browser.select(favs[1]));
@@ -492,7 +492,7 @@ fn favorites_opened_with_a_filter_keep_it(cx: &mut TestAppContext) {
     let (a, c) = (find(&mut h, "img_1.jpg"), find(&mut h, "img_3.jpg"));
     h.update(|r, cx| {
         for i in [a, video, c] {
-            r.marker().toggle_favorite(On::test(), i, cx);
+            marks::toggle_favorite(r, On::test(), i, cx);
         }
         r.set_scope(Scope::Favorites, cx);
         r.browser.filter_kind(KindFilter::Photos);
@@ -502,9 +502,9 @@ fn favorites_opened_with_a_filter_keep_it(cx: &mut TestAppContext) {
     h.update(|r, cx| r.open(a, cx));
     assert_eq!(h.read(|r| r.viewer.panes[0].items.clone()), vec![a, c], "the photos the grid lists");
     // Taking a favorite out keeps the filter; one put back comes last.
-    h.update(|r, cx| r.marker().toggle_favorite(On::test(), c, cx));
+    h.update(|r, cx| marks::toggle_favorite(r, On::test(), c, cx));
     assert_eq!(h.read(|r| r.viewer.panes[0].items.clone()), vec![a]);
-    h.update(|r, cx| r.marker().toggle_favorite(On::test(), c, cx));
+    h.update(|r, cx| marks::toggle_favorite(r, On::test(), c, cx));
     assert_eq!(h.read(|r| r.viewer.panes[0].items.clone()), vec![a, c]);
 }
 
@@ -787,7 +787,7 @@ fn unmarking_in_a_filtered_list_keeps_the_place(cx: &mut TestAppContext) {
             .collect()
     });
     for &i in &some {
-        h.update(|r, cx| r.marker().toggle_favorite(On::test(), i, cx));
+        h.update(|r, cx| marks::toggle_favorite(r, On::test(), i, cx));
     }
     h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
     assert_eq!(h.read(|r| r.browser.tiles.shown().len()), 5);
@@ -1241,7 +1241,7 @@ fn a_picture_hidden_since_is_not_in_the_list_opened_again(cx: &mut TestAppContex
     h.update(|r, cx| r.open(first, cx));
     assert!(h.wait_frame(0));
     h.keys("escape");
-    h.update(|r, cx| r.marker().toggle_hidden(second, cx));
+    h.update(|r, cx| marks::toggle_hidden(r, second, cx));
     for scope in [Scope::Favorites, Scope::All] {
         h.update(|r, cx| r.set_scope(scope, cx));
         h.settle();
@@ -1261,14 +1261,14 @@ fn a_rated_picture_opened_again_goes_through_the_rated_ones(cx: &mut TestAppCont
     let root = h.read(|r| r.lib.sources()[0].path.join("trip"));
     let [a, b] = [1, 2].map(|k| h.read(|r| r.lib.find(&root.join(format!("img_{k}.jpg"))).unwrap()));
     h.update(|r, cx| {
-        r.marker().set_rating(On::test(), a, 5, cx);
-        r.marker().set_rating(On::test(), b, 5, cx);
+        marks::set_rating(r, On::test(), a, 5, cx);
+        marks::set_rating(r, On::test(), b, 5, cx);
         r.set_scope(Scope::Rated, cx);
         r.open(a, cx);
     });
     assert!(h.wait_frame(0));
     h.keys("escape");
-    h.update(|r, cx| r.marker().set_rating(On::test(), b, 0, cx));
+    h.update(|r, cx| marks::set_rating(r, On::test(), b, 0, cx));
     h.settle();
     assert_eq!(h.read(|r| r.browser.tiles.shown().to_vec()), [a]);
     h.update(|r, cx| r.open(a, cx));
@@ -1283,11 +1283,11 @@ fn a_hidden_favorite_stays_out_of_the_pane(cx: &mut TestAppContext) {
     let root = h.read(|r| r.lib.sources()[0].path.join("trip"));
     let [a, b] = [1, 2].map(|k| h.read(|r| r.lib.find(&root.join(format!("img_{k}.jpg"))).unwrap()));
     h.update(|r, cx| {
-        r.marker().toggle_hidden(b, cx);
-        r.marker().toggle_favorite(On::test(), a, cx);
+        marks::toggle_hidden(r, b, cx);
+        marks::toggle_favorite(r, On::test(), a, cx);
         r.set_scope(Scope::Favorites, cx);
         r.open(a, cx);
-        r.marker().toggle_favorite(On::test(), b, cx);
+        marks::toggle_favorite(r, On::test(), b, cx);
     });
     assert_eq!(h.read(|r| r.viewer.panes[0].items.clone()), [a]);
 }
@@ -1301,7 +1301,7 @@ fn favorites_opened_with_a_search_keep_it(cx: &mut TestAppContext) {
     let find = |h: &mut Harness, name: &str| h.read(|r| r.lib.find(&root.join(name)).unwrap());
     let (a, b, c) = (find(&mut h, "img_1.jpg"), find(&mut h, "img_2.jpg"), find(&mut h, "img_3.jpg"));
     h.update(|r, cx| {
-        r.marker().toggle_favorite(On::test(), a, cx);
+        marks::toggle_favorite(r, On::test(), a, cx);
         r.set_scope(Scope::Favorites, cx);
     });
     let search = h.read(|r| r.browser.search.input().clone());
@@ -1309,8 +1309,8 @@ fn favorites_opened_with_a_search_keep_it(cx: &mut TestAppContext) {
     h.settle();
     h.update(|r, cx| r.open(a, cx));
     h.update(|r, cx| {
-        r.marker().toggle_favorite(On::test(), b, cx);
-        r.marker().toggle_favorite(On::test(), c, cx);
+        marks::toggle_favorite(r, On::test(), b, cx);
+        marks::toggle_favorite(r, On::test(), c, cx);
     });
     assert_eq!(h.read(|r| r.viewer.panes[0].items.clone()), vec![a, c]);
 }

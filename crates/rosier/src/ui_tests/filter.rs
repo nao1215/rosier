@@ -117,11 +117,11 @@ fn a_picture_turned_changes_sides(cx: &mut TestAppContext) {
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
-        r.marker().turn(0, 1, cx);
+        marks::turn(r, 0, 1, cx);
         r.screens().browse(None, cx);
     });
     assert_eq!(names(&mut h), ["wide.jpg"]);
-    h.update(|r, cx| r.marker().turn(0, 3, cx));
+    h.update(|r, cx| marks::turn(r, 0, 3, cx));
 }
 
 /// The counts follow what is marked, and 5% either way is square.
@@ -141,8 +141,8 @@ fn counts_follow_the_marks(cx: &mut TestAppContext) {
     assert_eq!(counts(&mut h), Some((0, 0, 2)));
     let (a, b) = h.read(|r| (r.browser.tiles.shown()[0], r.browser.tiles.shown()[1]));
     h.update(|r, cx| {
-        r.marker().toggle_favorite(On::test(), a, cx);
-        r.marker().toggle_hidden(b, cx);
+        marks::toggle_favorite(r, On::test(), a, cx);
+        marks::toggle_hidden(r, b, cx);
     });
     assert_eq!(counts(&mut h), Some((1, 1, 1)));
 }
@@ -157,17 +157,17 @@ fn a_mark_in_its_own_list_has_the_sidebar_count_again(cx: &mut TestAppContext) {
     lists(&mut h, &["tall.png", "tall.webp", "book.cbz"]);
     let i = h.read(|r| r.browser.tiles.shown()[0]);
     h.update(|r, cx| {
-        r.marker().set_rating(On::test(), i, 3, cx);
-        r.marker().toggle_favorite(On::test(), i, cx);
+        marks::set_rating(r, On::test(), i, 3, cx);
+        marks::toggle_favorite(r, On::test(), i, cx);
     });
     for scope in [Scope::Rated, Scope::Favorites] {
         h.update(|r, cx| r.set_scope(scope.clone(), cx));
         h.update(|r, cx| {
             assert!(!r.browser.counts_are_old(r.record.revisions()), "drawn since");
             if scope == Scope::Rated {
-                r.marker().set_rating(On::test(), i, 4, cx);
+                marks::set_rating(r, On::test(), i, 4, cx);
             } else {
-                r.marker().toggle_favorite(On::test(), i, cx);
+                marks::toggle_favorite(r, On::test(), i, cx);
             }
             assert!(r.browser.counts_are_old(r.record.revisions()), "{scope:?}");
         });
@@ -231,7 +231,7 @@ fn a_book_begun_is_counted_with_an_orientation_chosen(cx: &mut TestAppContext) {
     assert_eq!(begun(&mut h), 1);
     h.update(|r, cx| {
         let third = r.browser.tiles.shown()[2];
-        r.marker().drop_from_continue(third, cx);
+        marks::drop_from_continue(r, third, cx);
     });
     assert_eq!(begun(&mut h), 0, "taken off the list");
     let unfinished = |h: &mut Harness| h.read(|r| r.browser.narrowed().unwrap().lists.unfinished);
@@ -246,7 +246,7 @@ fn a_book_begun_is_counted_with_an_orientation_chosen(cx: &mut TestAppContext) {
     let before = unfinished(&mut h);
     h.update(|r, cx| {
         let third = r.browser.tiles.shown()[2];
-        r.marker().unfinish(third, cx);
+        marks::unfinish(r, third, cx);
     });
     assert_eq!(unfinished(&mut h), before + 1, "not read to its end after all");
 }

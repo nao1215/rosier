@@ -164,7 +164,7 @@ fn undoing_a_hide_tells_no_private_place(cx: &mut TestAppContext) {
         job::film(1, r).seek_by(5.0);
     });
     assert!(ticked(&mut h, |r| at(r).is_some_and(|at| at > 16.0)));
-    h.update(|r, cx| r.marker().hide_shown(1, cx));
+    h.update(|r, cx| marks::hide_shown(r, 1, cx));
     h.update(|r, cx| r.toggle_private(cx));
     h.keys("secondary-z");
     assert!(ticked(&mut h, |r| at(r).is_some_and(|at| at > 15.0)), "{:?}", h.read(at));

@@ -57,7 +57,7 @@ impl Pane {
         self.state.screen.s.gray = now.filter(same).map(Into::into);
         self.state.opened_private = private;
         // The picture turned last is no longer the one to turn again while it loads
-        // (see `Marker::turn`).
+        // (see `marks::turn`).
         if self.turning.as_deref() != now {
             self.state.turning = None;
         }

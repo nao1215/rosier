@@ -2,6 +2,7 @@
 //! fills the pane, the book layout, a video's speed, and the audio and subtitle
 //! tracks.
 
+use crate::app::marks;
 use crate::library::Library;
 use crate::prefs::Settings;
 use crate::viewer::Viewer;
@@ -45,14 +46,14 @@ impl Viewer {
                     drawn_menu_row(format!("turn-{ix}").into(), Icon::Turn, "fit.turn", false)
                         .child(crate::ui::keycap("Ctrl"))
                         .child(crate::ui::keycap("R"))
-                        .on_click(cx.listener(move |this, _, _, cx| this.marker().turn(ix, 1, cx))),
+                        .on_click(cx.listener(move |this, _, _, cx| marks::turn(this, ix, 1, cx))),
                 )
                 .child(
                     drawn_menu_row(format!("mirror-{ix}").into(), Icon::Mirror, "fit.mirror", false)
                         .child(crate::ui::keycap("Shift"))
                         .child(crate::ui::keycap("H"))
                         .on_click(
-                            cx.listener(move |this, _, _, cx| this.marker().turn(ix, rosier_media::turn::MIRROR, cx)),
+                            cx.listener(move |this, _, _, cx| marks::turn(this, ix, rosier_media::turn::MIRROR, cx)),
                         ),
                 )
             })

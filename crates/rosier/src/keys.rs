@@ -4,7 +4,7 @@ use crate::browser::SideOf;
 use crate::viewer::drive;
 use gpui::{Context, KeyDownEvent, Modifiers, Window};
 
-use crate::app::Marker;
+use crate::app::marks;
 use crate::app::{Over, Rosier};
 use crate::command::{self, Command, Press};
 use crate::features::{On, Stars};
@@ -292,7 +292,7 @@ impl Rosier {
             Command::Close => _ = self.overlays().close_menus(),
             Command::Stars(stars) => {
                 if let Some(on) = features.stars() {
-                    self.marker().rate(on, stars, cx);
+                    rate(self, on, stars, cx);
                 }
             }
             // What was copied elsewhere goes on the board that is seen, whichever has the keys.
@@ -306,7 +306,7 @@ impl Rosier {
                 self.browser.sidebar.toggle_by_key();
                 cx.notify();
             }
-            Command::Unhide => self.marker().unhide_last(cx),
+            Command::Unhide => marks::unhide_last(self, cx),
             Command::Split(n) => {
                 // Pressing 2 again flips stacked / side by side.
                 if n == 2 && self.viewer.panes.len() == 2 && viewing {
@@ -352,7 +352,7 @@ impl Rosier {
             }
             Command::FavoritePicked => {
                 if let Some(on) = features.favorites() {
-                    self.marker().toggle_favorites_picked(on, cx);
+                    marks::toggle_favorites_picked(self, on, cx);
                 }
             }
             Command::PickNone => self.browser.tiles.pick_no_tiles(),
@@ -372,15 +372,15 @@ impl Rosier {
             }
             // A book read right to left turns its pages the other way.
             Command::Step { right } => drive::stepper(f, self).sideways(right, cx),
-            Command::Mirror => self.marker().turn(f, rosier_media::turn::MIRROR, cx),
+            Command::Mirror => marks::turn(self, f, rosier_media::turn::MIRROR, cx),
             // A quarter clockwise, or three.
-            Command::Turn { back } => self.marker().turn(f, if back { 3 } else { 1 }, cx),
+            Command::Turn { back } => marks::turn(self, f, if back { 3 } else { 1 }, cx),
             // Over a picture it starts the slideshow, then pauses and resumes it.
             Command::PlayPause => self.viewer.panes.focused_pane_mut().play_pause(),
             Command::ActualSize => drive::sight(f, self).toggle_actual_size(cx),
             Command::Slideshow => self.viewer.panes.focused_pane_mut().play_mut().toggle_slideshow(),
             Command::Order => drive::stepper(f, self).cycle_play_order(cx),
-            Command::Hide => self.marker().hide_shown(f, cx),
+            Command::Hide => marks::hide_shown(self, f, cx),
             Command::LockView => {
                 self.viewer.panes[f].view_mut().toggle_lock();
                 cx.notify();
@@ -398,7 +398,7 @@ impl Rosier {
             Command::Favorite => {
                 let target = self.viewer.panes.pages(&self.lib, f).and_then(|p| p.mark_target());
                 if let Some((on, i)) = features.favorites().zip(target) {
-                    self.marker().toggle_favorite(on, i, cx);
+                    marks::toggle_favorite(self, on, i, cx);
                 }
             }
             Command::Scroll { down } => drive::scroll_a_little(f, self, down, cx),
@@ -481,36 +481,32 @@ pub(crate) fn loupe_follower(cx: &mut Context<Rosier>) -> impl gpui::IntoElement
     })
 }
 
-impl Marker<'_> {
-    /// Gives the file the keys are for `stars`. 0 takes them away.
-    fn rate(&mut self, on: On<Stars>, stars: u8, cx: &mut Context<Rosier>) {
-        if !self.nav.in_player() && self.browser.tiles.picked_any() {
-            let tiles = self.browser.tiles.tiles_to_mark(self.lib);
-            return self.set_ratings(on, &tiles, stars, cx);
-        }
-        let target = match self.nav.screen() {
-            Screen::Split => {
-                self.viewer.panes.pages(self.lib, self.viewer.panes.focused()).and_then(|p| p.mark_target())
-            }
-            _ => self.browser.tiles.selected(),
-        };
-        if let Some(i) = target {
-            let had = self.lib.rating(i);
-            self.set_rating(on, i, stars, cx);
-            // Ctrl+0 is also "actual size" elsewhere: say what it did.
-            if stars == 0 && had > 0 {
-                let text = match self
-                    .lib
-                    .path(i)
-                    .and_then(|p| crate::names::Names { lib: self.lib, settings: self.settings }.file_name_of(p))
-                {
-                    Some(name) => i18n::tf("note.unrated", &[("name", name)]),
-                    None => i18n::t("note.unrated-unnamed").to_string(),
-                };
-                match self.nav.screen() {
-                    Screen::Split => self.viewer.note_key(self.viewer.panes.focused(), text, cx),
-                    _ => crate::app::flash_note(self.ingest, text, cx),
-                }
+/// Gives the file the keys are for `stars`. 0 takes them away.
+fn rate(app: &mut Rosier, on: On<Stars>, stars: u8, cx: &mut Context<Rosier>) {
+    if !app.nav.in_player() && app.browser.tiles.picked_any() {
+        let tiles = app.browser.tiles.tiles_to_mark(&app.lib);
+        return marks::set_ratings(app, on, &tiles, stars, cx);
+    }
+    let target = match app.nav.screen() {
+        Screen::Split => app.viewer.panes.pages(&app.lib, app.viewer.panes.focused()).and_then(|p| p.mark_target()),
+        _ => app.browser.tiles.selected(),
+    };
+    if let Some(i) = target {
+        let had = app.lib.rating(i);
+        marks::set_rating(app, on, i, stars, cx);
+        // Ctrl+0 is also "actual size" elsewhere: say what it did.
+        if stars == 0 && had > 0 {
+            let text = match app
+                .lib
+                .path(i)
+                .and_then(|p| crate::names::Names { lib: &app.lib, settings: &app.settings }.file_name_of(p))
+            {
+                Some(name) => i18n::tf("note.unrated", &[("name", name)]),
+                None => i18n::t("note.unrated-unnamed").to_string(),
+            };
+            match app.nav.screen() {
+                Screen::Split => app.viewer.note_key(app.viewer.panes.focused(), text, cx),
+                _ => crate::app::flash_note(&mut app.ingest, text, cx),
             }
         }
     }

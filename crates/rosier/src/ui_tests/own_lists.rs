@@ -62,7 +62,7 @@ fn look_for(h: &mut Harness, text: &str) {
 }
 
 fn favor(h: &mut Harness, files: &[EntryIx]) {
-    h.update(|r, cx| files.iter().for_each(|&i| r.marker().toggle_favorite(On::test(), i, cx)));
+    h.update(|r, cx| files.iter().for_each(|&i| marks::toggle_favorite(r, On::test(), i, cx)));
 }
 
 fn list(h: &mut Harness, ix: usize) -> Vec<String> {
@@ -74,13 +74,13 @@ fn another_picture_opened_brings_the_new_order_of_the_stars_too(cx: &mut TestApp
     let (mut h, dir) = library(cx, &["a.jpg", "b.jpg", "c.jpg", "d.jpg"]);
     let [a, b, c, d] = ["a.jpg", "b.jpg", "c.jpg", "d.jpg"].map(|n| at(&mut h, &dir, n));
     h.update(|r, cx| {
-        [a, b, c, d].into_iter().for_each(|i| r.marker().set_rating(On::test(), i, 5, cx));
+        [a, b, c, d].into_iter().for_each(|i| marks::set_rating(r, On::test(), i, 5, cx));
         r.set_split(2, cx);
     });
     open(&mut h, 0, Scope::Rated, b);
     open(&mut h, 1, Scope::Rated, a);
     h.keys("escape");
-    h.update(|r, cx| r.marker().set_rating(On::test(), c, 4, cx));
+    h.update(|r, cx| marks::set_rating(r, On::test(), c, 4, cx));
     h.update(|r, cx| r.open(b, cx));
     assert_eq!([list(&mut h, 0), list(&mut h, 1)], [["a.jpg", "b.jpg", "d.jpg", "c.jpg"]; 2]);
 }
@@ -222,8 +222,8 @@ fn hidden_pictures_leave_a_pane_that_is_on_one_of_them(cx: &mut TestAppContext) 
         }
         open(&mut h, 0, scope, all[0]);
         h.keys("escape");
-        h.update(|r, cx| all[..2].iter().for_each(|&i| r.marker().toggle_tile_hidden(i, cx)));
-        h.update(|r, cx| if by_tag { r.marker().delete_tag("owl", cx) } else { r.set_scope(Scope::Favorites, cx) });
+        h.update(|r, cx| all[..2].iter().for_each(|&i| marks::toggle_tile_hidden(r, i, cx)));
+        h.update(|r, cx| if by_tag { marks::delete_tag(r, "owl", cx) } else { r.set_scope(Scope::Favorites, cx) });
         assert_eq!(list(&mut h, 0), ["a.jpg", "c.jpg"], "by tag {by_tag}");
     }
 }
@@ -234,15 +234,15 @@ fn a_hide_undone_after_another_list_was_shown_is_in_its_place(cx: &mut TestAppCo
     let [a, b] = ["a.jpg", "b.jpg"].map(|n| at(&mut h, &dir, n));
     open(&mut h, 0, Scope::All, b);
     h.keys("escape");
-    h.update(|r, cx| r.marker().toggle_tile_hidden(a, cx));
+    h.update(|r, cx| marks::toggle_tile_hidden(r, a, cx));
     h.update(|r, cx| {
         let unlocked = r.shell.lock.unlocked();
         r.screens().go_split(unlocked, cx);
     });
-    h.update(|r, cx| r.marker().hide_shown(0, cx));
+    h.update(|r, cx| marks::hide_shown(r, 0, cx));
     h.keys("escape");
     h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
-    h.update(|r, cx| r.marker().unhide_last(cx));
+    h.update(marks::unhide_last);
     assert_eq!(list(&mut h, 0), ["b.jpg", "c.jpg", "d.jpg"]);
 }
 
@@ -331,7 +331,7 @@ fn a_hide_undone_follows_the_new_order_of_the_dates(cx: &mut TestAppContext) {
     sort(&mut h, SortBy::Taken);
     let [first, middle] = ["a.jpg", "b.jpg"].map(|n| at(&mut h, &dir, n));
     open(&mut h, 0, Scope::All, middle);
-    h.update(|r, cx| r.marker().hide_shown(0, cx));
+    h.update(|r, cx| marks::hide_shown(r, 0, cx));
     assert_eq!(list(&mut h, 0), ["c.jpg", "a.jpg"]);
     h.update(|r, cx| {
         let id = r.lib.entries()[first].id;
@@ -339,7 +339,7 @@ fn a_hide_undone_follows_the_new_order_of_the_dates(cx: &mut TestAppContext) {
         r.lib.learned.learn_taken(id, late);
         r.browser.reshow(&r.lib, &r.settings, &mut r.record, &mut r.tagging);
         r.queues().order(|_| true, None, cx);
-        r.marker().unhide_last(cx);
+        marks::unhide_last(r, cx);
     });
     assert_eq!(list(&mut h, 0), ["a.jpg", "c.jpg", "b.jpg"]);
 }
@@ -357,10 +357,10 @@ fn a_hide_undone_follows_a_new_favorite(cx: &mut TestAppContext) {
         if away {
             h.update(|r, cx| r.set_split(1, cx));
         }
-        h.update(|r, cx| r.marker().hide_shown(0, cx));
+        h.update(|r, cx| marks::hide_shown(r, 0, cx));
         favor(&mut h, &[d]);
         h.update(|r, cx| {
-            r.marker().unhide_last(cx);
+            marks::unhide_last(r, cx);
             r.set_split(2, cx);
         });
         assert_eq!([list(&mut h, 0), list(&mut h, 1)], [["d.jpg", "a.jpg", "b.jpg", "c.jpg"]; 2], "away {away}");
@@ -512,7 +512,7 @@ fn a_raw_favorite_joins_a_list_of_raw_favorites(cx: &mut TestAppContext) {
 fn a_hidden_picture_asked_for_stays_as_it_is_renamed(cx: &mut TestAppContext) {
     let (mut h, dir) = library(cx, &["a.jpg", "b.jpg", "c.jpg"]);
     let b = at(&mut h, &dir, "b.jpg");
-    h.update(|r, cx| r.marker().toggle_hidden(b, cx));
+    h.update(|r, cx| marks::toggle_hidden(r, b, cx));
     h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
     h.update(|r, cx| r.set_scope(Scope::All, cx));
     h.update(|r, cx| {
@@ -597,11 +597,11 @@ fn the_way_back_goes_to_the_raw_file_of_a_deleted_jpeg(cx: &mut TestAppContext) 
 fn a_lent_pane_keeps_an_order_that_is_not_its_lists(cx: &mut TestAppContext) {
     let (mut h, dir) = library(cx, &["a.jpg", "b.jpg", "c.jpg", "d.jpg"]);
     let [a, b, c, d] = ["a.jpg", "b.jpg", "c.jpg", "d.jpg"].map(|n| at(&mut h, &dir, n));
-    h.update(|r, cx| [a, b, c].into_iter().for_each(|i| r.marker().set_rating(On::test(), i, 5, cx)));
+    h.update(|r, cx| [a, b, c].into_iter().for_each(|i| marks::set_rating(r, On::test(), i, 5, cx)));
     open(&mut h, 0, Scope::Rated, a);
     h.keys("escape");
     // The list goes on without the pane.
-    h.update(|r, cx| r.marker().set_rating(On::test(), b, 3, cx));
+    h.update(|r, cx| marks::set_rating(r, On::test(), b, 3, cx));
     assert_eq!(list(&mut h, 0), ["a.jpg", "b.jpg", "c.jpg"]);
     let mut b = super::board::open_of(h, cx);
     b.put(&["c.jpg", "d.jpg"]);
@@ -782,7 +782,7 @@ fn a_hidden_picture_asked_for_is_renamed_while_its_pane_is_away(cx: &mut TestApp
     let (mut h, dir) = library(cx, &["a.jpg", "b.jpg", "c.jpg"]);
     let [a, b] = ["a.jpg", "b.jpg"].map(|n| at(&mut h, &dir, n));
     h.update(|r, cx| {
-        r.marker().toggle_hidden(b, cx);
+        marks::toggle_hidden(r, b, cx);
         r.set_scope(Scope::Favorites, cx);
         r.set_split(2, cx);
     });
@@ -887,7 +887,7 @@ fn a_jpeg_stands_for_no_raw_file_of_a_tile_of_its_own(cx: &mut TestAppContext) {
             h.keys("escape");
             h.update(|r, cx| r.set_scope(Scope::All, cx));
             look_for(&mut h, ".jpg");
-            h.update(|r, cx| r.marker().toggle_hidden(jpeg, cx));
+            h.update(|r, cx| marks::toggle_hidden(r, jpeg, cx));
             favor(&mut h, &[jpeg]);
             assert_eq!((list(&mut h, 0), on(&mut h)), (vec!["b.CR2".into()], vec!["b.CR2".into()]));
         } else {
@@ -918,7 +918,7 @@ fn a_renamed_tag_brings_its_order_to_the_other_panes(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         let own = [all[0], all[2], all[1]];
         r.viewer.panes[0].list_mut().queue_mut().order_as(&own);
-        r.marker().rename_tag("owl".into(), "bear".into());
+        marks::rename_tag(r, "owl".into(), "bear".into());
         r.screens().browse(Some(1), cx);
         r.open(all[1], cx);
     });

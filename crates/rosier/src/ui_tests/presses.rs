@@ -374,7 +374,7 @@ fn the_layouts_leave_the_keys_alone(cx: &mut TestAppContext) {
     });
     let zoom = h.read(|r| r.viewer.panes[0].view.zoom);
     let i = h.read(|r| r.viewer.panes[0].current()).unwrap();
-    h.update(|r, cx| r.marker().set_rating(On::test(), i, 3, cx));
+    h.update(|r, cx| marks::set_rating(r, On::test(), i, 3, cx));
     h.keys("ctrl-0");
     assert_eq!(h.read(|r| (r.lib.rating(i), r.viewer.panes[0].view.zoom)), (3, zoom), "only 0 itself");
     h.keys("0");

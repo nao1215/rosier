@@ -1,7 +1,7 @@
 //! What a pane shows, which is decoding the picture (or the pages of a book view) and keeping
 //! the next one ready.
 
-use crate::app::Marker;
+use crate::app::marks::Edit;
 use crate::library::Library;
 use crate::viewer::Viewer;
 use crate::viewer::drive;
@@ -543,59 +543,52 @@ impl Viewer {
     }
 }
 
-impl Marker<'_> {
-    /// Turns the picture in pane `ix` by `by`, a number of quarters or `turn::MIRROR` (Ctrl+R, and
-    /// Ctrl+Shift+R back).
-    ///
-    /// The turn is kept in the library database and the file is left as it is.
-    /// Its thumbnail is made again turned.
-    pub(crate) fn turn(&mut self, ix: usize, by: u8, cx: &mut Context<Rosier>) {
-        let target = self.viewer.panes.pages(self.lib, ix).and_then(|p| p.turn_target());
-        let Some((i, entry)) = target.and_then(|i| Some((i, self.lib.entries().get(i)?.clone()))) else { return };
-        self.viewer.panes[ix].turned(entry.path);
-        let marked = self.lib.turn(i, by);
-        self.record.keep(self.lib, marked);
-        self.show_turned(i, cx);
-    }
+/// Turns the picture in pane `ix` by `by`, a number of quarters or `turn::MIRROR` (Ctrl+R, and
+/// Ctrl+Shift+R back).
+///
+/// The turn is kept in the library database and the file is left as it is. Its thumbnail is made
+/// again turned.
+pub(crate) fn turn(app: &mut Rosier, ix: usize, by: u8, cx: &mut Context<Rosier>) {
+    let target = app.viewer.panes.pages(&app.lib, ix).and_then(|p| p.turn_target());
+    let Some((i, entry)) = target.and_then(|i| Some((i, app.lib.entries().get(i)?.clone()))) else { return };
+    app.viewer.panes[ix].turned(entry.path);
+    Edit { lib: &mut app.lib, record: &mut app.record }.turn(i, by);
+    show_turned(app, i, cx);
+}
 
-    /// Shows the picture at `i` with the turn it has now, in the grid and in the panes.
-    pub(crate) fn show_turned(&mut self, i: EntryIx, cx: &mut Context<Rosier>) {
-        let Some(entry) = self.lib.entries().get(i).cloned() else { return };
-        // Read ahead as its tile was pressed, it has the turn before.
-        self.viewer.early.take_if(|e| e.is_of(&entry));
-        // Each turn has thumbnails of its own in the cache, so none is deleted.
-        // A quarter turn swaps its sides in the justified grid, and what the
-        // orientation filter makes of it.
-        self.browser.grid.pack_again();
-        if self.browser.listing().sifts_shapes() {
-            self.browser.reshow(self.lib, self.settings, self.record, self.tagging);
-        }
-        self.pictures.make_again(i);
-        // What every pane decoded ahead (another may hold it), and every
-        // pane showing it.
-        for j in 0..self.viewer.panes.len() {
-            let p = &mut self.viewer.panes[j];
-            p.ahead_mut().clear();
-            // A page of its column.
-            p.reading_mut().column_mut().aspects.remove(&entry.path);
-            p.reading_mut().column_mut().loading.retain(|path| *path != entry.path);
-            p.reading_mut().column_mut().pages.retain(|s| s.path != entry.path);
-            let beside = !self.viewer.panes.in_column(self.lib, j)
-                && self.viewer.panes[j]
-                    .pages(self.lib)
-                    .pair_versions()
-                    .is_some_and(|pair| pair.iter().any(|e| e.path == entry.path));
-            // Shown again as it was opened, in private mode or not.
-            if self.viewer.panes[j].current() == Some(i) || beside {
-                // Another pane's animation stays at its frame as well.
-                if self.viewer.panes[j].current() == Some(i) {
-                    self.viewer.panes[j].turned(entry.path.clone());
-                }
-                self.viewer.opener_of(self.lib, self.settings, self.record, self.nav, j).reload(cx);
-            } else if self.viewer.panes.in_column(self.lib, j) {
-                fill_column(self.viewer, self.lib, self.settings, j, cx);
-            }
-        }
-        cx.notify();
+/// Shows the picture at `i` with the turn it has now, in the grid and in the panes.
+pub(crate) fn show_turned(app: &mut Rosier, i: EntryIx, cx: &mut Context<Rosier>) {
+    let Some(entry) = app.lib.entries().get(i).cloned() else { return };
+    // Read ahead as its tile was pressed, it has the turn before.
+    app.viewer.early.take_if(|e| e.is_of(&entry));
+    // Each turn has thumbnails of its own in the cache, so none is deleted. A quarter turn swaps
+    // its sides in the justified grid, and what the orientation filter makes of it.
+    app.browser.grid.pack_again();
+    if app.browser.listing().sifts_shapes() {
+        app.browser.reshow(&app.lib, &app.settings, &mut app.record, &mut app.tagging);
     }
+    app.pictures.make_again(i);
+    let (viewer, lib, settings, record, nav) = (&mut app.viewer, &app.lib, &app.settings, &app.record, &app.nav);
+    // What every pane decoded ahead (another may hold it), and every pane showing it.
+    for j in 0..viewer.panes.len() {
+        let p = &mut viewer.panes[j];
+        p.ahead_mut().clear();
+        // A page of its column.
+        p.reading_mut().column_mut().aspects.remove(&entry.path);
+        p.reading_mut().column_mut().loading.retain(|path| *path != entry.path);
+        p.reading_mut().column_mut().pages.retain(|s| s.path != entry.path);
+        let beside = !viewer.panes.in_column(lib, j)
+            && viewer.panes[j].pages(lib).pair_versions().is_some_and(|pair| pair.iter().any(|e| e.path == entry.path));
+        // Shown again as it was opened, in private mode or not.
+        if viewer.panes[j].current() == Some(i) || beside {
+            // Another pane's animation stays at its frame as well.
+            if viewer.panes[j].current() == Some(i) {
+                viewer.panes[j].turned(entry.path.clone());
+            }
+            viewer.opener_of(lib, settings, record, nav, j).reload(cx);
+        } else if viewer.panes.in_column(lib, j) {
+            fill_column(viewer, lib, settings, j, cx);
+        }
+    }
+    cx.notify();
 }

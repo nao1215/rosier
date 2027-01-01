@@ -130,7 +130,7 @@ fn boards_read_during_private_mode_are_listed_after_it(cx: &mut TestAppContext) 
 fn the_list_shows_nothing_hidden(cx: &mut TestAppContext) {
     let mut h = two_boards(cx);
     let i = h.read(|r| r.lib.entries().named("trip/img_2.jpg").unwrap());
-    h.update(|r, cx| r.marker().toggle_hidden(i, cx));
+    h.update(|r, cx| marks::toggle_hidden(r, i, cx));
     h.click("side-boards");
     wait_faces(&mut h, &[(3, 2), (1, 0)]);
     h.keys("ctrl-shift-n");
@@ -201,10 +201,10 @@ fn a_board_clicked_in_the_list_has_the_keys(cx: &mut TestAppContext) {
 fn the_list_follows_what_is_hidden_and_the_viewer(cx: &mut TestAppContext) {
     let mut h = two_boards(cx);
     let i = h.read(|r| r.lib.entries().named("trip/img_2.jpg").unwrap());
-    h.update(|r, cx| r.marker().toggle_hidden(i, cx));
+    h.update(|r, cx| marks::toggle_hidden(r, i, cx));
     h.click("side-boards");
     wait_faces(&mut h, &[(3, 2), (1, 0)]);
-    h.update(|r, cx| r.marker().toggle_hidden(i, cx));
+    h.update(|r, cx| marks::toggle_hidden(r, i, cx));
     wait_faces(&mut h, &[(3, 2), (1, 1)]);
     h.keys("right");
     let at = h.read(|r| r.boards.at());

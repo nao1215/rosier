@@ -96,7 +96,7 @@ fn files_hide_one_by_one_and_come_back_from_the_hidden_list(cx: &mut TestAppCont
         )
     };
     let before = h.read(counts);
-    h.update(|r, cx| r.marker().toggle_hidden(i, cx));
+    h.update(|r, cx| marks::toggle_hidden(r, i, cx));
     h.settle();
     assert!(h.read(|r| r.lib.is_hidden(i)));
     assert_eq!(h.read(|r| r.browser.tiles.shown().len()), all, "still in the grid until it changes list");
@@ -121,7 +121,7 @@ fn files_hide_one_by_one_and_come_back_from_the_hidden_list(cx: &mut TestAppCont
     h.update(|r, cx| r.set_scope(Scope::Hidden, cx));
     assert_eq!(h.read(|r| r.browser.tiles.shown().to_vec()), vec![i]);
     // Shown again: it stays in the hidden list until that changes.
-    h.update(|r, cx| r.marker().toggle_hidden(i, cx));
+    h.update(|r, cx| marks::toggle_hidden(r, i, cx));
     h.update(|r, _| r.browser.recompute_shown(&r.lib, &r.settings, &mut r.record, &mut r.tagging));
     assert_eq!(h.read(|r| r.browser.tiles.shown().to_vec()), vec![i]);
     assert!(!h.read(|r| r.lib.is_hidden(i)));
@@ -141,13 +141,13 @@ fn quick_changes_are_saved_in_order(cx: &mut TestAppContext) {
     // All in one go, before anything runs in the background.
     h.update(|r, cx| {
         for stars in [3, 5, 1, 4, 2, 5] {
-            r.marker().set_rating(On::test(), i, stars, cx);
+            marks::set_rating(r, On::test(), i, stars, cx);
         }
         for _ in 0..3 {
-            r.marker().toggle_favorite(On::test(), i, cx);
+            marks::toggle_favorite(r, On::test(), i, cx);
         }
         for _ in 0..3 {
-            r.marker().toggle_hidden(i, cx);
+            marks::toggle_hidden(r, i, cx);
         }
     });
     let db = h.read(|r| r.home.db().to_path_buf());
@@ -162,7 +162,7 @@ fn quick_changes_are_saved_in_order(cx: &mut TestAppContext) {
     // A save that fails says so, in the library and over the viewer.
     let conn = rusqlite::Connection::open(&db).unwrap();
     conn.execute_batch("CREATE TRIGGER no BEFORE UPDATE ON rating BEGIN SELECT RAISE(ABORT, 'no'); END;").unwrap();
-    h.update(|r, cx| r.marker().set_rating(On::test(), i, 3, cx));
+    h.update(|r, cx| marks::set_rating(r, On::test(), i, 3, cx));
     assert!(h.wait_for(|r| r.record.saver().save_error().cloned()).is_some());
     assert!(h.read(|r| r.ingest.note().is_some()));
 }
@@ -657,7 +657,7 @@ fn stars_of_a_file_that_is_out_go_to_no_other(cx: &mut TestAppContext) {
     let other = crate::db::sources(&conn).unwrap().remove(0);
     crate::db::sync_source(&mut conn, &other).unwrap();
     assert_ne!(crate::db::present_items(&conn).unwrap()[0].id, id);
-    h.update(|r, cx| r.marker().set_rating(On::test(), nr(0), 5, cx));
+    h.update(|r, cx| marks::set_rating(r, On::test(), nr(0), 5, cx));
     h.settle();
     let saved = h.update(|r, _| r.record.saver().saved());
     h.settle();

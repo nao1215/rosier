@@ -106,7 +106,7 @@ impl Open {
     }
 
     pub(super) fn hide_folder(&mut self, dir: PathBuf) {
-        self.h.update(|r, cx| r.marker().set_hidden(dir.clone(), true, cx));
+        self.h.update(|r, cx| marks::set_hidden(r, dir.clone(), true, cx));
         let hidden = |r: &Rosier| (r.lib.excluded().contains(&dir) && !r.is_reading()).then_some(());
         assert!(self.h.wait_for(hidden).is_some());
         self.settle();
@@ -2760,7 +2760,7 @@ fn the_viewers_turn_and_the_boards_are_two(cx: &mut TestAppContext) {
             r.play_in_pane(0, i, cx);
         });
         assert!(b.h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
-        b.h.update(|r, cx| r.marker().turn(0, by, cx));
+        b.h.update(|r, cx| marks::turn(r, 0, by, cx));
         b.h.keys("escape escape");
         b.h.settle();
     };

@@ -157,14 +157,14 @@ fn ctrl_r_turns_a_picture_and_keeps_the_turn(cx: &mut TestAppContext) {
     assert!(kept_is(&mut h, None), "back as the file has it");
     // Pressed twice before the first turn shows: both count, upside down.
     h.update(|r, cx| {
-        r.marker().turn(0, 1, cx);
-        r.marker().turn(0, 1, cx);
+        marks::turn(r, 0, 1, cx);
+        marks::turn(r, 0, 1, cx);
     });
     assert!(kept_is(&mut h, Some(2)), "the second press is not lost");
     assert!(full(&mut h, (80, 40)));
     h.update(|r, cx| {
-        r.marker().turn(0, 3, cx);
-        r.marker().turn(0, 3, cx);
+        marks::turn(r, 0, 3, cx);
+        marks::turn(r, 0, 3, cx);
     });
     assert!(kept_is(&mut h, None));
     assert_eq!(std::fs::read(&path).unwrap(), bytes, "the file is never written");
@@ -729,9 +729,9 @@ fn marks_of_a_removed_folder_do_not_go_to_a_new_picture(cx: &mut TestAppContext)
         let theirs =
             |r: &Rosier| (0..n + 4).filter(|&i| !r.lib.entries()[nr(i)].path.starts_with(&src)).collect::<Vec<_>>();
         for i in theirs(r) {
-            r.marker().toggle_favorite(On::test(), nr(i), cx);
-            r.marker().set_rating(On::test(), nr(i), 4, cx);
-            r.marker().toggle_hidden(nr(i), cx);
+            marks::toggle_favorite(r, On::test(), nr(i), cx);
+            marks::set_rating(r, On::test(), nr(i), 4, cx);
+            marks::toggle_hidden(r, nr(i), cx);
         }
     });
     h.settle();
@@ -1785,7 +1785,7 @@ fn a_picture_is_mirrored_and_gray(cx: &mut TestAppContext) {
     h.update(|r, _| r.viewer.controls.open_menu(0, crate::app::PaneMenu::Fit));
     h.settle();
     h.update(|r, cx| {
-        r.marker().turn(0, rosier_media::turn::MIRROR, cx);
+        marks::turn(r, 0, rosier_media::turn::MIRROR, cx);
         r.viewer.toggle_gray(&r.lib, 0, cx);
     });
     assert_eq!(h.wait_for(|r| ends(r).filter(|e| *e == was)), Some(was));
@@ -1825,7 +1825,7 @@ fn a_picture_is_mirrored_and_gray(cx: &mut TestAppContext) {
     h.settle();
     assert_eq!(h.read(|r| r.viewer.panes.iter().map(|p| p.screen.gray.is_some()).collect::<Vec<_>>()), [true, false]);
     // Turned, it stays gray.
-    h.update(|r, cx| r.marker().turn(0, 1, cx));
+    h.update(|r, cx| marks::turn(r, 0, 1, cx));
     assert!(h.read(|r| r.viewer.panes[0].screen.draws_gray()));
     let mut h = h.restart(cx);
     open(&mut h);
@@ -1972,7 +1972,7 @@ fn a_picture_read_ahead_does_not_undo_its_turn(cx: &mut TestAppContext) {
         r.viewer.press_tile(&r.lib, i, cx);
     });
     h.settle();
-    h.update(|r, cx| r.marker().turn(0, 1, cx));
+    h.update(|r, cx| marks::turn(r, 0, 1, cx));
     h.settle();
     let now = h.wait_for(shape).unwrap();
     assert_eq!(now.width > now.height, was.width < was.height);

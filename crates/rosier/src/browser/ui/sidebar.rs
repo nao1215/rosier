@@ -1,6 +1,7 @@
 //! The library's sidebar, with the lists, the folders and the hidden ones, and
 //! the strip that sets its width.
 
+use crate::app::marks;
 use std::path::Path;
 
 use gpui::{
@@ -503,7 +504,7 @@ fn hidden_row(lib: &Library, settings: &Settings, k: usize, x: &Path, cx: &mut C
                 .hover(|s| s.bg(theme::raised_hover()).text_color(theme::text()))
                 .child(t("side.show"))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.marker().set_hidden(path.clone(), false, cx);
+                    marks::set_hidden(this, path.clone(), false, cx);
                 })),
         )
 }
@@ -634,7 +635,7 @@ impl Rosier {
                 .tooltip(crate::ui::tip(t("tip.hide-folder")))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
-                    this.marker().set_hidden(hide_path.clone(), true, cx);
+                    marks::set_hidden(this, hide_path.clone(), true, cx);
                 })),
         )
         .on_click(cx.listener(move |this, _, _, cx| this.set_scope(Scope::Folder(p.clone()), cx)))

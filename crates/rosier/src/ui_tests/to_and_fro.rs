@@ -54,14 +54,14 @@ fn the_new_order_of_the_stars_is_gone_through(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let [a, b, c] = trip(&mut h, [1, 2, 3]);
     h.update(|r, cx| {
-        [a, b, c].into_iter().for_each(|i| r.marker().set_rating(On::test(), i, 5, cx));
+        [a, b, c].into_iter().for_each(|i| marks::set_rating(r, On::test(), i, 5, cx));
         r.set_scope(Scope::Rated, cx);
     });
     let first = h.read(|r| r.browser.tiles.shown().to_vec());
     h.update(|r, cx| r.open(first[0], cx));
     assert!(h.wait_frame(0));
     h.keys("escape");
-    h.update(|r, cx| r.marker().set_rating(On::test(), first[1], 4, cx));
+    h.update(|r, cx| marks::set_rating(r, On::test(), first[1], 4, cx));
     assert_eq!(h.read(|r| r.browser.tiles.shown().to_vec()), [first[0], first[2], first[1]]);
     h.update(|r, cx| r.open(first[0], cx));
     h.update(|r, cx| {
@@ -125,11 +125,11 @@ fn a_hidden_picture_does_not_come_back_with_its_folder(cx: &mut TestAppContext) 
     let file = folder.join("img_1.jpg");
     h.update(|r, cx| {
         r.set_scope(Scope::Folder(folder.clone()), cx);
-        r.marker().toggle_hidden(a, cx);
+        marks::toggle_hidden(r, a, cx);
     });
-    h.update(|r, cx| r.marker().set_hidden(folder.clone(), true, cx));
+    h.update(|r, cx| marks::set_hidden(r, folder.clone(), true, cx));
     assert!(h.wait_for(|r| r.lib.find(&file).is_none().then_some(())).is_some());
-    h.update(|r, cx| r.marker().set_hidden(folder.clone(), false, cx));
+    h.update(|r, cx| marks::set_hidden(r, folder.clone(), false, cx));
     let a = h.wait_for(|r| r.lib.find(&file).filter(|_| !r.is_reading())).unwrap();
     assert!(h.read(|r| r.lib.is_hidden(a) && !r.browser.tiles.shown().contains(&a)));
 }
@@ -259,7 +259,7 @@ fn a_hide_after_private_mode_tells_no_place(cx: &mut TestAppContext) {
     });
     stand_at(&mut h, 1, 16.0);
     h.update(|r, cx| r.toggle_private(cx));
-    h.update(|r, cx| r.marker().hide_shown(1, cx));
+    h.update(|r, cx| marks::hide_shown(r, 1, cx));
     h.keys("secondary-z");
     assert!(ticked(&mut h, |r| at(r).is_some_and(|at| at > 14.0)), "{:?}", h.read(at));
     h.update(|r, _| r.viewer.panes.note_video_places(&mut r.lib, &mut r.record));
@@ -273,7 +273,7 @@ fn a_favorite_put_back_is_last_in_a_pane_that_was_away(cx: &mut TestAppContext) 
     let mut h = Harness::open(cx, true);
     let [a, b, c] = trip(&mut h, [1, 2, 3]);
     h.update(|r, cx| {
-        [a, b, c].into_iter().for_each(|i| r.marker().toggle_favorite(On::test(), i, cx));
+        [a, b, c].into_iter().for_each(|i| marks::toggle_favorite(r, On::test(), i, cx));
         r.set_scope(Scope::Favorites, cx);
         r.set_split(2, cx);
         r.screens().browse(Some(1), cx);
@@ -283,8 +283,8 @@ fn a_favorite_put_back_is_last_in_a_pane_that_was_away(cx: &mut TestAppContext) 
     h.update(|r, cx| {
         r.viewer.set_focus(&mut r.tagging, &mut r.window, 0);
         r.set_split(1, cx);
-        r.marker().toggle_favorite(On::test(), b, cx);
-        r.marker().toggle_favorite(On::test(), b, cx);
+        marks::toggle_favorite(r, On::test(), b, cx);
+        marks::toggle_favorite(r, On::test(), b, cx);
         r.set_split(2, cx);
     });
     assert_eq!(h.read(|r| r.viewer.panes[1].items.clone()), [a, c, b]);
@@ -305,7 +305,7 @@ fn a_tall_last_page_ends_a_book_taken_off_continue(cx: &mut TestAppContext) {
     }
     h.update(|r, cx| r.tick(cx));
     assert_eq!(h.read(|r| r.lib.resume_page(i)), Some(2));
-    h.update(|r, cx| r.marker().drop_from_continue(i, cx));
+    h.update(|r, cx| marks::drop_from_continue(r, i, cx));
     h.update(|r, cx| r.tick(cx));
     assert_eq!(h.read(|r| (r.lib.resume_page(i), r.lib.is_finished(i))), (None, false));
     h.update(|r, cx| job::scroll(0, r, 1.0e6, cx));
@@ -319,7 +319,7 @@ fn the_new_order_of_the_stars_is_in_every_pane(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let all = trip(&mut h, [1, 2, 3]);
     h.update(|r, cx| {
-        all.into_iter().for_each(|i| r.marker().set_rating(On::test(), i, 5, cx));
+        all.into_iter().for_each(|i| marks::set_rating(r, On::test(), i, 5, cx));
         r.set_scope(Scope::Rated, cx);
         r.set_split(2, cx);
     });
@@ -332,7 +332,7 @@ fn the_new_order_of_the_stars_is_in_every_pane(cx: &mut TestAppContext) {
         assert!(h.wait_frame(ix));
     }
     h.keys("escape");
-    h.update(|r, cx| r.marker().set_rating(On::test(), first[1], 4, cx));
+    h.update(|r, cx| marks::set_rating(r, On::test(), first[1], 4, cx));
     h.update(|r, cx| r.open(first[0], cx));
     let now = [first[0], first[2], first[1]];
     assert_eq!(h.read(|r| r.viewer.panes.iter().map(|p| p.items.clone()).collect::<Vec<_>>()), [now, now]);
@@ -349,7 +349,7 @@ fn a_pane_of_rated_files_takes_in_no_other(cx: &mut TestAppContext) {
     let src = h.read(|r| r.lib.sources()[0].path.clone());
     assert!(h.wait_for(|r| (r.browser.tiles.shown().len() == 2).then_some(())).is_some());
     h.update(|r, cx| {
-        r.browser.tiles.shown().to_vec().into_iter().for_each(|i| r.marker().set_rating(On::test(), i, 5, cx));
+        r.browser.tiles.shown().to_vec().into_iter().for_each(|i| marks::set_rating(r, On::test(), i, 5, cx));
         r.set_scope(Scope::Rated, cx);
         let first = r.browser.tiles.shown()[0];
         r.open(first, cx);
@@ -459,7 +459,7 @@ fn a_favorite_put_back_keeps_to_the_sort(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let all = trip(&mut h, [1, 2, 3]);
     h.update(|r, cx| {
-        all.into_iter().for_each(|i| r.marker().toggle_favorite(On::test(), i, cx));
+        all.into_iter().for_each(|i| marks::toggle_favorite(r, On::test(), i, cx));
         r.set_scope(Scope::Favorites, cx);
         r.browser.set_sort(SortBy::Size);
         r.browser.recompute_shown(&r.lib, &r.settings, &mut r.record, &mut r.tagging);
@@ -475,8 +475,8 @@ fn a_favorite_put_back_keeps_to_the_sort(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.viewer.set_focus(&mut r.tagging, &mut r.window, 0);
         r.set_split(1, cx);
-        r.marker().toggle_favorite(On::test(), list[1], cx);
-        r.marker().toggle_favorite(On::test(), list[1], cx);
+        marks::toggle_favorite(r, On::test(), list[1], cx);
+        marks::toggle_favorite(r, On::test(), list[1], cx);
         r.set_split(2, cx);
     });
     assert_eq!(h.read(|r| r.browser.tiles.shown().to_vec()), list);
@@ -525,7 +525,7 @@ fn a_picture_hidden_in_the_library_leaves_picture_in_picture(cx: &mut TestAppCon
     h.update(|r, cx| r.viewer.toggle_pip(r.shell.lock.unlocked(), &mut r.tagging, &mut r.window, cx));
     assert!(h.wait_for(|r| r.viewer.pip.window().is_some().then_some(())).is_some());
     h.update(|r, cx| r.screens().show_library_for_pip(cx));
-    h.update(|r, cx| r.marker().toggle_tile_hidden(b, cx));
+    h.update(|r, cx| marks::toggle_tile_hidden(r, b, cx));
     h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
     h.update(|r, cx| r.set_scope(Scope::All, cx));
     h.update(|r, cx| {
@@ -556,7 +556,7 @@ fn a_motion_is_turned_as_its_photo(cx: &mut TestAppContext) {
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     let (w, t) = size(&mut h);
     assert_ne!(w, t);
-    h.update(|r, cx| r.marker().turn(0, 1, cx));
+    h.update(|r, cx| marks::turn(r, 0, 1, cx));
     let (now_w, now_t) = size(&mut h);
     assert_eq!(w > t, now_w < now_t, "{w}x{t} is {now_w}x{now_t} turned");
 }
@@ -649,7 +649,7 @@ fn a_renamed_tag_is_listed_after_a_restart(cx: &mut TestAppContext) {
     h.update(|r, cx| r.set_scope(Scope::Tag(Some("owl".into())), cx));
     h.update(|r, cx| r.toggle_private(cx));
     h.update(|r, cx| r.toggle_private(cx));
-    h.update(|r, _| r.marker().rename_tag("owl".into(), "birds".into()));
+    h.update(|r, _| marks::rename_tag(r, "owl".into(), "birds".into()));
     h.update(|r, _| r.save_session());
     let mut h = h.restart(cx);
     assert_eq!(h.read(|r| r.browser.listing().scope.clone()), Scope::Tag(Some("birds".into())));

@@ -177,7 +177,7 @@ fn marks_go_with_a_file_another_rosier_saw_replaced(cx: &mut TestAppContext) {
         let mut conn = crate::db::open(&db).unwrap();
         crate::db::set_favorite(&conn, id, true).unwrap();
         h.update(|r, cx| {
-            r.marker().toggle_favorite(On::test(), i, cx);
+            marks::toggle_favorite(r, On::test(), i, cx);
             probe::hold_rescans(true);
         });
         if replaced {
@@ -275,8 +275,8 @@ fn favorites_added_while_a_pane_is_away_are_in_it(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let i = h.read(|r| r.browser.tiles.shown()[1]);
     h.update(|r, cx| {
-        r.marker().toggle_favorite(On::test(), i, cx);
-        r.marker().toggle_favorite(On::test(), i + 1, cx);
+        marks::toggle_favorite(r, On::test(), i, cx);
+        marks::toggle_favorite(r, On::test(), i + 1, cx);
         r.set_scope(Scope::Favorites, cx);
         r.set_split(2, cx);
         r.screens().browse(Some(1), cx);
@@ -289,8 +289,8 @@ fn favorites_added_while_a_pane_is_away_are_in_it(cx: &mut TestAppContext) {
         r.play_in_pane(0, nr(0), cx);
         r.viewer.set_focus(&mut r.tagging, &mut r.window, 0);
         r.set_split(1, cx);
-        r.marker().toggle_favorite(On::test(), i + 2, cx);
-        r.marker().toggle_favorite(On::test(), i + 1, cx);
+        marks::toggle_favorite(r, On::test(), i + 2, cx);
+        marks::toggle_favorite(r, On::test(), i + 1, cx);
         r.set_split(2, cx);
     });
     assert_eq!(h.read(|r| r.viewer.panes[1].items.clone()), [i, i + 2]);
@@ -303,7 +303,7 @@ fn a_shuffled_pane_keeps_its_way_when_a_favorite_goes(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let i = h.read(|r| r.browser.tiles.shown()[1]);
     h.update(|r, cx| {
-        (0..4).for_each(|k| r.marker().toggle_favorite(On::test(), i + k, cx));
+        (0..4).for_each(|k| marks::toggle_favorite(r, On::test(), i + k, cx));
         r.set_scope(Scope::Favorites, cx);
         r.set_split(2, cx);
         r.screens().browse(Some(1), cx);
@@ -317,7 +317,7 @@ fn a_shuffled_pane_keeps_its_way_when_a_favorite_goes(cx: &mut TestAppContext) {
         r.play_in_pane(0, nr(0), cx);
         r.viewer.set_focus(&mut r.tagging, &mut r.window, 0);
         r.set_split(1, cx);
-        r.marker().toggle_favorite(On::test(), i, cx);
+        marks::toggle_favorite(r, On::test(), i, cx);
         r.set_split(2, cx);
     });
     assert_eq!(h.read(|r| r.viewer.panes[1].items.clone()), [i + 1, i + 2, i + 3]);
@@ -338,8 +338,8 @@ fn the_next_favorite_opens_at_its_own_page(cx: &mut TestAppContext) {
     let b = h.wait_for(|r| r.lib.find(&two)).unwrap();
     let a = h.read(|r| r.lib.find(&one)).unwrap();
     h.update(|r, cx| {
-        r.marker().toggle_favorite(On::test(), a, cx);
-        r.marker().toggle_favorite(On::test(), b, cx);
+        marks::toggle_favorite(r, On::test(), a, cx);
+        marks::toggle_favorite(r, On::test(), b, cx);
         r.screens().browse(Some(0), cx);
         r.set_scope(Scope::Favorites, cx);
         r.play_in_pane(0, a, cx);
@@ -349,7 +349,7 @@ fn the_next_favorite_opens_at_its_own_page(cx: &mut TestAppContext) {
         job::reader(0, r).go_to_page(4, cx);
         r.viewer.set_focus(&mut r.tagging, &mut r.window, 1);
         r.set_split(1, cx);
-        r.marker().toggle_favorite(On::test(), a, cx);
+        marks::toggle_favorite(r, On::test(), a, cx);
         r.set_split(2, cx);
     });
     assert!(h.wait_for(|r| r.viewer.panes[0].reading.book.as_ref().filter(|o| o.entry == b).map(|_| ())).is_some());
@@ -797,7 +797,7 @@ fn the_finished_mark_goes_alone(cx: &mut TestAppContext) {
     h.update(|r, _| r.lib.watch_mut().insert(id, read));
     let later = crate::db::Watch { position: 4.0, at: 9, ..read };
     saved(&mut h, |c| crate::db::set_position(c, id, &later).unwrap());
-    h.update(|r, cx| r.marker().unfinish(i, cx));
+    h.update(|r, cx| marks::unfinish(r, i, cx));
     let now = saved(&mut h, |c| crate::db::watch(c).unwrap()[&id]);
     assert_eq!(now, crate::db::Watch { finished: false, ..later });
 }

@@ -292,7 +292,7 @@ fn a_dropped_folder_is_sorted_first(cx: &mut TestAppContext) {
     let mut b = open(cx);
     let trip = b.root().join("Pictures/trip");
     let gone = b.h.read(|r| r.lib.find(&trip.join("img_1.jpg")).unwrap());
-    b.h.update(|r, cx| r.marker().toggle_hidden(gone, cx));
+    b.h.update(|r, cx| marks::toggle_hidden(r, gone, cx));
     let shown = b.h.read(|r| r.lib.entries().iter().filter(|e| e.path.starts_with(&trip)).count()) - 1;
     b.draw();
     let at = point(px(400.0), px(300.0));
@@ -352,7 +352,7 @@ fn undo_after_a_paste_is_the_boards(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| (!r.is_reading()).then_some(())).is_some());
     h.keys("g");
     h.settle();
-    h.update(|r, cx| r.marker().toggle_hidden(nr(0), cx));
+    h.update(|r, cx| marks::toggle_hidden(r, nr(0), cx));
     h.cx.write_to_clipboard(copied(50));
     h.keys("ctrl-v");
     assert!(h.wait_for(|r| (r.boards.board().items().len() == 1).then_some(())).is_some());

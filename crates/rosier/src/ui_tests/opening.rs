@@ -27,7 +27,7 @@ fn a_file_on_the_command_line_opens_in_the_viewer_without_joining_the_library(cx
     // Stars given while looking are not kept either.
     h.update(|r, cx| {
         let i = r.viewer.panes[0].current().unwrap();
-        r.marker().set_rating(On::test(), i, 5, cx);
+        marks::set_rating(r, On::test(), i, 5, cx);
     });
     assert_eq!(h.read(|r| r.lib.sources().len()), 0, "the folder is not a library folder");
     assert_eq!(db_rows(&mut h), (Vec::new(), 0), "nothing is written to the library");
@@ -131,7 +131,7 @@ fn two_folders_looked_at_stay_side_by_side(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| shown(r, 1)), Some(b.canonicalize().unwrap()));
     h.update(|r, cx| {
         let i = r.viewer.panes[0].current().unwrap();
-        r.marker().set_rating(On::test(), i, 4, cx);
+        marks::set_rating(r, On::test(), i, 4, cx);
     });
     let other = h._dir.0.join("More");
     picture(&other.join("x.png"), 20, 20, 3);
@@ -763,7 +763,7 @@ fn a_hidden_file_opened_from_outside_shows(cx: &mut TestAppContext) {
     let root = h.read(|r| r.lib.sources()[0].path.clone());
     let pic = root.join("trip/img_2.jpg");
     let i = h.read(|r| r.lib.find(&pic).unwrap());
-    h.update(|r, cx| r.marker().toggle_hidden(i, cx));
+    h.update(|r, cx| marks::toggle_hidden(r, i, cx));
     // Gone from the lists once the grid has changed list.
     h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
     h.update(|r, cx| {
@@ -975,7 +975,7 @@ fn a_picture_given_at_the_start_waits_for_no_list(cx: &mut TestAppContext) {
         }
         let file = folder.canonicalize().unwrap().join("img_2.jpg");
         if let Some(i) = h.wait_for(|r| (!r.is_reading()).then(|| r.lib.find(&file))).unwrap() {
-            h.update(|r, cx| r.marker().set_rating(On::test(), i, 4, cx));
+            h.update(|r, cx| marks::set_rating(r, On::test(), i, 4, cx));
         }
         h.settle();
         let dir = h.close();
@@ -996,8 +996,8 @@ fn a_picture_given_at_the_start_waits_for_no_list(cx: &mut TestAppContext) {
         h.update(|r, cx| {
             let i = r.viewer.panes[0].current().unwrap();
             assert!(!r.ingest.is_loaded() && !crate::library::kept(r.lib.entries()[i].id));
-            r.marker().set_rating(On::test(), i, 5, cx);
-            r.marker().toggle_favorite(On::test(), i, cx);
+            marks::set_rating(r, On::test(), i, 5, cx);
+            marks::toggle_favorite(r, On::test(), i, cx);
         });
         assert!(h.wait_frame(0));
         let around = h.wait_for(|r| {
@@ -1047,7 +1047,7 @@ fn a_file_in_a_folder_the_user_hid_opens_when_dropped(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let pngs = h.read(|r| r.lib.sources()[0].path.join("pngs"));
     let file = h.read(|r| r.lib.entries().iter().find(|e| e.path.starts_with(&pngs)).unwrap().path.clone());
-    h.update(|r, cx| r.marker().set_hidden(pngs.clone(), true, cx));
+    h.update(|r, cx| marks::set_hidden(r, pngs.clone(), true, cx));
     assert!(
         h.wait_for(|r| (!r.is_reading() && !r.ingest.looks_at_drops() && r.lib.excluded().len() == 1).then_some(()))
             .is_some()
@@ -1070,7 +1070,7 @@ fn a_file_in_a_folder_the_user_hid_opens_when_dropped(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.browser.tiles.shown().len()), 8);
     assert!(h.read(|r| r.browser.sidebar.tree_rows(&r.lib, 0).iter().all(|(_, f)| f.path != pngs)));
     // Shown in the library again, it is there once.
-    h.update(|r, cx| r.marker().set_hidden(pngs.clone(), false, cx));
+    h.update(|r, cx| marks::set_hidden(r, pngs.clone(), false, cx));
     assert!(
         h.wait_for(|r| (!r.is_reading() && !r.ingest.looks_at_drops() && r.lib.excluded().is_empty()).then_some(()))
             .is_some()
@@ -1134,7 +1134,7 @@ fn several_files_given_are_a_list_of_their_own(cx: &mut TestAppContext) {
     // They stay as the library is read again.
     h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
     assert!(h.wait_for(|r| (!r.is_reading() && !r.ingest.looks_at_drops()).then_some(())).is_some());
-    h.update(|r, cx| r.marker().set_hidden(h_none(), false, cx));
+    h.update(|r, cx| marks::set_hidden(r, h_none(), false, cx));
     assert!(h.wait_for(|r| (!r.is_reading() && !r.ingest.looks_at_drops()).then_some(())).is_some());
     h.settle();
     assert_eq!(way_of(&mut h), expected);
@@ -1379,7 +1379,7 @@ fn marks_on_a_file_looked_at_do_not_go_to_the_next_of_its_name(cx: &mut TestAppC
     });
     assert!(h.wait_frame(0));
     let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.is_reading())).unwrap();
-    h.update(|r, cx| r.marker().set_rating(On::test(), i, 5, cx));
+    h.update(|r, cx| marks::set_rating(r, On::test(), i, 5, cx));
     h.keys("escape");
     picture(&photo, 90, 70, 9);
     h.update(|r, cx| {
@@ -1406,9 +1406,9 @@ fn marks_on_a_file_looked_at_go_with_it_into_the_library(cx: &mut TestAppContext
     assert!(h.wait_frame(0));
     let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.is_reading())).unwrap();
     h.update(|r, cx| {
-        r.marker().set_rating(On::test(), i, 5, cx);
-        r.marker().toggle_favorite(On::test(), i, cx);
-        r.marker().turn(0, 1, cx);
+        marks::set_rating(r, On::test(), i, 5, cx);
+        marks::toggle_favorite(r, On::test(), i, cx);
+        marks::turn(r, 0, 1, cx);
     });
     h.keys("escape");
     h.update(|r, cx| {

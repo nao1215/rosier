@@ -59,8 +59,8 @@ fn play(h: &mut Harness, path: &Path) {
 fn mark(h: &mut Harness, path: &Path, stars: u8, quarters: u8) {
     h.update(|r, cx| {
         let i = ix(r, path);
-        r.marker().set_rating(On::test(), i, stars, cx);
-        r.marker().toggle_favorite(On::test(), i, cx);
+        marks::set_rating(r, On::test(), i, stars, cx);
+        marks::toggle_favorite(r, On::test(), i, cx);
         let turned = r.lib.turn(i, quarters);
         r.record.keep(&r.lib, turned);
     });
