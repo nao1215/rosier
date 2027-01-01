@@ -504,6 +504,28 @@ fn what_comes_after_the_boards_are_turned_off_goes_nowhere(cx: &mut TestAppConte
     assert!(b.items().is_empty());
 }
 
+/// Nor when the boards are turned on again before those pictures are read: they were for the
+/// boards that went.
+#[gpui::test]
+fn what_was_coming_as_the_boards_went_stays_out_when_they_come_back(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    let (shut, gate) = async_channel::bounded(1);
+    let dir = b.root().join("Pictures/trip");
+    b.h.update(|r, cx| {
+        probe::close_gate("board", gate);
+        let all = (0..2).map(|k| Source { path: dir.join(format!("img_{k}.jpg")), page: None }).collect();
+        r.boards.put(On::test(), &r.lib, &r.nav, &mut r.ingest, &r.record, &r.home, all, cx);
+    });
+    assert!(b.h.wait_for(|r| (r.boards.work.came_so_far() == 2).then_some(())).is_some());
+    b.h.update(|r, cx| r.set_settings(|s| s.boards = false, cx));
+    b.h.update(|r, cx| r.set_settings(|s| s.boards = true, cx));
+    drop(shut);
+    b.settle();
+    assert!(b.items().is_empty());
+    // Nor at the end, which puts on the boards what was read so far.
+    assert!(b.h.read(|r| r.boards.work.came_so_far() == 0), "nothing left to put there");
+}
+
 /// The last board shown comes back with the next start, also when the clock went back.
 #[gpui::test]
 fn the_board_shown_last_comes_back(cx: &mut TestAppContext) {

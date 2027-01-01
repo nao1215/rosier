@@ -83,6 +83,7 @@ fn turned_off(r: &mut Rosier, feature: Feature, cx: &mut Context<Rosier>) {
             // What the panes showed before pictures of the board were compared comes back.
             r.back_from_board(cx);
             r.boards.put_away(&mut r.window, &mut r.ingest, &r.record, cx);
+            r.boards.work.forget_coming();
         }
         // A frame being grabbed is let go of as it comes.
         Feature::SeekFrames => r.viewer.panes.all_mut().for_each(|p| p.play_mut().seek_preview_mut().image = None),
