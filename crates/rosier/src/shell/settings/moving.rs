@@ -11,8 +11,28 @@ use crate::jobs;
 use crate::prefs::{ScenesOf, TileMotion};
 use crate::theme;
 
-/// The size of a drawing.
+/// The size of a drawing, in the units the drawings are made in (see `s`).
 pub(super) const DRAWING: (f32, f32) = (100.0, 56.0);
+
+thread_local! {
+    /// How many pixels a unit of the drawings is, for the width the page has.
+    static SCALE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
+}
+
+/// How many pixels a unit of the drawings is.
+pub(super) fn scale() -> f32 {
+    SCALE.with(std::cell::Cell::get)
+}
+
+/// Makes the drawings of the pages drawn next `k` times as large as their units.
+pub(super) fn set_scale(k: f32) {
+    SCALE.with(|s| s.set(k));
+}
+
+/// `v` units of a drawing, in pixels.
+pub(super) fn s(v: f32) -> Pixels {
+    px(v * scale())
+}
 /// One tile of it, and from one to the next.
 const TILE: (f32, f32) = (30.0, 22.0);
 const PITCH: (f32, f32) = (34.0, 26.0);
@@ -90,12 +110,12 @@ struct Pen<'a> {
 
 impl Pen<'_> {
     fn to(&self, (x, y): (f32, f32)) -> gpui::Point<Pixels> {
-        point(px(self.at.0 + x), px(self.at.1 + y))
+        point(px(self.at.0) + s(x), px(self.at.1) + s(y))
     }
 
     fn rect(&mut self, (x, y): (f32, f32), (w, h): (f32, f32), round: f32, color: Rgba) {
-        let bounds = Bounds::new(self.to((x, y)), size(px(w), px(h)));
-        self.window.paint_quad(fill(bounds, color).corner_radii(px(round)));
+        let bounds = Bounds::new(self.to((x, y)), size(s(w), s(h)));
+        self.window.paint_quad(fill(bounds, color).corner_radii(s(round)));
     }
 
     fn shape(&mut self, mut path: PathBuilder, points: &[(f32, f32)], color: Rgba) {
@@ -110,7 +130,7 @@ impl Pen<'_> {
         let shape = [(0.0, 0.0), (0.0, 17.0), (4.2, 13.3), (7.0, 19.3), (10.0, 18.0), (7.2, 12.2), (12.6, 11.8)];
         let shape = shape.map(|(dx, dy)| (x + dx, y + dy));
         self.shape(PathBuilder::fill(), &shape, theme::pointer_sketch().0);
-        self.shape(PathBuilder::stroke(px(1.4)), &shape, theme::pointer_sketch().1);
+        self.shape(PathBuilder::stroke(s(1.4)), &shape, theme::pointer_sketch().1);
     }
 }
 
@@ -160,8 +180,8 @@ pub(super) fn scenes_drawing(of: ScenesOf, frame: u32) -> Canvas<()> {
             }
         },
     )
-    .w(px(DRAWING.0))
-    .h(px(DRAWING.1))
+    .w(s(DRAWING.0))
+    .h(s(DRAWING.1))
     .flex_none()
 }
 
@@ -210,6 +230,6 @@ pub(super) fn pointer(frame: u32) -> Canvas<()> {
     .absolute()
     .top_0()
     .left_0()
-    .w(px(DRAWING.0))
-    .h(px(DRAWING.1))
+    .w(s(DRAWING.0))
+    .h(s(DRAWING.1))
 }

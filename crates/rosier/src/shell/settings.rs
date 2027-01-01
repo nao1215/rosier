@@ -312,7 +312,7 @@ impl super::Shell {
     /// it is off, for the card that turns it on.
     pub(crate) fn blur_sample(&mut self, settings: &Settings) {
         if let Some(window) = self.settings_window.as_mut().filter(|w| w.page == Page::Privacy) {
-            let on = Settings { blur_thumbs: true, ..settings.clone() };
+            let on = Settings { blur_thumbs: true, ..*settings };
             window.samples.blur(on.blur());
         }
     }
@@ -353,6 +353,8 @@ impl Rosier {
         let nav_w = if narrow { NAV_ICONS_W } else { NAV_W };
         // Inside the window's margins, the edge and the line beside the pages.
         let content_w = (f32::from(window.viewport_size().width) - 2.0 * MARGIN).min(WIDTH) - nav_w - 2.0;
+        // The drawings are larger where two or three cards have room for them.
+        moving::set_scale(if content_w - 2.0 * PAD >= 700.0 { 1.4 } else { 1.0 });
         let content = match (page, &settings.licenses) {
             (Page::About, Some(licenses)) => licenses.render(bars, cx),
             (Page::About, None) if settings.policy => settings.render_policy(bars, cx),
@@ -589,6 +591,11 @@ fn nav_row(page: Page, on: bool, narrow: bool) -> Stateful<Div> {
 /// A small heading over a `group`.
 fn heading(text: impl Into<SharedString>) -> Div {
     div().px_1().pt(px(12.0)).pb(px(5.0)).text_xs().text_color(theme::text_faint()).child(text.into())
+}
+
+/// The name of a group of settings over their headings, such as Organize.
+fn section(text: impl Into<SharedString>) -> Div {
+    div().px_1().pt(px(22.0)).pb(px(1.0)).text_sm().text_color(theme::text_dim()).child(text.into())
 }
 
 /// Rows in one box, with a line between them.
