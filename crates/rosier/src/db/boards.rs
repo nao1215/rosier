@@ -1,14 +1,14 @@
 //! Boards as they are kept in the database.
 
-use std::collections::HashMap;
+use std::borrow::Cow;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
-use rusqlite::{Connection, OptionalExtension as _, params};
+pub use rosier_store::boards::{Listed, delete, list, rename, used};
+use rosier_store::{Store, boards};
 
-use super::{all_or_nothing, blob_path, path_blob};
 use crate::board::{Board, Item, Source, View};
 
 /// The boards, which one rosier at a time works on. It is let go of with the file.
@@ -58,199 +58,66 @@ pub fn hold(db: &Path) -> Option<Held> {
     Some(Held { file: Some(file), same })
 }
 
-/// A board in the list of them.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Listed {
-    pub id: i64,
-    pub name: String,
+fn rows(board: &Board) -> boards::Rows<impl Iterator<Item = boards::Item<'_>> + Clone> {
+    let View { x, y, zoom } = board.view;
+    let items = board.items().iter().map(|i| boards::Item {
+        id: i.id,
+        source: i.source.as_ref().map(|s| (Cow::Borrowed(s.path.as_path()), s.page)),
+        stamp: i.stamp,
+        x: i.x,
+        y: i.y,
+        w: i.w,
+        h: i.h,
+        note: Cow::Borrowed(&i.note),
+        color: i.color,
+        turn: i.turn,
+        gray: i.gray,
+        on: i.on,
+    });
+    boards::Rows { view: (x, y, zoom), locked: board.locked, items }
 }
 
-/// All boards, the one shown last first.
-pub fn list(conn: &Connection) -> Result<Vec<Listed>> {
-    let mut st = conn.prepare("SELECT id, name FROM board ORDER BY used DESC, id DESC")?;
-    let rows = st.query_map([], |r| Ok(Listed { id: r.get(0)?, name: r.get(1)? }))?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+fn own(conn: &Store) -> Option<std::path::PathBuf> {
+    crate::home::Home::at(conn.database_path()).boards()
 }
 
-/// The time ?2, or one later than any board has. Two may be shown within a millisecond, and
-/// the clock may have gone back.
-const LATEST: &str = "MAX(?2, (SELECT COALESCE(MAX(used), 0) + 1 FROM board))";
-
-/// Makes a board with `board` on it, shown at `now` (milliseconds), and returns its
-/// number. No later board gets the number again. All of it is there, or none.
-pub fn create(conn: &Connection, name: &str, now: i64, board: &Board) -> Result<i64> {
-    let mut id = 0;
-    all_or_nothing(conn, || {
-        conn.execute(&format!("INSERT INTO board (name, used) VALUES (?1, {LATEST})"), params![name, now])?;
-        id = conn.last_insert_rowid();
-        save(conn, id, board)
-    })?;
-    Ok(id)
+pub fn create(conn: &Store, name: &str, now: i64, board: &Board) -> Result<i64> {
+    boards::create(conn, name, now, rows(board), own(conn).as_deref())
 }
 
-/// Has the board that was number `id` again, with `board` on it. All of it is there, or none.
-pub fn bring_back(conn: &Connection, id: i64, name: &str, now: i64, board: &Board) -> Result<()> {
-    all_or_nothing(conn, || {
-        conn.execute(&format!("INSERT INTO board (id, name, used) VALUES (?1, ?3, {LATEST})"), params![id, now, name])?;
-        save(conn, id, board)
-    })
+pub fn bring_back(conn: &Store, id: i64, name: &str, now: i64, board: &Board) -> Result<()> {
+    boards::bring_back(conn, id, name, now, rows(board), own(conn).as_deref())
 }
 
-pub fn rename(conn: &Connection, id: i64, name: &str) -> Result<()> {
-    conn.execute("UPDATE board SET name = ?2 WHERE id = ?1", params![id, name])?;
-    Ok(())
+pub fn save_view(conn: &Store, id: i64, View { x, y, zoom }: View) -> Result<()> {
+    boards::save_view(conn, id, (x, y, zoom))
 }
 
-/// Notes that board `id` was shown at `now` (milliseconds).
-pub fn used(conn: &Connection, id: i64, now: i64) -> Result<()> {
-    conn.execute(&format!("UPDATE board SET used = {LATEST} WHERE id = ?1"), params![id, now])?;
-    Ok(())
+pub fn save(conn: &Store, id: i64, board: &Board) -> Result<()> {
+    boards::save(conn, id, rows(board), own(conn).as_deref())
 }
 
-pub fn delete(conn: &Connection, id: i64) -> Result<()> {
-    conn.execute("DELETE FROM board WHERE id = ?1", [id])?;
-    Ok(())
-}
-
-/// Keeps how board `id` is looked at.
-pub fn save_view(conn: &Connection, id: i64, View { x, y, zoom }: View) -> Result<()> {
-    conn.execute("UPDATE board SET x = ?2, y = ?3, zoom = ?4 WHERE id = ?1", params![id, x, y, zoom])?;
-    Ok(())
-}
-
-/// The names that a scan of another rosier gave pictures of board `id`, where `board` has the ones
-/// before. This rosier learns of them later, and may put a picture there by its old name meanwhile.
-fn renamed_since(conn: &Connection, id: i64, board: &Board) -> Result<HashMap<i64, Vec<u8>>> {
-    let mut there = conn.prepare_cached("SELECT id, path FROM board_item WHERE board_id = ?1 AND path IS NOT NULL")?;
-    let there: HashMap<i64, Vec<u8>> =
-        there.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
-    let mut found = conn.prepare_cached("SELECT EXISTS (SELECT 1 FROM item WHERE path = ?1 AND missing = 0)")?;
-    // A board of the library takes no name given in private mode.
-    let mut stamp_of = conn.prepare_cached(
-        "SELECT item.size, item.mtime, item.mtime_ns FROM item JOIN source ON source.id = item.source_id
-         WHERE item.path = ?1 AND item.missing = 0 AND source.private = 0",
-    )?;
-    let mut same = conn.prepare_cached(
-        "SELECT item.path FROM item JOIN source ON source.id = item.source_id
-         WHERE item.size = ?1 AND item.mtime = ?2 AND item.mtime_ns = ?3 AND item.missing = 0
-           AND source.private = 0 LIMIT 2",
-    )?;
-    // The copies a board keeps of files from elsewhere, beside the database, are no scan's to rename.
-    let own = conn.path().and_then(|db| crate::home::Home::at(db).boards());
-    let mut renamed = HashMap::new();
-    for i in board.items() {
-        let Some(source) = i.source.as_ref() else { continue };
-        if own.as_ref().is_some_and(|own| source.path.starts_with(own)) {
-            continue;
-        }
-        let before = path_blob(&source.path);
-        if found.query_row([&before], |r| r.get(0))? {
-            continue;
-        }
-        let stamp = i.stamp.map(|(size, mtime, ns)| (size as i64, mtime as i64, i64::from(ns)));
-        if let Some(now) = there.get(&(i.id as i64)) {
-            // The same file under the name the scan gave it, and no other one picked for the
-            // picture since, as Find file does. That gives the picture the stamp of its file.
-            let then =
-                stamp_of.query_row([now], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)));
-            if *now != before && then.optional()?.is_some_and(|then| stamp.is_none_or(|s| s == then)) {
-                renamed.insert(i.id as i64, now.clone());
-            }
-            continue;
-        }
-        // Put on the board after the scan, by the name this rosier knew. It is the one file of its
-        // size and time. A time without its nanoseconds, as on FAT or from an archive, is shared
-        // by too many: a file deleted would give the picture another.
-        let Some((size, mtime, ns)) = i.stamp.filter(|&(_, _, ns)| ns != 0) else { continue };
-        let paths: Vec<Vec<u8>> =
-            same.query_map(params![size as i64, mtime as i64, ns], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-        if let [now] = &paths[..] {
-            renamed.insert(i.id as i64, now.clone());
-        }
-    }
-    Ok(renamed)
-}
-
-/// Keeps what lies on board `id` and how it is looked at. Stopped halfway, it
-/// leaves the board as it was before. A board deleted since stays deleted.
-pub fn save(conn: &Connection, id: i64, board: &Board) -> Result<()> {
-    all_or_nothing(conn, || {
-        let View { x, y, zoom } = board.view;
-        let there = conn.execute(
-            "UPDATE board SET x = ?2, y = ?3, zoom = ?4, locked = ?5 WHERE id = ?1",
-            params![id, x, y, zoom, board.locked],
-        )?;
-        if there == 0 {
-            return Ok(());
-        }
-        let renamed = renamed_since(conn, id, board)?;
-        conn.execute("DELETE FROM board_item WHERE board_id = ?1", [id])?;
-        let mut st = conn.prepare_cached(
-            "INSERT INTO board_item (board_id, id, z, path, page, size, mtime, mtime_ns, x, y, w, h, note, color,
-                                     turn, gray, on_item)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
-        )?;
-        for (z, i) in board.items().iter().enumerate() {
-            let (path, page) = i.source.as_ref().map_or((None, None), |s| (Some(path_blob(&s.path)), s.page));
-            let path = renamed.get(&(i.id as i64)).map(Vec::as_slice).or(path);
-            let (size, mtime, ns) =
-                i.stamp.map_or((None, None, None), |(s, m, n)| (Some(s as i64), Some(m as i64), Some(n)));
-            st.execute(params![
-                id,
-                i.id as i64,
-                z as i64,
-                path,
-                page.map(|p| p as i64),
-                size,
-                mtime,
-                ns,
-                i.x,
-                i.y,
-                i.w,
-                i.h,
-                i.note,
-                i.color,
-                i.turn,
-                i.gray,
-                i.on.unwrap_or(0) as i64
-            ])?;
-        }
-        Ok(())
-    })
-}
-
-/// Board `id` as it was kept, or None when there is none.
-pub fn load(conn: &Connection, id: i64) -> Result<Option<Board>> {
-    let kept = conn
-        .query_row("SELECT x, y, zoom, locked FROM board WHERE id = ?1", [id], |r| {
-            Ok((View { x: r.get(0)?, y: r.get(1)?, zoom: r.get(2)? }, r.get(3)?))
+pub fn load(conn: &Store, id: i64) -> Result<Option<Board>> {
+    let rows = boards::load(conn, id, |i| {
+        Arc::new(Item {
+            id: i.id,
+            source: i.source.map(|(path, page)| Source { path: path.into_owned(), page }),
+            stamp: i.stamp,
+            x: i.x,
+            y: i.y,
+            w: i.w,
+            h: i.h,
+            note: i.note.into_owned(),
+            color: i.color,
+            turn: i.turn,
+            gray: i.gray,
+            on: i.on,
         })
-        .optional()?;
-    let Some((view, locked)) = kept else { return Ok(None) };
-    let mut st = conn.prepare(
-        "SELECT id, path, page, size, mtime, mtime_ns, x, y, w, h, note, color, turn, gray, on_item FROM board_item WHERE board_id = ?1 ORDER BY z, id",
-    )?;
-    let items = st
-        .query_map([id], |r| {
-            let page = r.get::<_, Option<i64>>(2)?.map(|p| p as usize);
-            let (size, mtime, ns): (Option<i64>, Option<i64>, Option<u32>) = (r.get(3)?, r.get(4)?, r.get(5)?);
-            Ok(Arc::new(Item {
-                id: r.get::<_, i64>(0)? as u64,
-                source: r.get::<_, Option<Vec<u8>>>(1)?.map(|p| Source { path: blob_path(p), page }),
-                stamp: size.zip(mtime).map(|(s, m)| (s as u64, m as u64, ns.unwrap_or(0))),
-                x: r.get(6)?,
-                y: r.get(7)?,
-                w: r.get(8)?,
-                h: r.get(9)?,
-                note: r.get(10)?,
-                color: r.get(11)?,
-                turn: r.get::<_, u8>(12)? % rosier_media::turn::ALL,
-                gray: r.get(13)?,
-                on: Some(r.get::<_, i64>(14)? as u64).filter(|on| *on > 0),
-            }))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(Some(Board::with(items, view, locked)))
+    })?;
+    Ok(rows.map(|r| {
+        let (x, y, zoom) = r.view;
+        Board::with(r.items, View { x, y, zoom }, r.locked)
+    }))
 }
 
 #[cfg(test)]
@@ -277,7 +144,7 @@ mod tests {
         b
     }
 
-    fn read(c: &Connection, id: i64) -> Board {
+    fn read(c: &Store, id: i64) -> Board {
         load(c, id).unwrap().unwrap()
     }
 
@@ -303,7 +170,8 @@ mod tests {
         assert_eq!(list(&c).unwrap()[0], Listed { id: one, name: "Faces".into() });
         delete(&c, one).unwrap();
         assert!(load(&c, one).unwrap().is_none());
-        let left: i64 = c.query_row("SELECT COUNT(*) FROM board_item", [], |r| r.get(0)).unwrap();
+        let left: i64 =
+            crate::db::tests::sql(&c).query_row("SELECT COUNT(*) FROM board_item", [], |r| r.get(0)).unwrap();
         assert_eq!(left, 1);
         // A save that was still to come does not bring it back.
         save(&c, one, &b).unwrap();
@@ -396,7 +264,7 @@ mod tests {
         let src = crate::db::sources(&c).unwrap().remove(0);
         crate::db::sync_source(&mut c, &src).unwrap();
         let e = crate::db::present_items(&c).unwrap().remove(0);
-        let own = crate::home::Home::at(c.path().unwrap()).boards().unwrap();
+        let own = crate::home::Home::at(c.database_path()).boards().unwrap();
         std::fs::create_dir_all(&own).unwrap();
         let copy = own.join("copy.jpg");
         std::fs::write(&copy, b"x").unwrap();
@@ -444,22 +312,24 @@ mod tests {
         let (_d, c) = tmpdb();
         let b = filled();
         let id = create(&c, "A", 1, &b).unwrap();
-        c.execute_batch(
-            "CREATE TRIGGER full BEFORE INSERT ON board_item WHEN NEW.note = 'changed'
+        crate::db::tests::sql(&c)
+            .execute_batch(
+                "CREATE TRIGGER full BEFORE INSERT ON board_item WHEN NEW.note = 'changed'
              BEGIN SELECT RAISE(ABORT, 'full'); END",
-        )
-        .unwrap();
+            )
+            .unwrap();
         let mut changed = b.clone();
         changed.take_off(&HashSet::from([1]));
         changed.set_note(5, "changed", 0.0);
         changed.view.zoom = 3.0;
         assert!(save(&c, id, &changed).is_err());
         assert_eq!((read(&c, id).items(), read(&c, id).view), (b.items(), b.view));
-        c.execute_batch("DROP TRIGGER full").unwrap();
+        crate::db::tests::sql(&c).execute_batch("DROP TRIGGER full").unwrap();
         save(&c, id, &changed).unwrap();
         assert_eq!(read(&c, id).items(), changed.items());
         // A new board that cannot be filled is not there at all.
-        c.execute_batch("CREATE TRIGGER full BEFORE INSERT ON board_item BEGIN SELECT RAISE(ABORT, 'full'); END")
+        crate::db::tests::sql(&c)
+            .execute_batch("CREATE TRIGGER full BEFORE INSERT ON board_item BEGIN SELECT RAISE(ABORT, 'full'); END")
             .unwrap();
         let there = list(&c).unwrap();
         assert!(create(&c, "B", 2, &b).is_err());

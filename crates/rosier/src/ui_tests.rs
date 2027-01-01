@@ -240,6 +240,9 @@ impl Harness {
         // rosier's own threads schedule gpui work, which the test scheduler otherwise flags.
         cx.executor().allow_parking();
         let db_path = dir.0.join("data/rosier.db");
+        if !db_path.exists() {
+            crate::db::initialize(&db_path).unwrap();
+        }
         let window = cx.add_window(|_, cx| {
             let mut r = Rosier::new(db_path, initial, None, cx);
             if r.window.registers_app() {
@@ -376,7 +379,7 @@ impl Harness {
 fn db_rows(h: &mut Harness) -> (Vec<PathBuf>, i64) {
     let conn = crate::db::open(&h._dir.0.join("data/rosier.db")).unwrap();
     let sources = crate::db::sources(&conn).unwrap().into_iter().map(|s| s.path).collect();
-    let items = conn.query_row("SELECT COUNT(*) FROM item", [], |r| r.get(0)).unwrap();
+    let items = crate::db::tests::sql(&conn).query_row("SELECT COUNT(*) FROM item", [], |r| r.get(0)).unwrap();
     (sources, items)
 }
 

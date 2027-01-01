@@ -5906,7 +5906,9 @@ dependencies = [
  "rars",
  "raw-window-handle",
  "rayon",
+ "rosier-core",
  "rosier-media",
+ "rosier-store",
  "rusqlite",
  "serde_json",
  "sevenz-rust2",
@@ -5937,6 +5939,10 @@ dependencies = [
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "rosier-core"
+version = "0.27.0"
 
 [[package]]
 name = "rosier-media"
@@ -5981,6 +5987,22 @@ dependencies = [
 [[package]]
 name = "rosier-server"
 version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "rosier-store",
+]
+
+[[package]]
+name = "rosier-store"
+version = "0.27.0"
+dependencies = [
+ "anyhow",
+ "rayon",
+ "rosier-core",
+ "rosier-media",
+ "rusqlite",
+ "tempfile",
+]
 
 [[package]]
 name = "rosier-ui"

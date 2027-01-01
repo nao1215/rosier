@@ -312,7 +312,7 @@ jobs:
   # ── 7. crates.io ────────────────────────────────────────────────────
   # Last: a version on crates.io cannot be taken back. Trusted publishing
   # (no stored token): crates.io must list this repository and release.yml
-  # as a trusted publisher of the crates rosier and rosier-media.
+  # as a trusted publisher of all four crates below.
   crate:
     needs: release
     if: ${{ !cancelled() && needs.release.result == 'success' }}
@@ -340,12 +340,12 @@ jobs:
         id: auth
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
 
-      # The second needs the first. One that is there already is left out, so a run that
+      # Dependencies go first. One that is there already is left out, so a run that
       # failed between them can be started again.
-      - name: Publish rosier-media, then rosier
+      - name: Publish the libraries, then rosier
         run: |
           version="${GITHUB_REF_NAME#v}"
-          for crate in rosier-media rosier; do
+          for crate in rosier-core rosier-media rosier-store rosier; do
             status="$(curl --silent --show-error --retry 3 -o /dev/null -w '%{http_code}' -A "${GITHUB_REPOSITORY} release" "https://crates.io/api/v1/crates/${crate}/${version}")"
             case "${status}" in
               200) echo "${crate} ${version} is on crates.io already" ;;

@@ -125,6 +125,7 @@ for flow in "${flows[@]}"; do
   # Dark unless the flow picks the light scheme, whatever the desktop says.
   appearance=dark
   if grep -qx 'session scheme light' "$file"; then appearance=light; fi
+  ROSIER_DB="$home/data/rosier.db" "$bin" init > /dev/null
   if ! grep -qx onboarding "$file"; then
     ROSIER_DB="$home/data/rosier.db" "$bin" index "$lib" > /dev/null
   fi

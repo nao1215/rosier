@@ -312,7 +312,14 @@ fn index(root: &Path) -> Result<()> {
     use std::time::Instant;
     let db_path = crate::cli::database_path();
     let _lock = crate::cli::database_lock(&db_path)?;
-    let mut conn = db::open(&db_path)?;
+    // This developer command builds a test library for benchmarks and screenshots.
+    let mut conn = if db_path.try_exists()? {
+        db::open(&db_path)?
+    } else {
+        let db = db::initialize(&db_path)?;
+        eprintln!("rosier index: initialized {}", db.database_path().display());
+        db
+    };
     db::add_source(&conn, root)?;
     for src in db::sources(&conn)? {
         let t = Instant::now();

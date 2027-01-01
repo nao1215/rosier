@@ -246,6 +246,11 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
     close_own_console();
     let home = home::Home::at(cli::viewer_database_path());
     let db_path = home.db().to_path_buf();
+    if db_path.try_exists()? {
+        db::check_version(&db_path)?;
+    } else {
+        db::first_run(&db_path)?;
+    }
     let _db_lock = cli::viewer_lock(&db_path);
     #[cfg(feature = "devtools")]
     optrace::init()?;

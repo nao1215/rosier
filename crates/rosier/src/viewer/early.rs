@@ -76,7 +76,7 @@ impl Early {
         let db_path = db_path.to_path_buf();
         // A picture turned before (Ctrl+R) shows turned at once: the turns
         // are read here, before the library is.
-        let load_turns = |conn: &rusqlite::Connection| {
+        let load_turns = |conn: &crate::db::Store| {
             if let Ok(turns) = db::turns(conn) {
                 rosier_media::turn::add_read(turns);
             }
@@ -100,7 +100,7 @@ impl Early {
                 let known = std::thread::spawn(move || {
                     // Not made here if there is none: that takes a while.
                     let conn = db_path.exists().then(|| db::open(&db_path).ok()).flatten();
-                    let held = |c: &rusqlite::Connection| {
+                    let held = |c: &crate::db::Store| {
                         db::sources(c).map_or(true, |v| v.iter().any(|s| entry.path.starts_with(&s.path)))
                     };
                     let _ = tell_outside.send_blocking(!conn.as_ref().is_some_and(held));

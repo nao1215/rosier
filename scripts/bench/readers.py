@@ -90,8 +90,9 @@ class Run:
         os.makedirs(f"{home}/tmp", exist_ok=True)
         env = dict(os.environ, DISPLAY=xd, XDG_RUNTIME_DIR=bench.RUNTIME, HOME=home, TMPDIR=f"{home}/tmp",
                    XDG_CACHE_HOME=f"{home}/cache", XDG_CONFIG_HOME=f"{home}/config", XDG_DATA_HOME=f"{home}/share",
-                   ROSIER_DB=f"{home}/rosier.db", QT_QPA_PLATFORM="xcb", GDK_BACKEND="x11", LANG="C.UTF-8",
+                   QT_QPA_PLATFORM="xcb", GDK_BACKEND="x11", LANG="C.UTF-8",
                    LC_ALL="C.UTF-8", LANGUAGE="en", MESA_SHADER_CACHE_DIR=bench.DRIVER_CACHE)
+        env.pop("ROSIER_DB", None)
         env.pop("WAYLAND_DISPLAY", None)
         argv = ["dbus-run-session", f"--config-file={bench.DBUS_CONF}", "--", *command.split(), book]
         self.started = time.monotonic()

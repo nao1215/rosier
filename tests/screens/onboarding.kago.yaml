@@ -3,7 +3,8 @@ version: '1'
 suite:
   name: onboarding
 app:
-  command: '"${env:ROSIER_BIN}"'
+  command: '{ [ -f "${workdir}/data/rosier.db" ] || "${env:ROSIER_BIN}" init > /dev/null; } && exec "${env:ROSIER_BIN}"'
+  shell: true
   size: [1280, 800]
   timeout: 60s
   env:

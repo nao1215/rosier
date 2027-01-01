@@ -5,5 +5,9 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
+[dependencies]
+anyhow.workspace = true
+rosier-store = { workspace = true, features = ["vendored-turbojpeg"] }
+
 [lints]
 workspace = true

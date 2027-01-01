@@ -531,7 +531,7 @@ fn measured(mut source: Source) -> Option<New> {
 
 impl Boards {
     /// Makes an empty board and shows it.
-    fn start_board(&mut self, record: &Record, conn: &rusqlite::Connection) -> anyhow::Result<()> {
+    fn start_board(&mut self, record: &Record, conn: &crate::db::Store) -> anyhow::Result<()> {
         let (name, board) = (new_name(&self.shelf.list), Board::default());
         let id = boards::create(conn, &name, now_ms(), &board)?;
         // That a board was shown just before may still wait to be saved. It would count as the last.

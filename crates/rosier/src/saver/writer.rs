@@ -77,7 +77,7 @@ pub(crate) static BUSY: Mutex<std::collections::BTreeSet<PathBuf>> = Mutex::new(
 /// waits, with all after it, to be tried again.
 pub(crate) struct Writer {
     db_path: PathBuf,
-    conn: Option<rusqlite::Connection>,
+    conn: Option<crate::db::Store>,
     waiting: VecDeque<Order>,
     saved: Arc<UpTo>,
     /// When rosier quits, by which all is to be saved. A database held by another program is
@@ -237,17 +237,17 @@ impl Writer {
     }
 }
 
-fn save_mark(c: &rusqlite::Connection, marked: &Marked) -> anyhow::Result<()> {
+fn save_mark(c: &crate::db::Store, marked: &Marked) -> anyhow::Result<()> {
     // A scan that finds the file written over or renamed does so before the look at it here or
     // after the save.
-    let held = rusqlite::Transaction::new_unchecked(c, rusqlite::TransactionBehavior::Immediate)?;
+    let held = c.immediate()?;
     save_in(c, marked)?;
     held.commit()?;
     Ok(())
 }
 
 /// `save_mark`, with the database held already.
-fn save_in(c: &rusqlite::Connection, marked: &Marked) -> anyhow::Result<()> {
+fn save_in(c: &crate::db::Store, marked: &Marked) -> anyhow::Result<()> {
     let mark = marked.mark();
     // Nothing is kept of a folder that left the library.
     if let Some(path) = marked.unnumbered()
@@ -292,15 +292,7 @@ fn save_in(c: &rusqlite::Connection, marked: &Marked) -> anyhow::Result<()> {
 /// Whether the same save may work later, as the database is only out of reach
 /// (busy, on a full or unplugged disk).
 fn passes(e: &anyhow::Error) -> bool {
-    use rusqlite::ErrorCode::{
-        CannotOpen, DatabaseBusy, DatabaseLocked, DiskFull, FileLockingProtocolFailed, ReadOnly, SystemIoFailure,
-    };
-    e.chain().any(|e| {
-        let code = e.downcast_ref::<rusqlite::Error>().and_then(rusqlite::Error::sqlite_error_code);
-        let out_of_reach =
-            [CannotOpen, DatabaseBusy, DatabaseLocked, DiskFull, FileLockingProtocolFailed, ReadOnly, SystemIoFailure];
-        code.is_some_and(|code| out_of_reach.contains(&code)) || e.is::<std::io::Error>()
-    })
+    rosier_store::retryable(e)
 }
 
 #[cfg(test)]
@@ -356,7 +348,7 @@ mod tests {
         assert_eq!((writer.save().len(), writer.waiting.len()), (1, 2), "the two shifts");
 
         std::fs::remove_dir(&db_path).unwrap();
-        db::add_source(&db::open(&db_path).unwrap(), &folder).unwrap();
+        db::add_source(&db::initialize(&db_path).unwrap(), &folder).unwrap();
         // No file has this number.
         writer.give(mark(Mark::Rating(99, 5)));
         writer.give(mark(Mark::Turn(folder.join("a.jpg"), 1)));
@@ -374,8 +366,8 @@ mod tests {
         let dir = TempDir::new("writer-quit");
         let db_path = dir.0.join("r.db");
         let folder = dir.0.canonicalize().unwrap();
-        db::add_source(&db::open(&db_path).unwrap(), &folder).unwrap();
-        let other = db::open(&db_path).unwrap();
+        db::add_source(&db::initialize(&db_path).unwrap(), &folder).unwrap();
+        let other = rusqlite::Connection::open(&db_path).unwrap();
         other.execute_batch("BEGIN IMMEDIATE").unwrap();
         let mut writer = Writer::new(db_path.clone());
         writer.give(mark(Mark::Turn(folder.join("a.jpg"), 1)));
@@ -398,8 +390,8 @@ mod tests {
         let dir = TempDir::new("writer-quit-by");
         let db_path = dir.0.join("r.db");
         let folder = dir.0.canonicalize().unwrap();
-        db::add_source(&db::open(&db_path).unwrap(), &folder).unwrap();
-        let other = db::open(&db_path).unwrap();
+        db::add_source(&db::initialize(&db_path).unwrap(), &folder).unwrap();
+        let other = rusqlite::Connection::open(&db_path).unwrap();
         other.execute_batch("BEGIN IMMEDIATE").unwrap();
         let mut writer = Writer::new(db_path);
         writer.give(mark(Mark::Turn(folder.join("a.jpg"), 1)));
@@ -416,8 +408,8 @@ mod tests {
         let dir = TempDir::new("writer-held");
         let db_path = dir.0.join("r.db");
         let folder = dir.0.canonicalize().unwrap();
-        db::add_source(&db::open(&db_path).unwrap(), &folder).unwrap();
-        let other = db::open(&db_path).unwrap();
+        db::add_source(&db::initialize(&db_path).unwrap(), &folder).unwrap();
+        let other = rusqlite::Connection::open(&db_path).unwrap();
         other.execute_batch("BEGIN IMMEDIATE").unwrap();
         let mut writer = Writer::new(db_path);
         writer.give(mark(Mark::Turn(folder.join("a.jpg"), 1)));
@@ -438,7 +430,7 @@ mod tests {
         let (old, new) = (media.join("old.cbz"), media.join("new.cbz"));
         std::fs::write(&old, "book").unwrap();
         let db_path = dir.0.join("r.db");
-        let mut c = db::open(&db_path).unwrap();
+        let mut c = db::initialize(&db_path).unwrap();
         db::add_source(&c, &media).unwrap();
         let src = db::sources(&c).unwrap().remove(0);
         db::sync_source(&mut c, &src).unwrap();
@@ -483,7 +475,7 @@ mod tests {
         let book = media.canonicalize().unwrap().join("a.cbz");
         std::fs::write(&book, "book").unwrap();
         let db_path = dir.0.join("r.db");
-        let mut c = db::open(&db_path).unwrap();
+        let mut c = db::initialize(&db_path).unwrap();
         db::add_source(&c, book.parent().unwrap()).unwrap();
         let src = db::sources(&c).unwrap().remove(0);
         db::sync_source(&mut c, &src).unwrap();
@@ -514,7 +506,7 @@ mod tests {
         std::fs::create_dir(&media).unwrap();
         std::fs::write(media.join("v.mp4"), "video").unwrap();
         let db_path = dir.0.join("r.db");
-        let mut c = db::open(&db_path).unwrap();
+        let mut c = db::initialize(&db_path).unwrap();
         db::add_source(&c, &media.canonicalize().unwrap()).unwrap();
         let src = db::sources(&c).unwrap().remove(0);
         db::sync_source(&mut c, &src).unwrap();
@@ -524,7 +516,7 @@ mod tests {
             [Mark::Watch(e.id, watch), Mark::Heat(e.id, vec![1.0]), Mark::Loop(e.id, Some((1.0, 2.0)))]
         };
         let finished = db::Watch { duration: Some(9.0), position: 9.0, at: 1, finished: true };
-        let kept = |c: &rusqlite::Connection| {
+        let kept = |c: &crate::db::Store| {
             [db::watch(c).unwrap().len(), db::heat(c).unwrap().len(), db::loops(c).unwrap().len()]
         };
         let mut writer = Writer::new(db_path);
@@ -612,7 +604,7 @@ mod tests {
         let media = media.canonicalize().unwrap();
         std::fs::write(media.join("a.cbz"), "book").unwrap();
         let begin = dir.0.join("begin.db");
-        let mut c = db::open(&begin).unwrap();
+        let mut c = db::initialize(&begin).unwrap();
         db::add_source(&c, &media).unwrap();
         let src = db::sources(&c).unwrap().remove(0);
         db::sync_source(&mut c, &src).unwrap();
@@ -622,7 +614,7 @@ mod tests {
         let as_marked = |mark| Arc::new(lib.as_marked(mark));
         // What was kept of it, with a watch profile that is as it should be, of another length,
         // or not of numbers a video has.
-        let full = |c: &rusqlite::Connection, heat: &[f32]| {
+        let full = |c: &crate::db::Store, heat: &[f32]| {
             let before = [1, 4, 6, 8, 12, 13, 17, 20, 22, 26, 28];
             let mut marks = all_marks(&e);
             marks.push(Mark::Tag(crate::tags::Change::Put { id: e.id, name: "owl".into(), on: true }));
@@ -637,7 +629,9 @@ mod tests {
                 save_mark(c, &as_marked(mark.clone())).unwrap();
             }
             let heat: Vec<u8> = heat.iter().flat_map(|b| b.to_le_bytes()).collect();
-            c.execute("INSERT OR REPLACE INTO heat (item_id, bins) VALUES (?1, ?2)", (e.id, heat)).unwrap();
+            db::tests::sql(c)
+                .execute("INSERT OR REPLACE INTO heat (item_id, bins) VALUES (?1, ?2)", (e.id, heat))
+                .unwrap();
         };
         let path = |name: &str| media.join(name).into_os_string().into_encoded_bytes();
         // What another rosier or a scan made of the file since.
@@ -653,30 +647,33 @@ mod tests {
             ("gone", &|c| _ = c.execute("DELETE FROM item", []).unwrap()),
         ];
         let befores: [Option<&[f32]>; 4] = [None, Some(&[2.0, 2.0]), Some(&[5.0]), Some(&[5.0, -1.0])];
-        let read = |c: &rusqlite::Connection| {
+        let read = |c: &crate::db::Store| {
             Snapshot::of(c, &[], db::sources(c).unwrap(), db::visible_items(c).unwrap()).unwrap()
         };
         let mut wrong = Vec::new();
         for (before, heat) in befores.iter().enumerate() {
-            let c = db::open(&dir.0.join(format!("{before}.db"))).unwrap();
-            c.execute("ATTACH ?1 AS was", [begin.to_str().unwrap()]).unwrap();
-            c.execute_batch("INSERT INTO source SELECT * FROM was.source; INSERT INTO item SELECT * FROM was.item")
-                .unwrap();
-            c.execute_batch("DETACH was").unwrap();
-            if let Some(heat) = heat {
-                full(&c, heat);
-            }
             for (name, change) in since {
+                let c = db::initialize(&dir.0.join(format!("{before}-{name}.db"))).unwrap();
+                let sql = db::tests::sql(&c);
+                sql.execute("ATTACH ?1 AS was", [begin.to_str().unwrap()]).unwrap();
+                sql.execute_batch(
+                    "INSERT INTO source SELECT * FROM was.source; INSERT INTO item SELECT * FROM was.item",
+                )
+                .unwrap();
+                sql.execute_batch("DETACH was").unwrap();
+                if let Some(heat) = heat {
+                    full(&c, heat);
+                }
+                change(&sql);
                 for mark in all_marks(&e) {
                     let what = format!("{mark:?} on the file {name}, before {before}");
                     let mark = as_marked(mark);
-                    c.execute_batch("SAVEPOINT one").unwrap();
-                    change(&c);
+                    let tx = c.transaction().unwrap();
                     let mut here = read(&c);
                     here.give(&mark);
                     save_in(&c, &mark).unwrap();
                     let mut saved = read(&c);
-                    c.execute_batch("ROLLBACK TO one; RELEASE one").unwrap();
+                    drop(tx);
                     // Listed by when each was used, wherever they are shown.
                     if let Mark::Rating(id, stars @ 1..) = mark.mark()
                         && name != "gone"

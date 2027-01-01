@@ -1278,7 +1278,7 @@ fn a_rescan_that_fails_on_one_folder_shows_what_the_others_have(cx: &mut TestApp
     });
     assert!(h.wait_for(|r| (r.lib.sources().len() == 2 && !r.is_reading()).then_some(())).is_some());
     let (db, id) = h.read(|r| (r.home.db().to_path_buf(), r.lib.sources()[1].id));
-    crate::db::open(&db)
+    rusqlite::Connection::open(&db)
         .unwrap()
         .execute_batch(&format!(
             "CREATE TRIGGER full BEFORE INSERT ON item WHEN new.source_id = {id}
@@ -1306,7 +1306,7 @@ fn a_rescan_brings_the_nanoseconds_of_an_older_library(cx: &mut TestAppContext) 
         return; // a file system that keeps whole seconds
     }
     let db = h.read(|r| r.home.db().to_path_buf());
-    crate::db::open(&db).unwrap().execute_batch("UPDATE item SET mtime_ns = 0").unwrap();
+    rusqlite::Connection::open(&db).unwrap().execute_batch("UPDATE item SET mtime_ns = 0").unwrap();
     h.update(|r, cx| {
         let old = r.lib.entries().iter().map(|e| rosier_media::media::Entry { mtime_ns: 0, ..e.clone() }).collect();
         relist(r, old, cx);

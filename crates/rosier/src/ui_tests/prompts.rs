@@ -114,7 +114,7 @@ fn no_prompt_outlasts_the_setting(cx: &mut TestAppContext) {
     assert_eq!(found(&mut h, "fox").len(), 1);
     let path = h.read(|r| r.home.db().to_path_buf());
     let left = || {
-        let conn = crate::db::open(&path).unwrap();
+        let conn = rusqlite::Connection::open(&path).unwrap();
         conn.execute("INSERT OR REPLACE INTO prompt (item_id, text) SELECT id, 'left' FROM item", []).unwrap();
     };
     let gone = |r: &Rosier| crate::db::prompts(&crate::db::open(r.home.db()).ok()?).ok()?.is_empty().then_some(());
@@ -143,7 +143,7 @@ fn prompts_kept_are_read_at_the_first_search(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.settings.search_prompts));
     // Without its text, only what was kept can match.
     let path = h.read(|r| r.home.db().to_path_buf());
-    crate::db::open(&path)
+    rusqlite::Connection::open(&path)
         .unwrap()
         .execute("UPDATE prompt SET text = 'kept' WHERE text LIKE 'aredfoxinsnow%'", [])
         .unwrap();

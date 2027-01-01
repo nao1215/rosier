@@ -75,6 +75,7 @@ def main():
         results[name] = {"seconds": round(took, 2)}
         undisturbed(name, other)
 
+    subprocess.run([binary, "init"], env=env, stdout=subprocess.DEVNULL, check=True)
     subprocess.run([binary, "add", *folders], env=env, stdout=subprocess.DEVNULL, check=True)
     scan("scan")
     info = subprocess.run([binary, "info", "--json"], env=env, capture_output=True, text=True).stdout

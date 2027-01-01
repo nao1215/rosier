@@ -15,6 +15,7 @@ for name in "first one" second; do
   cp tests/fixtures/still.png "${work}/Pictures/${name}.png"
 done
 # In the library, as most pictures are.
+ROSIER_DB=${db} "${app}/Contents/MacOS/rosier" init
 ROSIER_DB=${db} "${app}/Contents/MacOS/rosier" add "${work}/Pictures"
 
 # Waits until the app says that it shows <file>, which it does once the picture is

@@ -34,7 +34,7 @@ fn a_session_whose_file_moved_opens_the_library(cx: &mut TestAppContext) {
     let db_path = dir.0.join("data/rosier.db");
     std::fs::create_dir_all(dir.0.join("data")).unwrap();
     {
-        let mut conn = crate::db::open(&db_path).unwrap();
+        let mut conn = crate::db::initialize(&db_path).unwrap();
         crate::db::add_source(&conn, &src).unwrap();
         for s in crate::db::sources(&conn).unwrap() {
             crate::db::sync_source(&mut conn, &s).unwrap();
@@ -63,7 +63,7 @@ fn a_session_with_no_file_reopens_the_viewer(cx: &mut TestAppContext) {
     let db_path = dir.0.join("data/rosier.db");
     std::fs::create_dir_all(dir.0.join("data")).unwrap();
     {
-        let mut conn = crate::db::open(&db_path).unwrap();
+        let mut conn = crate::db::initialize(&db_path).unwrap();
         crate::db::add_source(&conn, &src).unwrap();
         for s in crate::db::sources(&conn).unwrap() {
             crate::db::sync_source(&mut conn, &s).unwrap();
@@ -160,7 +160,7 @@ fn quick_changes_are_saved_in_order(cx: &mut TestAppContext) {
     });
     assert!(saved.is_some(), "the last stars (5), favorite and hidden (each toggled three times: on) are saved");
     // A save that fails says so, in the library and over the viewer.
-    let conn = crate::db::open(&db).unwrap();
+    let conn = rusqlite::Connection::open(&db).unwrap();
     conn.execute_batch("CREATE TRIGGER no BEFORE UPDATE ON rating BEGIN SELECT RAISE(ABORT, 'no'); END;").unwrap();
     h.update(|r, cx| r.marker().set_rating(On::test(), i, 3, cx));
     assert!(h.wait_for(|r| r.record.saver().save_error().cloned()).is_some());

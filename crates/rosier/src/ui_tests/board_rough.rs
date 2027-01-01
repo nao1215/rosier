@@ -511,7 +511,7 @@ fn the_board_shown_last_comes_back(cx: &mut TestAppContext) {
     b.put(&TWO);
     let first = b.h.read(|r| r.boards.desk.id().unwrap());
     b.h.update(|r, cx| r.boards.new_board(&mut r.ingest, &r.record, &r.home, cx));
-    let conn = crate::db::open(&b.h.read(|r| r.home.db().to_path_buf())).unwrap();
+    let conn = rusqlite::Connection::open(b.h.read(|r| r.home.db().to_path_buf())).unwrap();
     conn.execute("UPDATE board SET used = used + 1000000 WHERE id <> ?1", [first]).unwrap();
     b.h.update(|r, cx| r.boards.open_board(On::test(), &mut r.ingest, &r.record, &r.home, first, cx));
     let mut b = b.restart(cx);

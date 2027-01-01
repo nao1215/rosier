@@ -23,6 +23,11 @@ impl Sandbox {
         let db = root.join("data/library.db");
         Self { root, db }
     }
+    fn initialized() -> Self {
+        let sandbox = Self::new();
+        sandbox.run(&["init".as_ref()], 0);
+        sandbox
+    }
     fn run(&self, args: &[&OsStr], code: i32) -> Output {
         let out = Command::new(env!("CARGO_BIN_EXE_rosier"))
             .args(args)
@@ -102,7 +107,7 @@ fn unreadable_source_or_parent_keeps_items_in_scan_json() {
         return;
     }
     for blocked in ["mount", "mount/photos"] {
-        let s = Sandbox::new();
+        let s = Sandbox::initialized();
         let source = s.folder("mount/photos");
         std::fs::write(source.join("a.jpg"), b"a").unwrap();
         s.run(&["add".as_ref(), source.as_os_str()], 0);
@@ -196,8 +201,36 @@ fn absent_database_and_help_have_no_startup_side_effects() {
 }
 
 #[test]
-fn library_round_trip_and_dry_run_counts() {
+fn configured_libraries_require_explicit_initialization() {
     let s = Sandbox::new();
+    let folder = s.folder("pictures");
+    s.run(&[], 1);
+    s.run(&["add".as_ref(), folder.as_os_str()], 1);
+    assert!(!s.db.exists());
+    s.run(&["init".as_ref()], 0);
+    let before = s.text(&["info".as_ref(), "--json".as_ref()], 0);
+    assert!(before.contains("\"library_id\""));
+    s.run(&["init".as_ref()], 1);
+    assert_eq!(before, s.text(&["info".as_ref(), "--json".as_ref()], 0));
+}
+
+#[test]
+fn a_newer_library_is_left_alone_before_the_viewer_or_cli_creates_files() {
+    let s = Sandbox::new();
+    std::fs::create_dir_all(s.db.parent().unwrap()).unwrap();
+    s.conn().execute_batch("PRAGMA journal_mode=WAL; PRAGMA user_version=99").unwrap();
+    let before = std::fs::read(&s.db).unwrap();
+    s.run(&[], 1);
+    for command in ["info", "scan", "init"] {
+        s.run(&[command.as_ref()], 1);
+    }
+    assert_eq!(std::fs::read(&s.db).unwrap(), before);
+    assert_eq!(std::fs::read_dir(s.db.parent().unwrap()).unwrap().count(), 1);
+}
+
+#[test]
+fn library_round_trip_and_dry_run_counts() {
+    let s = Sandbox::initialized();
     let folder = s.folder("photos");
     std::fs::write(folder.join("a.jpg"), b"a").unwrap();
     std::fs::write(folder.join("b.mp4"), b"b").unwrap();
@@ -245,7 +278,7 @@ fn library_round_trip_and_dry_run_counts() {
 
 #[test]
 fn locks_block_writers_but_allow_inspection() {
-    let s = Sandbox::new();
+    let s = Sandbox::initialized();
     let folder = s.folder("photos");
     s.run(&["add".as_ref(), folder.as_os_str()], 0);
     let first = s.lock();
@@ -276,7 +309,7 @@ fn locks_block_writers_but_allow_inspection() {
 
 #[test]
 fn sqlite_busy_has_exit_code_four() {
-    let s = Sandbox::new();
+    let s = Sandbox::initialized();
     let folder = s.folder("photos");
     s.run(&["add".as_ref(), folder.as_os_str()], 0);
     let c = s.conn();
@@ -287,7 +320,7 @@ fn sqlite_busy_has_exit_code_four() {
 
 #[test]
 fn offline_sources_are_preserved_and_can_be_removed() {
-    let s = Sandbox::new();
+    let s = Sandbox::initialized();
     let a = s.folder("offline");
     let b = s.folder("online");
     std::fs::write(a.join("photo.jpg"), b"a").unwrap();
@@ -307,7 +340,7 @@ fn offline_sources_are_preserved_and_can_be_removed() {
 
 #[test]
 fn source_replaced_by_a_regular_file_still_marks_items_missing() {
-    let s = Sandbox::new();
+    let s = Sandbox::initialized();
     let source = s.folder("photos");
     std::fs::write(source.join("a.jpg"), b"a").unwrap();
     s.run(&["add".as_ref(), source.as_os_str()], 0);
@@ -324,7 +357,7 @@ fn source_replaced_by_a_regular_file_still_marks_items_missing() {
 
 #[test]
 fn parent_registration_preserves_records_and_targets_are_exact() {
-    let s = Sandbox::new();
+    let s = Sandbox::initialized();
     let child = s.folder("parent/child");
     let parent = child.parent().unwrap();
     std::fs::write(child.join("a.jpg"), b"a").unwrap();
@@ -344,7 +377,7 @@ fn parent_registration_preserves_records_and_targets_are_exact() {
 #[cfg(unix)]
 #[test]
 fn unreadable_subfolder_keeps_its_items_and_the_rest_is_indexed() {
-    let s = Sandbox::new();
+    let s = Sandbox::initialized();
     let folder = s.folder("photos");
     let child = s.folder("photos/private");
     std::fs::write(child.join("a.jpg"), b"a").unwrap();
@@ -369,7 +402,7 @@ fn unreadable_subfolder_keeps_its_items_and_the_rest_is_indexed() {
 #[test]
 fn paths_with_controls_and_non_utf8_round_trip_and_symlinks_share_locks() {
     use std::os::unix::{ffi::OsStringExt, fs::symlink};
-    let s = Sandbox::new();
+    let s = Sandbox::initialized();
     let folder = s.folder("photos\n\t\x1b");
     s.run(&["add".as_ref(), folder.as_os_str()], 0);
     let list = s.text(&["list".as_ref()], 0);
@@ -415,7 +448,7 @@ fn cache_counts_and_read_only_schema_errors() {
 /// program or person reads.
 #[test]
 fn list_leaves_out_a_private_folder() {
-    let s = Sandbox::new();
+    let s = Sandbox::initialized();
     let (open, secret) = (s.folder("open"), s.folder("secret"));
     s.run(&["add".as_ref(), open.as_os_str(), secret.as_os_str()], 0);
     assert!(s.text(&["list".as_ref()], 0).contains("secret"));
@@ -431,7 +464,7 @@ fn list_leaves_out_a_private_folder() {
 /// Whoever reads what a command says may stop, which is no failure of the command.
 #[test]
 fn nobody_reading_the_answer_is_no_failure() {
-    let s = Sandbox::new();
+    let s = Sandbox::initialized();
     let folder = s.folder("photos");
     s.run(&["add".as_ref(), folder.as_os_str()], 0);
     for (args, code) in [(vec!["scan", "--json"], 0), (vec!["list", "x"], 2)] {
@@ -454,7 +487,7 @@ fn nobody_reading_the_answer_is_no_failure() {
 /// The database of a rosier from before tags is counted as it is, and not changed.
 #[test]
 fn commands_that_only_look_read_an_older_database() {
-    let s = Sandbox::new();
+    let s = Sandbox::initialized();
     let folder = s.folder("photos");
     std::fs::write(folder.join("a.jpg"), b"a").unwrap();
     s.run(&["add".as_ref(), folder.as_os_str()], 0);

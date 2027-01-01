@@ -65,15 +65,17 @@ def read_toml(path):
 
 
 def release_inputs(root):
-    """Remove only a consistent release version from the two published crates."""
+    """Remove only a consistent release version from the published crates."""
     manifest = read_toml(root / "Cargo.toml")
     lock = read_toml(root / "Cargo.lock")
     workspace = manifest["workspace"]
     version = workspace["package"].pop("version")
-    media = workspace["dependencies"]["rosier-media"]
-    if media["path"] != "crates/rosier-media" or media.pop("version") != "=" + version:
-        raise ValueError("inconsistent rosier-media version")
-    for name in ("rosier", "rosier-media"):
+    libraries = ["rosier-media", "rosier-core", "rosier-store"]
+    for name in libraries:
+        dependency = workspace["dependencies"][name]
+        if dependency["path"] != f"crates/{name}" or dependency.pop("version") != "=" + version:
+            raise ValueError(f"inconsistent {name} version")
+    for name in ["rosier", *libraries]:
         package, = (p for p in lock["package"] if p["name"] == name and "source" not in p)
         if package.pop("version") != version:
             raise ValueError("inconsistent workspace version")

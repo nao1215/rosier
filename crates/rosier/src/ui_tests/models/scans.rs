@@ -15,7 +15,7 @@ struct Two {
     _dir: TempDir,
     film: std::path::PathBuf,
     src: Source,
-    conns: [rusqlite::Connection; 2],
+    conns: [crate::db::Store; 2],
     writers: [Writer; 2],
     looks: [Option<Look>; 2],
     given: u64,
@@ -34,7 +34,7 @@ impl Two {
         let film = folder.canonicalize().unwrap().join("a.mp4");
         std::fs::write(&film, b"x").unwrap();
         let path = dir.0.join("rosier.db");
-        let mut conn = db::open(&path).unwrap();
+        let mut conn = db::initialize(&path).unwrap();
         db::add_source(&conn, &folder).unwrap();
         let src = db::sources(&conn).unwrap().remove(0);
         db::sync_source(&mut conn, &src).unwrap();

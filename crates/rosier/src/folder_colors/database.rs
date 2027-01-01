@@ -5,42 +5,25 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
-use rusqlite::{Connection, params};
-
 use super::{Change, Color};
-use crate::db::path_blob;
+use anyhow::Result;
+use rosier_store::Store;
 
-/// The colors of each of `folders`.
-pub fn read(conn: &Connection, folders: &[PathBuf]) -> Result<HashMap<PathBuf, Vec<Color>>> {
-    let mut of_folder = conn.prepare("SELECT color FROM folder_color WHERE path = ?1 ORDER BY rowid")?;
-    let mut found = HashMap::new();
-    for folder in folders {
-        let numbers = of_folder.query_map([path_blob(folder)], |row| row.get(0))?.collect::<Result<Vec<i64>, _>>()?;
-        found.insert(folder.clone(), numbers.into_iter().filter_map(Color::numbered).collect());
-    }
-    Ok(found)
+pub fn read(conn: &Store, folders: &[PathBuf]) -> Result<HashMap<PathBuf, Vec<Color>>> {
+    rosier_store::folder_colors(conn, folders, Color::numbered)
 }
 
-/// Makes `change` to the colors of the folder `dir`.
-pub fn change(conn: &Connection, dir: &Path, change: Change) -> Result<()> {
-    let path = path_blob(dir);
-    match change {
-        // Not for a folder whose library folder is gone. A save that waited
-        // behind the removal would keep its colors for a later add.
-        Change::Put(_) if !crate::db::sources(conn)?.iter().any(|s| dir.starts_with(&s.path)) => 0,
-        Change::Put(color) => conn
-            .execute("INSERT OR IGNORE INTO folder_color (path, color) VALUES (?1, ?2)", params![path, color as u8])?,
-        Change::Take(color) => {
-            conn.execute("DELETE FROM folder_color WHERE path = ?1 AND color = ?2", params![path, color as u8])?
-        }
+pub fn change(conn: &Store, dir: &Path, change: Change) -> Result<()> {
+    let color = match change {
+        Change::Put(color) => Some((color as u8, true)),
+        Change::Take(color) => Some((color as u8, false)),
         Change::Toggle(color) => {
             let has = read(conn, &[dir.to_path_buf()])?.get(dir).is_some_and(|colors| colors.contains(&color));
             return self::change(conn, dir, if has { Change::Take(color) } else { Change::Put(color) });
         }
-        Change::TakeAll => conn.execute("DELETE FROM folder_color WHERE path = ?1", [path])?,
+        Change::TakeAll => None,
     };
-    Ok(())
+    rosier_store::set_folder_color(conn, dir, color)
 }
 
 #[cfg(test)]
@@ -49,9 +32,9 @@ mod tests {
     use crate::db;
 
     /// A database in a folder of its own, removed when dropped.
-    fn scratch(name: &str) -> (rosier_media::test_dir::TempDir, Connection) {
+    fn scratch(name: &str) -> (rosier_media::test_dir::TempDir, Store) {
         let dir = rosier_media::test_dir::TempDir::new(name);
-        let conn = db::open(&dir.join("t.db")).unwrap();
+        let conn = db::initialize(&dir.join("t.db")).unwrap();
         (dir, conn)
     }
 
@@ -91,7 +74,7 @@ mod tests {
         let (_dir, conn) = scratch("toggle");
         db::add_source(&conn, Path::new("/m")).unwrap();
         let a = PathBuf::from("/m/Series A");
-        let colors = |conn: &Connection| read(conn, std::slice::from_ref(&a)).unwrap()[&a].clone();
+        let colors = |conn: &Store| read(conn, std::slice::from_ref(&a)).unwrap()[&a].clone();
         change(&conn, &a, Change::Toggle(Color::Red)).unwrap();
         assert_eq!(colors(&conn), [Color::Red]);
         // Picked twice before the first is read back, it is off again.
@@ -124,7 +107,7 @@ mod tests {
             HashMap::from([(library, vec![]), (inside.clone(), vec![]), (sibling.clone(), vec![Color::Red])]),
             "a name that only starts the same stays"
         );
-        db::remove_source_at(&conn, &sibling).unwrap();
+        db::remove_source(&conn, db::sources(&conn).unwrap()[0].id).unwrap();
         assert!(read(&conn, std::slice::from_ref(&sibling)).unwrap()[&sibling].is_empty());
         // A save that comes after the removal keeps nothing.
         change(&conn, &inside, Change::Put(Color::Blue)).unwrap();

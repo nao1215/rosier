@@ -58,11 +58,16 @@ fn changes_go_together_as_proved() {
         Some(Watch { duration, position: number(at), at: number(at), finished: finished == "1" })
     };
     let dir = rosier_media::test_dir::TempDir::new("proofs");
-    let conn = db::open(&dir.0.join("r.db")).unwrap();
-    // A place is saved for a file, and there is none here.
-    conn.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
+    let conn = db::initialize(&dir.0.join("r.db")).unwrap();
+    let sql = db::tests::sql(&conn);
+    sql.execute("INSERT INTO source (id, path, added) VALUES (1, x'2f', 0)", []).unwrap();
     for (id, case) in cases(include_str!("../../../tests/proofs/Merge.txt")).enumerate() {
         let id = id as i64;
+        sql.execute(
+            "INSERT INTO item (id, source_id, path, kind, size, mtime) VALUES (?1, 1, ?2, 1, 1, 1)",
+            (id, id.to_le_bytes()),
+        )
+        .unwrap();
         let saved = || db::watch(&conn).unwrap().remove(&id);
         match case[..] {
             ["page", kept, was, now, after] => {

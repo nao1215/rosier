@@ -482,11 +482,13 @@ fn a_book_taken_off_continue_watching_is_off_for_another_rosier_too(cx: &mut Tes
     h.update(|r, cx| r.tick(cx));
     let conn = crate::db::open(&h.read(|r| r.home.db().to_path_buf())).unwrap();
     let id = h.read(|r| r.lib.entries()[a].id);
-    let saved = |conn: &rusqlite::Connection| crate::db::watch(conn).unwrap().get(&id).map(|w| w.position);
+    let saved = |conn: &crate::db::Store| crate::db::watch(conn).unwrap().get(&id).map(|w| w.position);
     h.cx.executor().advance_clock(Duration::from_secs(6));
     assert!(h.wait_for(|_| saved(&conn).filter(|p| *p > 0.0)).is_some());
     // Another rosier is on page 3 a second later, and the book is taken off after that.
-    conn.execute("UPDATE watch SET position = 3, at = at + 1 WHERE item_id = ?1", [id]).unwrap();
+    crate::db::tests::sql(&conn)
+        .execute("UPDATE watch SET position = 3, at = at + 1 WHERE item_id = ?1", [id])
+        .unwrap();
     std::thread::sleep(Duration::from_millis(1100));
     h.update(|r, cx| r.marker().drop_from_continue(a, cx));
     h.update(|r, cx| r.tick(cx));

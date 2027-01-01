@@ -1115,7 +1115,7 @@ fn dates_are_read_again_once_the_drive_is_back(cx: &mut TestAppContext) {
     std::fs::write(drive.join("a.jpg"), rosier_media::camera::tests::jpeg_taken_at("2016:02:03 10:33:36")).unwrap();
     std::fs::create_dir_all(dir.0.join("data")).unwrap();
     {
-        let mut conn = crate::db::open(&dir.0.join("data/rosier.db")).unwrap();
+        let mut conn = crate::db::initialize(&dir.0.join("data/rosier.db")).unwrap();
         crate::db::add_source(&conn, &drive).unwrap();
         let src = crate::db::sources(&conn).unwrap().remove(0);
         crate::db::sync_source(&mut conn, &src).unwrap();

@@ -20,26 +20,6 @@ pub fn at_video_end(pos: f64, dur: f64) -> bool {
     dur > 0.0 && pos >= dur * 0.95
 }
 
-impl Watch {
-    /// Where to start a video, which is where the user stopped, unless that
-    /// was at the very start or end.
-    pub fn resume_at(&self) -> Option<f64> {
-        (self.position > 0.0).then_some(self.position)
-    }
-
-    /// The page to open a book at, which is where reading stopped,
-    /// unless that was the first page or the book was read to its end.
-    pub fn resume_page_at(&self) -> Option<f64> {
-        (self.position >= 1.0).then_some(self.position)
-    }
-
-    /// How far the user got, 0 to 1, for the tile's bar.
-    pub fn progress(&self) -> Option<f32> {
-        let d = self.duration.filter(|d| *d > 0.0)?;
-        (self.position > 0.0).then(|| (self.position / d).clamp(0.0, 1.0) as f32)
-    }
-}
-
 /// How far each video and book was seen, by item id.
 #[derive(Default)]
 pub struct Watched {

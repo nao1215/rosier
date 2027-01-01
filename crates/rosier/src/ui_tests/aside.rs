@@ -458,7 +458,7 @@ fn picture_in_picture_closes_with_the_main_window(cx: &mut TestAppContext) {
 }
 
 /// Reads the library's database once all given to be saved is in it.
-fn saved<T>(h: &mut Harness, read: impl Fn(&rusqlite::Connection) -> T) -> T {
+fn saved<T>(h: &mut Harness, read: impl Fn(&crate::db::Store) -> T) -> T {
     h.settle();
     let done = h.update(|r, _| r.record.saver().saved());
     h.settle();
@@ -508,7 +508,7 @@ fn pages_skipped_in_two_windows_are_all_kept(cx: &mut TestAppContext) {
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].reading.book.is_some().then_some(())).is_some());
     let book = h.read(|r| r.lib.entries()[i].path.clone());
-    let skipped = |c: &rusqlite::Connection| {
+    let skipped = |c: &crate::db::Store| {
         crate::db::shifts(c).unwrap().get(&book).map_or_default(|s| s.skipped.iter().copied().collect::<Vec<_>>())
     };
     h.update(|r, cx| {
