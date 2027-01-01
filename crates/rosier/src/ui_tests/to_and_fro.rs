@@ -27,19 +27,7 @@ fn open_comic(h: &mut Harness, pages: Vec<Vec<u8>>, layout: Layout) -> EntryIx {
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].reading.book.is_some().then_some(())).is_some());
     h.update(|r, cx| {
-        r.viewer
-            .reader_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .set_layout(Some(layout), cx);
+        job::reader(0, r).set_layout(Some(layout), cx);
     });
     h.read(|r| r.base.lib.find(&path)).unwrap()
 }
@@ -77,19 +65,7 @@ fn the_new_order_of_the_stars_is_gone_through(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.browser.tiles.shown().to_vec()), [first[0], first[2], first[1]]);
     h.update(|r, cx| r.open(first[0], cx));
     h.update(|r, cx| {
-        r.viewer
-            .stepper_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .advance(Step::by_hand(1), cx);
+        job::stepper(0, r).advance(Step::by_hand(1), cx);
     });
     assert_eq!(h.read(|r| r.viewer.panes[0].current()), Some(first[2]));
 }
@@ -140,19 +116,7 @@ fn the_second_half_of_a_page_comes_back_after_a_restart(cx: &mut TestAppContext)
         );
     });
     h.update(|r, cx| {
-        r.viewer
-            .reader_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .go_to_page(3, cx);
+        job::reader(0, r).go_to_page(3, cx);
     });
     h.update(|r, cx| r.tick(cx));
     assert_eq!(h.read(|r| r.viewer.panes[0].reading.book_at()), 2.5);
@@ -225,19 +189,7 @@ fn the_info_panel_follows_a_spread(cx: &mut TestAppContext) {
     };
     assert!(told(&mut h, second));
     h.update(|r, cx| {
-        r.viewer
-            .reader_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .set_layout(Some(Layout { spread: true, cover: false, ..SINGLE }), cx);
+        job::reader(0, r).set_layout(Some(Layout { spread: true, cover: false, ..SINGLE }), cx);
     });
     assert_eq!(h.read(|r| r.viewer.panes[0].current()), Some(first));
     assert!(told(&mut h, first));
@@ -250,19 +202,7 @@ fn shuffle_remembers_the_picture_before_an_end(cx: &mut TestAppContext) {
     open_named(&mut h, "img_2.jpg");
     while !h.read(|r| r.viewer.panes[0].shuffled()) {
         h.update(|r, cx| {
-            r.viewer
-                .stepper_of(
-                    &mut r.base.lib,
-                    &r.base.settings,
-                    &mut r.base.record,
-                    &r.base.nav,
-                    &mut r.base.ingest,
-                    &r.base.home,
-                    &mut r.base.window,
-                    &mut r.base.tagging,
-                    0,
-                )
-                .cycle_play_order(cx);
+            job::stepper(0, r).cycle_play_order(cx);
         });
     }
     h.keys("right");
@@ -371,42 +311,14 @@ fn a_tall_last_page_ends_a_book_taken_off_continue(cx: &mut TestAppContext) {
         if h.read(|r| r.viewer.panes[0].reading.page) == 2 {
             break;
         }
-        h.update(|r, cx| {
-            r.viewer
-                .strip_of(
-                    &mut r.base.lib,
-                    &r.base.settings,
-                    &mut r.base.record,
-                    &r.base.nav,
-                    &mut r.base.ingest,
-                    &r.base.home,
-                    &mut r.base.window,
-                    &mut r.base.tagging,
-                    0,
-                )
-                .scroll(20.0, cx)
-        });
+        h.update(|r, cx| job::strip(0, r).scroll(20.0, cx));
     }
     h.update(|r, cx| r.tick(cx));
     assert_eq!(h.read(|r| r.base.lib.resume_page(i)), Some(2));
     h.update(|r, cx| r.marker().drop_from_continue(i, cx));
     h.update(|r, cx| r.tick(cx));
     assert_eq!(h.read(|r| (r.base.lib.resume_page(i), r.base.lib.is_finished(i))), (None, false));
-    h.update(|r, cx| {
-        r.viewer
-            .strip_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .scroll(1.0e6, cx)
-    });
+    h.update(|r, cx| job::strip(0, r).scroll(1.0e6, cx));
     assert!(ticked(&mut h, |r| r.base.lib.is_finished(i)));
 }
 
@@ -473,19 +385,7 @@ fn shuffle_remembers_the_picture_before_the_filmstrip(cx: &mut TestAppContext) {
     open_named(&mut h, "img_2.jpg");
     while !h.read(|r| r.viewer.panes[0].shuffled()) {
         h.update(|r, cx| {
-            r.viewer
-                .stepper_of(
-                    &mut r.base.lib,
-                    &r.base.settings,
-                    &mut r.base.record,
-                    &r.base.nav,
-                    &mut r.base.ingest,
-                    &r.base.home,
-                    &mut r.base.window,
-                    &mut r.base.tagging,
-                    0,
-                )
-                .cycle_play_order(cx);
+            job::stepper(0, r).cycle_play_order(cx);
         });
     }
     h.keys("right");
@@ -493,19 +393,7 @@ fn shuffle_remembers_the_picture_before_the_filmstrip(cx: &mut TestAppContext) {
     let (at, n) = h.read(|r| (r.viewer.panes[0].pos, r.viewer.panes[0].items.len()));
     let to = (0..n).find(|k| *k != at && *k != 2).unwrap();
     h.update(|r, cx| {
-        r.viewer
-            .stepper_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .pick_in_filmstrip(to, cx);
+        job::stepper(0, r).pick_in_filmstrip(to, cx);
     });
     assert_ne!(shown_name(&mut h, 0), before);
     h.keys("left");
@@ -527,35 +415,11 @@ fn shuffle_remembers_while_a_pane_is_away(cx: &mut TestAppContext) {
     });
     while !h.read(|r| r.viewer.panes[1].shuffled()) {
         h.update(|r, cx| {
-            r.viewer
-                .stepper_of(
-                    &mut r.base.lib,
-                    &r.base.settings,
-                    &mut r.base.record,
-                    &r.base.nav,
-                    &mut r.base.ingest,
-                    &r.base.home,
-                    &mut r.base.window,
-                    &mut r.base.tagging,
-                    1,
-                )
-                .cycle_play_order(cx);
+            job::stepper(1, r).cycle_play_order(cx);
         });
     }
     h.update(|r, cx| {
-        r.viewer
-            .stepper_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                1,
-            )
-            .advance(Step::by_hand(1), cx);
+        job::stepper(1, r).advance(Step::by_hand(1), cx);
     });
     h.update(|r, cx| {
         r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
@@ -566,19 +430,7 @@ fn shuffle_remembers_while_a_pane_is_away(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| r.base.lib.find(&root.join("pngs/new.png"))).is_some());
     h.update(|r, cx| r.set_split(2, cx));
     h.update(|r, cx| {
-        r.viewer
-            .stepper_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                1,
-            )
-            .advance(Step::by_hand(-1), cx);
+        job::stepper(1, r).advance(Step::by_hand(-1), cx);
     });
     assert_eq!(shown_name(&mut h, 1), "img_2.jpg");
 }
@@ -591,65 +443,13 @@ fn a_loop_back_to_the_start_is_kept(cx: &mut TestAppContext) {
     stand_at(&mut h, 1, 12.0);
     assert!(ticked(&mut h, |r| resume(r).is_some()));
     h.update(|r, cx| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                1,
-            )
-            .toggle_ab(cx);
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                1,
-            )
-            .drag_ab(true, 0.25, cx);
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                1,
-            )
-            .ab_dropped(cx);
+        job::film(1, r).toggle_ab(cx);
+        job::film(1, r).drag_ab(true, 0.25, cx);
+        job::film(1, r).ab_dropped(cx);
     });
     assert!(ticked(&mut h, |r| at(r).is_some_and(|at| at < 0.5)), "{:?}", h.read(at));
     h.update(|r, cx| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                1,
-            )
-            .toggle_ab(cx);
+        job::film(1, r).toggle_ab(cx);
     });
     h.update(|r, _| r.viewer.panes.note_video_places(&mut r.base.lib, &mut r.base.record));
     assert_eq!(h.read(resume), None);
@@ -744,19 +544,7 @@ fn a_picture_hidden_in_the_library_leaves_picture_in_picture(cx: &mut TestAppCon
     h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
     h.update(|r, cx| r.set_scope(Scope::All, cx));
     h.update(|r, cx| {
-        r.viewer
-            .stepper_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .advance(Step::by_hand(1), cx);
+        job::stepper(0, r).advance(Step::by_hand(1), cx);
     });
     assert_eq!(shown_name(&mut h, 0), "img_3.jpg");
 }
@@ -859,19 +647,7 @@ fn the_first_direction_and_back_leaves_the_half(cx: &mut TestAppContext) {
         );
     });
     h.update(|r, cx| {
-        r.viewer
-            .reader_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .go_to_page(3, cx);
+        job::reader(0, r).go_to_page(3, cx);
     });
     assert_eq!(h.read(|r| r.viewer.panes[0].reading.book_at()), 2.5);
     for rtl in [false, true] {
@@ -956,50 +732,14 @@ fn the_direction_changed_in_another_pane_leaves_the_half(cx: &mut TestAppContext
     });
     assert!(h.wait_for(|r| r.viewer.panes[1].reading.book.is_some().then_some(())).is_some());
     h.update(|r, cx| {
-        r.viewer
-            .reader_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .go_to_page(3, cx);
+        job::reader(0, r).go_to_page(3, cx);
     });
     assert_eq!(h.read(|r| r.viewer.panes[0].reading.book_at()), 2.5);
     h.update(|r, cx| {
-        r.viewer
-            .reader_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                1,
-            )
-            .set_layout(Some(Layout { rtl: true, ..SINGLE }), cx);
+        job::reader(1, r).set_layout(Some(Layout { rtl: true, ..SINGLE }), cx);
     });
     h.update(|r, cx| {
-        r.viewer
-            .opener_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .reload(cx);
+        job::opener(0, r).reload(cx);
     });
     assert_eq!(h.read(|r| r.viewer.panes[0].reading.book_at()), 2.5);
 }
@@ -1021,19 +761,7 @@ fn live_shows_the_motion_of_a_zoomed_picture(cx: &mut TestAppContext) {
     let ended = |r: &Rosier| (r.viewer.panes[0].motion.has && r.viewer.panes[0].motion.video.is_none()).then_some(());
     assert!(h.wait_for(ended).is_some());
     h.update(|r, cx| {
-        r.viewer
-            .sight_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .zoom(2.0, (0.0, 0.0), cx);
+        job::sight(0, r).zoom(2.0, (0.0, 0.0), cx);
     });
     let (x, y, w, _) = h.read(|r| r.viewer.panes[0].view.rect);
     let top = h.read(|r| r.base.window.titlebar_h()) + y + 52.0 + crate::theme::GUTTER;
@@ -1064,36 +792,12 @@ fn the_speed_menu_does_not_come_back(cx: &mut TestAppContext) {
     h.settle();
     assert!(h.read(|r| r.menu_open()));
     h.update(|r, cx| {
-        r.viewer
-            .stepper_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .advance(Step::by_hand(1), cx);
+        job::stepper(0, r).advance(Step::by_hand(1), cx);
     });
     assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
     h.settle();
     h.update(|r, cx| {
-        r.viewer
-            .stepper_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .advance(Step::by_hand(1), cx);
+        job::stepper(0, r).advance(Step::by_hand(1), cx);
     });
     assert!(h.wait_for(moves).is_some());
     h.settle();

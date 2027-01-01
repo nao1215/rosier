@@ -111,36 +111,12 @@ fn a_double_page_stands_alone_until_the_user_pairs_it(cx: &mut TestAppContext) {
     let as_it_says = vec![vec![0], vec![1, 2], vec![3], vec![4, 5], vec![6]];
     assert_eq!(views(&mut h), as_it_says);
     h.update(|r, cx| {
-        r.viewer
-            .reader_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .go_to_page(3, cx);
+        job::reader(0, r).go_to_page(3, cx);
     });
     h.keys("shift-b");
     assert_eq!(views(&mut h), [vec![0], vec![1, 2], vec![3, 4], vec![5, 6]]);
     h.update(|r, cx| {
-        r.viewer
-            .reader_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .go_to_page(3, cx);
+        job::reader(0, r).go_to_page(3, cx);
     });
     h.keys("shift-b");
     assert_eq!(views(&mut h), as_it_says);
@@ -156,19 +132,7 @@ fn a_double_page_stands_alone_until_the_user_pairs_it(cx: &mut TestAppContext) {
     // Two pages from the first on takes in the cover the comic names.
     h.update(|r, cx| {
         let now = r.viewer.panes[0].reading.layout.unwrap();
-        r.viewer
-            .reader_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .set_layout(Some(Layout { cover: false, ..now }), cx);
+        job::reader(0, r).set_layout(Some(Layout { cover: false, ..now }), cx);
     });
     assert_eq!(views(&mut h)[0], [0, 1]);
 }
@@ -203,19 +167,7 @@ fn shift_b_twice_leaves_the_pages_a_comic_has_alone_as_they_were(cx: &mut TestAp
         open_archive(&mut h, name, None, |path| rosier_media::book::tests::zip_of(path, &files));
         assert_eq!(h.read(pairs), before, "{name} as it says");
         h.update(|r, cx| {
-            r.viewer
-                .reader_of(
-                    &mut r.base.lib,
-                    &r.base.settings,
-                    &mut r.base.record,
-                    &r.base.nav,
-                    &mut r.base.ingest,
-                    &r.base.home,
-                    &mut r.base.window,
-                    &mut r.base.tagging,
-                    0,
-                )
-                .go_to_page(at, cx);
+            job::reader(0, r).go_to_page(at, cx);
         });
         for want in [&after, &before, &after] {
             h.keys("shift-b");
@@ -253,19 +205,7 @@ fn shift_b_moves_the_halves_of_a_double_page(cx: &mut TestAppContext) {
     );
     let shown = |h: &mut Harness| {
         h.update(|r, cx| {
-            r.viewer
-                .reader_of(
-                    &mut r.base.lib,
-                    &r.base.settings,
-                    &mut r.base.record,
-                    &r.base.nav,
-                    &mut r.base.ingest,
-                    &r.base.home,
-                    &mut r.base.window,
-                    &mut r.base.tagging,
-                    0,
-                )
-                .go_to_page(3, cx);
+            job::reader(0, r).go_to_page(3, cx);
         });
         h.read(|r| {
             r.viewer.panes[0]

@@ -11,74 +11,14 @@ fn picture_in_picture_takes_space_and_the_arrows(cx: &mut TestAppContext) {
     h.keys("right enter");
     assert!(h.wait_frame(0));
     let at = h.read(|r| r.viewer.panes[0].pos);
-    assert!(h.update(|r, cx| {
-        r.viewer
-            .hand_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                r.viewer.panes.focused(),
-            )
-            .key("right", cx)
-    }));
+    assert!(h.update(|r, cx| { job::hand(r.viewer.panes.focused(), r).key("right", cx) }));
     assert_eq!(h.read(|r| r.viewer.panes[0].pos), at + 1);
-    assert!(h.update(|r, cx| {
-        r.viewer
-            .hand_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                r.viewer.panes.focused(),
-            )
-            .key("left", cx)
-    }));
+    assert!(h.update(|r, cx| { job::hand(r.viewer.panes.focused(), r).key("left", cx) }));
     assert_eq!(h.read(|r| r.viewer.panes[0].pos), at);
     let playing = h.read(|r| r.viewer.panes[0].playing());
-    assert!(h.update(|r, cx| {
-        r.viewer
-            .hand_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                r.viewer.panes.focused(),
-            )
-            .key("space", cx)
-    }));
+    assert!(h.update(|r, cx| { job::hand(r.viewer.panes.focused(), r).key("space", cx) }));
     assert_ne!(h.read(|r| r.viewer.panes[0].playing()), playing);
-    assert!(!h.update(|r, cx| {
-        r.viewer
-            .hand_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                r.viewer.panes.focused(),
-            )
-            .key("x", cx)
-    }));
+    assert!(!h.update(|r, cx| { job::hand(r.viewer.panes.focused(), r).key("x", cx) }));
 }
 
 /// When a video stops playing with an error, the slideshow says so for its
@@ -101,20 +41,7 @@ fn a_slideshow_goes_on_after_a_video_that_fails(cx: &mut TestAppContext) {
         p.state_mut().play.slideshow = true;
         p.state_mut().play.interval = Duration::from_secs(3600);
         let playing = p.generation;
-        r.viewer.on_video(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            &mut r.base.input,
-            playing,
-            rosier_media::video::Msg::Failed,
-            cx,
-        );
+        job::on_video(playing, rosier_media::video::Msg::Failed, r, cx);
     });
     let error = h.wait_for(|r| r.viewer.panes[0].notes.error.as_ref()?.name.clone());
     assert_eq!(error.as_deref(), Some("a_clip.mp4"));
@@ -381,20 +308,7 @@ fn a_video_comes_back_where_it_was(cx: &mut TestAppContext) {
     assert!(h.wait_frame(1));
     h.keys("space tab");
     h.update(|r, _| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                1,
-            )
-            .seek_by(6.0);
+        job::film(1, r).seek_by(6.0);
     });
     let at = |r: &Rosier| r.viewer.panes[1].play.video.as_ref().map(|v| v.status().0).filter(|&t| t > 5.0);
     let was = h.wait_for(at).expect("six seconds on");
@@ -428,20 +342,7 @@ fn a_video_put_away_twice_keeps_its_place(cx: &mut TestAppContext) {
     assert!(h.wait_frame(1));
     h.keys("space tab");
     h.update(|r, _| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                1,
-            )
-            .seek_by(30.0);
+        job::film(1, r).seek_by(30.0);
     });
     let at = |r: &Rosier| r.viewer.panes[1].play.video.as_ref().map(|v| v.status().0).filter(|&t| t > 5.0);
     let was = h.wait_for(at).unwrap();
@@ -456,20 +357,7 @@ fn a_video_put_away_twice_keeps_its_place(cx: &mut TestAppContext) {
     let back = h.update(|r, cx| {
         r.set_split(1, cx);
         r.set_split(2, cx);
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                1,
-            )
-            .seek_by(-10.0);
+        job::film(1, r).seek_by(-10.0);
         r.set_split(1, cx);
         r.set_split(2, cx);
         r.viewer.panes[1].reading.back_at.as_ref().map(|b| b.at)
@@ -530,20 +418,7 @@ fn pip_draws_frames_of_a_pane_never_laid_out(cx: &mut TestAppContext) {
         let generation = r.viewer.panes[0].generation;
         r.viewer.panes[0].state_mut().screen.shown_gen = generation;
         r.viewer.panes[0].state_mut().screen.next_frame.shown();
-        assert!(r.viewer.on_video(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            &mut r.base.input,
-            generation,
-            video_frame(4),
-            cx
-        ));
+        assert!(job::on_video(generation, video_frame(4), r, cx));
         assert!(r.viewer.panes[0].screen.next_frame.waiting().is_some());
     });
     for _ in 0..3 {
@@ -571,20 +446,7 @@ fn regression_frame_waiting_while_only_pip_draws_goes_up(cx: &mut TestAppContext
         let generation = r.viewer.panes[0].generation;
         r.viewer.panes[0].state_mut().screen.shown_gen = generation;
         r.viewer.panes[0].state_mut().screen.next_frame.shown();
-        assert!(r.viewer.on_video(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            &mut r.base.input,
-            generation,
-            video_frame(4),
-            cx
-        ));
+        assert!(job::on_video(generation, video_frame(4), r, cx));
         assert!(
             r.viewer.panes[0].screen.next_frame.waiting().is_some(),
             "the frame before is not drawn: this one waits"
@@ -618,20 +480,7 @@ fn frames_go_while_only_pip_draws(cx: &mut TestAppContext) {
             let generation = r.viewer.panes[0].generation;
             r.viewer.panes[0].state_mut().screen.shown_gen = generation;
             r.viewer.panes[0].screen.next_frame.was_drawn();
-            assert!(r.viewer.on_video(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                generation,
-                video_frame(4),
-                cx
-            ));
+            assert!(job::on_video(generation, video_frame(4), r, cx));
             let frame = r.viewer.panes[0].screen.frame.as_ref().unwrap();
             // As a window does with it.
             drop(frame.draw());
@@ -681,411 +530,87 @@ fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext
         Some((0.0, r.viewer.panes[0].play.time.1.max(r.viewer.panes[0].play.video.as_ref().unwrap().status().1)))
     };
     h.update(|r, cx| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .toggle_ab(cx);
+        job::film(0, r).toggle_ab(cx);
     });
     assert_eq!(h.read(|r| r.viewer.panes[0].play.ab), h.read(whole), "over the whole video");
     assert_eq!(note(&mut h), "Drag A and B on the seek bar to set the loop");
     // A dragged in to a quarter, B to three quarters.
     h.update(|r, cx| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .drag_ab(false, 0.25, cx);
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .drag_ab(true, 0.75, cx);
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .ab_dropped(cx);
+        job::film(0, r).drag_ab(false, 0.25, cx);
+        job::film(0, r).drag_ab(true, 0.75, cx);
+        job::film(0, r).ab_dropped(cx);
     });
     let (a, b) = h.read(|r| r.viewer.panes[0].play.ab).unwrap();
     assert!((a - dur * 0.25).abs() < 0.01 && (b - dur * 0.75).abs() < 0.01, "{a:?} {b:?}");
     assert!(note(&mut h).starts_with("Loop 0:00 to "));
     // B dragged past A stops short of it.
     h.update(|r, cx| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .drag_ab(true, 0.0, cx);
+        job::film(0, r).drag_ab(true, 0.0, cx);
     });
     let (a, b) = h.read(|r| r.viewer.panes[0].play.ab).unwrap();
     assert!((b - a - crate::pane::AB_MIN).abs() < 1e-9 || b >= dur);
     h.update(|r, cx| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .toggle_ab(cx);
+        job::film(0, r).toggle_ab(cx);
     });
     assert_eq!((h.read(|r| r.viewer.panes[0].play.ab), note(&mut h)), (None, "Loop off".to_string()));
     // The marks stay, to be dragged with the loop off too. At the ends of the
     // video they go once the loop has been on and off.
     assert_eq!(h.read(|r| r.viewer.panes[0].play.ab_marks()), Some((a, b)));
     h.update(|r, cx| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .drag_ab(false, 0.0, cx);
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .drag_ab(true, 1.0, cx);
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .ab_dropped(cx);
+        job::film(0, r).drag_ab(false, 0.0, cx);
+        job::film(0, r).drag_ab(true, 1.0, cx);
+        job::film(0, r).ab_dropped(cx);
     });
     assert_eq!(h.read(|r| (r.viewer.panes[0].play.ab, r.viewer.panes[0].play.ab_marks())), (None, h.read(whole)));
     h.update(|r, cx| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .toggle_ab(cx);
+        job::film(0, r).toggle_ab(cx);
     });
     h.update(|r, cx| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .toggle_ab(cx);
+        job::film(0, r).toggle_ab(cx);
     });
     assert_eq!(h.read(|r| r.viewer.panes[0].play.ab_marks()), None);
     // A seek before A keeps the loop (playback comes to it); one past B,
     // where mpv would play on to the end, ends it.
     h.update(|r, cx| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .toggle_ab(cx);
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .drag_ab(false, 0.25, cx);
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .drag_ab(true, 0.5, cx);
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .ab_dropped(cx);
+        job::film(0, r).toggle_ab(cx);
+        job::film(0, r).drag_ab(false, 0.25, cx);
+        job::film(0, r).drag_ab(true, 0.5, cx);
+        job::film(0, r).ab_dropped(cx);
         r.tick(cx);
     });
     h.update(|r, _| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .seek(0.1);
+        job::film(0, r).seek(0.1);
     });
     assert!(h.read(|r| r.viewer.panes[0].play.ab).is_some(), "kept before A");
     h.update(|r, _| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .seek(0.9);
+        job::film(0, r).seek(0.9);
     });
     assert_eq!(h.read(|r| r.viewer.panes[0].play.ab), None, "ended past B");
     // On again between the same marks, from A.
     let (a, b) = h.read(|r| r.viewer.panes[0].play.ab_marks()).unwrap();
     h.update(|r, cx| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .toggle_ab(cx);
+        job::film(0, r).toggle_ab(cx);
     });
     assert_eq!(h.read(|r| r.viewer.panes[0].play.ab), Some((a, b)));
     assert!(note(&mut h).starts_with("Loop 0:00 to "));
     h.update(|r, cx| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .drag_ab(false, 0.0, cx);
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .drag_ab(true, 1.0, cx);
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .ab_dropped(cx);
+        job::film(0, r).drag_ab(false, 0.0, cx);
+        job::film(0, r).drag_ab(true, 1.0, cx);
+        job::film(0, r).ab_dropped(cx);
     });
     h.update(|r, _| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .seek_by(dur);
+        job::film(0, r).seek_by(dur);
     });
     assert_eq!(h.read(|r| r.viewer.panes[0].play.ab), h.read(whole), "the end is not past a B at the end");
     h.update(|r, cx| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .toggle_ab(cx);
+        job::film(0, r).toggle_ab(cx);
     });
     // A loop on, then another item: none.
     h.update(|r, cx| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .toggle_ab(cx);
+        job::film(0, r).toggle_ab(cx);
     });
     h.update(|r, cx| {
-        r.viewer
-            .opener_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .load(cx);
+        job::opener(0, r).load(cx);
     });
     assert_eq!(h.read(|r| r.viewer.panes[0].play.ab), None);
 }
@@ -1119,63 +644,11 @@ fn a_video_keeps_its_ab_loop(cx: &mut TestAppContext) {
     let set = |h: &mut Harness, a: f64, b: f64| {
         h.update(|r, cx| {
             if r.viewer.panes[0].play.ab.is_none() {
-                r.viewer
-                    .film_of(
-                        &mut r.base.lib,
-                        &r.base.settings,
-                        &mut r.base.record,
-                        &r.base.nav,
-                        &mut r.base.ingest,
-                        &r.base.home,
-                        &mut r.base.window,
-                        &mut r.base.tagging,
-                        &mut r.base.input,
-                        0,
-                    )
-                    .toggle_ab(cx);
+                job::film(0, r).toggle_ab(cx);
             }
-            r.viewer
-                .film_of(
-                    &mut r.base.lib,
-                    &r.base.settings,
-                    &mut r.base.record,
-                    &r.base.nav,
-                    &mut r.base.ingest,
-                    &r.base.home,
-                    &mut r.base.window,
-                    &mut r.base.tagging,
-                    &mut r.base.input,
-                    0,
-                )
-                .drag_ab(false, a, cx);
-            r.viewer
-                .film_of(
-                    &mut r.base.lib,
-                    &r.base.settings,
-                    &mut r.base.record,
-                    &r.base.nav,
-                    &mut r.base.ingest,
-                    &r.base.home,
-                    &mut r.base.window,
-                    &mut r.base.tagging,
-                    &mut r.base.input,
-                    0,
-                )
-                .drag_ab(true, b, cx);
-            r.viewer
-                .film_of(
-                    &mut r.base.lib,
-                    &r.base.settings,
-                    &mut r.base.record,
-                    &r.base.nav,
-                    &mut r.base.ingest,
-                    &r.base.home,
-                    &mut r.base.window,
-                    &mut r.base.tagging,
-                    &mut r.base.input,
-                    0,
-                )
-                .ab_dropped(cx);
+            job::film(0, r).drag_ab(false, a, cx);
+            job::film(0, r).drag_ab(true, b, cx);
+            job::film(0, r).ab_dropped(cx);
         });
     };
     open(&mut h, &clip);
@@ -1191,37 +664,11 @@ fn a_video_keeps_its_ab_loop(cx: &mut TestAppContext) {
     assert_eq!(h.read(state), (None, marks), "after a restart");
     // On and off again: the same loop.
     h.update(|r, cx| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .toggle_ab(cx);
+        job::film(0, r).toggle_ab(cx);
     });
     assert_eq!(h.read(state), (marks, marks));
     h.update(|r, cx| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .toggle_ab(cx);
+        job::film(0, r).toggle_ab(cx);
     });
     // In private mode the one kept before stays as it was.
     h.update(|r, cx| r.toggle_private(cx));
@@ -1236,20 +683,7 @@ fn a_video_keeps_its_ab_loop(cx: &mut TestAppContext) {
     set(&mut h, 0.0, 0.6);
     h.update(|r, cx| r.toggle_private(cx));
     h.update(|r, cx| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .toggle_ab(cx);
+        job::film(0, r).toggle_ab(cx);
     });
     assert_eq!(h.read(|r| r.base.lib.loops().get(&id).copied()), marks);
     // Written over, its marks go from the pane that still plays the old one. They do too when a
@@ -1286,20 +720,7 @@ fn a_video_keeps_its_ab_loop(cx: &mut TestAppContext) {
         set(&mut h, 0.25, 0.75);
         // The mark is off again, as before.
         h.update(|r, cx| {
-            r.viewer
-                .film_of(
-                    &mut r.base.lib,
-                    &r.base.settings,
-                    &mut r.base.record,
-                    &r.base.nav,
-                    &mut r.base.ingest,
-                    &r.base.home,
-                    &mut r.base.window,
-                    &mut r.base.tagging,
-                    &mut r.base.input,
-                    0,
-                )
-                .toggle_ab(cx);
+            job::film(0, r).toggle_ab(cx);
         });
     }
     // Dragged back to the ends of the video, there is none.
@@ -1327,20 +748,7 @@ fn b_dropped_before_the_playhead_takes_it_back_into_the_loop(cx: &mut TestAppCon
     h.keys("enter");
     let dur = h.wait_for(|r| Some(r.viewer.panes[0].play.video.as_ref()?.status().1).filter(|&d| d > 0.0)).unwrap();
     h.update(|r, cx| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .toggle_ab(cx);
+        job::film(0, r).toggle_ab(cx);
     });
     // Paused at 80%, B dragged to half: mpv loops only when playback
     // crosses B, so from past it the video would play on to its end.
@@ -1353,34 +761,8 @@ fn b_dropped_before_the_playhead_takes_it_back_into_the_loop(cx: &mut TestAppCon
     })
     .unwrap();
     h.update(|r, cx| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .drag_ab(true, 0.5, cx);
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .ab_dropped(cx);
+        job::film(0, r).drag_ab(true, 0.5, cx);
+        job::film(0, r).ab_dropped(cx);
     });
     let (a, b) = h.read(|r| r.viewer.panes[0].play.ab).unwrap();
     h.wait_for(|r| {
@@ -1403,20 +785,7 @@ fn a_video_ending_under_a_held_seek_bar_lets_go_of_it(cx: &mut TestAppContext) {
     let generation = h.read(|r| r.viewer.panes[0].generation);
     h.update(|r, cx| {
         r.viewer.controls.set_slider(Some(crate::viewer::Slider::Seek(0)));
-        r.viewer.on_video(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            &mut r.base.input,
-            generation,
-            rosier_media::video::Msg::Ended,
-            cx,
-        );
+        job::on_video(generation, rosier_media::video::Msg::Ended, r, cx);
     });
     assert_eq!(h.read(|r| r.viewer.controls.slider()), None);
 }
@@ -1496,20 +865,7 @@ fn video_plays_seeks_and_moves_on(cx: &mut TestAppContext) {
     h.cx.simulate_mouse_move(point(px(300.0), px(300.0)), None, Modifiers::none());
     h.keys("] [ space space up");
     h.update(|r, _| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .seek(0.5);
+        job::film(0, r).seek(0.5);
     });
     // Speed: faster, back to normal, slower; it stays for the next clip.
     h.keys("> > backspace <");
@@ -1650,20 +1006,7 @@ fn regression_chapter_jump_inside_the_ab_loop_keeps_it(cx: &mut TestAppContext) 
     let duration = h.read(|r| r.viewer.panes[0].play.time.1);
     assert!((duration - 30.0).abs() < 1.0, "{duration}");
     h.update(|r, _| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .seek(9.75 / duration);
+        job::film(0, r).seek(9.75 / duration);
     });
     // Wait on where mpv itself stands, paused. The pane's time says 9.75 as
     // soon as the seek is asked for, and on a slow runner mpv may land later.
@@ -1713,20 +1056,7 @@ fn a_video_taken_off_continue_watching_stays_off_while_paused(cx: &mut TestAppCo
             break;
         }
         h.update(|r, _| {
-            r.viewer
-                .film_of(
-                    &mut r.base.lib,
-                    &r.base.settings,
-                    &mut r.base.record,
-                    &r.base.nav,
-                    &mut r.base.ingest,
-                    &r.base.home,
-                    &mut r.base.window,
-                    &mut r.base.tagging,
-                    &mut r.base.input,
-                    0,
-                )
-                .seek(0.5);
+            job::film(0, r).seek(0.5);
         });
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -1782,20 +1112,7 @@ fn a_video_seen_to_its_end_is_finished_until_the_mark_is_taken_off(cx: &mut Test
     let go = |h: &mut Harness, part: f64| {
         for _ in 0..200 {
             h.update(|r, _| {
-                r.viewer
-                    .film_of(
-                        &mut r.base.lib,
-                        &r.base.settings,
-                        &mut r.base.record,
-                        &r.base.nav,
-                        &mut r.base.ingest,
-                        &r.base.home,
-                        &mut r.base.window,
-                        &mut r.base.tagging,
-                        &mut r.base.input,
-                        0,
-                    )
-                    .seek(part);
+                job::film(0, r).seek(part);
             });
             std::thread::sleep(Duration::from_millis(20));
             h.update(|r, cx| r.tick(cx));
@@ -1863,56 +1180,17 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
     let sub = tracks.iter().find(|t| t.kind == TrackKind::Sub).expect("the subtitles are listed").id;
     let commentary = tracks.iter().find(|t| t.title.as_deref() == Some("Commentary")).unwrap().id;
     h.update(|r, cx| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .set_track(TrackKind::Audio, Some(commentary), cx);
+        job::film(0, r).set_track(TrackKind::Audio, Some(commentary), cx);
     });
     h.update(|r, cx| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .set_track(TrackKind::Sub, Some(sub), cx);
+        job::film(0, r).set_track(TrackKind::Sub, Some(sub), cx);
     });
     let picked =
         h.read(|r| r.viewer.panes[0].play.tracks.iter().filter(|t| t.selected).map(|t| t.id).collect::<Vec<_>>());
     assert!(picked.contains(&sub), "{picked:?}");
     assert!(!sound || picked.contains(&commentary), "{picked:?}");
     h.update(|r, cx| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .set_track(TrackKind::Sub, None, cx);
+        job::film(0, r).set_track(TrackKind::Sub, None, cx);
     });
     assert!(h.read(|r| !r.viewer.panes[0].play.tracks.iter().any(|t| t.kind == TrackKind::Sub && t.selected)));
     h.keys("c");
@@ -1960,20 +1238,7 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
 
     // Over the seek bar, the frame under the pointer shows.
     h.update(|r, cx| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .hover_seek(Some(0.75), cx);
+        job::film(0, r).hover_seek(Some(0.75), cx);
     });
     let mut key = None;
     for _ in 0..200 {
@@ -1986,39 +1251,13 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
     }
     assert!(matches!(key, Some((_, 22 | 23))), "the frame at 0:22 of 0:30, got {key:?}");
     h.update(|r, cx| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .hover_seek(None, cx);
+        job::film(0, r).hover_seek(None, cx);
     });
     assert_eq!(h.read(|r| r.viewer.panes[0].play.seek_preview.at), None);
 
     // Stop half way: the video is listed to continue, and starts there.
     h.update(|r, _| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .seek(0.5);
+        job::film(0, r).seek(0.5);
     });
     let mut pos = 0.0;
     for _ in 0..100 {
@@ -2037,20 +1276,7 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
     // the way out.
     let mpv_at = |h: &mut Harness| h.read(|r| r.viewer.panes[0].play.video.as_ref().map_or(0.0, |v| v.status().0));
     h.update(|r, _| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .seek(0.6);
+        job::film(0, r).seek(0.6);
     });
     for _ in 0..100 {
         if mpv_at(&mut h) > 16.5 {
@@ -2076,20 +1302,7 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
     // The window closing with the player open (from the system, before
     // the app quits) saves the place too.
     h.update(|r, _| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .seek(0.4);
+        job::film(0, r).seek(0.4);
     });
     for _ in 0..100 {
         if mpv_at(&mut h) > 11.0 && mpv_at(&mut h) < 15.0 {
@@ -2180,49 +1393,11 @@ fn regression_frame_before_the_last_was_drawn_shows_once_it_is(cx: &mut TestAppC
     // let go and the pane stayed on the old view for good.
     let mut h = Harness::open(cx, false);
     h.update(|r, cx| {
-        r.viewer
-            .opener_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .load(cx);
+        job::opener(0, r).load(cx);
         let generation = r.viewer.panes[0].generation;
         r.viewer.panes[0].screen.next_frame.was_drawn();
-        assert!(r.viewer.on_video(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            &mut r.base.input,
-            generation,
-            video_frame(4),
-            cx
-        ));
-        assert!(r.viewer.on_video(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            &mut r.base.input,
-            generation,
-            video_frame(6),
-            cx
-        ));
+        assert!(job::on_video(generation, video_frame(4), r, cx));
+        assert!(job::on_video(generation, video_frame(6), r, cx));
         let shown = |r: &Rosier| r.viewer.panes[0].screen.frame.as_ref().map(|f| i32::from(f.size(0).width));
         assert_eq!(shown(r), Some(4), "not drawn yet: the first frame stays");
         r.viewer.panes[0].screen.next_frame.was_drawn();
@@ -2240,64 +1415,13 @@ fn regression_replaced_waiting_frame_is_freed_at_once(cx: &mut TestAppContext) {
     // (30 1080p frames a second held that long came to about 1 GiB).
     let mut h = Harness::open(cx, false);
     h.update(|r, cx| {
-        r.viewer
-            .opener_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .load(cx);
+        job::opener(0, r).load(cx);
         let generation = r.viewer.panes[0].generation;
         r.viewer.panes[0].screen.next_frame.was_drawn();
-        assert!(r.viewer.on_video(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            &mut r.base.input,
-            generation,
-            video_frame(4),
-            cx
-        ));
-        assert!(r.viewer.on_video(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            &mut r.base.input,
-            generation,
-            video_frame(6),
-            cx
-        ));
+        assert!(job::on_video(generation, video_frame(4), r, cx));
+        assert!(job::on_video(generation, video_frame(6), r, cx));
         let replaced = r.viewer.panes[0].screen.next_frame.waiting().unwrap().watch();
-        assert!(r.viewer.on_video(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            &mut r.base.input,
-            generation,
-            video_frame(8),
-            cx
-        ));
+        assert!(job::on_video(generation, video_frame(8), r, cx));
         assert!(replaced.upgrade().is_none(), "a frame that only waited is not kept");
         let stale = r.viewer.panes[0].screen.next_frame.waiting().unwrap().watch();
         r.viewer.panes[0].invalidate();
@@ -2312,49 +1436,11 @@ fn regression_replaced_waiting_frame_is_freed_at_once(cx: &mut TestAppContext) {
 fn regression_waiting_frame_never_shows_over_another_item(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, false);
     h.update(|r, cx| {
-        r.viewer
-            .opener_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .load(cx);
+        job::opener(0, r).load(cx);
         let old = r.viewer.panes[0].generation;
         r.viewer.panes[0].screen.next_frame.was_drawn();
-        assert!(r.viewer.on_video(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            &mut r.base.input,
-            old,
-            video_frame(4),
-            cx
-        ));
-        assert!(r.viewer.on_video(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            &mut r.base.input,
-            old,
-            video_frame(6),
-            cx
-        ));
+        assert!(job::on_video(old, video_frame(4), r, cx));
+        assert!(job::on_video(old, video_frame(6), r, cx));
         r.viewer.panes[0].invalidate();
         let now = r.viewer.panes[0].generation;
         r.viewer.panes[0].screen.next_frame.was_drawn();
@@ -2373,20 +1459,7 @@ fn regression_failed_seek_preview_waits_for_pointer_movement(cx: &mut TestAppCon
         r.base.lib.hold(vec![crate::library::tests::entry(1, "/missing.webm", rosier_media::media::Kind::Video, 1, 1)]);
         r.viewer.panes[0].state_mut().list.queue.items = vec![nr(0)];
         r.viewer.panes[0].state_mut().play.time = (0.0, 60.0);
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .hover_seek(Some(0.5), cx);
+        job::film(0, r).hover_seek(Some(0.5), cx);
     });
     tx.try_send(()).unwrap();
     assert!(
@@ -2396,20 +1469,7 @@ fn regression_failed_seek_preview_waits_for_pointer_movement(cx: &mut TestAppCon
     );
     assert_eq!(probe::counted(Count::SeekRequests), 1);
     h.update(|r, cx| {
-        r.viewer
-            .film_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                0,
-            )
-            .hover_seek(Some(0.6), cx);
+        job::film(0, r).hover_seek(Some(0.6), cx);
     });
     assert_eq!(probe::counted(Count::SeekRequests), 2);
 }
@@ -2478,20 +1538,7 @@ fn regression_removed_video_restarts_and_rejects_old_progress(cx: &mut TestAppCo
             assert!(r.viewer.panes[0].play.video.is_some());
             let position = r.base.lib.resume_at(b);
             let b_time = r.viewer.panes[0].play.time;
-            assert!(!r.viewer.on_video(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                &mut r.base.input,
-                old,
-                rosier_media::video::Msg::Ended,
-                cx
-            ));
+            assert!(!job::on_video(old, rosier_media::video::Msg::Ended, r, cx));
             assert_eq!(r.base.lib.resume_at(b), position);
             assert_eq!(r.viewer.panes[0].play.time, b_time);
             assert_eq!(r.viewer.panes[0].current(), Some(b));

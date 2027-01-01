@@ -33,19 +33,7 @@ fn a_small_photo_is_sharp_only_while_it_is_set(cx: &mut TestAppContext) {
     assert!(size.0.max(size.1) <= long && size.0.max(size.1) > long * 3 / 4, "{size:?} in {long}");
     // Zoomed in twice, its pixels show as they are.
     h.update(|r, cx| {
-        r.viewer
-            .sight_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .zoom(8.0, (0.0, 0.0), cx);
+        job::sight(0, r).zoom(8.0, (0.0, 0.0), cx);
     });
     h.settle();
     assert_eq!(h.read(drawn), None);
@@ -82,19 +70,7 @@ fn the_pages_of_a_book_are_sharp_before_they_are_turned_to(cx: &mut TestAppConte
     assert!(h.wait_for(drawn).is_some());
     let vertical = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| {
-        r.viewer
-            .reader_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .set_layout(Some(vertical), cx);
+        job::reader(0, r).set_layout(Some(vertical), cx);
     });
     let sharp = |r: &Rosier| {
         let strip = &r.viewer.panes[0].reading.column.pages;
@@ -138,19 +114,7 @@ fn a_column_made_wider_is_made_sharp_again(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     let vertical = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| {
-        r.viewer
-            .reader_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .set_layout(Some(vertical), cx);
+        job::reader(0, r).set_layout(Some(vertical), cx);
         r.base.toggle_sharp(true, cx);
     });
     let width = |r: &Rosier| {
@@ -160,19 +124,7 @@ fn a_column_made_wider_is_made_sharp_again(cx: &mut TestAppContext) {
     };
     let before = h.wait_for(width).expect("made sharp");
     h.update(|r, cx| {
-        r.viewer
-            .strip_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .zoom(0.6, cx);
+        job::strip(0, r).zoom(0.6, cx);
     });
     let after = h.wait_for(|r| width(r).filter(|&w| w != before)).expect("made anew");
     assert!((f64::from(after) / f64::from(before) - 0.6).abs() < 0.03, "{before} to {after}");
@@ -215,19 +167,7 @@ fn a_picture_too_large_for_the_gpu_is_left(cx: &mut TestAppContext) {
     h.keys("enter");
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
-        r.viewer
-            .sight_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .set_fit(crate::pane::Fit::Cover, cx);
+        job::sight(0, r).set_fit(crate::pane::Fit::Cover, cx);
         r.base.toggle_sharp(false, cx);
     });
     h.settle();
@@ -249,19 +189,7 @@ fn sharp_pictures_stay_within_their_memory(cx: &mut TestAppContext) {
         for ix in 0..2 {
             r.play_in_pane(ix, nr(ix), cx);
             // As on a screen of 8K.
-            r.viewer
-                .sight_of(
-                    &mut r.base.lib,
-                    &r.base.settings,
-                    &mut r.base.record,
-                    &r.base.nav,
-                    &mut r.base.ingest,
-                    &r.base.home,
-                    &mut r.base.window,
-                    &mut r.base.tagging,
-                    ix,
-                )
-                .set_fit(crate::pane::Fit::Cover, cx);
+            job::sight(ix, r).set_fit(crate::pane::Fit::Cover, cx);
         }
         r.base.toggle_sharp(false, cx);
     });

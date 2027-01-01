@@ -1377,36 +1377,12 @@ fn comparing_pages_leaves_the_reading_alone(cx: &mut TestAppContext) {
     play(&mut b, 0, "long.cbz");
     assert!(b.h.wait_for(|r| r.viewer.panes[0].reading.book.as_ref().map(|_| ())).is_some());
     b.h.update(|r, cx| {
-        r.viewer
-            .reader_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .go_to_page(11, cx);
+        job::reader(0, r).go_to_page(11, cx);
     });
     wait_panes(&mut b, &[&["long.cbz#11", "long.cbz#12"]]);
     b.h.update(|r, cx| {
         r.viewer.panes.note_book_pages(&mut r.base.lib, &mut r.base.record, super::super::app::now_secs());
-        r.viewer
-            .reader_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .toggle_skip(20, cx);
+        job::reader(0, r).toggle_skip(20, cx);
     });
     let place = |r: &Rosier| r.base.lib.resume_page(r.base.lib.find(&book).unwrap());
     let was = b.h.read(place);
@@ -1875,20 +1851,7 @@ fn comparing_a_video_to_its_end_leaves_its_place(cx: &mut TestAppContext) {
             let p = &mut r.viewer.panes[0];
             p.state_mut().list.order = PlayOrder::InOrder;
             if p.play.time.0 < 28.0 {
-                r.viewer
-                    .film_of(
-                        &mut r.base.lib,
-                        &r.base.settings,
-                        &mut r.base.record,
-                        &r.base.nav,
-                        &mut r.base.ingest,
-                        &r.base.home,
-                        &mut r.base.window,
-                        &mut r.base.tagging,
-                        &mut r.base.input,
-                        0,
-                    )
-                    .seek(0.95);
+                job::film(0, r).seek(0.95);
             }
             r.tick(cx);
         });
@@ -2049,19 +2012,7 @@ fn a_compared_comic_stays_where_it_is_turned_to(cx: &mut TestAppContext) {
     b.keys("ctrl-a p");
     wait_panes(&mut b, &[&["long.cbz#7"], &["img_0.jpg"]]);
     b.h.update(|r, cx| {
-        r.viewer
-            .reader_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .go_to_page(15, cx);
+        job::reader(0, r).go_to_page(15, cx);
     });
     b.h.update(|r, cx| {
         r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 1);
@@ -2071,19 +2022,7 @@ fn a_compared_comic_stays_where_it_is_turned_to(cx: &mut TestAppContext) {
     wait_panes(&mut b, &[&["long.cbz#15"], &["img_0.jpg"]]);
     // So does one that is skipped when the book is read.
     b.h.update(|r, cx| {
-        r.viewer
-            .reader_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .toggle_skip(7, cx);
+        job::reader(0, r).toggle_skip(7, cx);
         r.back_from_board(cx);
         r.boards.pick(HashSet::from([1, 2]));
         r.board_to_panes(cx);

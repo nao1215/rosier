@@ -90,19 +90,7 @@ fn the_library_opens_when_the_viewers_folder_is_gone(cx: &mut TestAppContext) {
     std::fs::remove_dir_all(&outside).unwrap();
     // Far enough that nothing was decoded ahead.
     h.update(|r, cx| {
-        r.viewer
-            .stepper_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .advance(Step::by_hand(7), cx);
+        job::stepper(0, r).advance(Step::by_hand(7), cx);
     });
     assert!(h.wait_for(|r| (r.base.nav.onboarding()).then_some(())).is_some(), "back in the library");
 }
@@ -370,50 +358,13 @@ fn regression_recreated_pane_rejects_old_generation(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, false);
     h.update(|r, cx| {
         r.set_split(2, cx);
-        r.viewer
-            .opener_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                1,
-            )
-            .load(cx);
+        job::opener(1, r).load(cx);
         let old = r.viewer.panes[1].generation;
         r.set_split(1, cx);
         r.set_split(2, cx);
-        r.viewer
-            .opener_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                1,
-            )
-            .load(cx);
+        job::opener(1, r).load(cx);
         assert_ne!(old, r.viewer.panes[1].generation);
-        assert!(!r.viewer.on_video(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            &mut r.base.input,
-            old,
-            rosier_media::video::Msg::Failed,
-            cx
-        ));
+        assert!(!job::on_video(old, rosier_media::video::Msg::Failed, r, cx));
         assert!(r.viewer.panes[1].notes.error.is_none());
     });
 }
@@ -559,19 +510,7 @@ fn regression_recreated_pane_rejects_old_detail(cx: &mut TestAppContext) {
             nr(0),
             std::sync::Arc::new(rosier_media::pixels::Bgra { width: 64, height: 64, pixels: vec![20; 64 * 64 * 4] }),
         ));
-        r.viewer
-            .sight_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                1,
-            )
-            .update_detail(cx);
+        job::sight(1, r).update_detail(cx);
         assert!(r.viewer.panes[1].sharp.making.busy);
         let generation = r.viewer.panes[1].generation;
         r.set_split(1, cx);
@@ -608,19 +547,7 @@ fn a_rescan_keeps_the_full_size_picture(cx: &mut TestAppContext) {
     });
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
-        r.viewer
-            .sight_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .toggle_actual_size(cx);
+        job::sight(0, r).toggle_actual_size(cx);
     });
     assert_eq!(h.read(|r| r.viewer.panes[0].sharp.loading), Some(i));
     let before_it = |h: &mut Harness, name: &str| {
@@ -666,19 +593,7 @@ fn a_pane_emptied_during_a_full_size_decode_is_done(cx: &mut TestAppContext) {
     });
     assert!(h.wait_frame(1));
     h.update(|r, cx| {
-        r.viewer
-            .sight_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                1,
-            )
-            .toggle_actual_size(cx);
+        job::sight(1, r).toggle_actual_size(cx);
     });
     assert_eq!(h.read(|r| r.viewer.panes[1].sharp.loading), Some(i));
     std::fs::remove_file(&path).unwrap();
@@ -699,19 +614,7 @@ fn regression_recreated_pane_rejects_old_full_resolution(cx: &mut TestAppContext
         probe::close_gate("full_res", rx);
         let entry = r.base.lib.entries().named("img_1.jpg").unwrap();
         prepare_detail(&mut r.viewer.panes[1], entry.row());
-        r.viewer
-            .sight_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                1,
-            )
-            .update_detail(cx);
+        job::sight(1, r).update_detail(cx);
         assert_eq!(r.viewer.panes[1].sharp.loading, Some(entry));
         let generation = r.viewer.panes[1].generation;
         r.set_split(1, cx);
@@ -1044,19 +947,7 @@ fn regression_a_page_not_saved_yet_outlasts_two_reads(cx: &mut TestAppContext) {
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].reading.resumed.then_some(())).is_some());
     h.update(|r, cx| {
-        r.viewer
-            .reader_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .go_to_page(2, cx);
+        job::reader(0, r).go_to_page(2, cx);
         r.viewer.panes.note_book_pages(&mut r.base.lib, &mut r.base.record, 1);
         assert!(!r.base.record.saver().places().is_empty(), "the case this is about");
     });
@@ -1194,35 +1085,11 @@ fn a_renamed_folder_keeps_its_marks(cx: &mut TestAppContext) {
             .is_some()
     );
     h.update(|r, cx| {
-        r.viewer
-            .reader_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .go_to_page(3, cx);
+        job::reader(0, r).go_to_page(3, cx);
     });
     assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
     h.update(|r, cx| {
-        r.viewer
-            .reader_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .toggle_bookmark(cx);
+        job::reader(0, r).toggle_bookmark(cx);
     });
     assert!(h.read(|r| r.base.lib.bookmarks().get(&old.join("book.cbz")).is_some()));
     h.settle();
@@ -1839,19 +1706,7 @@ fn a_new_file_moves_the_pairs_along(cx: &mut TestAppContext) {
     let (mut h, src) = opened_from_the_library(cx, "pairs-list");
     let two = rosier_media::book::Layout { spread: true, ..Default::default() };
     h.update(|r, cx| {
-        r.viewer
-            .reader_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .set_layout(Some(two), cx);
+        job::reader(0, r).set_layout(Some(two), cx);
     });
     let pair = |h: &mut Harness| {
         assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
@@ -1866,19 +1721,7 @@ fn a_new_file_moves_the_pairs_along(cx: &mut TestAppContext) {
     read_again(&mut h, 6);
     let now = pair(&mut h);
     h.update(|r, cx| {
-        r.viewer
-            .stepper_of(
-                &mut r.base.lib,
-                &r.base.settings,
-                &mut r.base.record,
-                &r.base.nav,
-                &mut r.base.ingest,
-                &r.base.home,
-                &mut r.base.window,
-                &mut r.base.tagging,
-                0,
-            )
-            .by_hand(1, cx);
+        job::stepper(0, r).by_hand(1, cx);
     });
     let next = pair(&mut h);
     assert!(next.iter().all(|name| !now.contains(name)), "{now:?}, then {next:?}");
