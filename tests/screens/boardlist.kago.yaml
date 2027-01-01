@@ -93,7 +93,7 @@ scenarios:
       - key: down
       - key: down
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - click: [552, "${middle} + 460"]
+      - click: [552, "${middle} + 490"]
       - key: esc
       - move: [700, 14]
       - move: [705, 16]

@@ -196,9 +196,10 @@ scenarios:
       - move: [400, "${top} + 140"]
       - wait: {delay: 300ms}
       - shot: continue-hover
-      # The tiles start at the same height with rosier's own title bar and
-      # without, where the search box takes a row over them.
-      - click: [439, 70]
+      # The × is left of the eye at the top right. The tiles start at the same
+      # height with rosier's own title bar and without, where the search box
+      # takes a row over them.
+      - click: [474, 68]
       - move: [900, 500]
       - wait: {delay: 300ms}
       - shot: continue-dropped
