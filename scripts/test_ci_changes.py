@@ -29,6 +29,7 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(graph.jobs("crates/rosier-server/src/main.rs"), {"server"})
         self.assertEqual(graph.jobs("crates/rosier-web/src/lib.rs"), {"web"})
         self.assertEqual(graph.jobs("crates/rosier-android/src/lib.rs"), {"android"})
+        self.assertEqual(graph.jobs("crates/rosier-ui/src/lib.rs"), ci.CLIENTS)
 
 
 class ChangeTests(unittest.TestCase):

@@ -10,3 +10,9 @@ crate-type = ["cdylib"]
 
 [lints]
 workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+android-activity = { version = "0.6.2", features = ["native-activity"] }
+gpui-mobile = { git = "https://github.com/itsbalamurali/gpui-mobile", rev = "247d46235e3f5b09db8ef69c216d5ce3b354ce4e", version = "0.1.0", default-features = false }
+log.workspace = true
+rosier-ui = { path = "../rosier-ui", version = "0.1.0" }

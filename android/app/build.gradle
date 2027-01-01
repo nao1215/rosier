@@ -11,6 +11,23 @@ def target = workspace.resolve(System.getenv("CARGO_TARGET_DIR") ?: "target")
 layout.buildDirectory.set(target.resolve("android").toFile())
 def jniLibsDir = layout.buildDirectory.dir("rust").get().asFile
 
+// Compile the IME and accessibility bridge from the same locked checkout as Rust.
+def metadata = providers.exec {
+    workingDir workspace
+    commandLine "cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", "aarch64-linux-android"
+}.standardOutput.asText.get()
+def mobile = new groovy.json.JsonSlurper().parseText(metadata).packages.find { it.name == "gpui-mobile" }
+def mobileDir = file(mobile.manifest_path).parentFile
+// Resume also calls GpuiPlatformView. Leave out the AndroidX splash screen.
+def bridgeDir = layout.buildDirectory.dir("gpuiInput").get().asFile
+def prepareInput = tasks.register("prepareInput", Sync) {
+    from(new File(mobileDir, "src/android/java")) {
+        include "dev/gpui/mobile/GpuiInputActivity.java"
+        include "dev/gpui/mobile/GpuiPlatformView.java"
+    }
+    into bridgeDir
+}
+
 android {
     namespace = "io.github.nao1215.rosier"
     compileSdk = 37
@@ -18,20 +35,24 @@ android {
     ndkVersion = "30.0.16248370"
 
     defaultConfig {
-        minSdk = 21
+        minSdk = 26
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
     }
 
     sourceSets.main.jniLibs.srcDir(jniLibsDir)
+    sourceSets.main.java.srcDir(bridgeDir)
+    // The adapter is already linked into librosier_android.
+    packaging.jniLibs.excludes += ["**/libgpui_mobile.so"]
 }
 
 // Cargo tracks the Rust inputs. Run it before Gradle collects native libraries.
 def buildRust = tasks.register("buildRust", Exec) {
     workingDir workspace
+    // Debug wgpu labels crash the API 36 emulator's Vulkan driver during startup.
     commandLine "cargo", "ndk", "-t", "arm64-v8a", "-t", "x86_64",
         "-P", android.defaultConfig.minSdk, "-o", jniLibsDir,
-        "build", "--locked", "-p", "rosier-android"
+        "build", "--release", "--locked", "-p", "rosier-android"
 }
-tasks.named("preBuild").configure { dependsOn(buildRust) }
+tasks.named("preBuild").configure { dependsOn(buildRust, prepareInput) }

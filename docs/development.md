@@ -11,18 +11,20 @@ The compiler keeps `rosier-media` from using anything of an app. Both are on cra
 
 ## Server, Web and Android builds
 
-The three private crates use the Rust 1.100.0 toolchain in `rust-toolchain.toml`. Install extra targets with rustup from the repository root only for the builds you need. The desktop remains the default for `cargo run` and `cargo test`. The scripts below use `target/` or `$CARGO_TARGET_DIR` if set.
+The private crates use the Rust 1.100.0 toolchain in `rust-toolchain.toml`. Install extra targets with rustup from the repository root only for the builds you need. The desktop remains the default for `cargo run` and `cargo test`. The scripts below use `target/` or `$CARGO_TARGET_DIR` if set.
 
 | Command | Prerequisites beyond Rust | Output |
 |:--|:--|:--|
 | `scripts/build-server.sh` | None | `debug/rosier-server` prints its version and exits. |
-| `scripts/build-web.sh` | `rustup target add wasm32-unknown-unknown` | `web/index.html` loads `web/rosier_web.wasm` directly. |
+| `scripts/build-web.sh` | `rustup target add wasm32-unknown-unknown` and the CLI below | `web/index.html` loads `rosier_web.js` and `rosier_web_bg.wasm`. |
 | `scripts/build-android.sh` | `rustup target add aarch64-linux-android x86_64-linux-android` and the tools below | `android/outputs/apk/debug/app-debug.apk` contains both arm64-v8a and x86_64 libraries. |
 | `scripts/check-targets.sh` | Desktop build prerequisites and all three Rust targets | Runs `cargo check --locked` separately for desktop, server, Web and each Android ABI. |
 
-Serve the Web output with `python3 -m http.server --bind 127.0.0.1 --directory "${CARGO_TARGET_DIR:-target}/web"` and open <http://127.0.0.1:8000/>. The page reports when the Wasm start function returns.
+On Linux x86_64 the Web script uses curl, sha256sum and tar to fetch wasm-bindgen 0.2.131 into the build directory if needed. Elsewhere run `cargo install wasm-bindgen-cli --version 0.2.131 --locked`.
 
-For Android, use JDK 17, curl, sha256sum and unzip. Run `cargo install cargo-ndk --version 4.1.2 --locked`. Set `ANDROID_HOME` to the SDK with Platform 37.0 and Build Tools 37.0.0, and `ANDROID_NDK_HOME` to NDK 30.0.16248370. The first build downloads the wrapper jar, Gradle 9.9.4 and Android Gradle Plugin 9.5.3. Once cached, use `scripts/build-android.sh --offline`. The APK targets API 37, requires API 21 and opens an empty NativeActivity.
+Serve the Web output with `python3 -m http.server --bind 127.0.0.1 --directory "${CARGO_TARGET_DIR:-target}/web"` and open <http://127.0.0.1:8000/>. The loading message disappears on a GPUI frame callback.
+
+For Android, use JDK 17, curl, sha256sum and unzip. Run `cargo install cargo-ndk --version 4.1.2 --locked`. Set `ANDROID_HOME` to the SDK with Platform 37.0 and Build Tools 37.0.0, and `ANDROID_NDK_HOME` to NDK 30.0.16248370. The first build downloads the wrapper jar, Gradle 9.9.4 and Android Gradle Plugin 9.5.3. Once cached, use `scripts/build-android.sh --offline`. The debug APK targets API 37 and requires API 26. Both hosts run the [GPUI fixture](decisions/0002-gpui-on-web-and-android.md) with release builds of the Rust code.
 
 ## Which modules may use which
 
