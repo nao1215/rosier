@@ -178,11 +178,23 @@ pub struct Marked {
     /// It is about something in the library, and is saved. What is only looked at leaves
     /// nothing behind.
     lasts: bool,
+    /// It takes a trace away (off Continue watching, off the recent ones, the end of a file
+    /// seen), so private mode does not keep it from being saved.
+    erases: bool,
 }
 
 impl Marked {
     pub fn mark(&self) -> &Mark {
         &self.mark
+    }
+
+    /// The same, as one that takes a trace away.
+    pub fn erasing(self) -> Self {
+        Self { erases: true, ..self }
+    }
+
+    pub fn erases(&self) -> bool {
+        self.erases
     }
 
     pub fn lasts(&self) -> bool {
@@ -247,7 +259,7 @@ impl Marked {
 
     #[cfg(test)]
     pub fn of_no_library(mark: Mark, file: Option<Version>) -> Self {
-        Self { mark, file, named: None, lasts: true }
+        Self { mark, file, named: None, lasts: true, erases: false }
     }
 }
 
@@ -283,7 +295,7 @@ impl Place {
 
 impl From<Place> for Marked {
     fn from(Place { id, watch, file, lasts }: Place) -> Self {
-        Self { mark: Mark::Watch(id, watch), file, named: None, lasts }
+        Self { mark: Mark::Watch(id, watch), file, named: None, lasts, erases: false }
     }
 }
 
@@ -312,7 +324,7 @@ impl Library {
         let file = file.map(|e| e.version());
         // Nothing is kept of a file that left the library.
         let lasts = lasts && (id.is_none() || file.is_some());
-        Marked { mark, file, named, lasts }
+        Marked { mark, file, named, lasts, erases: false }
     }
 
     /// As if the user had made `mark`, for the tests of what is saved.

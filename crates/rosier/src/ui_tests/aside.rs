@@ -387,7 +387,7 @@ fn pages_another_rosier_set_alone_come_in_with_a_read(cx: &mut TestAppContext) {
     });
     h.settle();
     crate::db::set_shift(&crate::db::open(&db).unwrap(), &book, &alone(&[1, 5])).unwrap();
-    h.update(|r, cx| r.folders_picked(Vec::new(), cx));
+    h.update(|r, cx| r.folders_picked(Vec::new(), r.base.record.private().origin(), cx));
     assert!(h.wait_for(|r| (r.base.lib.shifts().get(&book) == Some(&alone(&[1, 5]))).then_some(())).is_some());
 }
 
@@ -812,7 +812,7 @@ fn a_page_shown_again_elsewhere_is_in_the_open_book(cx: &mut TestAppContext) {
         other.skipped.clear();
         crate::db::set_shift(c, &book, &other).unwrap();
     });
-    h.update(|r, cx| r.folders_picked(Vec::new(), cx));
+    h.update(|r, cx| r.folders_picked(Vec::new(), r.base.record.private().origin(), cx));
     assert!(h.wait_for(|r| (pages(r) == Some(4)).then_some(())).is_some(), "{:?}", h.read(pages));
 }
 

@@ -723,7 +723,7 @@ fn marks_of_a_removed_folder_do_not_go_to_a_new_picture(cx: &mut TestAppContext)
     for i in 0..4 {
         picture(&other.join(format!("other_{i}.png")), 30, 30, i);
     }
-    h.update(|r, cx| r.folders_picked(vec![other], cx));
+    h.update(|r, cx| r.folders_picked(vec![other], r.base.record.private().origin(), cx));
     assert!(
         h.wait_for(|r| (r.base.lib.entries().len() == n + 4 && !r.base.ingest.is_reading()).then_some(())).is_some()
     );

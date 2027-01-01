@@ -9,6 +9,7 @@ use crate::app::{Base, Rosier};
 use crate::browser::Browser;
 use crate::jobs;
 use crate::library::Scope;
+use crate::private_mode::Origin;
 use crate::{db, desktop, i18n};
 
 impl crate::ingest::Ingest {}
@@ -47,10 +48,13 @@ impl Rosier {
             multiple: true,
             prompt: Some(i18n::t("onboard.folders.add").into()),
         };
-        jobs::pick(cx, folders, Self::folders_picked);
+        let origin = self.base.record.private().origin();
+        jobs::pick(cx, folders, move |this, paths, cx| this.folders_picked(paths, origin, cx));
     }
 
-    pub(crate) fn folders_picked(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+    /// Folders picked in the dialog, in private mode or not as `origin` says. In it
+    /// they go with it, as a folder dropped then does.
+    pub(crate) fn folders_picked(&mut self, paths: Vec<PathBuf>, origin: Origin, cx: &mut Context<Self>) {
         if self.base.nav.onboarding() {
             for p in paths {
                 if !self.base.ingest.pending_sources.contains(&p) {
@@ -58,6 +62,8 @@ impl Rosier {
                 }
             }
             cx.notify();
+        } else if !origin.is_public() {
+            self.take_dropped(crate::app::Dropped::of_folders(paths).asked_in(origin), None, false, cx);
         } else {
             self.base
                 .record
