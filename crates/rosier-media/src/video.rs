@@ -258,6 +258,12 @@ impl Video {
         let _ = self.player.set("mute", if muted { "yes" } else { "no" });
     }
 
+    /// Whether it is paused, and mpv is still on its way to where it was sent before the frame
+    /// there shows. One that plays seeks each time it loops.
+    pub fn is_seeking_paused(&self) -> bool {
+        self.player.get_flag("pause") == Some(true) && self.player.get_flag("seeking") == Some(true)
+    }
+
     #[cfg(any(test, feature = "testing"))]
     pub fn is_paused(&self) -> bool {
         self.player.get_flag("pause") == Some(true)
