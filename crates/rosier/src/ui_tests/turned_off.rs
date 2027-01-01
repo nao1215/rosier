@@ -333,3 +333,25 @@ fn the_boards_turned_off_are_not_listed(cx: &mut TestAppContext) {
     h.settle();
     assert_eq!(h.read(|r| r.base.test_gate_log.lock().unwrap().get("boards").copied()), Some((0, 1)));
 }
+
+/// What was open of a feature closes as it is turned off: the tags of the tiles chosen, the colors
+/// of a folder and the stars of a pane.
+#[gpui::test]
+fn what_is_open_of_a_feature_closes_as_it_is_turned_off(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let (i, _) = two_of_a_trip(&mut h);
+    h.update(|r, _| r.browser.select(i));
+    h.keys("t");
+    assert!(h.read(|r| r.base.tagging.is_open() && r.base.tagging.writing.is_some()), "a name for the first");
+    h.update(|r, cx| r.set_settings(|s| s.tags = false, cx));
+    assert!(h.read(|r| !r.base.tagging.is_open() && r.base.tagging.writing.is_none()));
+    let dir = h.read(|r| r.base.lib.sources()[0].path.clone());
+    h.update(|r, cx| r.open_folder_menu(dir, gpui::point(px(40.0), px(200.0)), cx));
+    h.update(|r, cx| r.set_settings(|s| s.folder_colors = false, cx));
+    assert!(h.read(|r| r.shell.menus.folder_menu().is_none()));
+    h.update(|r, cx| r.open(i, cx));
+    assert!(h.wait_for(|r| r.viewer.panes[0].current()).is_some());
+    h.update(|r, _| r.viewer.controls.open_stars(0));
+    h.update(|r, cx| r.set_settings(|s| s.stars = false, cx));
+    assert_eq!(h.read(|r| r.viewer.controls.stars()), None);
+}
