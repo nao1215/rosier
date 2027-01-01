@@ -163,7 +163,9 @@ mod tests {
         PROBE.with_borrow_mut(|p| drop(p.at_start.insert(name, until)));
     }
 
-    /// Opens every gate no read has come to yet.
+    /// Opens every gate no read has come to yet. Only the change tables use it, which run on
+    /// Linux.
+    #[cfg(target_os = "linux")]
     pub(crate) fn open_gates() {
         PROBE.with_borrow_mut(|p| p.gates.clear());
     }
