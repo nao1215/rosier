@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Fetch the wrapper on first use so the repository needs no binary jar.
+set -euo pipefail
+cd "$(dirname "$0")"
+jar=gradle/wrapper/gradle-wrapper.jar
+sha256=621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8
+if [[ ! -f $jar ]] || ! echo "$sha256  $jar" | sha256sum --check --status; then
+    command -v curl >/dev/null || { echo "Install curl to download the Gradle wrapper." >&2; exit 1; }
+    tmp=$(mktemp "$jar.XXXXXX")
+    trap 'rm -f "$tmp"' EXIT
+    curl -fsSL --retry 3 -o "$tmp" "https://raw.githubusercontent.com/gradle/gradle/v9.9.4/$jar"
+    echo "$sha256  $tmp" | sha256sum --check
+    mv "$tmp" "$jar"
+fi
+exec "${JAVA_HOME:+$JAVA_HOME/bin/}java" -jar "$jar" "$@"

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rosier</title>
+<p role="status">Loading Rosier…</p>
+<script type="module">
+  const status = document.querySelector('[role="status"]');
+  try {
+    const { instance } = await WebAssembly.instantiateStreaming(fetch("./rosier_web.wasm"));
+    instance.exports.start();
+    status.textContent = "Rosier started.";
+  } catch (error) {
+    status.textContent = "Could not start Rosier.";
+    console.error(error);
+  }
+</script>
+</html>

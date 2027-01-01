@@ -9,6 +9,21 @@
 
 The compiler keeps `rosier-media` from using anything of an app. Both are on crates.io, since rosier can only be published with what it uses. They share the version in the root `Cargo.toml`, and rosier asks for exactly that version of `rosier-media`.
 
+## Server, Web and Android builds
+
+The three private crates use the Rust 1.100.0 toolchain in `rust-toolchain.toml`. Install extra targets with rustup from the repository root only for the builds you need. The desktop remains the default for `cargo run` and `cargo test`. The scripts below use `target/` or `$CARGO_TARGET_DIR` if set.
+
+| Command | Prerequisites beyond Rust | Output |
+|:--|:--|:--|
+| `scripts/build-server.sh` | None | `debug/rosier-server` prints its version and exits. |
+| `scripts/build-web.sh` | `rustup target add wasm32-unknown-unknown` | `web/index.html` loads `web/rosier_web.wasm` directly. |
+| `scripts/build-android.sh` | `rustup target add aarch64-linux-android x86_64-linux-android` and the tools below | `android/outputs/apk/debug/app-debug.apk` contains both arm64-v8a and x86_64 libraries. |
+| `scripts/check-targets.sh` | Desktop build prerequisites and all three Rust targets | Runs `cargo check --locked` separately for desktop, server, Web and each Android ABI. |
+
+Serve the Web output with `python3 -m http.server --bind 127.0.0.1 --directory "${CARGO_TARGET_DIR:-target}/web"` and open <http://127.0.0.1:8000/>. The page reports when the Wasm start function returns.
+
+For Android, use JDK 17, curl, sha256sum and unzip. Run `cargo install cargo-ndk --version 4.1.2 --locked`. Set `ANDROID_HOME` to the SDK with Platform 37.0 and Build Tools 37.0.0, and `ANDROID_NDK_HOME` to NDK 30.0.16248370. The first build downloads the wrapper jar, Gradle 9.9.4 and Android Gradle Plugin 9.5.3. Once cached, use `scripts/build-android.sh --offline`. The APK targets API 37, requires API 21 and opens an empty NativeActivity.
+
 ## Which modules may use which
 
 `crates/rosier/src` has three layers, and `crates/rosier/tests/architecture.rs` checks them with [ArchUnitRust](https://github.com/LukasNiessen/ArchUnitRust) on every `cargo test` on Linux.

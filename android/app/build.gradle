@@ -1,0 +1,37 @@
+plugins {
+    id "com.android.application" version "9.5.3"
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(17)
+}
+
+def workspace = rootDir.parentFile.toPath()
+def target = workspace.resolve(System.getenv("CARGO_TARGET_DIR") ?: "target")
+layout.buildDirectory.set(target.resolve("android").toFile())
+def jniLibsDir = layout.buildDirectory.dir("rust").get().asFile
+
+android {
+    namespace = "io.github.nao1215.rosier"
+    compileSdk = 37
+    buildToolsVersion = "37.0.0"
+    ndkVersion = "30.0.16248370"
+
+    defaultConfig {
+        minSdk = 21
+        targetSdk = 37
+        versionCode = 1
+        versionName = "0.1.0"
+    }
+
+    sourceSets.main.jniLibs.srcDir(jniLibsDir)
+}
+
+// Cargo tracks the Rust inputs. Run it before Gradle collects native libraries.
+def buildRust = tasks.register("buildRust", Exec) {
+    workingDir workspace
+    commandLine "cargo", "ndk", "-t", "arm64-v8a", "-t", "x86_64",
+        "-P", android.defaultConfig.minSdk, "-o", jniLibsDir,
+        "build", "--locked", "-p", "rosier-android"
+}
+tasks.named("preBuild").configure { dependsOn(buildRust) }

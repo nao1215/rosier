@@ -5681,6 +5681,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "rosier-android"
+version = "0.1.0"
+
+[[package]]
 name = "rosier-media"
 version = "0.27.0"
 dependencies = [
@@ -5719,6 +5723,14 @@ dependencies = [
  "turbojpeg-sys",
  "zip",
 ]
+
+[[package]]
+name = "rosier-server"
+version = "0.1.0"
+
+[[package]]
+name = "rosier-web"
+version = "0.1.0"
 
 [[package]]
 name = "roxmltree"

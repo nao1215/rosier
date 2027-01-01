@@ -1,11 +1,14 @@
 [workspace]
 members = ["crates/*"]
+# Match rosier and rosier-media. In architecture.rs's copy rosier is at the
+# root, so a literal "crates/rosier" would name a missing workspace member.
+default-members = ["crates/ros*[id]??"]
 resolver = "3"
 # With compilers and a lock file of its own.
 exclude = ["fuzz"]
 
 [workspace.package]
-# The version of both crates. The dependency on rosier-media below has it too.
+# The two published crates and the dependency on rosier-media share this version.
 version = "0.27.0"
 edition = "2024"
 license = "MIT"
