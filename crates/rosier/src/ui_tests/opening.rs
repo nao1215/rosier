@@ -404,16 +404,16 @@ fn a_file_opened_later_outlives_an_earlier_read(cx: &mut TestAppContext) {
     let (a, b) = (out.join("a.png"), out.join("b.png"));
     picture(&a, 20, 20, 1);
     let (open, gate) = async_channel::bounded::<()>(1);
-    let before = h.read(|r| at_gate(r, "library").0);
+    let before = probe::at_gate("library").0;
     h.update(|r, cx| {
-        r.base.test_gates.insert("library", gate);
+        probe::close_gate("library", gate);
         r.viewer.dropped(&mut r.base, std::slice::from_ref(&a), None, cx);
     });
     let shows = |r: &Rosier, file: &Path| {
         (r.viewer.panes[0].current().and_then(|i| r.base.lib.path(i)) == Some(file)).then_some(())
     };
     // The read is over, and what it found waits.
-    assert!(h.wait_for(|r| (at_gate(r, "library").0 > before).then_some(())).is_some());
+    assert!(h.wait_for(|_| (probe::at_gate("library").0 > before).then_some(())).is_some());
     picture(&b, 20, 20, 2);
     h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&b), None, cx));
     assert!(h.wait_for(|r| shows(r, &b)).is_some());
@@ -687,7 +687,7 @@ fn a_new_file_in_a_library_folder_opens_when_dropped(cx: &mut TestAppContext) {
         .then_some(()))
             .is_some()
     );
-    h.update(|r, _| r.base.hold_rescans = true);
+    probe::hold_rescans(true);
     let root = h.read(|r| r.base.lib.sources()[0].path.clone());
     let new = root.join("trip/new.png");
     picture(&new, 24, 24, 3);

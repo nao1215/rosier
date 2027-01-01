@@ -310,7 +310,7 @@ impl crate::boards::Boards {
             lost: Default::default(),
         });
         self.work.coming.push(coming.clone());
-        let gate = base.gate("board");
+        let gate = crate::probe::gate("board");
         let to = coming.clone();
         jobs::run(
             cx,

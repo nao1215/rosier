@@ -335,11 +335,11 @@ fn the_boards_turned_off_are_not_listed(cx: &mut TestAppContext) {
     let mut h = h.restart(cx);
     assert!(h.wait_for(|r| r.base.ingest.is_loaded().then_some(())).is_some());
     h.settle();
-    assert_eq!(h.read(|r| r.base.test_gate_log.lock().unwrap().get("boards").copied()), None);
+    assert_eq!(probe::gate_log().lock().unwrap().get("boards").copied(), None);
     // On again, they are.
     h.update(|r, cx| r.set_settings(|s| s.boards = true, cx));
     h.settle();
-    assert_eq!(h.read(|r| r.base.test_gate_log.lock().unwrap().get("boards").copied()), Some((0, 1)));
+    assert_eq!(probe::gate_log().lock().unwrap().get("boards").copied(), Some((0, 1)));
 }
 
 /// What was open of a feature closes as it is turned off: the tags of the tiles chosen, the colors

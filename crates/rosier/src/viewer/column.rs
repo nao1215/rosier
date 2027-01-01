@@ -88,11 +88,8 @@ impl Strip<'_> {
     fn read_page(&mut self, e: Entry, long: u32, cx: &mut Context<Rosier>) {
         let p = self.pane();
         p.reading_mut().column_mut().loading.push(e.path.clone());
-        #[cfg(test)]
-        {
-            self.base.test_strip_requests += 1;
-        }
-        let gate = self.base.gate("strip");
+        crate::probe::count(crate::probe::Count::StripRequests);
+        let gate = crate::probe::gate("strip");
         let read = e.clone();
         let turn = rosier_media::turn::of(&e.path);
         run_for(
@@ -286,8 +283,7 @@ impl Viewer {
     /// draws the panes.
     pub(crate) fn glide_with(&mut self, base: &mut Base, window: &mut gpui::Window, cx: &mut Context<Rosier>) {
         for ix in 0..self.panes.len() {
-            #[cfg(test)]
-            if base.hold_glides {
+            if crate::probe::holds_glides() {
                 break;
             }
             if self.gliding(base, ix) {

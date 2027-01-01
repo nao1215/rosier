@@ -181,7 +181,7 @@ impl Film<'_> {
             return cx.notify();
         };
         let path = entry.path.clone();
-        let why = Failure::ask(self.base, path.clone(), cx);
+        let why = Failure::ask(path.clone(), cx);
         wait_for_file(&self.viewer.panes[self.ix], entry, cx, why, move |this, (ix, _), why, cx| {
             // Copied to the end meanwhile, it may play now.
             let Some(why) = why else { return this.viewer.opener_of(&mut this.base, ix).reload(cx) };

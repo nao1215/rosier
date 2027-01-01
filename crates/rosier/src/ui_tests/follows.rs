@@ -127,9 +127,12 @@ fn a_video_written_over_shows_no_frame_of_the_other(cx: &mut TestAppContext) {
     let size = std::fs::metadata(&film).unwrap().len();
     h.update(|r, cx| r.base.rescan(cx));
     assert!(h.wait_for(|r| r.base.lib.find(&film).filter(|&i| r.base.lib.entries()[i].size == size)).is_some());
-    let asked = h.read(|r| r.base.test_seek_requests);
+    let asked = probe::counted(Count::SeekRequests);
     h.update(|r, cx| r.viewer.film_of(&mut r.base, 1).hover_seek(Some(0.8), cx));
-    assert_eq!(h.read(|r| (r.base.test_seek_requests, r.viewer.panes[1].play.seek_preview.at)), (asked, Some(0.8)));
+    assert_eq!(
+        h.read(|r| (probe::counted(Count::SeekRequests), r.viewer.panes[1].play.seek_preview.at)),
+        (asked, Some(0.8))
+    );
 }
 
 /// Where a video was left in private mode is not noted once a hide of it is undone.
@@ -168,7 +171,10 @@ fn a_seek_bar_without_frames_asks_for_none(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| r.viewer.panes[1].play.seek_preview.image.as_ref().map(|_| ())).is_some());
     h.update(|r, cx| r.set_settings(|s| s.seek_frames = false, cx));
     assert!(h.read(|r| r.viewer.panes[1].play.seek_preview.image.is_none()), "let go of");
-    let asked = h.read(|r| r.base.test_seek_requests);
+    let asked = probe::counted(Count::SeekRequests);
     h.update(|r, cx| r.viewer.film_of(&mut r.base, 1).hover_seek(Some(0.8), cx));
-    assert_eq!(h.read(|r| (r.base.test_seek_requests, r.viewer.panes[1].play.seek_preview.at)), (asked, Some(0.8)));
+    assert_eq!(
+        h.read(|r| (probe::counted(Count::SeekRequests), r.viewer.panes[1].play.seek_preview.at)),
+        (asked, Some(0.8))
+    );
 }

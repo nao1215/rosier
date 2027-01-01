@@ -562,10 +562,7 @@ impl super::Browser {
     /// that stand for several files and what is chosen follow.
     pub(crate) fn recompute_shown(&mut self, base: &mut Base) -> JustListed {
         base.revisions.listed_anew();
-        #[cfg(test)]
-        {
-            base.test_recomputed += 1;
-        }
+        crate::probe::count(crate::probe::Count::Recomputed);
         let Tiling { shown, stacks, just } = lists::tiling(&base.lib, &base.settings, &self.listing);
         (self.tiles.of, self.tiles.shown, self.tiles.stacks) = (Some(self.listing.clone()), shown, stacks);
         self.count_narrowed(base);

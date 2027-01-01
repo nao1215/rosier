@@ -167,10 +167,10 @@ fn a_new_favorite_comes_between_two_side_by_side(cx: &mut TestAppContext) {
     let two = Layout { spread: true, rtl: false, vertical: false, cover: false };
     h.update(|r, cx| r.viewer.reader_of(&mut r.base, 1).set_layout(Some(two), cx));
     assert!(h.wait_frame(1));
-    let loads = h.read(|r| r.base.test_loads);
+    let loads = probe::counted(Count::Loads);
     favor(&mut h, &[b]);
     assert_eq!(list(&mut h, 1), ["a.jpg", "b.jpg", "c.jpg"]);
-    assert!(h.read(|r| r.base.test_loads) > loads, "still the two from before");
+    assert!(probe::counted(Count::Loads) > loads, "still the two from before");
 }
 
 #[gpui::test]
@@ -933,16 +933,16 @@ fn a_new_picture_joins_a_renamed_folder_that_shows_later(cx: &mut TestAppContext
     let (scan, scanned) = async_channel::bounded(1);
     let (library, read) = async_channel::bounded(1);
     h.update(|r, cx| {
-        r.base.test_gates.insert("folders", scanned);
+        probe::close_gate("folders", scanned);
         r.base.rescan(cx);
     });
-    assert!(h.wait_for(|r| (at_gate(r, "folders").0 > 0).then_some(())).is_some());
+    assert!(h.wait_for(|_| (probe::at_gate("folders").0 > 0).then_some(())).is_some());
     // The folder is looked at from now on, which the scan that waits does not know.
     h.update(|r, cx| {
-        r.base.test_gates.insert("library", read);
+        probe::close_gate("library", read);
         r.viewer.dropped(&mut r.base, &[other], Some(1), cx);
     });
-    assert!(h.wait_for(|r| (at_gate(r, "library").0 > 0).then_some(())).is_some());
+    assert!(h.wait_for(|_| (probe::at_gate("library").0 > 0).then_some(())).is_some());
     drop(scan);
     let renamed = |r: &Rosier| {
         let list = &r.viewer.panes[0].list()?.scope;

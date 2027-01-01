@@ -230,7 +230,7 @@ fn memory_can_come_before_speed(cx: &mut TestAppContext) {
         h.wait_for(|r| (!r.viewer.panes[0].ahead.ready.is_empty()).then_some(())).is_some(),
         "the next one is ready"
     );
-    let ahead = h.read(|r| at_gate(r, "prefetch").1);
+    let ahead = probe::at_gate("prefetch").1;
     h.keys("ctrl-,");
     h.click("settings-memory-1");
     assert!(h.read(|r| r.base.settings.save_memory && r.viewer.panes[0].ahead.ready.is_empty()));
@@ -238,7 +238,7 @@ fn memory_can_come_before_speed(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| (r.viewer.panes[0].screen.shown == r.viewer.panes[0].current()).then_some(())).is_some());
     h.keys("right");
     assert!(h.wait_for(|r| (r.viewer.panes[0].screen.shown == r.viewer.panes[0].current()).then_some(())).is_some());
-    assert_eq!(h.read(|r| (at_gate(r, "prefetch").1, r.viewer.panes[0].ahead.ready.len())), (ahead, 0));
+    assert_eq!(h.read(|r| (probe::at_gate("prefetch").1, r.viewer.panes[0].ahead.ready.len())), (ahead, 0));
     session_text(&mut h);
     let mut h = h.restart(cx);
     assert!(
@@ -260,7 +260,8 @@ fn memory_before_speed_keeps_fewer_rows_of_a_column(cx: &mut TestAppContext) {
     h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).set_layout(Some(column), cx));
     let rows = |h: &mut Harness| {
         let idle = |r: &Rosier| {
-            (r.base.test_strip_requests > 0 && r.viewer.panes[0].reading.column.loading.is_empty()).then_some(())
+            (probe::counted(Count::StripRequests) > 0 && r.viewer.panes[0].reading.column.loading.is_empty())
+                .then_some(())
         };
         assert!(h.wait_for(idle).is_some());
         h.read(|r| r.viewer.panes[0].reading.column.pages.len())

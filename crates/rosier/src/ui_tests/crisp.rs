@@ -85,7 +85,7 @@ fn a_picture_left_is_not_made_sharp(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     let (open, gate) = async_channel::unbounded();
     h.update(|r, cx| {
-        r.base.test_gates.insert("crisp", gate);
+        probe::close_gate("crisp", gate);
         r.base.toggle_sharp(false, cx);
     });
     h.settle();
@@ -137,7 +137,7 @@ fn a_page_turned_to_keeps_what_is_being_made(cx: &mut TestAppContext) {
     h.update(|r, cx| r.base.toggle_sharp(false, cx));
     assert!(h.wait_for(drawn).is_some());
     let (open, gate) = async_channel::unbounded();
-    h.update(|r, _| r.base.test_gates.insert("crisp", gate));
+    probe::close_gate("crisp", gate);
     h.keys("right");
     // The one after it is being made, and held.
     assert!(h.wait_for(|r| (r.viewer.crisping().is_some() && drawn(r).is_some()).then_some(())).is_some());

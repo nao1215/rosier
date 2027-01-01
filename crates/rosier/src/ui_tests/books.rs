@@ -1578,15 +1578,15 @@ fn a_column_tries_a_broken_page_once_and_says_when_all_are(cx: &mut TestAppConte
     open_named(&mut h, "part.cbz");
     h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).set_layout(Some(COLUMN), cx));
     let idle = |r: &Rosier| {
-        (r.base.test_strip_requests > 0 && r.viewer.panes[0].reading.column.loading.is_empty()).then_some(())
+        (probe::counted(Count::StripRequests) > 0 && r.viewer.panes[0].reading.column.loading.is_empty()).then_some(())
     };
     assert!(h.wait_for(idle).is_some());
-    let asked = h.read(|r| r.base.test_strip_requests);
+    let asked = probe::counted(Count::StripRequests);
     for _ in 0..3 {
         h.update(|r, cx| r.viewer.strip_of(&mut r.base, 0).fill(cx));
         assert!(h.wait_for(idle).is_some());
     }
-    assert_eq!(h.read(|r| r.base.test_strip_requests), asked);
+    assert_eq!(probe::counted(Count::StripRequests), asked);
     assert!(h.read(|r| r.viewer.panes[0].notes.error.is_none()), "its first page shows");
     let whole = h.read(|r| r.base.lib.entries().named("whole.cbz")).unwrap();
     h.update(|r, cx| r.open(whole, cx));
@@ -2351,7 +2351,7 @@ fn regression_pending_book_follows_its_path(cx: &mut TestAppContext) {
     let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
     let (tx, rx) = async_channel::unbounded();
     h.update(|r, cx| {
-        r.base.test_gates.insert("every book", rx);
+        probe::close_gate("every book", rx);
         let i = r.base.lib.find(&src.join("z.cbz")).unwrap();
         r.play_in_pane(0, i, cx);
     });
@@ -2438,7 +2438,7 @@ fn regression_recreated_pane_rejects_old_strip_page(cx: &mut TestAppContext) {
     let path = h.update(|r, cx| {
         r.set_split(2, cx);
         r.base.screen = Screen::Browse;
-        r.base.test_gates.insert("every strip", rx);
+        probe::close_gate("every strip", rx);
         let entry = r.base.lib.entries().named("img_1.jpg").unwrap();
         let path = r.base.lib.entries()[entry].path.clone();
         prepare_strip(&mut r.viewer.panes[1], entry.row());
@@ -2449,13 +2449,13 @@ fn regression_recreated_pane_rejects_old_strip_page(cx: &mut TestAppContext) {
         r.base.screen = Screen::Browse;
         assert_ne!(r.viewer.panes[1].generation, generation);
         prepare_strip(&mut r.viewer.panes[1], entry.row());
-        r.base.test_gates.insert("every strip", new_rx);
+        probe::close_gate("every strip", new_rx);
         // The new pane has its own request for exactly the same path.
         r.viewer.strip_of(&mut r.base, 1).fill(cx);
         path
     });
     tx.try_send(()).unwrap();
-    assert!(h.wait_for(|r| (at_gate(r, "strip").1 == 1).then_some(())).is_some());
+    assert!(h.wait_for(|_| (probe::at_gate("strip").1 == 1).then_some(())).is_some());
     assert!(h.read(|r| r.viewer.panes[1].reading.column.pages.is_empty()), "old page must not enter the new pane");
     assert!(h.read(|r| r.viewer.panes[1].reading.column.aspects.is_empty()));
     assert_eq!(h.read(|r| r.viewer.panes[1].reading.column.loading.clone()), vec![path]);
@@ -2481,26 +2481,26 @@ fn regression_budget_limited_strip_stops_after_one_redecode(cx: &mut TestAppCont
     let (tx, rx) = async_channel::unbounded();
     h.update(|r, cx| {
         r.base.screen = Screen::Browse;
-        r.base.test_gates.insert("every strip", rx);
+        probe::close_gate("every strip", rx);
         prepare_strip(&mut r.viewer.panes[0], 0);
         r.viewer.strip_of(&mut r.base, 0).fill(cx);
     });
     tx.try_send(()).unwrap();
-    assert!(h.wait_for(|r| (at_gate(r, "strip").1 == 1).then_some(())).is_some());
-    assert_eq!(h.read(|r| r.base.test_strip_requests), 2, "one redecode after learning the aspect ratio");
+    assert!(h.wait_for(|_| (probe::at_gate("strip").1 == 1).then_some(())).is_some());
+    assert_eq!(probe::counted(Count::StripRequests), 2, "one redecode after learning the aspect ratio");
     tx.try_send(()).unwrap();
-    assert!(h.wait_for(|r| (at_gate(r, "strip").1 == 2).then_some(())).is_some());
+    assert!(h.wait_for(|_| (probe::at_gate("strip").1 == 2).then_some(())).is_some());
     assert_eq!(h.read(|r| i32::from(r.viewer.panes[0].reading.column.pages[0].image.size(0).height)), 225);
-    assert_eq!(h.read(|r| r.base.test_strip_requests), 2, "the memory cap must not cause another request");
+    assert_eq!(probe::counted(Count::StripRequests), 2, "the memory cap must not cause another request");
     h.update(|r, cx| {
         r.viewer.strip_of(&mut r.base, 0).fill(cx);
         r.viewer.panes[0].state_mut().view.px_size = (500, 750);
         r.viewer.strip_of(&mut r.base, 0).fill(cx);
         assert!(r.viewer.panes[0].reading.column.loading.is_empty());
-        assert_eq!(r.base.test_strip_requests, 2, "same or smaller requests are already satisfied");
+        assert_eq!(probe::counted(Count::StripRequests), 2, "same or smaller requests are already satisfied");
         r.viewer.panes[0].state_mut().view.px_size = (800, 1200);
         r.viewer.strip_of(&mut r.base, 0).fill(cx);
-        assert_eq!(r.base.test_strip_requests, 3, "a larger request still decodes again");
+        assert_eq!(probe::counted(Count::StripRequests), 3, "a larger request still decodes again");
     });
 }
 
@@ -2837,7 +2837,7 @@ fn a_book_written_over_as_it_is_read_has_its_new_pages(cx: &mut TestAppContext) 
     let i = h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).unwrap();
     let (gate, held) = async_channel::unbounded();
     h.update(|r, cx| {
-        r.base.test_gates.insert("every book", held);
+        probe::close_gate("every book", held);
         r.play_in_pane(0, i, cx);
     });
     std::thread::sleep(Duration::from_millis(300));
@@ -2901,11 +2901,11 @@ fn a_bookmarks_picture_of_the_old_book_comes_too_late(cx: &mut TestAppContext) {
     );
     let (open, gate) = async_channel::bounded::<()>(1);
     h.update(|r, cx| {
-        r.base.test_gates.insert("page picture", gate);
+        probe::close_gate("page picture", gate);
         r.viewer.reader_of(&mut r.base, 0).toggle_bookmark(cx);
         r.viewer.books.make_bookmark_thumbs(&r.viewer.panes, &r.base, 0, cx);
     });
-    assert!(h.wait_for(|r| (!r.base.test_gates.contains_key("page picture")).then_some(())).is_some());
+    assert!(h.wait_for(|_| (!probe::is_closed("page picture")).then_some(())).is_some());
     comic(&path, (1..=4).map(|_| png(60, 90, 200)));
     h.update(|r, cx| r.base.rescan(cx));
     let new = |r: &Rosier| {
@@ -2914,7 +2914,7 @@ fn a_bookmarks_picture_of_the_old_book_comes_too_late(cx: &mut TestAppContext) {
     assert!(h.wait_for(new).is_some());
     let (last, gate) = async_channel::bounded::<()>(1);
     h.update(|r, cx| {
-        r.base.test_gates.insert("page picture", gate);
+        probe::close_gate("page picture", gate);
         r.viewer.books.make_bookmark_thumbs(&r.viewer.panes, &r.base, 0, cx);
     });
     drop(open);
@@ -2938,8 +2938,8 @@ fn a_book_renamed_in_case_as_it_is_read_opens(cx: &mut TestAppContext) {
     let i = h.wait_for(|r| r.base.lib.find(&old).filter(|_| !r.base.ingest.is_reading())).unwrap();
     let (open, gate) = async_channel::bounded::<()>(1);
     h.update(|r, cx| {
-        r.base.test_gates.insert("every book", gate);
-        r.base.hold_rescans = true;
+        probe::close_gate("every book", gate);
+        probe::hold_rescans(true);
         r.play_in_pane(0, i, cx);
     });
     std::fs::rename(&old, &new).unwrap();
@@ -2947,7 +2947,7 @@ fn a_book_renamed_in_case_as_it_is_read_opens(cx: &mut TestAppContext) {
     let found = crate::db::sync_source_with(&mut crate::db::open(&db).unwrap(), &source, true).unwrap();
     assert_eq!(found.renamed.len(), 1);
     h.update(|r, cx| {
-        r.base.hold_rescans = false;
+        probe::hold_rescans(false);
         r.base.rescan(cx);
     });
     assert!(h.wait_for(|r| r.base.lib.find(&new).filter(|_| !r.base.ingest.is_reading())).is_some());
@@ -2974,13 +2974,13 @@ fn a_page_turned_while_it_is_read_ahead_shows_turned(cx: &mut TestAppContext) {
     assert!(h.wait_frame(1));
     let (open, gate) = async_channel::bounded::<()>(1);
     h.update(|r, cx| {
-        r.base.test_gates.insert("prefetch pages", gate);
+        probe::close_gate("prefetch pages", gate);
         r.viewer
             .reader_of(&mut r.base, 0)
             .set_layout(Some(rosier_media::book::Layout { spread: false, ..Default::default() }), cx);
     });
     // Decoded as it was, and held before it is taken in.
-    assert!(h.wait_for(|r| (at_gate(r, "prefetch pages").0 > 0).then_some(())).is_some());
+    assert!(h.wait_for(|_| (probe::at_gate("prefetch pages").0 > 0).then_some(())).is_some());
     h.update(|r, cx| r.marker().turn(1, 1, cx));
     assert!(h.wait_for(|r| (r.viewer.panes[1].view.full == (90, 60)).then_some(())).is_some());
     drop(open);

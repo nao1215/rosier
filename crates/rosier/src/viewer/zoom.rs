@@ -118,7 +118,7 @@ impl Sight<'_> {
                 if pane.sharp.loading != Some(entry) {
                     pane.sharp_mut().loading = Some(entry);
                     let long = crate::pane::full_res_long(pane.view.full);
-                    let gate = self.base.gate("full_res");
+                    let gate = crate::probe::gate("full_res");
                     let read_from = e.clone();
                     run_for(
                         &self.viewer.panes[self.ix],
@@ -174,7 +174,7 @@ impl Sight<'_> {
         else {
             return;
         };
-        let gate = self.base.gate("detail");
+        let gate = crate::probe::gate("detail");
         let Some(read_from) = self.base.lib.entries().get(entry).cloned() else { return };
         pane.sharp_mut().making.begin();
         let cut = gate.hold(async move { rosier_media::resize::cut(&full, n, size, nearest) });

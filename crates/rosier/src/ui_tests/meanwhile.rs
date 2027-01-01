@@ -7,9 +7,9 @@ const COLUMN: rosier_media::book::Layout =
     rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
 
 /// Holds what `name` reads until the sender is used or dropped.
-fn hold(h: &mut Harness, name: &'static str) -> async_channel::Sender<()> {
+fn hold(name: &'static str) -> async_channel::Sender<()> {
     let (open, gate) = async_channel::bounded(1);
-    h.update(|r, _| drop(r.base.test_gates.insert(name, gate)));
+    probe::close_gate(name, gate);
     open
 }
 
@@ -106,7 +106,7 @@ fn d_marks_no_page_of_a_column_before_it_shows(cx: &mut TestAppContext) {
 fn the_picture_on_screen_goes_on_the_board_while_the_next_is_read(cx: &mut TestAppContext) {
     let (mut h, src) = pictures(cx, "board-early", 6, (40, 30));
     open_file(&mut h, 0, &src.join("p1.png"));
-    let open = hold(&mut h, "picture");
+    let open = hold("picture");
     let far = h.read(|r| r.base.lib.find(&src.join("p6.png"))).unwrap();
     h.update(|r, cx| r.play_in_pane(0, far, cx));
     let on_board =
@@ -378,7 +378,7 @@ fn a_file_for_another_board_is_left_out(cx: &mut TestAppContext) {
     assert_eq!(b.items()[0].id, id, "the case this is about");
     let dir = b.h.read(|r| r.base.lib.sources()[0].path.join("trip"));
     let now = b.h.read(|r| r.boards.turn());
-    let open = hold(&mut b.h, "board file");
+    let open = hold("board file");
     b.h.update(|r, cx| {
         r.boards.file_found(&mut r.base, (id, now), &dir.join("img_2.jpg"), cx);
         r.boards.file_found(&mut r.base, (id, turn), &dir.join("img_3.jpg"), cx);
@@ -416,10 +416,10 @@ fn a_board_put_aside_keeps_the_new_name_of_a_picture(cx: &mut TestAppContext) {
     let new = old.with_file_name("renamed.jpg");
     let first = b.h.read(|r| r.boards.current_listed()).unwrap();
     assert!(b.h.wait_for(|r| (!r.boards.owes()).then_some(())).is_some());
-    let open = hold(&mut b.h, "folders");
+    let open = hold("folders");
     std::fs::rename(&old, &new).unwrap();
     b.h.update(|r, cx| r.base.rescan(cx));
-    assert!(b.h.wait_for(|r| (at_gate(r, "folders").0 == 1).then_some(())).is_some());
+    assert!(b.h.wait_for(|_| (probe::at_gate("folders").0 == 1).then_some(())).is_some());
     b.put(&["trip/img_1.jpg"]);
     b.h.update(|r, cx| r.boards.new_board(&mut r.base, cx));
     assert!(b.h.wait_for(|r| (!r.boards.owes()).then_some(())).is_some());
@@ -445,9 +445,9 @@ fn a_video_copied_to_its_end_plays_though_it_failed_before(cx: &mut TestAppConte
     let mut h = Harness::open_in(cx, dir, vec![src]);
     let film = film.canonicalize().unwrap();
     let i = h.wait_for(|r| r.base.lib.find(&film).filter(|_| !r.base.ingest.is_reading())).unwrap();
-    let open = hold(&mut h, "failure");
+    let open = hold("failure");
     h.update(|r, cx| r.play_in_pane(0, i, cx));
-    assert!(h.wait_for(|r| (at_gate(r, "failure").0 == 1).then_some(())).is_some());
+    assert!(h.wait_for(|_| (probe::at_gate("failure").0 == 1).then_some(())).is_some());
     std::fs::write(&film, &whole).unwrap();
     h.update(|r, cx| r.base.rescan(cx));
     let size = whole.len() as u64;
@@ -473,7 +473,7 @@ fn a_rename_shown_late_takes_no_bookmark_of_the_next_book(cx: &mut TestAppContex
     crate::db::set_bookmark(conn, &a, 1, true).unwrap();
     h.update(|r, cx| r.load_library(Vec::new(), cx));
     assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some(), "the library is read");
-    let shown = hold(&mut h, "folders");
+    let shown = hold("folders");
     std::fs::rename(&a, &b).unwrap();
     // Nothing waits for it, as it is held.
     let act = |h: &mut Harness, f: &dyn Fn(&mut Rosier, &mut gpui::Context<Rosier>)| {
@@ -512,7 +512,7 @@ fn a_rename_shown_late_still_moves_the_picture_on_the_board(cx: &mut TestAppCont
     assert!(b.h.wait_for(|r| (!r.boards.owes()).then_some(())).is_some());
     let source = b.h.read(|r| r.base.lib.sources()[0].clone());
     let conn = &mut crate::db::open(&b.h.read(|r| r.base.saver.db_path().clone())).unwrap();
-    let shown = hold(&mut b.h, "folders");
+    let shown = hold("folders");
     std::fs::rename(&old, &new).unwrap();
     let act = |h: &mut Harness, f: &dyn Fn(&mut Rosier, &mut gpui::Context<Rosier>)| {
         h.cx.update(|_, cx| h.view.update(cx, |r, cx| f(r, cx)));
@@ -548,7 +548,7 @@ fn a_file_made_under_an_old_name_keeps_it_on_the_board(cx: &mut TestAppContext) 
     let new = old.with_file_name("renamed.jpg");
     assert!(b.h.wait_for(|r| (!r.boards.owes()).then_some(())).is_some());
     let conn = &mut crate::db::open(&b.h.read(|r| r.base.saver.db_path().clone())).unwrap();
-    let shown = hold(&mut b.h, "folders");
+    let shown = hold("folders");
     std::fs::rename(&old, &new).unwrap();
     b.h.cx.update(|_, cx| b.h.view.update(cx, |r, cx| r.base.rescan(cx)));
     let deadline = Instant::now() + Duration::from_secs(20);
@@ -558,7 +558,7 @@ fn a_file_made_under_an_old_name_keeps_it_on_the_board(cx: &mut TestAppContext) 
         std::thread::sleep(Duration::from_millis(5));
     }
     picture(&old, 30, 20, 9);
-    let read = hold(&mut b.h, "board");
+    let read = hold("board");
     b.h.update(|r, cx| {
         r.boards.put(On::test(), &mut r.base, vec![crate::board::Source { path: old.clone(), page: None }], cx);
     });

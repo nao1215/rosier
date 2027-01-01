@@ -4,7 +4,7 @@
 
 use crate::entries::{EntryIx, nr};
 use crate::features::On;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -14,6 +14,7 @@ use crate::app::{PaneMenu, Rosier, Screen};
 use crate::library::{KindFilter, Scope, SortBy, Subfolders};
 use crate::pane::Step;
 use crate::prefs::PlayOrder;
+use crate::probe::{self, Count};
 use rosier_media::mpv::TrackKind;
 use rosier_media::test_dir::TempDir;
 
@@ -122,17 +123,6 @@ struct Harness {
     view: Entity<Rosier>,
     cx: VisualTestContext,
     _dir: TempDir,
-}
-
-thread_local! {
-    /// The gates that the next rosier a test opens starts with.
-    pub(crate) static GATES_AT_START: std::cell::RefCell<HashMap<&'static str, async_channel::Receiver<()>>> =
-        std::cell::RefCell::default();
-}
-
-/// How many reads of the kind `name` waited at their gate, and how many went on.
-fn at_gate(r: &Rosier, name: &str) -> (usize, usize) {
-    r.base.test_gate_log.lock().unwrap().get(name).copied().unwrap_or_default()
 }
 
 impl Rosier {
