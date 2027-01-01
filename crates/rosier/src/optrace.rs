@@ -11,7 +11,6 @@ use std::time::Instant;
 use gpui::{Context, DispatchPhase, IntoElement, Styled, Window};
 
 use crate::app::Rosier;
-use crate::navigation::Screen;
 use crate::pane::{BookKey, Pane, Ready};
 use crate::viewer::Viewer;
 use rosier_media::media::Kind;

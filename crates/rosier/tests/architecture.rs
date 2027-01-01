@@ -447,8 +447,35 @@ fn nobody_outside_reaches_into_a_part() {
                 !rest.starts_with(['(', ':'])
             });
             assert_eq!(field.map(|f| f.get(..40)), None, "{owner}.{part} in {}", path.display());
+            // Nor through a name it is lent to.
+            for name in lent_names(&text, &format!("{owner}.{part};")) {
+                let at = format!("{name}.");
+                let mut pieces = text.split(&at).skip(1).zip(text.split(&at));
+                let field = pieces.find(|(rest, before)| {
+                    let own = !before.ends_with(|c: char| c.is_alphanumeric() || c == '_' || c == '.');
+                    let named = rest.starts_with(|c: char| c.is_alphabetic() || c == '_');
+                    let rest = rest.trim_start_matches(|c: char| c.is_alphanumeric() || c == '_');
+                    own && named && !rest.starts_with(['(', ':'])
+                });
+                assert_eq!(field.map(|f| f.0.get(..40)), None, "{owner}.{part} as {name} in {}", path.display());
+            }
         }
     }
+}
+
+/// The names `place` is lent to, as in `let name = &mut self.place;`.
+fn lent_names(text: &str, place: &str) -> Vec<String> {
+    let pieces: Vec<&str> = text.split(place).collect();
+    let lent = |before: &&str| {
+        let (_, bound) = before.rsplit_once("let ")?;
+        let (name, lent) = bound.split_once('=')?;
+        let name = name.trim().trim_start_matches("mut ").trim();
+        let lent = lent.trim().trim_start_matches('&').trim_start_matches("mut ");
+        let plain = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_alphanumeric() || c == '_');
+        let path = |s: &str| s.is_empty() || s.trim_end_matches('.').split('.').all(plain);
+        (plain(name) && path(lent)).then(|| name.to_string())
+    };
+    pieces[..pieces.len() - 1].iter().filter_map(lent).collect()
 }
 
 /// The parts of a pane, each in a file of its own.

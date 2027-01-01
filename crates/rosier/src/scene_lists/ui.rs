@@ -95,7 +95,7 @@ impl Browser {
         if self.counts_are_old(base) {
             self.count_narrowed(base);
         }
-        if self.scenes.lists.is_empty() {
+        if self.scenes.lists().is_empty() {
             return div()
                 .flex_grow_1()
                 .flex()
@@ -109,19 +109,15 @@ impl Browser {
         }
         let room = self.grid.tiles_w();
         let cols = (((room + GAP) / (WIDE + GAP)) as usize).max(1);
-        self.scenes.cols = cols;
         let w = ((room + GAP) / cols as f32 - GAP).floor();
         // The list goes to its row as it is laid out, which is after this.
-        let scenes = &mut self.scenes;
-        let to = scenes.at.filter(|_| std::mem::take(&mut scenes.at_moved)).map(|at| at / cols);
-        if let Some(row) = to {
-            scenes.scroll.scroll_to_item(row);
-        }
+        let to = self.scenes.lay_out(cols);
+        let scenes = &self.scenes;
         let pitch = (w - 2.0 * EDGE) * HIGH + 2.0 * EDGE + LINE + GAP;
         // The rows in sight and one either way. Only they ask for their pictures.
-        let top = -f32::from(scenes.scroll.offset().y);
+        let top = -f32::from(scenes.scroll().offset().y);
         // Not known before it is drawn once.
-        let high = match f32::from(scenes.scroll.bounds().size.height) {
+        let high = match f32::from(scenes.scroll().bounds().size.height) {
             0.0 => 2000.0,
             high => high,
         };
@@ -129,7 +125,7 @@ impl Browser {
         let around = seen.len();
         let seen = |r: usize| seen.contains(&r) || to.is_some_and(|row| r.abs_diff(row) < around);
         let mut rows = Vec::new();
-        for (r, row) in scenes.lists.chunks(cols).enumerate() {
+        for (r, row) in scenes.lists().chunks(cols).enumerate() {
             let line = div().flex().flex_row().flex_none().gap(px(GAP)).h(px(pitch - GAP));
             if !seen(r) {
                 rows.push(line);
@@ -140,7 +136,7 @@ impl Browser {
             }
             let tile = |(k, l)| {
                 let k = r * cols + k;
-                scene_tile(base.names(), &base.pictures, k, l, scenes.at == Some(k), w, cx)
+                scene_tile(base.names(), &base.pictures, k, l, scenes.at() == Some(k), w, cx)
             };
             rows.push(line.children(row.iter().enumerate().map(tile)));
         }
@@ -150,7 +146,7 @@ impl Browser {
             .flex_grow_1()
             .min_h_0()
             .overflow_y_scroll()
-            .track_scroll(&scenes.scroll)
+            .track_scroll(scenes.scroll())
             .flex()
             .flex_col()
             .gap(px(GAP))
