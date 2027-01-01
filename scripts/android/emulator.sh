@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# kago owns this workdir and removes it, including the AVD, on every exit.
+set -euo pipefail
+export ANDROID_AVD_HOME="$PWD/avd" ANDROID_USER_HOME="$HOME/.android"
+mkdir -p "$ANDROID_AVD_HOME" "$ANDROID_USER_HOME"
+image='system-images;android-36;google_apis;x86_64'
+avdmanager create avd -n "$ROSIER_AVD" -k "$image" -d pixel_2 <<< no >/dev/null
+conf="$ANDROID_AVD_HOME/$ROSIER_AVD.avd/config.ini"
+sed -i -E '/^(hw.lcd.(density|width|height)|skin.(dynamic|name|path)|showDeviceFrame) *=/d' "$conf"
+cat >> "$conf" <<CFG
+hw.lcd.density=240
+hw.lcd.width=540
+hw.lcd.height=900
+skin.name=540x900
+skin.path=540x900
+showDeviceFrame=no
+CFG
+emulator -avd "$ROSIER_AVD" -port "${ANDROID_SERIAL#emulator-}" -accel on \
+    -fixed-scale -skin 540x900 -no-snapshot -no-audio -no-boot-anim \
+    -gpu swiftshader -cores 2 -memory 3072 -no-metrics >emu.log 2>&1 &
+pid=$!
+while kill -0 "$pid" 2>/dev/null; do
+    if [[ -f quit ]]; then
+        kill -TERM "$pid"
+        break
+    fi
+    sleep .25
+done
+wait "$pid"

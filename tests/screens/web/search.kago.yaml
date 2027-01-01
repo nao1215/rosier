@@ -1,0 +1,78 @@
+version: '1'
+vars_from: display.kago-vars.yaml
+# The same sunset is reused for every ID. A single changed digit must fail.
+threshold: {channel: 12, percent: 0.002}
+app:
+  command: 'bash "${specdir}/../../../scripts/web/browser.sh"'
+  size: [800, 600]
+  timeout: 45s
+settling: {stable_for: 300ms, timeout: 15s}
+scenarios:
+  - name: wide
+    steps:
+      - exec: {command: 'node "${specdir}/../../../scripts/web/input.mjs" load 800 600', timeout: 30s}
+      - wait: {screen: grid, stable_for: 500ms, timeout: 15s}
+      - shot: grid
+      - click: [100, "${search}"]
+      - shot: focused
+      - exec: 'node "${specdir}/../../../scripts/web/input.mjs" ゆ'
+      - wait: {screen: first}
+      - shot: first
+      - exec: 'node "${specdir}/../../../scripts/web/input.mjs" ゆうひ'
+      - wait: {screen: composing}
+      - shot: composing
+      - exec: 'node "${specdir}/../../../scripts/web/input.mjs" commit'
+      - wait: {screen: matches}
+      - shot: matches
+      - click: [80, "${tile}"]
+      - shot: preview
+      - click: [740, 32]
+      - shot: closed
+      - move: [80, 250]
+      - wheel: [80, 250, 2]
+      - move: [10, 10]
+      - shot: scrolled
+      - click: [80, 160]
+      - shot: later
+      - click: [740, 32]
+      - wait: {screen: scrolled}
+      # kago requires the original app.size at shot time. At phone width
+      # this same click opens 0009 instead of 0021. Keep it open across resize.
+      - exec: 'bash "${specdir}/../../../scripts/web/resize.sh" 420x620'
+      - wait: {pixels: unchanged, stable_for: 500ms}
+      - click: [80, 160]
+      - exec: 'bash "${specdir}/../../../scripts/web/resize.sh" 800x600'
+      - wait: {pixels: unchanged, stable_for: 500ms}
+      - shot: resized-preview
+      - click: [740, 32]
+      - wait: {screen: scrolled}
+
+  - name: phone
+    app: {size: [420, 620]}
+    steps:
+      - exec: {command: 'node "${specdir}/../../../scripts/web/input.mjs" load 420 620', timeout: 30s}
+      - wait: {screen: grid, stable_for: 500ms, timeout: 15s}
+      - shot: grid
+      - click: [100, "${search}"]
+      - shot: focused
+      - exec: 'node "${specdir}/../../../scripts/web/input.mjs" ゆ'
+      - wait: {screen: first}
+      - shot: first
+      - exec: 'node "${specdir}/../../../scripts/web/input.mjs" ゆうひ'
+      - wait: {screen: composing}
+      - shot: composing
+      - exec: 'node "${specdir}/../../../scripts/web/input.mjs" commit'
+      - wait: {screen: matches}
+      - shot: matches
+      - click: [80, "${tile}"]
+      - shot: preview
+      - click: [360, 32]
+      - shot: closed
+      - move: [80, 250]
+      - wheel: [80, 250, 2]
+      - move: [10, 10]
+      - shot: scrolled
+      - click: [80, 160]
+      - shot: later
+      - click: [360, 32]
+      - wait: {screen: scrolled}

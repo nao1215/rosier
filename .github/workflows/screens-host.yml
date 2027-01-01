@@ -1,0 +1,117 @@
+name: Client screenshots
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        type: string
+        required: true
+      approve:
+        type: boolean
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    name: screens (${{ inputs.target }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      TARGET: ${{ inputs.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            crates
+            scripts
+            ${{ inputs.target }}
+            tests/screens/${{ inputs.target }}
+
+      - uses: nao1215/setup-kago@b3884c39944ba8ca5879a1f826d61e9dc3fa991d # v0.2.1
+        with:
+          version: v0.17.1
+          packages: ${{ inputs.target == 'android' && 'acl libxkbcommon-x11-0 libxcb-cursor0' || '' }}
+
+      - name: Install Rust and the client targets
+        run: |
+          rustup toolchain install --no-self-update
+          if [ "$TARGET" = web ]; then
+            rustup target add wasm32-unknown-unknown
+          else
+            rustup target add aarch64-linux-android x86_64-linux-android
+          fi
+
+      # Reuse rust.yml's release builds without writing a second cache.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ${{ inputs.target == 'web' && 'web-wasm32-release' || format('android-debug-{0}', hashFiles('android/**/*.gradle', 'android/gradle/wrapper/gradle-wrapper.properties', 'scripts/build-android.sh')) }}
+          save-if: false
+
+      - name: Fetch Chrome for Testing and the pinned CJK font
+        if: inputs.target == 'web'
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/linux64/chrome-linux64.zip -o chrome.zip
+          echo '59e3b43f8b3aaa292238fbdcfb36a93127debd53e212510dcdc2cc8812b4b57e  chrome.zip' | sha256sum -c -
+          unzip -q chrome.zip
+          echo "CHROME=$PWD/chrome-linux64/chrome" >> "$GITHUB_ENV"
+          echo "CHROME_DEVEL_SANDBOX=/opt/google/chrome/chrome-sandbox" >> "$GITHUB_ENV"
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/OTC/NotoSansCJK-Regular.ttc -o NotoSansCJK-Regular.ttc
+          echo "ROSIER_FONT=$PWD/NotoSansCJK-Regular.ttc" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: inputs.target == 'android'
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up KVM, the SDK and the emulator
+        if: inputs.target == 'android'
+        run: |
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null
+          "$sdkmanager" 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;30.0.16248370' 'system-images;android-36;google_apis;x86_64'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+          cargo install cargo-ndk --version 4.1.2 --locked
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://dl.google.com/android/repository/emulator-linux_x64-16970787.zip -o emulator.zip
+          echo 'a4405349d8a9c52136ab7861e5331dc40e85574bd91cb8889a298a2ff4c52e26  emulator.zip' | sha256sum -c -
+          unzip -q emulator.zip
+          echo "EMULATOR_DIR=$PWD/emulator" >> "$GITHUB_ENV"
+
+      - name: Build and drive the client
+        timeout-minutes: 25
+        env:
+          UPDATE: ${{ inputs.approve }}
+        run: |
+          args=()
+          if [ "$UPDATE" = true ]; then args+=(--update); fi
+          scripts/screens/hosts.sh "$TARGET" "${args[@]}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: screens-${{ inputs.target }}
+          path: .kago/${{ inputs.target }}
+          include-hidden-files: true
+          if-no-files-found: ignore
+
+      - name: Collect images for review
+        if: inputs.approve
+        run: |
+          dir="tests/screens/$TARGET/__screens__"
+          mkdir -p "$RUNNER_TEMP/approved/$dir"
+          cp -R "$dir/." "$RUNNER_TEMP/approved/$dir/"
+          git ls-files --deleted -- "$dir" > "$RUNNER_TEMP/approved/deleted-files.txt"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.approve
+        with:
+          name: screens-approved-${{ inputs.target }}
+          path: ${{ runner.temp }}/approved
+          if-no-files-found: error

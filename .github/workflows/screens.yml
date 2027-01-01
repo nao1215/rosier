@@ -35,7 +35,7 @@ on:
         type: boolean
         default: false
       spec:
-        description: Run only this spec (name without .kago.yaml); empty runs all.
+        description: Choose web, android or a desktop spec without .kago.yaml. Empty runs all.
         type: string
         default: ""
 
@@ -63,7 +63,7 @@ jobs:
   screens:
     needs: changes
     # The quit spec runs on macOS only.
-    if: needs.changes.outputs.screens == 'true' && inputs.spec != 'quit'
+    if: needs.changes.outputs.screens == 'true' && inputs.spec != 'quit' && inputs.spec != 'web' && inputs.spec != 'android'
     uses: ./.github/workflows/screens-run.yml
     with:
       jobs: >-
@@ -99,7 +99,7 @@ jobs:
   screens-macos:
     needs: changes
     # The titlebar spec runs on X11 only.
-    if: github.event_name != 'pull_request' && needs.changes.outputs.screens == 'true' && inputs.spec != 'titlebar'
+    if: github.event_name != 'pull_request' && needs.changes.outputs.screens == 'true' && inputs.spec != 'titlebar' && inputs.spec != 'web' && inputs.spec != 'android'
     uses: ./.github/workflows/screens-run.yml
     with:
       jobs: >-
@@ -111,9 +111,25 @@ jobs:
       approve: ${{ inputs.approve == true }}
       spec: ${{ inputs.spec || '' }}
 
+  web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true' && (!inputs.spec || inputs.spec == 'web')
+    uses: ./.github/workflows/screens-host.yml
+    with:
+      target: web
+      approve: ${{ inputs.approve == true }}
+
+  android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true' && (!inputs.spec || inputs.spec == 'android')
+    uses: ./.github/workflows/screens-host.yml
+    with:
+      target: android
+      approve: ${{ inputs.approve == true }}
+
   screens-ok:
     name: screens ok
-    needs: [changes, screens, screens-macos]
+    needs: [changes, screens, screens-macos, web, android]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -124,10 +140,29 @@ jobs:
           SELECTED: ${{ needs.changes.outputs.screens }}
           SCREENS: ${{ needs.screens.result }}
           MACOS: ${{ needs.screens-macos.result }}
+          WEB_SELECTED: ${{ needs.changes.outputs.web }}
+          ANDROID_SELECTED: ${{ needs.changes.outputs.android }}
+          WEB: ${{ needs.web.result }}
+          ANDROID: ${{ needs.android.result }}
           SPEC: ${{ inputs.spec }}
         run: |
           echo "${CHANGES} ${SELECTED} ${SCREENS} ${MACOS}"
           test "${CHANGES}" = success
+          check_host() {
+            case "$2" in
+              true) expected=success ;;
+              false) expected=skipped ;;
+              *) exit 1 ;;
+            esac
+            if [ -n "$SPEC" ] && [ "$SPEC" != "$1" ]; then expected=skipped; fi
+            echo "$1 expected=$expected result=$3"
+            test "$3" = "$expected"
+          }
+          check_host web "$WEB_SELECTED" "$WEB"
+          check_host android "$ANDROID_SELECTED" "$ANDROID"
+          case "$SPEC" in
+            web|android) SELECTED=false ;;
+          esac
           case "${SELECTED}" in
             true)
               expected=success
