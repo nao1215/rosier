@@ -97,7 +97,7 @@ fn a_book_page_count_is_kept_in_the_library(cx: &mut TestAppContext) {
     h.update(|r, cx| r.base.rescan(cx));
     assert_eq!(h.wait_for(|r| r.base.lib.find(&path).and_then(|i| r.base.lib.duration(i))), Some(3.0));
     let (db_path, id) = h.read(|r| {
-        (r.base.saver.db_path().clone(), r.base.lib.find(&path).map(|i| r.base.lib.entries()[i].id).unwrap())
+        (r.base.home.db().to_path_buf(), r.base.lib.find(&path).map(|i| r.base.lib.entries()[i].id).unwrap())
     });
     let kept = crate::db::watch(&crate::db::open(&db_path).unwrap()).unwrap();
     assert_eq!(kept.get(&id).and_then(|w| w.duration), Some(3.0));
@@ -176,7 +176,7 @@ fn a_wide_page_stands_alone_and_shift_b_moves_the_pairs(cx: &mut TestAppContext)
         Some(vec![4])
     );
     // Kept in the library database for this file.
-    let db = h.read(|r| r.base.saver.db_path().clone());
+    let db = h.read(|r| r.base.home.db().to_path_buf());
     let saved = h.wait_for(|_| {
         let conn = crate::db::open(&db).ok()?;
         crate::db::shifts(&conn).ok()?.get(&path).filter(|s| s.pages.contains(&4)).map(|_| ())
@@ -296,7 +296,7 @@ fn d_bookmarks_a_page_and_the_list_goes_back_to_it(cx: &mut TestAppContext) {
     h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).go_to_page(3, cx));
     assert_eq!(h.read(|r| r.viewer.panes[0].reading.page), 3);
     // Kept in the database.
-    let db = h.read(|r| r.base.saver.db_path().clone());
+    let db = h.read(|r| r.base.home.db().to_path_buf());
     let saved = h.wait_for(|_| {
         let conn = crate::db::open(&db).ok()?;
         crate::db::bookmarks(&conn).ok()?.get(&path).filter(|m| m.contains(&3)).map(|_| ())
@@ -466,7 +466,7 @@ fn a_book_taken_off_continue_watching_is_off_for_another_rosier_too(cx: &mut Tes
     );
     h.keys("left");
     h.update(|r, cx| r.tick(cx));
-    let conn = crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap();
+    let conn = crate::db::open(&h.read(|r| r.base.home.db().to_path_buf())).unwrap();
     let id = h.read(|r| r.base.lib.entries()[a].id);
     let saved = |conn: &rusqlite::Connection| crate::db::watch(conn).unwrap().get(&id).map(|w| w.position);
     h.cx.executor().advance_clock(Duration::from_secs(6));
@@ -504,7 +504,7 @@ fn a_book_opens_again_where_reading_stopped(cx: &mut TestAppContext) {
     assert_eq!(open(&mut h, b.row()), 0, "another book: its own cover");
     assert_eq!(open(&mut h, a.row()), 3, "back in the first: where reading stopped");
     // Saved for the next start.
-    let db = h.read(|r| r.base.saver.db_path().clone());
+    let db = h.read(|r| r.base.home.db().to_path_buf());
     let id = h.read(|r| r.base.lib.entries()[a].id);
     h.update(|r, _| r.browser.save_watch(&mut r.base));
     let saved = h.wait_for(|_| {
@@ -2943,7 +2943,7 @@ fn a_book_renamed_in_case_as_it_is_read_opens(cx: &mut TestAppContext) {
         r.play_in_pane(0, i, cx);
     });
     std::fs::rename(&old, &new).unwrap();
-    let (db, source) = h.read(|r| (r.base.saver.db_path().clone(), r.base.lib.sources()[0].clone()));
+    let (db, source) = h.read(|r| (r.base.home.db().to_path_buf(), r.base.lib.sources()[0].clone()));
     let found = crate::db::sync_source_with(&mut crate::db::open(&db).unwrap(), &source, true).unwrap();
     assert_eq!(found.renamed.len(), 1);
     h.update(|r, cx| {

@@ -42,7 +42,7 @@ fn a_session_whose_file_moved_opens_the_library(cx: &mut TestAppContext) {
     }
     std::fs::rename(&gone, dir.0.join("moved-away.png")).unwrap();
     std::fs::write(
-        crate::session::file(&db_path),
+        crate::home::Home::at(db_path).session(),
         format!("player 1\npane-folder {}\nfile {}\n", src.display(), gone.display()),
     )
     .unwrap();
@@ -73,7 +73,8 @@ fn a_session_with_no_file_reopens_the_viewer(cx: &mut TestAppContext) {
     }
     // As the library keeps it (canonical: /private/var on macOS, \\?\ on Windows).
     let folder = rosier_media::media::canonical_or_original(&src);
-    std::fs::write(crate::session::file(&db_path), format!("player 1\npane-folder {}\n", folder.display())).unwrap();
+    std::fs::write(crate::home::Home::at(db_path).session(), format!("player 1\npane-folder {}\n", folder.display()))
+        .unwrap();
     let mut h = Harness::open_in(cx, dir, Vec::new());
     assert!(
         h.wait_for(|r| (!r.base.ingest.is_reading() && r.base.ingest.last_session().is_none()).then_some(())).is_some()
@@ -153,7 +154,7 @@ fn quick_changes_are_saved_in_order(cx: &mut TestAppContext) {
             r.marker().toggle_hidden(i, cx);
         }
     });
-    let db = h.read(|r| r.base.saver.db_path().clone());
+    let db = h.read(|r| r.base.home.db().to_path_buf());
     let saved = h.wait_for(|_| {
         let conn = crate::db::open(&db).ok()?;
         let stars = crate::db::ratings(&conn).ok()?.get(&id).copied();
@@ -594,7 +595,7 @@ fn a_picture_opened_is_read_once(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_setting_changed_in_another_rosier_stays(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let file = h.read(|r| crate::session::file(r.base.saver.db_path()));
+    let file = h.read(|r| r.base.home.session());
     h.update(|r, _| r.save_session());
     let text = std::fs::read_to_string(&file).unwrap_or_default();
     std::fs::write(&file, format!("{text}lock-after 5\n")).unwrap();
@@ -636,7 +637,7 @@ fn a_setting_changed_before_the_library_is_there_stays(cx: &mut TestAppContext) 
             r.base.settings.wheel_zooms = true;
             r.save_session();
             r.base.saver.finish_session();
-            crate::session::file(r.base.saver.db_path())
+            r.base.home.session()
         })
     });
     let text = std::fs::read_to_string(file).unwrap();
@@ -652,7 +653,7 @@ fn stars_of_a_file_that_is_out_go_to_no_other(cx: &mut TestAppContext) {
     picture(&dir.0.join("Other/b.png"), 20, 20, 2);
     let mut h = Harness::open_in(cx, dir, vec![src]);
     let (db, id, source) =
-        h.read(|r| (r.base.saver.db_path().clone(), r.base.lib.entries()[nr(0)].id, r.base.lib.sources()[0].id));
+        h.read(|r| (r.base.home.db().to_path_buf(), r.base.lib.entries()[nr(0)].id, r.base.lib.sources()[0].id));
     probe::hold_rescans(true);
     let mut conn = crate::db::open(&db).unwrap();
     crate::db::remove_source(&conn, source).unwrap();

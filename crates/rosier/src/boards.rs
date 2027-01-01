@@ -53,7 +53,7 @@ impl Boards {
             return;
         }
         self.flush(base, cx);
-        match db::open(base.saver.db_path()).and_then(|conn| self.start_board(base, &conn)) {
+        match db::open(base.home.db()).and_then(|conn| self.start_board(base, &conn)) {
             Ok(()) => self.board_changed(cx),
             Err(e) => self.say_error(base, &e, cx),
         }
@@ -77,7 +77,7 @@ impl Boards {
                 self.show(id, put);
                 Ok(())
             }
-            None => db::open(base.saver.db_path()).and_then(|conn| self.start_board(base, &conn)),
+            None => db::open(base.home.db()).and_then(|conn| self.start_board(base, &conn)),
         };
         if let Err(e) = shown {
             (self.shelf.loaded, self.shelf.unread) = (false, Some("board.unread"));
@@ -521,7 +521,7 @@ impl crate::boards::list::Shelf {
             return Ok(put);
         }
         let board =
-            boards::load(&db::open(base.saver.db_path())?, id)?.ok_or_else(|| anyhow::anyhow!("board {id} is gone"))?;
+            boards::load(&db::open(base.home.db())?, id)?.ok_or_else(|| anyhow::anyhow!("board {id} is gone"))?;
         self.order(base, |saving| Order::BoardShown(id, now_ms(), saving));
         let name = self.list.iter().find(|b| b.id == id).map_or_default(|b| b.name.clone());
         Ok(Put { name, board })
@@ -609,7 +609,7 @@ impl Boards {
             self.desk.name = i18n::t("board.private").to_string();
             return false;
         }
-        let Some(mut held) = self.shelf.held.take().or_else(|| boards::hold(base.saver.db_path())) else {
+        let Some(mut held) = self.shelf.held.take().or_else(|| boards::hold(base.home.db())) else {
             self.shelf.unread = Some(ELSEWHERE);
             return false;
         };
@@ -628,7 +628,7 @@ impl Boards {
     }
 
     fn read_first_board(&mut self, base: &mut Base) -> anyhow::Result<bool> {
-        let conn = db::open(base.saver.db_path())?;
+        let conn = db::open(base.home.db())?;
         // One that was just deleted may still be there.
         self.shelf.list = boards::list(&conn)?.into_iter().filter(|b| !self.shelf.gone.contains(&b.id)).collect();
         let Some(first) = self.shelf.list.first().map(|b| b.id) else {
@@ -716,9 +716,7 @@ impl Boards {
 impl crate::boards::list::Shelf {
     /// Finds where the boards have their folders.
     fn find_home(&mut self, base: &mut Base) {
-        // `ROSIER_DB` may be a name in the current folder.
-        let db = std::path::absolute(base.saver.db_path()).unwrap_or_else(|_| base.saver.db_path().clone());
-        self.home = db.parent().map(|dir| media::canonical_or_original(dir).join("boards"));
+        self.home = base.home.boards();
     }
 
     fn save_kept(&self, base: &Base, id: i64, kept: Board) {

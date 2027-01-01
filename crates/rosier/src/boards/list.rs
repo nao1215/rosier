@@ -159,7 +159,7 @@ impl crate::boards::Boards {
             return;
         }
         self.shelf.find_home(base);
-        let db_path = base.saver.db_path().clone();
+        let db_path = base.home.db().to_path_buf();
         let gate = crate::probe::gate("boards");
         let read = gate.hold(async move { boards::list(&db::open(&db_path)?) });
         jobs::run(cx, read, move |this: &mut Rosier, read, cx| match read {
@@ -197,7 +197,7 @@ impl crate::boards::Boards {
         let (items, was) = (b.items_of(id).map(<[_]>::to_vec), b.gallery.faces.remove(&id).unwrap_or_default());
         // It goes on showing what it did.
         b.gallery.faces.insert(id, Face { items: was.items.clone(), images: was.images.clone(), blank_in: None });
-        let (db_path, known, this_time) = (base.saver.db_path().clone(), self.known(base), self.gallery.face_time);
+        let (db_path, known, this_time) = (base.home.db().to_path_buf(), self.known(base), self.gallery.face_time);
         let (library, blur) = (base.revisions.hidden(), base.settings.blur());
         jobs::run(
             cx,

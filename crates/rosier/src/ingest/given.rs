@@ -11,7 +11,7 @@ use crate::i18n;
 use crate::jobs;
 use crate::library::{Fresh, Library, Scope};
 use crate::pane::Compared;
-use crate::session::{self, Session};
+use crate::session::Session;
 use crate::viewer::Asked;
 
 /// Files given from outside that open in a pane once the library has them.
@@ -169,7 +169,7 @@ impl Rosier {
     /// Takes the view and the settings of the last session. Its panes open once
     /// the library is read.
     pub(crate) fn take_last_session(&mut self, cx: &mut Context<Self>) {
-        if let Some(s) = Session::load(&session::file(self.base.saver.db_path()), self.session()) {
+        if let Some(s) = Session::load(&self.base.home.session(), self.session()) {
             self.base.saver.session_was(s.to_text());
             self.base.window.was_placed(s.window.clone());
             self.apply_view(&s);

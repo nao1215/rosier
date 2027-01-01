@@ -30,6 +30,7 @@ mod frames;
 #[cfg(target_os = "linux")]
 mod graphics;
 mod grid;
+mod home;
 mod i18n;
 mod ingest;
 mod input;
@@ -241,7 +242,8 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
         Command::Open(folders) => folders,
     };
     close_own_console();
-    let db_path = cli::viewer_database_path();
+    let home = home::Home::at(cli::viewer_database_path());
+    let db_path = home.db().to_path_buf();
     let _db_lock = cli::viewer_lock(&db_path);
     #[cfg(feature = "devtools")]
     optrace::init()?;
@@ -252,8 +254,8 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
     // Before gpui starts: its window takes about as long as the decode.
     let mut early = viewer::Early::start(&initial, &db_path);
     // Where the window was is needed before it opens, long before the rest of the session.
-    let last_window = std::fs::read_to_string(session::file(&db_path)).ok().and_then(|t| session::last_window(&t));
-    i18n::init(std::fs::read_to_string(dirs::lang_file(&db_path)).ok().as_deref());
+    let last_window = std::fs::read_to_string(home.session()).ok().and_then(|t| session::last_window(&t));
+    i18n::init(std::fs::read_to_string(home.lang()).ok().as_deref());
     // The menu entry's program is gone (moved or deleted): point it here.
     std::thread::spawn(desktop::refresh);
     std::thread::spawn(|| {

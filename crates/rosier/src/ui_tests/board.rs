@@ -785,7 +785,7 @@ fn private_mode_has_a_board_of_its_own(cx: &mut TestAppContext) {
     assert!(b.items().is_empty());
     b.put(&["trip/img_1.jpg", "trip/img_2.jpg"]);
     b.h.settle();
-    let conn = crate::db::open(&b.h.read(|r| r.base.saver.db_path().clone())).unwrap();
+    let conn = crate::db::open(&b.h.read(|r| r.base.home.db().to_path_buf())).unwrap();
     let kept = || conn.query_row("SELECT COUNT(*) FROM board_item", [], |r| r.get::<_, i64>(0)).unwrap();
     assert_eq!(kept(), 1);
     b.h.keys("ctrl-shift-n");
@@ -1131,7 +1131,7 @@ fn any_run_of_presses_leaves_the_board_sound(cx: &mut TestAppContext) {
             assert!(Instant::now() < deadline, "it is never saved");
             b.settle();
         }
-        let conn = crate::db::open(&b.h.read(|r| r.base.saver.db_path().clone())).unwrap();
+        let conn = crate::db::open(&b.h.read(|r| r.base.home.db().to_path_buf())).unwrap();
         let id = b.h.read(|r| r.boards.desk.id().unwrap());
         let kept = crate::db::boards::load(&conn, id).unwrap().unwrap();
         assert_eq!(kept.items(), b.items(), "{done:?}");
@@ -1313,7 +1313,7 @@ fn a_private_comparison_leaves_nothing(cx: &mut TestAppContext) {
     b.settle();
     wait_panes(&mut b, &[&["img_3.jpg"]]);
     b.h.update(|r, _| r.save_session());
-    let file = b.h.read(|r| std::fs::read_to_string(crate::session::file(r.base.saver.db_path())).unwrap());
+    let file = b.h.read(|r| std::fs::read_to_string(r.base.home.session()).unwrap());
     assert!(!file.contains("img_4") && !file.contains("img_5"), "{file}");
 }
 
@@ -1402,27 +1402,27 @@ fn a_database_out_of_reach_loses_no_board(cx: &mut TestAppContext) {
     let mut b = open(cx);
     b.put(&["trip/img_0.jpg"]);
     let was = b.items();
-    let (db, away) = b.h.read(|r| (r.base.saver.db_path().clone(), r.base.saver.db_path().with_extension("away")));
+    let (db, away) = b.h.read(|r| (r.base.home.db().to_path_buf(), r.base.home.db().with_extension("away")));
     b.h.update(|r, cx| r.boards.delete_board(&mut r.base, cx));
     b.h.settle();
     b.h.update(|r, cx| {
-        r.base.saver.save_at(away.join("no").join("r.db"));
+        r.base.home = crate::home::Home::at(away.join("no").join("r.db"));
         std::fs::write(&away, "").unwrap();
         r.boards.bring_board_back(&mut r.base, cx);
-        r.base.saver.save_at(db.clone());
+        r.base.home = crate::home::Home::at(db.clone());
     });
     b.settle();
     assert_eq!(b.items(), was);
     b.h.update(|r, cx| {
         r.board_goes_private(cx);
         r.boards = Default::default();
-        r.base.saver.save_at(away.join("no").join("r.db"));
+        r.base.home = crate::home::Home::at(away.join("no").join("r.db"));
         r.boards.have_board(&mut r.base);
         assert!(r.boards.unread().is_some());
         r.boards.put(On::test(), &mut r.base, vec![Source { path: "/x.png".into(), page: None }], cx);
         r.boards.change(&mut r.base, |b| b.board_mut().add_note("lost", (0.0, 0.0, 9.0, 9.0), 0).is_some(), cx);
         assert!(r.boards.board().items().is_empty());
-        r.base.saver.save_at(db);
+        r.base.home = crate::home::Home::at(db);
         r.boards.look_after_board(&mut r.base, cx);
         assert!(r.boards.unread().is_none());
     });
@@ -1521,7 +1521,7 @@ fn the_board_follows_its_files(cx: &mut TestAppContext) {
 fn one_rosier_at_a_time_has_the_boards(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
-    let db = h.read(|r| r.base.saver.db_path().clone());
+    let db = h.read(|r| r.base.home.db().to_path_buf());
     let other = crate::db::boards::hold(&db).unwrap();
     h.update(|r, cx| r.set_board_apart(true, cx));
     let picture = h.read(|r| Source { path: r.base.lib.sources()[0].path.join("trip/img_0.jpg"), page: None });
@@ -1729,7 +1729,7 @@ fn no_private_comparison_outlives_the_mode(cx: &mut TestAppContext) {
     b.h.update(|r, cx| r.set_split(4, cx));
     wait_panes(&mut b, &[&["img_3.jpg"], &[], &[], &[]]);
     b.h.update(|r, _| r.save_session());
-    let file = b.h.read(|r| std::fs::read_to_string(crate::session::file(r.base.saver.db_path())).unwrap());
+    let file = b.h.read(|r| std::fs::read_to_string(r.base.home.session()).unwrap());
     assert!(["img_4", "img_5", "img_7", "unheard"].iter().all(|n| !file.contains(n)), "{file}");
 }
 
@@ -1768,7 +1768,7 @@ fn a_drag_that_is_given_up_is_nowhere(cx: &mut TestAppContext) {
     b.put(&["trip/img_1.jpg"]);
     b.keys("escape");
     b.h.settle();
-    let conn = crate::db::open(&b.h.read(|r| r.base.saver.db_path().clone())).unwrap();
+    let conn = crate::db::open(&b.h.read(|r| r.base.home.db().to_path_buf())).unwrap();
     let kept = || crate::db::boards::load(&conn, 1).unwrap().unwrap();
     assert_eq!((kept().item(1), kept().items().len()), (was.first().map(|i| &**i), 2));
     let from = b.at(1);
@@ -1852,9 +1852,9 @@ fn another_rosiers_boards_are_left_alone(cx: &mut TestAppContext) {
     let mut b = open(cx);
     b.put(&["trip/img_0.jpg"]);
     b.h.update(|r, _| r.save_session());
-    let (id, db) = b.h.read(|r| (r.boards.desk.id().unwrap(), r.base.saver.db_path().clone()));
+    let (id, db) = b.h.read(|r| (r.boards.desk.id().unwrap(), r.base.home.db().to_path_buf()));
     let board_line = |db: &Path| {
-        let session = std::fs::read_to_string(crate::session::file(db)).unwrap();
+        let session = std::fs::read_to_string(crate::home::Home::at(db).session()).unwrap();
         session.lines().find(|l| l.starts_with("board ")).map(str::to_string)
     };
     let noted = board_line(&db);

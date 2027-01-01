@@ -375,7 +375,7 @@ fn a_search_of_private_mode_is_not_kept(cx: &mut TestAppContext) {
     h.update(|r, cx| r.viewer.stepper_of(&mut r.base, 0).by_hand(1, cx));
     h.settle();
     h.update(|r, _| r.save_session());
-    let session = h.read(|r| std::fs::read_to_string(crate::session::file(r.base.saver.db_path())).unwrap());
+    let session = h.read(|r| std::fs::read_to_string(r.base.home.session()).unwrap());
     assert!(session.contains("b.jpg") && !session.contains("pane-search"), "{session}");
     let mut h = h.restart(cx);
     assert!(h.wait_frame(0));
@@ -396,7 +396,7 @@ fn a_search_typed_in_private_mode_is_not_kept_later(cx: &mut TestAppContext) {
         open(h, 0, Scope::All, a);
         h.settle();
         h.update(|r, _| r.save_session());
-        h.read(|r| std::fs::read_to_string(crate::session::file(r.base.saver.db_path())).unwrap())
+        h.read(|r| std::fs::read_to_string(r.base.home.session()).unwrap())
     };
     h.update(|r, cx| r.toggle_private(cx));
     let hushed = session(&mut h, ".jpg");

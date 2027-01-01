@@ -143,7 +143,7 @@ fn ctrl_r_turns_a_picture_and_keeps_the_turn(cx: &mut TestAppContext) {
     assert!(full(&mut h, (80, 40)));
     h.keys("ctrl-r");
     assert!(full(&mut h, (40, 80)), "turned a quarter");
-    let db = h.read(|r| r.base.saver.db_path().clone());
+    let db = h.read(|r| r.base.home.db().to_path_buf());
     let kept = || crate::db::turns(&crate::db::open(&db).unwrap()).unwrap().get(&path).copied();
     // Written by the one writer of marks, a moment later.
     let kept_is = |h: &mut Harness, want: Option<u8>| h.wait_for(|_| (kept() == want).then_some(())).is_some();
@@ -766,7 +766,7 @@ fn marks_of_a_removed_folder_do_not_go_to_a_new_picture(cx: &mut TestAppContext)
 fn a_folder_that_stays_keeps_its_unsaved_places(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let (source, item) = h.read(|r| (r.base.lib.sources()[0].id, r.base.lib.entries()[nr(0)].id));
-    let conn = crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap();
+    let conn = crate::db::open(&h.read(|r| r.base.home.db().to_path_buf())).unwrap();
     conn.execute_batch("CREATE TRIGGER stay BEFORE DELETE ON source BEGIN SELECT RAISE(ABORT, 'locked'); END").unwrap();
     h.update(|r, cx| {
         let place = crate::db::Watch { position: 7.0, duration: Some(60.0), at: 1, finished: false };

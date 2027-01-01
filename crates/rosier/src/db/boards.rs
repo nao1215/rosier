@@ -40,9 +40,8 @@ pub fn hold(db: &Path) -> Option<Held> {
     let open = || -> Result<File> {
         // One database may go by several names.
         let db = std::path::absolute(rosier_media::media::canonical_or_original(db))?;
-        let dir = db.parent().context("the database has no folder")?;
-        std::fs::create_dir_all(dir)?;
-        let path = dir.join("boards.lock");
+        std::fs::create_dir_all(db.parent().context("the database has no folder")?)?;
+        let path = crate::home::Home::at(db).boards_lock();
         Ok(OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?)
     };
     let Ok(mut file) = open() else { return Some(Held { file: None, same: true }) };
@@ -137,10 +136,7 @@ fn renamed_since(conn: &Connection, id: i64, board: &Board) -> Result<HashMap<i6
            AND source.private = 0 LIMIT 2",
     )?;
     // The copies a board keeps of files from elsewhere, beside the database, are no scan's to rename.
-    let own = conn
-        .path()
-        .and_then(|db| Path::new(db).parent())
-        .map(|dir| rosier_media::media::canonical_or_original(dir).join("boards"));
+    let own = conn.path().and_then(|db| crate::home::Home::at(db).boards());
     let mut renamed = HashMap::new();
     for i in board.items() {
         let Some(source) = i.source.as_ref() else { continue };
@@ -400,8 +396,7 @@ mod tests {
         let src = crate::db::sources(&c).unwrap().remove(0);
         crate::db::sync_source(&mut c, &src).unwrap();
         let e = crate::db::present_items(&c).unwrap().remove(0);
-        let own =
-            rosier_media::media::canonical_or_original(Path::new(c.path().unwrap()).parent().unwrap()).join("boards");
+        let own = crate::home::Home::at(c.path().unwrap()).boards().unwrap();
         std::fs::create_dir_all(&own).unwrap();
         let copy = own.join("copy.jpg");
         std::fs::write(&copy, b"x").unwrap();

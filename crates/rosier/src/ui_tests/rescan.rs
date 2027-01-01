@@ -884,7 +884,7 @@ fn a_file_another_rosier_found_first_shows(cx: &mut TestAppContext) {
     let file = h._dir.0.join("Pictures/trip/found_first.jpg");
     picture(&file, 20, 20, 1);
     // The other one scans first.
-    let (db, source) = h.read(|r| (r.base.saver.db_path().clone(), r.base.lib.sources()[0].clone()));
+    let (db, source) = h.read(|r| (r.base.home.db().to_path_buf(), r.base.lib.sources()[0].clone()));
     let found = crate::db::sync_source(&mut crate::db::open(&db).unwrap(), &source).unwrap();
     assert_eq!(found.added, 1);
     h.update(|r, cx| {
@@ -912,7 +912,7 @@ fn a_rename_in_case_another_rosier_found_first_is_followed(cx: &mut TestAppConte
     });
     h.settle();
     std::fs::rename(&old, &new).unwrap();
-    let (db, source) = h.read(|r| (r.base.saver.db_path().clone(), r.base.lib.sources()[0].clone()));
+    let (db, source) = h.read(|r| (r.base.home.db().to_path_buf(), r.base.lib.sources()[0].clone()));
     let found = crate::db::sync_source_with(&mut crate::db::open(&db).unwrap(), &source, true).unwrap();
     assert_eq!(found.renamed.len(), 1);
     h.update(|r, cx| {
@@ -1037,7 +1037,7 @@ fn nothing_is_kept_of_a_folder_taken_out(cx: &mut TestAppContext) {
         probe::close_gate("library", closed);
         r.browser.remove_source(&mut r.base, folder.id, cx);
     });
-    let db = h.read(|r| r.base.saver.db_path().clone());
+    let db = h.read(|r| r.base.home.db().to_path_buf());
     let conn = crate::db::open(&db).unwrap();
     assert!(h.wait_for(|_| crate::db::sources(&conn).unwrap().is_empty().then_some(())).is_some());
     h.update(|r, _| r.base.save(crate::library::Mark::Layout(folder.path.clone(), Some(1))));
@@ -1197,7 +1197,7 @@ fn a_folder_another_rosier_added_comes_in(cx: &mut TestAppContext) {
     let second = h._dir.0.join("Second");
     picture(&second.join("s.png"), 20, 20, 1);
     let photo = second.canonicalize().unwrap().join("s.png");
-    let conn = crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap();
+    let conn = crate::db::open(&h.read(|r| r.base.home.db().to_path_buf())).unwrap();
     crate::db::add_source(&conn, &second).unwrap();
     h.update(|r, cx| r.base.rescan(cx));
     let i = h
@@ -1226,7 +1226,7 @@ fn a_folder_another_rosier_took_out_is_left(cx: &mut TestAppContext) {
     h.settle();
     assert!(h.read(|r| !r.base.private.in_private_source(&r.base.lib, &photo)
         && r.browser.listing().scope == Scope::Folder(secret.clone())));
-    let conn = crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap();
+    let conn = crate::db::open(&h.read(|r| r.base.home.db().to_path_buf())).unwrap();
     let id = crate::db::sources(&conn).unwrap().iter().find(|s| s.path == secret).unwrap().id;
     crate::db::remove_source(&conn, id).unwrap();
     h.update(|r, cx| r.base.rescan(cx));
@@ -1260,7 +1260,7 @@ fn a_file_another_rosier_found_made_anew_has_no_old_marks(cx: &mut TestAppContex
         let _ = r.base.lib.record_page(i, 1, 9, false, false, 1).unwrap();
         probe::hold_rescans(true);
     });
-    let (db, source) = h.read(|r| (r.base.saver.db_path().clone(), r.base.lib.sources()[0].clone()));
+    let (db, source) = h.read(|r| (r.base.home.db().to_path_buf(), r.base.lib.sources()[0].clone()));
     let mut other = crate::db::open(&db).unwrap();
     std::fs::remove_file(&book).unwrap();
     crate::db::sync_source_with(&mut other, &source, true).unwrap();
@@ -1287,7 +1287,7 @@ fn a_rescan_that_fails_on_one_folder_shows_what_the_others_have(cx: &mut TestApp
     picture(&second.join("s.png"), 20, 20, 1);
     h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&second), None, cx));
     assert!(h.wait_for(|r| (r.base.lib.sources().len() == 2 && !r.base.ingest.is_reading()).then_some(())).is_some());
-    let (db, id) = h.read(|r| (r.base.saver.db_path().clone(), r.base.lib.sources()[1].id));
+    let (db, id) = h.read(|r| (r.base.home.db().to_path_buf(), r.base.lib.sources()[1].id));
     crate::db::open(&db)
         .unwrap()
         .execute_batch(&format!(
@@ -1315,7 +1315,7 @@ fn a_rescan_brings_the_nanoseconds_of_an_older_library(cx: &mut TestAppContext) 
     if known == 0 {
         return; // a file system that keeps whole seconds
     }
-    let db = h.read(|r| r.base.saver.db_path().clone());
+    let db = h.read(|r| r.base.home.db().to_path_buf());
     crate::db::open(&db).unwrap().execute_batch("UPDATE item SET mtime_ns = 0").unwrap();
     h.update(|r, cx| {
         let old =
@@ -1704,7 +1704,7 @@ fn a_folder_hidden_in_another_rosier_is_hidden_here(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
     let all = h.read(|r| r.base.lib.entries().len());
     let pngs = h.read(|r| r.base.lib.sources()[0].path.join("pngs"));
-    let conn = crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap();
+    let conn = crate::db::open(&h.read(|r| r.base.home.db().to_path_buf())).unwrap();
     for (hidden, files) in [(true, all - 3), (false, all)] {
         crate::db::set_excluded(&conn, &pngs, hidden).unwrap();
         h.update(|r, cx| r.base.rescan(cx));

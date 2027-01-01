@@ -345,7 +345,7 @@ impl crate::app::Base {
         }
         log::info!("lengths: reading {} video(s)", todo.len());
         self.ingest.reading.lengths = true;
-        let path = self.saver.db_path().clone();
+        let path = self.home.db().to_path_buf();
         let queue = Arc::new(std::sync::Mutex::new(todo.into_iter().collect::<std::collections::VecDeque<_>>()));
         let (one_tx, one_rx) = async_channel::unbounded::<(Entry, Result<f64, bool>)>();
         // A few at a time: each waits mostly on its helper process. Fewer
@@ -470,7 +470,7 @@ impl crate::app::Base {
             return;
         }
         self.ingest.reading.taken = true;
-        let path = self.saver.db_path().clone();
+        let path = self.home.db().to_path_buf();
         jobs::steps(cx, async move |this, cx| {
             let mut relist = Relist::default();
             for batch in todo.chunks(256).map(<[Entry]>::to_vec) {
@@ -526,7 +526,7 @@ impl crate::app::Base {
     fn forget_prompts(&mut self, cx: &mut Context<Rosier>) {
         self.ingest.reading.prompts = Some(0);
         self.ingest.reading.prompts_to_forget = false;
-        let path = self.saver.db_path().clone();
+        let path = self.home.db().to_path_buf();
         jobs::run(cx, async move { db::forget_prompts(&db::open(&path)?) }, move |this, gone, cx| {
             this.base.ingest.reading.prompts = None;
             match gone {
@@ -575,7 +575,7 @@ impl crate::app::Base {
             return;
         }
         self.ingest.reading.pages = true;
-        let path = self.saver.db_path().clone();
+        let path = self.home.db().to_path_buf();
         let keep = !self.private.on();
         jobs::steps(cx, async move |this, cx| {
             let counted = read_and_keep_off(
@@ -640,7 +640,7 @@ impl crate::app::Base {
         let private = self.private.on();
         let turn = self.ingest.reading.prompts_turn.load(Relaxed);
         let turns = self.ingest.reading.prompts_turn.clone();
-        let path = self.saver.db_path().clone();
+        let path = self.home.db().to_path_buf();
         jobs::steps(cx, async move |this, cx| {
             if load {
                 let path = path.clone();
@@ -727,7 +727,7 @@ impl crate::app::Base {
             return;
         }
         self.ingest.reading.shapes = true;
-        let path = self.saver.db_path().clone();
+        let path = self.home.db().to_path_buf();
         jobs::steps(cx, async move |this, cx| {
             // Packing 200,000 tiles again after every batch kept the UI
             // thread busy enough to double the time to the first screen:
@@ -832,7 +832,7 @@ impl crate::app::Base {
             });
         }
         drop(tx);
-        let path = self.saver.db_path().clone();
+        let path = self.home.db().to_path_buf();
         jobs::steps(cx, async move |this, cx| {
             while let Ok(first) = rx.recv().await {
                 let mut values = vec![first];

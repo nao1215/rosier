@@ -24,12 +24,6 @@ pub fn rosier_data() -> PathBuf {
     rosier_data_in(&|k| std::env::var_os(k), cfg!(windows))
 }
 
-/// The file that keeps the chosen display language, beside the library
-/// database at `db_path`.
-pub fn lang_file(db_path: &Path) -> PathBuf {
-    db_path.with_file_name("lang")
-}
-
 /// rosier's folder in the user's cache (a fresh one per test run).
 pub fn cache_root() -> PathBuf {
     // Tests must not fill the user's own cache.
@@ -142,10 +136,6 @@ fn xdg(var: impl Fn(&str) -> Option<OsString>, key: &str, under_home: &str) -> O
         .or_else(|| var("HOME").filter(|h| !h.is_empty()).map(|h| PathBuf::from(h).join(under_home)))
 }
 
-/// The small files kept beside the database: the session, the language, and the
-/// lock with its picture. A library moved without its lock opened unlocked.
-const SIDE_FILES: [&str; 4] = ["session", "lang", "lock", "lockscreen.jpg"];
-
 /// Copies the library in `from` into `new`, which has none. The caller holds
 /// both libraries' locks.
 ///
@@ -161,7 +151,7 @@ pub fn copy_library(from: &Path, new: &Path) -> anyhow::Result<()> {
     let _ = std::fs::remove_file(&part);
     // With no database here yet, side files here come from an earlier try
     // that stopped: the old folder's are newer.
-    for f in SIDE_FILES {
+    for f in crate::home::MOVED {
         if from.join(f).is_file() {
             std::fs::copy(from.join(f), new.join(f))?;
         }

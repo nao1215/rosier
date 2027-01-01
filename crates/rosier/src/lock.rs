@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 use argon2::{Algorithm, Argon2, Params, Version};
 
+use crate::home::Home;
 use crate::prefs::Background;
 use rosier_media::pixels::Bgra;
 
@@ -136,18 +137,12 @@ fn from_hex<const N: usize>(text: &str) -> Option<[u8; N]> {
     digits.chunks(2).map(byte).collect::<Option<Vec<_>>>()?.try_into().ok()
 }
 
-/// Where the password is kept: beside the library database. Deleting the file
-/// takes the password away and leaves everything else.
-pub fn file(db_path: &Path) -> PathBuf {
-    db_path.with_file_name("lock")
-}
-
 /// The password kept, or None without one.
 ///
 /// A file that cannot be made sense of counts as none. Nobody could open such a
 /// lock again.
-pub fn read(db_path: &Path) -> Option<Password> {
-    let text = std::fs::read_to_string(file(db_path)).ok()?;
+pub fn read(home: &Home) -> Option<Password> {
+    let text = std::fs::read_to_string(home.lock()).ok()?;
     let password = Password::parse(&text);
     if password.is_none() {
         log::warn!("the lock file cannot be read, so there is no password");
@@ -157,16 +152,16 @@ pub fn read(db_path: &Path) -> Option<Password> {
 
 /// The password kept, as another window of rosier may have set one or turned it
 /// off. `known` when its file is there but cannot be read just now.
-pub fn read_again(db_path: &Path, known: Option<Password>) -> Option<Password> {
-    match std::fs::read(file(db_path)) {
+pub fn read_again(home: &Home, known: Option<Password>) -> Option<Password> {
+    match std::fs::read(home.lock()) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => known,
-        _ => read(db_path),
+        _ => read(home),
     }
 }
 
 /// Keeps `password`, or takes the one kept away.
-pub fn write(db_path: &Path, password: Option<&Password>) -> Result<()> {
-    let path = file(db_path);
+pub fn write(home: &Home, password: Option<&Password>) -> Result<()> {
+    let path = home.lock();
     match password {
         Some(p) => rosier_media::files::write_whole(&path, p.to_text().as_bytes(), true)?,
         None => match std::fs::remove_file(&path) {
@@ -182,36 +177,36 @@ pub fn write(db_path: &Path, password: Option<&Password>) -> Result<()> {
 ///
 /// It goes by the file, as another window of rosier may have changed the
 /// password since this one read it. Without one any more, all is right.
-pub fn answer(db_path: &Path, given: &str, now: u64) -> (Option<Password>, Option<bool>) {
-    let Some(mut password) = read(db_path) else { return (None, Some(true)) };
+pub fn answer(home: &Home, given: &str, now: u64) -> (Option<Password>, Option<bool>) {
+    let Some(mut password) = read(home) else { return (None, Some(true)) };
     let moved = password.settle(now);
     if password.wait(now) > 0 {
         if moved {
-            keep(db_path, &password);
+            keep(home, &password);
         }
         return (Some(password), None);
     }
     let right = password.is(given);
     password.answered(right, now);
-    keep(db_path, &password);
+    keep(home, &password);
     (Some(password), Some(right))
 }
 
 /// Keeps how many wrong ones were given, and when.
-fn keep(db_path: &Path, password: &Password) {
-    if let Err(e) = write(db_path, Some(password)) {
+fn keep(home: &Home, password: &Password) {
+    if let Err(e) = write(home, Some(password)) {
         log::warn!("keeping the count of wrong passwords: {e:#}");
     }
 }
 
 /// `settle` for a password that waits, kept for the next `answer`. Like that, it goes
 /// by the file.
-pub fn settle(db_path: &Path, password: &mut Password, now: u64) {
+pub fn settle(home: &Home, password: &mut Password, now: u64) {
     if password.settle(now)
-        && let Some(mut there) = read(db_path)
+        && let Some(mut there) = read(home)
     {
         if there.settle(now) {
-            keep(db_path, &there);
+            keep(home, &there);
         }
         *password = there;
     }
@@ -221,23 +216,13 @@ pub fn settle(db_path: &Path, password: &mut Password, now: u64) {
 /// screens.
 const PICTURE_LONG: u32 = 2560;
 
-/// The user's picture for the locked window, a copy of the one picked.
-pub fn picture_file(db_path: &Path) -> PathBuf {
-    db_path.with_file_name("lockscreen.jpg")
-}
-
-/// Where the path of the one picked is kept.
-fn origin_file(db_path: &Path) -> PathBuf {
-    db_path.with_file_name("lockscreen.from")
-}
-
 /// Where the picture picked was, if it was deleted since, so that its copy goes too
 /// (see `forget_picture_from`).
 ///
 /// A drive that is not there now takes its folders along, or leaves the empty
 /// folder it was mounted on. That says nothing about the picture.
-pub fn origin_gone(db_path: &Path) -> Option<Vec<u8>> {
-    let kept = std::fs::read(origin_file(db_path)).ok()?;
+pub fn origin_gone(home: &Home) -> Option<Vec<u8>> {
+    let kept = std::fs::read(home.lock_picture_from()).ok()?;
     let (device, from) = kept.iter().position(|&b| b == b'\n').map(|n| (&kept[..n], &kept[n + 1..]))?;
     let from = path_of(from)?;
     let folder = from.parent().filter(|f| f.is_dir())?;
@@ -248,24 +233,24 @@ pub fn origin_gone(db_path: &Path) -> Option<Vec<u8>> {
 
 /// Forgets the picture kept if it is still the one made from `origin`, as `origin_gone` said.
 /// Another rosier may have picked another since. Returns whether it was.
-pub fn forget_picture_from(db_path: &Path, origin: &[u8]) -> bool {
+pub fn forget_picture_from(home: &Home, origin: &[u8]) -> bool {
     // Held by another rosier all the while, it may be picking a new one, and this one stays.
-    let Ok(_held) = hold(db_path) else { return false };
-    match std::fs::read(origin_file(db_path)) {
+    let Ok(_held) = hold(home) else { return false };
+    match std::fs::read(home.lock_picture_from()) {
         Ok(now) if now == origin => {
-            remove_picture(db_path);
+            remove_picture(home);
             true
         }
         // Another rosier found it gone first, and the picture went with it.
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => !picture_file(db_path).exists(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => !home.lock_picture().exists(),
         _ => false,
     }
 }
 
 /// Holds the lock of the lock screen's picture, so that one rosier keeps or forgets it while
 /// another checks it. Without it, as on a file system with no locks, all goes on.
-fn hold(db_path: &Path) -> std::io::Result<Option<std::fs::File>> {
-    rosier_media::files::hold(&db_path.with_file_name("lockscreen.lock"), std::time::Duration::from_secs(2))
+fn hold(home: &Home) -> std::io::Result<Option<std::fs::File>> {
+    rosier_media::files::hold(&home.lock_picture_lock(), std::time::Duration::from_secs(2))
 }
 
 /// The drive the folder of `from` is on, as it is kept.
@@ -302,24 +287,24 @@ pub fn small(from: &Path, long: u32) -> Result<Bgra> {
 }
 
 /// Keeps what `picture_of` made of `from` for the lock screen.
-pub fn keep_picture(db_path: &Path, jpeg: &[u8], from: &Path) -> Result<()> {
+pub fn keep_picture(home: &Home, jpeg: &[u8], from: &Path) -> Result<()> {
     // Not while another rosier checks the one before, which could delete this one.
-    let _held = hold(db_path).context("another Rosier window is changing the lock screen picture")?;
-    rosier_media::files::write_whole(&picture_file(db_path), jpeg, true)?;
+    let _held = hold(home).context("another Rosier window is changing the lock screen picture")?;
+    rosier_media::files::write_whole(&home.lock_picture(), jpeg, true)?;
     // UTF-8 on Windows, and the bytes the system has elsewhere.
     let kept = [device_of(from).as_bytes(), b"\n", from.as_os_str().as_encoded_bytes()].concat();
-    rosier_media::files::write_whole(&origin_file(db_path), &kept, true)?;
+    rosier_media::files::write_whole(&home.lock_picture_from(), &kept, true)?;
     Ok(())
 }
 
 /// What the lock screen shows, the picture kept if `own` or else `background`.
-pub fn screen(db_path: &Path, own: bool, background: Background) -> Option<Bgra> {
-    own.then(|| own_picture(db_path)).flatten().or_else(|| builtin(background))
+pub fn screen(home: &Home, own: bool, background: Background) -> Option<Bgra> {
+    own.then(|| own_picture(home)).flatten().or_else(|| builtin(background))
 }
 
 /// The picture kept, or None without one.
-fn own_picture(db_path: &Path) -> Option<Bgra> {
-    decoded(&std::fs::read(picture_file(db_path)).ok()?, image::ImageFormat::Jpeg)
+fn own_picture(home: &Home) -> Option<Bgra> {
+    decoded(&std::fs::read(home.lock_picture()).ok()?, image::ImageFormat::Jpeg)
 }
 
 /// One of the pictures that come with rosier. They were drawn for it by a
@@ -352,14 +337,14 @@ fn decoded(file: &[u8], format: image::ImageFormat) -> Option<Bgra> {
     Some(Bgra::from_rgba(picture.width(), picture.height(), picture.into_raw()))
 }
 
-pub fn forget_picture(db_path: &Path) {
-    let _held = hold(db_path).ok().flatten();
-    remove_picture(db_path);
+pub fn forget_picture(home: &Home) {
+    let _held = hold(home).ok().flatten();
+    remove_picture(home);
 }
 
-fn remove_picture(db_path: &Path) {
-    let _ = std::fs::remove_file(picture_file(db_path));
-    let _ = std::fs::remove_file(origin_file(db_path));
+fn remove_picture(home: &Home) {
+    let _ = std::fs::remove_file(home.lock_picture());
+    let _ = std::fs::remove_file(home.lock_picture_from());
 }
 
 #[cfg(test)]

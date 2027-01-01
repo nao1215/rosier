@@ -140,11 +140,6 @@ impl Saver {
 
 #[cfg(test)]
 impl Saver {
-    /// Has the main thread look for the database at `path`. The writer goes on with the other.
-    pub(crate) fn save_at(&mut self, path: std::path::PathBuf) {
-        self.db_path = path;
-    }
-
     pub(crate) fn places(&self) -> HashMap<i64, crate::db::Watch> {
         self.unsaved.watch.iter().map(|(id, place)| (*id, place.watch())).collect()
     }

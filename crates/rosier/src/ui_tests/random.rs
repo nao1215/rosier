@@ -629,7 +629,7 @@ fn restart(mut h: Harness, cx: &mut TestAppContext, pages: bool) -> Harness {
     };
     if h.wait_for(|r| same(r).then_some(())).is_none() {
         let now = h.read(|r| kept(r, pages));
-        let session = std::fs::read_to_string(crate::session::file(&h.read(|r| r.base.saver.db_path().clone())));
+        let session = std::fs::read_to_string(h.read(|r| r.base.home.session()));
         panic!("started again it shows\n{now:#?}\nand before it was\n{before:#?}\n{session:?}");
     }
     h
@@ -1036,7 +1036,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
         }
         15 | 16 => {
             // Another rosier on the library reads the folders first.
-            let (db, sources) = h.read(|r| (r.base.saver.db_path().clone(), r.base.lib.sources().to_vec()));
+            let (db, sources) = h.read(|r| (r.base.home.db().to_path_buf(), r.base.lib.sources().to_vec()));
             *made += 1;
             picture(&src.join(format!("trip/other_{made}.png")), 25, 25, *made as u8);
             if let Ok(mut conn) = crate::db::open(&db) {
@@ -1674,7 +1674,7 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
     let done = h.wait_for(|r| left(r).is_none().then_some(())).is_some();
     assert!(done, "pane {:?} has a source and no files for good", h.read(left));
     // The library lists what the database has.
-    let conn = crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap();
+    let conn = crate::db::open(&h.read(|r| r.base.home.db().to_path_buf())).unwrap();
     let kept: HashSet<PathBuf> = crate::db::visible_items(&conn).unwrap().into_iter().map(|e| e.path).collect();
     let here = |r: &Rosier| -> HashSet<PathBuf> {
         r.base.lib.entries().iter().filter(|e| crate::library::kept(e.id)).map(|e| e.path.clone()).collect()

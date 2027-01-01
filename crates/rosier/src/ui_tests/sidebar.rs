@@ -349,7 +349,7 @@ fn a_narrow_window_takes_dragged_width_back_from_the_sidebar(cx: &mut TestAppCon
 fn a_tag_set_outside_rosier_shows_on_the_folder(cx: &mut TestAppContext) {
     use crate::folder_colors::{Change, Color, change};
     let mut h = Harness::open(cx, true);
-    let (src, db) = h.read(|r| (r.base.lib.sources()[0].path.clone(), r.base.saver.db_path().clone()));
+    let (src, db) = h.read(|r| (r.base.lib.sources()[0].path.clone(), r.base.home.db().to_path_buf()));
     // Only changes after every folder is registered are reported.
     let ready = h.read(|r| r.base.ingest.watch_ready()).expect("the sources are watched");
     assert!(ready.recv_blocking().is_err());
@@ -514,7 +514,7 @@ fn the_sidebar_lists_the_folders_of_its_rows(cx: &mut TestAppContext) {
 fn a_folder_new_to_the_library_shows_its_colors(cx: &mut TestAppContext) {
     use crate::folder_colors::{Change, Color, change};
     let mut h = Harness::open(cx, true);
-    let (src, db) = h.read(|r| (r.base.lib.sources()[0].path.clone(), r.base.saver.db_path().clone()));
+    let (src, db) = h.read(|r| (r.base.lib.sources()[0].path.clone(), r.base.home.db().to_path_buf()));
     let later = src.join("later");
     picture(&later.join("p.jpg"), 32, 32, 1);
     change(&db, &later, Change::Put(Color::Purple))().unwrap();
@@ -674,7 +674,7 @@ fn the_keys_leave_a_folder_that_is_hidden(cx: &mut TestAppContext) {
 fn removing_a_folder_leaves_it_when_added_again(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let (id, path) = h.read(|r| (r.base.lib.sources()[0].id, r.base.lib.sources()[0].path.clone()));
-    let conn = crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap();
+    let conn = crate::db::open(&h.read(|r| r.base.home.db().to_path_buf())).unwrap();
     crate::db::remove_source(&conn, id).unwrap();
     crate::db::add_source(&conn, &path).unwrap();
     h.update(|r, cx| r.browser.remove_source(&mut r.base, id, cx));

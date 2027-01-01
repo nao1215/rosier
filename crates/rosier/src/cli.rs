@@ -189,9 +189,7 @@ fn resolved(path: &Path) -> Result<PathBuf> {
     }
 }
 fn lock_path(db: &Path) -> Result<PathBuf> {
-    let mut p = resolved(db)?.into_os_string();
-    p.push(".lock");
-    Ok(p.into())
+    Ok(crate::home::Home::at(resolved(db)?).db_lock())
 }
 
 /// A lock on a database, given up when dropped.
@@ -453,8 +451,8 @@ fn info(path: &Path) -> Result<Output> {
     put("os", std::env::consts::OS.into());
     put("architecture", std::env::consts::ARCH.into());
     put("database", path_value(path));
-    put("session", path_value(&crate::session::file(path)));
-    put("language", path_value(&crate::dirs::lang_file(path)));
+    put("session", path_value(&crate::home::Home::at(path).session()));
+    put("language", path_value(&crate::home::Home::at(path).lang()));
     let cache = crate::dirs::cache_root();
     put("cache", path_value(&cache));
     if path.try_exists()? {

@@ -65,7 +65,6 @@ impl Order {
 }
 
 pub(crate) struct Saver {
-    db_path: PathBuf,
     /// What the user marked or set, for the one writer that saves it in the
     /// order given (see `start_marks`).
     orders: async_channel::Sender<Order>,
@@ -93,13 +92,12 @@ fn write_sessions(file: Arc<SessionFile>, cx: &gpui::App) -> async_channel::Send
 
 impl Saver {
     pub(super) fn new(
-        db_path: PathBuf,
+        home: &crate::home::Home,
         (orders, saved): (async_channel::Sender<Order>, Arc<UpTo>),
         cx: &gpui::App,
     ) -> Self {
-        let session_file = Arc::new(SessionFile::new(session::file(&db_path)));
+        let session_file = Arc::new(SessionFile::new(home));
         Self {
-            db_path,
             orders,
             save_error: Note::default(),
             unsaved: Default::default(),
@@ -108,10 +106,6 @@ impl Saver {
             session_calls: write_sessions(session_file.clone(), cx),
             session_file,
         }
-    }
-
-    pub(crate) fn db_path(&self) -> &PathBuf {
-        &self.db_path
     }
 
     pub(crate) fn save_error(&self) -> Option<&String> {

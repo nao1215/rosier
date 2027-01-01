@@ -29,7 +29,7 @@ fn scroll_down(h: &mut Harness) {
 
 fn session_text(h: &mut Harness) -> String {
     h.update(|r, _| r.save_session());
-    let file = h.read(|r| crate::session::file(r.base.saver.db_path()));
+    let file = h.read(|r| r.base.home.session());
     std::fs::read_to_string(file).unwrap()
 }
 
@@ -756,7 +756,7 @@ fn a_page_is_put_back_to_how_rosier_comes(cx: &mut TestAppContext) {
         r.base.settings
     });
     let password = crate::lock::Password::new("fox-1").unwrap();
-    h.update(|r, _| r.shell.lock.set_password(r.base.saver.db_path(), Some(password)).unwrap());
+    h.update(|r, _| r.shell.lock.set_password(&r.base.home, Some(password)).unwrap());
     let usual = crate::prefs::Settings::default();
     for page in [Page::Search, Page::Support, Page::About] {
         h.click(&format!("settings-{page:?}"));

@@ -51,7 +51,7 @@ fn the_question_about_a_folder_is_not_about_it_when_added_again(cx: &mut TestApp
         let id = h.read(|r| r.base.lib.sources()[0].id);
         let asked = h.read(|r| r.base.lib.sources()[0].clone());
         h.update(|r, _| r.shell.ask_to_remove(asked.clone()));
-        let conn = crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap();
+        let conn = crate::db::open(&h.read(|r| r.base.home.db().to_path_buf())).unwrap();
         crate::db::remove_source(&conn, id).unwrap();
         if again {
             crate::db::add_source(&conn, &asked.path).unwrap();
@@ -393,7 +393,7 @@ fn a_file_for_another_board_is_left_out(cx: &mut TestAppContext) {
 fn a_board_renamed_is_kept_until_that_is_saved(cx: &mut TestAppContext) {
     let mut b = super::board::open(cx);
     b.h.settle();
-    let db = b.h.read(|r| r.base.saver.db_path().clone());
+    let db = b.h.read(|r| r.base.home.db().to_path_buf());
     let other = crate::db::open(&db).unwrap();
     assert!(b.h.wait_for(|r| (!r.boards.owes()).then_some(())).is_some());
     other.execute_batch("BEGIN IMMEDIATE").unwrap();
@@ -425,7 +425,7 @@ fn a_board_put_aside_keeps_the_new_name_of_a_picture(cx: &mut TestAppContext) {
     assert!(b.h.wait_for(|r| (!r.boards.owes()).then_some(())).is_some());
     drop(open);
     assert!(b.h.wait_for(|r| r.base.lib.find(&new).filter(|_| !r.boards.owes())).is_some());
-    let conn = crate::db::open(&b.h.read(|r| r.base.saver.db_path().clone())).unwrap();
+    let conn = crate::db::open(&b.h.read(|r| r.base.home.db().to_path_buf())).unwrap();
     let board = crate::db::boards::load(&conn, first).unwrap().unwrap();
     assert_eq!(board.items()[0].source.as_ref().unwrap().path, new);
 }
@@ -469,7 +469,7 @@ fn a_rename_shown_late_takes_no_bookmark_of_the_next_book(cx: &mut TestAppContex
     let mut h = Harness::open_in(cx, dir, vec![src]);
     let source = h.read(|r| r.base.lib.sources()[0].clone());
     let (a, b) = (source.path.join("a.cbz"), source.path.join("b.cbz"));
-    let conn = &mut crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap();
+    let conn = &mut crate::db::open(&h.read(|r| r.base.home.db().to_path_buf())).unwrap();
     crate::db::set_bookmark(conn, &a, 1, true).unwrap();
     h.update(|r, cx| r.load_library(Vec::new(), cx));
     assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some(), "the library is read");
@@ -511,7 +511,7 @@ fn a_rename_shown_late_still_moves_the_picture_on_the_board(cx: &mut TestAppCont
     let new = old.with_file_name("renamed.jpg");
     assert!(b.h.wait_for(|r| (!r.boards.owes()).then_some(())).is_some());
     let source = b.h.read(|r| r.base.lib.sources()[0].clone());
-    let conn = &mut crate::db::open(&b.h.read(|r| r.base.saver.db_path().clone())).unwrap();
+    let conn = &mut crate::db::open(&b.h.read(|r| r.base.home.db().to_path_buf())).unwrap();
     let shown = hold("folders");
     std::fs::rename(&old, &new).unwrap();
     let act = |h: &mut Harness, f: &dyn Fn(&mut Rosier, &mut gpui::Context<Rosier>)| {
@@ -547,7 +547,7 @@ fn a_file_made_under_an_old_name_keeps_it_on_the_board(cx: &mut TestAppContext) 
     let old = first.with_file_name("img_1.jpg");
     let new = old.with_file_name("renamed.jpg");
     assert!(b.h.wait_for(|r| (!r.boards.owes()).then_some(())).is_some());
-    let conn = &mut crate::db::open(&b.h.read(|r| r.base.saver.db_path().clone())).unwrap();
+    let conn = &mut crate::db::open(&b.h.read(|r| r.base.home.db().to_path_buf())).unwrap();
     let shown = hold("folders");
     std::fs::rename(&old, &new).unwrap();
     b.h.cx.update(|_, cx| b.h.view.update(cx, |r, cx| r.base.rescan(cx)));

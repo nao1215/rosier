@@ -453,7 +453,7 @@ fn a_page_skipped_in_the_filmstrip_is_passed_over(cx: &mut TestAppContext) {
     h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).go_to_orig_page(2, cx));
     assert_eq!(h.read(|r| r.viewer.panes[0].pages(&r.base.lib).counter()), "3 / 7");
     // Kept, in the database too, and taken away from the menu.
-    let db = h.read(|r| r.base.saver.db_path().clone());
+    let db = h.read(|r| r.base.home.db().to_path_buf());
     let kept = h.wait_for(|_| {
         let shifts = crate::db::shifts(&crate::db::open(&db).ok()?).ok()?;
         shifts.values().any(|s| s.skipped == [2].into()).then_some(())

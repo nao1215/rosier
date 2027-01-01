@@ -231,7 +231,7 @@ impl crate::app::Base {
         self.ingest.index.again = only.is_some();
         let gate = crate::probe::gate(if only.is_some() { "new folders" } else { "folders" });
         let again = ReadAgain {
-            db_path: self.saver.db_path().clone(),
+            db_path: self.home.db().to_path_buf(),
             sources: sources.clone(),
             only: only.clone(),
             stale: self.ingest.index.stale,
