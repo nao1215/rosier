@@ -495,7 +495,7 @@ fn resetting_the_page_takes_the_scenes_away(cx: &mut TestAppContext) {
     h.update(|r, cx| r.set_scope(Scope::Scenes, cx));
     h.update(|r, cx| {
         r.open_settings(cx);
-        r.shell.show_settings_page(&mut r.base, crate::shell::settings::Page::Library, cx);
+        r.shell.show_settings_page(&mut r.base.window, &r.base.home, crate::shell::settings::Page::Library, cx);
     });
     h.click("settings-reset");
     assert!(h.read(|r| r.base.settings.scenes == crate::prefs::ScenesOf::None

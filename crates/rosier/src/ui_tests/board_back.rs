@@ -29,7 +29,8 @@ fn a_note_is_on_a_small_picture(cx: &mut TestAppContext) {
     b.put(&["pngs/shot_0.png"]);
     b.h.update(|r, cx| {
         r.boards.change(
-            &mut r.base,
+            &mut r.base.ingest,
+            &r.base.record,
             |b| {
                 let i = b.board().items()[0].clone();
                 let to = (i.x + 24.0, i.y + 24.0);
@@ -60,7 +61,18 @@ fn comic_on_board(b: &mut Open, name: &str, sizes: &[(u32, u32)], manga: Option<
     rosier_media::book::tests::zip_of(&path, &files);
     b.h.update(|r, cx| r.base.rescan(cx));
     assert!(b.h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).is_some());
-    b.h.update(|r, cx| r.boards.put(On::test(), &mut r.base, vec![Source { path, page: Some(0) }], cx));
+    b.h.update(|r, cx| {
+        r.boards.put(
+            On::test(),
+            &r.base.lib,
+            &r.base.nav,
+            &mut r.base.ingest,
+            &r.base.record,
+            &r.base.home,
+            vec![Source { path, page: Some(0) }],
+            cx,
+        );
+    });
     assert!(b.h.wait_for(|r| r.boards.board_book(&r.base.lib, &r.base.settings, 1)).is_some());
     b.settle();
 }
@@ -76,8 +88,8 @@ fn a_comic_on_the_board_is_read_as_it_says(cx: &mut TestAppContext) {
         assert_eq!(now, rtl, "{manga}");
         // The next page is not read yet.
         let now = b.h.update(|r, cx| {
-            r.boards.turn_page(&mut r.base, 1, true, cx);
-            r.boards.read_board_pictures(&mut r.base, (800.0, 600.0), 1.0, cx);
+            r.boards.turn_page(&r.base.lib, &r.base.settings, &mut r.base.ingest, &r.base.record, 1, true, cx);
+            r.boards.read_board_pictures(&r.base.lib, &r.base.ingest, (800.0, 600.0), 1.0, cx);
             r.boards.board_book(&r.base.lib, &r.base.settings, 1).unwrap().2
         });
         assert_eq!(now, rtl, "{manga}, as its page turns");
@@ -92,10 +104,12 @@ fn a_note_stays_on_a_page_of_another_shape(cx: &mut TestAppContext) {
     let i = b.items()[0].clone();
     b.h.update(|r, cx| {
         let at = (i.x + i.w * 0.1 - 10.0, i.y + i.h * 0.5 - 5.0, 20.0, 10.0);
-        r.boards.change(&mut r.base, |b| b.board_mut().add_note("here", at, 0).is_some(), cx);
+        r.boards.change(&mut r.base.ingest, &r.base.record, |b| b.board_mut().add_note("here", at, 0).is_some(), cx);
     });
     assert_eq!(b.items()[1].on, Some(1));
-    b.h.update(|r, cx| r.boards.turn_page(&mut r.base, 1, true, cx));
+    b.h.update(|r, cx| {
+        r.boards.turn_page(&r.base.lib, &r.base.settings, &mut r.base.ingest, &r.base.record, 1, true, cx);
+    });
     assert!(b.h.wait_for(|r| (r.boards.board().items()[0].h > r.boards.board().items()[0].w).then_some(())).is_some());
     let (i, n) = (b.items()[0].clone(), b.items()[1].clone());
     let part = (n.x + n.w / 2.0 - i.x) / i.w;
@@ -151,7 +165,8 @@ fn a_note_is_on_the_picture_picked_for_it(cx: &mut TestAppContext) {
     b.put(&["trip/img_1.jpg", "trip/img_2.jpg"]);
     b.h.update(|r, cx| {
         r.boards.change(
-            &mut r.base,
+            &mut r.base.ingest,
+            &r.base.record,
             |b| {
                 let i = b.board().items()[0].clone();
                 let over = b.board().items()[1].clone();
@@ -263,10 +278,10 @@ fn a_board_deleted_after_hiding_a_file_leaves_both_to_undo(cx: &mut TestAppConte
     let file = b.h.read(|r| r.viewer.panes[0].current().unwrap());
     b.h.keys("delete");
     assert!(b.h.read(|r| r.base.lib.is_hidden(file)));
-    b.h.update(|r, cx| r.boards.delete_board(&mut r.base, cx));
+    b.h.update(|r, cx| r.boards.delete_board(&mut r.base.ingest, &r.base.record, &r.base.home, &mut r.base.undo, cx));
     b.h.keys("secondary-z");
     assert!(!b.h.read(|r| r.base.lib.is_hidden(file)), "the file comes back");
-    b.h.update(|r, cx| r.boards.bring_board_back(&mut r.base, cx));
+    b.h.update(|r, cx| r.boards.bring_board_back(&mut r.base.ingest, &r.base.record, &mut r.base.undo, cx));
     b.settle();
     assert_eq!((b.h.read(|r| r.boards.desk.id()), b.items()), (id, was));
 }

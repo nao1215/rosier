@@ -203,7 +203,7 @@ impl BoardView {
                     }
                     this.boards.stand.window = None;
                     // Closed in the middle of a drag, or as a note was written.
-                    this.boards.leave_the_screen(&mut this.base, cx);
+                    this.boards.leave_the_screen(&mut this.base.ingest, &this.base.record, cx);
                     cx.notify();
                 });
             });
@@ -224,10 +224,10 @@ impl BoardView {
             }
             // Where it is looked at from is kept soon after it moved.
             if k.is_multiple_of(2) && this.drag.is_none() {
-                this.rosier.update(cx, |r, _| r.boards.save_board_view(&mut r.base));
+                this.rosier.update(cx, |r, _| r.boards.save_board_view(&r.base.record));
             }
             if k.is_multiple_of(10) {
-                this.rosier.update(cx, |r, cx| r.boards.look_after_board(&mut r.base, cx));
+                this.rosier.update(cx, |r, cx| r.boards.look_after_board(&r.base.record, &r.base.home, cx));
             }
             Some(EVERY)
         });
@@ -290,7 +290,7 @@ impl BoardView {
 
     /// Does `change` to the board, which is saved when it says that something changed.
     fn on_board(&mut self, change: impl FnOnce(&mut Boards) -> bool, cx: &mut Context<Self>) {
-        self.rosier.update(cx, |r, cx| r.boards.change(&mut r.base, change, cx));
+        self.rosier.update(cx, |r, cx| r.boards.change(&mut r.base.ingest, &r.base.record, change, cx));
     }
 
     /// The system moved the window. Held at the right edge of the main one, it goes back
@@ -388,7 +388,7 @@ impl BoardView {
     /// Fills the window with picture `id`, or goes back to the board.
     fn look_at(&mut self, id: Option<u64>, cx: &mut Context<Self>) {
         self.rosier.update(cx, |r, cx| {
-            r.boards.desk.looking = id.filter(|id| r.boards.can_look_at(&r.base, *id));
+            r.boards.desk.looking = id.filter(|id| r.boards.can_look_at(&r.base.lib, &r.base.ingest, *id));
             if let Some(id) = r.boards.desk.looking {
                 r.boards.desk.picked = HashSet::from([id]);
             }
@@ -406,7 +406,7 @@ impl BoardView {
         // The next that may be shown, also from one that was hidden meanwhile.
         let next = (1..=n)
             .map(|k| all[if forward { at + k } else { at + n - k } % n])
-            .find(|id| r.boards.can_look_at(&r.base, *id));
+            .find(|id| r.boards.can_look_at(&r.base.lib, &r.base.ingest, *id));
         self.look_at(next, cx);
     }
 
@@ -522,7 +522,7 @@ impl BoardView {
                 b.desk.board.view.reveal(around, plane);
                 b.desk.view_unsaved = true;
             }
-            r.boards.read_board_pictures(&mut r.base, plane, scale, cx);
+            r.boards.read_board_pictures(&r.base.lib, &r.base.ingest, plane, scale, cx);
             if !self.docked {
                 r.boards.stand.place = Some(window.bounds());
                 r.boards.stand.desk_scale = Some(crate::ui::desk_scale(window));
@@ -567,7 +567,9 @@ impl BoardView {
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(t("board.undo"))
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.rosier.update(cx, |r, cx| r.boards.bring_board_back(&mut r.base, cx));
+                        this.rosier.update(cx, |r, cx| {
+                            r.boards.bring_board_back(&mut r.base.ingest, &r.base.record, &mut r.base.undo, cx);
+                        });
                     })),
             )
         });
@@ -701,7 +703,18 @@ impl Render for BoardView {
                         let at = this.view(cx).on_board((x, y - BAR));
                         this.finish_writing(true, cx);
                         window.focus(&this.focus, cx);
-                        this.rosier.update(cx, |r, cx| r.boards.drop_files(&mut r.base, files.paths(), at, cx));
+                        this.rosier.update(cx, |r, cx| {
+                            r.boards.drop_files(
+                                &r.base.lib,
+                                &r.base.settings,
+                                &mut r.base.ingest,
+                                &r.base.record,
+                                &r.base.home,
+                                files.paths(),
+                                at,
+                                cx,
+                            );
+                        });
                     }))
                     .when(!some, |d| d.child(self.empty(plane)))
                     .children(items)

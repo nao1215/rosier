@@ -574,8 +574,11 @@ mod x11 {
 pub fn closes_with(rosier: &gpui::Entity<Rosier>, window: &gpui::Window, cx: &gpui::App) {
     let rosier = rosier.downgrade();
     window.on_window_should_close(cx, move |_, cx| {
-        let (pip, board) =
-            rosier.update(cx, |r, cx| (r.viewer.pip.take(), r.boards.ends(&mut r.base, cx))).unwrap_or_default();
+        let (pip, board) = rosier
+            .update(cx, |r, cx| {
+                (r.viewer.pip.take(), r.boards.ends(&mut r.base.ingest, &r.base.record, &mut r.base.undo, cx))
+            })
+            .unwrap_or_default();
         if let Some(board) = board {
             let _ = board.update(cx, |_, window, _| window.remove_window());
         }

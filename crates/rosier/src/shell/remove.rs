@@ -3,8 +3,9 @@
 
 use gpui::{AnyElement, Context, div, prelude::*};
 
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::i18n::{t, tf};
+use crate::names::Names;
 use crate::theme;
 use crate::ui::{button, dialog_card, modal_backdrop, primary_button};
 
@@ -16,9 +17,9 @@ impl crate::shell::Shell {
 }
 
 impl crate::shell::Shell {
-    pub(crate) fn render_confirm_remove(&mut self, base: &mut Base, cx: &mut Context<Rosier>) -> Option<AnyElement> {
+    pub(crate) fn render_confirm_remove(&mut self, names: Names<'_>, cx: &mut Context<Rosier>) -> Option<AnyElement> {
         let src = self.confirm_remove.as_ref()?;
-        let (name, path) = base.names().source_words(src);
+        let (name, path) = names.source_words(src);
         let title = tf("remove.title", &[("name", name)]);
         Some(
             modal_backdrop("remove-source")

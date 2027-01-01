@@ -3,10 +3,12 @@
 use gpui::{AnyElement, Context, Div, div, prelude::*, px};
 
 use super::{note_says, sticky};
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::boards::{At, Face};
 use crate::i18n::t;
+use crate::ingest::Ingest;
+use crate::library::Library;
 use crate::theme;
 use crate::ui::{icon, identified};
 
@@ -42,7 +44,7 @@ impl crate::boards::list::Gallery {
 }
 
 impl crate::boards::Boards {
-    fn listed_tile(&self, base: &Base, id: i64, name: &str, w: f32, cx: &Context<Rosier>) -> Div {
+    fn listed_tile(&self, lib: &Library, ingest: &Ingest, id: i64, name: &str, w: f32, cx: &Context<Rosier>) -> Div {
         let b = &self;
         let face = b.gallery.faces.get(&id);
         let pictures = face.map_or(0, |f| f.items.iter().filter(|i| i.source.is_some()).count());
@@ -62,7 +64,7 @@ impl crate::boards::Boards {
             .bg(theme::board())
             .border_1()
             .border_color(edge)
-            .children(face.map(|f| self.face(base, (w - 16.0, (w - 14.0) * HIGH - 2.0), f)));
+            .children(face.map(|f| self.face(lib, ingest, (w - 16.0, (w - 14.0) * HIGH - 2.0), f)));
         let tile = identified(gpui::SharedString::from(format!("board-tile-{id}")))
             .size_full()
             .p(px(7.0))
@@ -89,7 +91,7 @@ impl crate::boards::Boards {
     }
 
     /// What lies on a board, fitted into `room`.
-    fn face(&self, base: &Base, room: (f32, f32), face: &Face) -> Div {
+    fn face(&self, lib: &Library, ingest: &Ingest, room: (f32, f32), face: &Face) -> Div {
         let Some((l, t, w, h)) = crate::board::around(&face.items) else { return div() };
         let by = ((room.0 - 2.0 * AROUND) / w).min((room.1 - 2.0 * AROUND) / h).min(LARGER);
         let (x, y) = ((room.0 - w * by) / 2.0, (room.1 - h * by) / 2.0);
@@ -99,7 +101,7 @@ impl crate::boards::Boards {
             let Some(source) = &i.source else {
                 return sticky(at, i.color, by, note_says(&i.note, i.color, by));
             };
-            let image = face.images.get(&i.id).filter(|_| !self.hidden_on_board(base, source));
+            let image = face.images.get(&i.id).filter(|_| !self.hidden_on_board(lib, ingest, source));
             div()
                 .absolute()
                 .left(px(at.0))
@@ -114,7 +116,7 @@ impl crate::boards::Boards {
 
 impl Rosier {
     pub(crate) fn render_board_list(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        self.boards.look_after_faces(&mut self.base, cx);
+        self.boards.look_after_faces(&self.base.lib, &self.base.settings, &self.base.record, &self.base.home, cx);
         let room = self.browser.grid.tiles_w();
         let cols = (((room + GAP) / (WIDE + GAP)) as usize).max(1);
         self.boards.gallery.cols = cols;
@@ -126,8 +128,10 @@ impl Rosier {
             let at = all.iter().position(|b| at == At::Board(b.id)).unwrap_or(all.len());
             self.boards.gallery.scroll.scroll_to_item(at / cols);
         }
-        let mut tiles: Vec<Div> =
-            all.iter().map(|b| self.boards.listed_tile(&self.base, b.id, &b.name, w, cx)).collect();
+        let mut tiles: Vec<Div> = all
+            .iter()
+            .map(|b| self.boards.listed_tile(&self.base.lib, &self.base.ingest, b.id, &b.name, w, cx))
+            .collect();
         tiles.push(self.boards.gallery.new_board_tile(w, cx));
         let mut rows = Vec::new();
         let mut tiles = tiles.into_iter().peekable();

@@ -4,7 +4,11 @@ use super::preview::{kept, largest, small};
 use super::*;
 use crate::app::Rosier;
 use crate::board::{Item, Rect, around};
+use crate::home::Home;
 use crate::jobs;
+use crate::library::Library;
+use crate::prefs::Settings;
+use crate::record::Record;
 use crate::render_images::Drawable;
 
 /// The small pictures of the boards, in the list that has the library's place and in the menu.
@@ -147,15 +151,16 @@ impl crate::boards::Boards {
     pub(crate) fn list_boards(
         &mut self,
         _: crate::features::On<crate::features::Boards>,
-        base: &mut crate::app::Base,
+        record: &Record,
+        home: &Home,
         cx: &mut Context<Rosier>,
     ) {
         let known = |b: &Self| b.shelf.loaded || b.shelf.counted;
-        if known(self) || base.record.private().on() {
+        if known(self) || record.private().on() {
             return;
         }
-        self.shelf.find_home(base);
-        let db_path = base.home.db().to_path_buf();
+        self.shelf.find_home(home);
+        let db_path = home.db().to_path_buf();
         let gate = crate::probe::gate("boards");
         let read = gate.hold(async move { boards::list(&db::open(&db_path)?) });
         jobs::run(cx, read, move |this: &mut Rosier, read, cx| match read {
@@ -172,7 +177,14 @@ impl crate::boards::Boards {
     }
 
     /// Reads the pictures of the next board in the list that has none, or that changed.
-    pub(crate) fn look_after_faces(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+    pub(crate) fn look_after_faces(
+        &mut self,
+        lib: &Library,
+        settings: &Settings,
+        record: &Record,
+        home: &Home,
+        cx: &mut Context<Rosier>,
+    ) {
         let b = &mut *self;
         let known: HashSet<i64> = b.shelf.list.iter().map(|b| b.id).collect();
         b.gallery.faces.retain(|id, _| known.contains(id));
@@ -181,7 +193,7 @@ impl crate::boards::Boards {
         }
         let stale = |id: &i64| match (b.gallery.faces.get(id), b.items_of(*id)) {
             // What was hidden may be shown again.
-            (Some(face), _) if face.blank_in.is_some_and(|list| list != base.record.revisions().hidden()) => true,
+            (Some(face), _) if face.blank_in.is_some_and(|list| list != record.revisions().hidden()) => true,
             (None, _) => true,
             (Some(face), Some(items)) => !face.is_of(items),
             (Some(_), None) => false,
@@ -193,8 +205,8 @@ impl crate::boards::Boards {
         let (items, was) = (b.items_of(id).map(<[_]>::to_vec), b.gallery.faces.remove(&id).unwrap_or_default());
         // It goes on showing what it did.
         b.gallery.faces.insert(id, Face { items: was.items.clone(), images: was.images.clone(), blank_in: None });
-        let (db_path, known, this_time) = (base.home.db().to_path_buf(), self.known(base), self.gallery.face_time);
-        let (library, blur) = (base.record.revisions().hidden(), base.settings.blur());
+        let (db_path, known, this_time) = (home.db().to_path_buf(), self.known(lib, record), self.gallery.face_time);
+        let (library, blur) = (record.revisions().hidden(), settings.blur());
         jobs::run(
             cx,
             async move {
@@ -230,12 +242,12 @@ impl Rosier {
         let Some(on) = self.base.settings.features().boards() else { return };
         // One clicked takes the keys from the sidebar.
         self.browser.sidebar.give_keys_back();
-        self.boards.have_board(&mut self.base);
+        self.boards.have_board(&self.base.record, &self.base.home);
         if let Some(why) = self.boards.shelf.unread {
-            return self.boards.say(&mut self.base, why, cx);
+            return self.boards.say(&mut self.base.ingest, why, cx);
         }
         self.boards.gallery.at = Some(At::Board(id));
-        self.boards.open_board(on, &mut self.base, id, cx);
+        self.boards.open_board(on, &mut self.base.ingest, &self.base.record, &self.base.home, id, cx);
         self.board_place().bring(on, cx);
         cx.notify();
     }
@@ -244,12 +256,12 @@ impl Rosier {
     pub(crate) fn new_listed(&mut self, cx: &mut Context<Self>) {
         let Some(on) = self.base.settings.features().boards() else { return };
         self.browser.sidebar.give_keys_back();
-        let made = self.boards.have_board(&mut self.base);
+        let made = self.boards.have_board(&self.base.record, &self.base.home);
         if let Some(why) = self.boards.shelf.unread {
-            return self.boards.say(&mut self.base, why, cx);
+            return self.boards.say(&mut self.base.ingest, why, cx);
         }
         if !made {
-            self.boards.new_board(&mut self.base, cx);
+            self.boards.new_board(&mut self.base.ingest, &self.base.record, &self.base.home, cx);
         }
         self.boards.gallery.at = self.boards.desk.id.map(At::Board);
         self.board_place().bring(on, cx);

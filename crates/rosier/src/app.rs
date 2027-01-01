@@ -164,18 +164,18 @@ pub(crate) struct Base {
     pub(crate) undo: crate::undo::Undo,
 }
 
-impl Base {
-    /// Keeps `step` to be undone for as long as it can be, in place of the one before of its kind.
-    pub(crate) fn keep_undo(&mut self, step: crate::undo::Undoable, cx: &mut Context<Rosier>) {
-        let (lasts, kept) = self.undo.keep(step);
-        jobs::later(cx, lasts, move |this, cx| {
-            // Unless another of its kind was kept since.
-            if this.base.undo.expire(kept) {
-                cx.notify();
-            }
-        });
-    }
+/// Keeps `step` to be undone for as long as it can be, in place of the one before of its kind.
+pub(crate) fn keep_undo(undo: &mut crate::undo::Undo, step: crate::undo::Undoable, cx: &mut Context<Rosier>) {
+    let (lasts, kept) = undo.keep(step);
+    jobs::later(cx, lasts, move |this, cx| {
+        // Unless another of its kind was kept since.
+        if this.base.undo.expire(kept) {
+            cx.notify();
+        }
+    });
+}
 
+impl Base {
     /// What files and folders are called on the screen now.
     pub(crate) fn names(&self) -> crate::names::Names<'_> {
         crate::names::Names { lib: &self.lib, settings: &self.settings }
@@ -294,7 +294,7 @@ impl Rosier {
         this.shell.lock.keep_password(crate::lock::read(&this.base.home));
         this.shell.lock.check_picture(&this.base.home, cx);
         if this.shell.lock.has_password() {
-            this.shell.lock.start(&mut this.base, cx);
+            this.shell.lock.start(&this.base.settings, &mut this.base.window, &this.base.home, cx);
         }
         this.load_library(folders, cx);
         this.show_early(cx);
@@ -313,7 +313,7 @@ impl Rosier {
     fn before_drawn(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.blur_thumbs(cx);
         self.take_thumbs(None, cx);
-        self.boards.rest_board_plays(&mut self.base);
+        self.boards.rest_board_plays(&self.base.nav);
         self.base.window.measure(window, cx);
         self.viewer.panes.foresee(&mut self.base, window);
         self.base.settle_viewer_thumbs(self.base.window.scale());
@@ -415,7 +415,7 @@ impl Rosier {
         }
         let blur = self.base.settings.blur();
         if self.base.pictures.grid().blur() != blur {
-            self.boards.blur_boards(&mut self.base, cx);
+            self.boards.blur_boards(&self.base.lib, &self.base.settings, &self.base.home, cx);
         }
         self.base.pictures.set_blur(blur, dragged);
         self.shell.blur_sample(&self.base.settings);
@@ -469,7 +469,7 @@ impl Render for Rosier {
         self.after_body_drawn(cx);
         let help = self.shell.help_open().then(|| self.render_help(f32::from(window.viewport_size().width), cx));
         let settings = self.render_settings(window, cx);
-        let confirm = self.shell.render_confirm_remove(&mut self.base, cx);
+        let confirm = self.shell.render_confirm_remove(self.base.names(), cx);
         let alert = self.base.save_alert();
         // One hidden last from the viewer, which has come back to the library.
         let hidden = (browse && self.base.undo.hidden().is_some())
@@ -553,19 +553,30 @@ impl Base {
 
     /// Shows `note` in the status bar for a few seconds.
     pub(crate) fn flash_note(&mut self, note: String, cx: &mut Context<Rosier>) {
-        self.show_a_while(Notes::Sync, note, cx);
+        flash_note(&mut self.ingest, note, cx);
     }
 
     /// Puts `note` in `notes` for a few seconds, or until another one is put there.
     fn show_a_while(&mut self, notes: Notes, note: String, cx: &mut Context<Rosier>) {
         let said = notes.say(self, note);
-        cx.notify();
-        jobs::later(cx, NOTE_SHOWN, move |this: &mut Rosier, cx| {
-            if notes.take_back(&mut this.base, said) {
-                cx.notify();
-            }
-        });
+        take_back_later(notes, said, cx);
     }
+}
+
+/// Shows `note` in the status bar for a few seconds.
+pub(crate) fn flash_note(ingest: &mut Ingest, note: String, cx: &mut Context<Rosier>) {
+    let said = ingest.say_note(note);
+    take_back_later(Notes::Sync, said, cx);
+}
+
+/// Takes back what was `said` in `notes` in a few seconds, unless another one was said there since.
+fn take_back_later(notes: Notes, said: Said, cx: &mut Context<Rosier>) {
+    cx.notify();
+    jobs::later(cx, NOTE_SHOWN, move |this: &mut Rosier, cx| {
+        if notes.take_back(&mut this.base, said) {
+            cx.notify();
+        }
+    });
 }
 
 /// Where a note is said, each kept by its owner.

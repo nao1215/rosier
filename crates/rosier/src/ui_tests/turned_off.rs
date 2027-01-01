@@ -139,7 +139,18 @@ fn the_boards_turned_off_open_from_nowhere(cx: &mut TestAppContext) {
     h.settle();
     assert!(!h.read(|r| r.boards.stand.is_open()));
     let file = h.read(|r| r.base.lib.entries().iter().next().unwrap().path.clone());
-    h.update(|r, cx| r.boards.drop_files(&mut r.base, &[file], (10.0, 10.0), cx));
+    h.update(|r, cx| {
+        r.boards.drop_files(
+            &r.base.lib,
+            &r.base.settings,
+            &mut r.base.ingest,
+            &r.base.record,
+            &r.base.home,
+            &[file],
+            (10.0, 10.0),
+            cx,
+        );
+    });
     h.settle();
     assert_eq!(h.read(|r| r.boards.board().items().len()), 0);
 }

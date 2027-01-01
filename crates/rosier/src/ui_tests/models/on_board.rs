@@ -40,7 +40,7 @@ impl Replay {
 
     /// Changes the board as the user would.
     fn change(&mut self, f: impl FnOnce(&mut crate::board::Board) -> bool + 'static) {
-        self.b().h.update(|r, cx| r.boards.change(&mut r.base, |b| f(b.board_mut()), cx));
+        self.b().h.update(|r, cx| r.boards.change(&mut r.base.ingest, &r.base.record, |b| f(b.board_mut()), cx));
     }
 
     fn step(&mut self, cx: &mut TestAppContext, state: &Value, was: &Value) {
@@ -51,7 +51,16 @@ impl Replay {
                 let (shut, gate) = async_channel::bounded::<()>(1);
                 self.b().h.update(|r, cx| {
                     probe::close_gate("board", gate);
-                    r.boards.put(On::test(), &mut r.base, vec![Source { path, page: None }], cx);
+                    r.boards.put(
+                        On::test(),
+                        &r.base.lib,
+                        &r.base.nav,
+                        &mut r.base.ingest,
+                        &r.base.record,
+                        &r.base.home,
+                        vec![Source { path, page: None }],
+                        cx,
+                    );
                 });
                 assert!(self.b().h.wait_for(|r| (r.boards.work.came_so_far() == 1).then_some(())).is_some());
                 self.coming = Some(shut);

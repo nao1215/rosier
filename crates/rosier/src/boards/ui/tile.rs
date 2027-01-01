@@ -80,7 +80,7 @@ pub(crate) fn tile_let_go(cx: &mut Context<Rosier>) -> impl IntoElement + use<> 
                 let _ = moves.update(app, |this, cx| {
                     if this.boards.carried.dragged.is_some() {
                         this.boards.tile_dragged(
-                            &mut this.base,
+                            &this.base.window,
                             ev.position * crate::ui::desk_scale(window),
                             main(window),
                             cx,

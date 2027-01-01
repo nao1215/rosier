@@ -5,11 +5,12 @@ use gpui::{Context, Stateful, prelude::*};
 
 use super::Page;
 use super::pages::small_button;
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::i18n::{self, t};
 use crate::prefs::{Group, Settings};
 use crate::session::SETTINGS;
 use crate::viewer::Viewer;
+use crate::window::MainWindow;
 
 /// All that a page can put back.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -51,20 +52,20 @@ impl Kept {
 }
 
 impl Viewer {
-    pub(super) fn kept(&self, base: &Base) -> Kept {
+    pub(super) fn kept(&self, window: &MainWindow, settings: &Settings) -> Kept {
         Kept {
-            language: (!base.window.lang_system()).then(i18n::current),
-            light: base.window.scheme(),
+            language: (!window.lang_system()).then(i18n::current),
+            light: window.scheme(),
             crop_margins: self.look().crop_margins,
             split_wide: self.look().split_wide,
-            settings: *base.settings,
+            settings: *settings,
         }
     }
 }
 
 impl Rosier {
     fn put_back(&mut self, to: Kept, cx: &mut Context<Self>) {
-        let now = self.viewer.kept(&self.base);
+        let now = self.viewer.kept(&self.base.window, &self.base.settings);
         if now.language != to.language {
             match to.language {
                 Some(language) => self.base.window.set_language(language, &self.base.home, cx),

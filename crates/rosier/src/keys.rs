@@ -103,7 +103,7 @@ impl Rosier {
             return;
         }
         let first = self.base.nav.onboarding();
-        let asked = command::of_window(press, self.boards.stand.is_seen(&self.base));
+        let asked = command::of_window(press, self.boards.stand.is_seen(&self.base.nav));
         // The first screen has no library to act on yet.
         if let Some(asked) = asked.filter(|asked| !first || *asked == Command::PasteOnBoard) {
             if asked != Command::PasteOnBoard || !ev.is_held {
@@ -153,7 +153,7 @@ impl Rosier {
         let press = press_of(ev);
         let asked = command::over_all(press);
         if self.shell.settings_open() && asked != Some(Command::Fullscreen) {
-            self.shell.settings_key(&mut self.base, ev, window, cx);
+            self.shell.settings_key(&mut self.base.window, &self.base.home, ev, window, cx);
             return true;
         }
         let over = self.over();
@@ -283,7 +283,15 @@ impl Rosier {
             }
             // What was copied elsewhere goes on the board that is seen, whichever has the keys.
             Command::PasteOnBoard => {
-                self.boards.paste(&mut self.base, None, cx);
+                self.boards.paste(
+                    &self.base.lib,
+                    &self.base.settings,
+                    &mut self.base.ingest,
+                    &self.base.record,
+                    &self.base.home,
+                    None,
+                    cx,
+                );
                 // What comes next, such as undoing it, is meant for the board too.
                 self.boards.stand.take_keys(cx);
             }

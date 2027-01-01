@@ -373,15 +373,15 @@ fn a_file_for_another_board_is_left_out(cx: &mut TestAppContext) {
     b.put(&["trip/img_0.jpg"]);
     let turn = b.h.read(|r| r.boards.turn());
     let id = b.items()[0].id;
-    b.h.update(|r, cx| r.boards.new_board(&mut r.base, cx));
+    b.h.update(|r, cx| r.boards.new_board(&mut r.base.ingest, &r.base.record, &r.base.home, cx));
     b.put(&["trip/img_1.jpg"]);
     assert_eq!(b.items()[0].id, id, "the case this is about");
     let dir = b.h.read(|r| r.base.lib.sources()[0].path.join("trip"));
     let now = b.h.read(|r| r.boards.turn());
     let open = hold("board file");
     b.h.update(|r, cx| {
-        r.boards.file_found(&mut r.base, (id, now), &dir.join("img_2.jpg"), cx);
-        r.boards.file_found(&mut r.base, (id, turn), &dir.join("img_3.jpg"), cx);
+        r.boards.file_found(&r.base.lib, &mut r.base.ingest, &r.base.record, (id, now), &dir.join("img_2.jpg"), cx);
+        r.boards.file_found(&r.base.lib, &mut r.base.ingest, &r.base.record, (id, turn), &dir.join("img_3.jpg"), cx);
     });
     drop(open);
     let shows = |r: &Rosier| r.boards.board().items()[0].source.as_ref().map(|s| s.path.clone());
@@ -397,7 +397,7 @@ fn a_board_renamed_is_kept_until_that_is_saved(cx: &mut TestAppContext) {
     let other = crate::db::open(&db).unwrap();
     assert!(b.h.wait_for(|r| (!r.boards.owes()).then_some(())).is_some());
     other.execute_batch("BEGIN IMMEDIATE").unwrap();
-    b.h.update(|r, cx| r.boards.rename_board(&mut r.base, "Faces", cx));
+    b.h.update(|r, cx| r.boards.rename_board(&r.base.record, "Faces", cx));
     assert!(b.h.read(|r| r.boards.owes()));
     let failed = b.h.wait_for(|r| r.base.record.saver().save_error().map(drop));
     assert!(failed.is_some() && b.h.read(|r| r.boards.owes()), "it is tried again");
@@ -421,7 +421,7 @@ fn a_board_put_aside_keeps_the_new_name_of_a_picture(cx: &mut TestAppContext) {
     b.h.update(|r, cx| r.base.rescan(cx));
     assert!(b.h.wait_for(|_| (probe::at_gate("folders").0 == 1).then_some(())).is_some());
     b.put(&["trip/img_1.jpg"]);
-    b.h.update(|r, cx| r.boards.new_board(&mut r.base, cx));
+    b.h.update(|r, cx| r.boards.new_board(&mut r.base.ingest, &r.base.record, &r.base.home, cx));
     assert!(b.h.wait_for(|r| (!r.boards.owes()).then_some(())).is_some());
     drop(open);
     assert!(b.h.wait_for(|r| r.base.lib.find(&new).filter(|_| !r.boards.owes())).is_some());
@@ -560,7 +560,16 @@ fn a_file_made_under_an_old_name_keeps_it_on_the_board(cx: &mut TestAppContext) 
     picture(&old, 30, 20, 9);
     let read = hold("board");
     b.h.update(|r, cx| {
-        r.boards.put(On::test(), &mut r.base, vec![crate::board::Source { path: old.clone(), page: None }], cx);
+        r.boards.put(
+            On::test(),
+            &r.base.lib,
+            &r.base.nav,
+            &mut r.base.ingest,
+            &r.base.record,
+            &r.base.home,
+            vec![crate::board::Source { path: old.clone(), page: None }],
+            cx,
+        );
     });
     assert!(b.h.wait_for(|r| (r.boards.work.came_so_far() == 1).then_some(())).is_some(), "the new file is read");
     drop(shown);

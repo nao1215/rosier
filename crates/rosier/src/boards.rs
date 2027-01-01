@@ -11,97 +11,123 @@ mod plays;
 mod preview;
 
 impl Boards {
-    fn say_error(&mut self, base: &mut Base, e: &anyhow::Error, cx: &mut Context<Rosier>) {
-        base.flash_note(i18n::tf("status.index_error", &[("error", format!("{e:#}"))]), cx);
+    fn say_error(&mut self, ingest: &mut Ingest, e: &anyhow::Error, cx: &mut Context<Rosier>) {
+        crate::app::flash_note(ingest, i18n::tf("status.index_error", &[("error", format!("{e:#}"))]), cx);
     }
 
     /// Keeps the note that is written and where the board is looked at, before another board
     /// comes or this one goes.
-    fn flush(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
-        self.keep_draft(base, cx);
-        self.save_board_view(base);
+    fn flush(&mut self, ingest: &mut Ingest, record: &Record, cx: &mut Context<Rosier>) {
+        self.keep_draft(ingest, record, cx);
+        self.save_board_view(record);
     }
 
     /// The same as rosier ends, with what was read for the boards so far.
-    pub(crate) fn flush_at_quit(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
-        self.keep_what_came(base, cx);
-        self.flush(base, cx);
+    pub(crate) fn flush_at_quit(
+        &mut self,
+        ingest: &mut Ingest,
+        record: &Record,
+        undo: &mut Undo,
+        cx: &mut Context<Rosier>,
+    ) {
+        self.keep_what_came(ingest, record, undo, cx);
+        self.flush(ingest, record, cx);
     }
 
     /// Shows board `id`.
-    pub(crate) fn open_board(&mut self, _: On<features::Boards>, base: &mut Base, id: i64, cx: &mut Context<Rosier>) {
+    pub(crate) fn open_board(
+        &mut self,
+        _: On<features::Boards>,
+        ingest: &mut Ingest,
+        record: &Record,
+        home: &Home,
+        id: i64,
+        cx: &mut Context<Rosier>,
+    ) {
         if self.desk.id == Some(id) || self.private() {
             return;
         }
         // Nor one that was shown here before another rosier took them.
         if let Some(why) = self.shelf.unread.filter(|_| self.shelf.held.is_none()) {
-            return self.say(base, why, cx);
+            return self.say(ingest, why, cx);
         }
-        self.flush(base, cx);
-        match self.shelf.find(base, id) {
+        self.flush(ingest, record, cx);
+        match self.shelf.find(record, home, id) {
             Ok(put) => {
                 self.put_by();
                 self.show(id, put);
                 self.board_changed(cx);
             }
-            Err(e) => self.say_error(base, &e, cx),
+            Err(e) => self.say_error(ingest, &e, cx),
         }
     }
 
-    pub(crate) fn new_board(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
+    pub(crate) fn new_board(&mut self, ingest: &mut Ingest, record: &Record, home: &Home, cx: &mut Context<Rosier>) {
         if self.private() || self.shelf.unread.is_some() {
             return;
         }
-        self.flush(base, cx);
-        match db::open(base.home.db()).and_then(|conn| self.start_board(base, &conn)) {
+        self.flush(ingest, record, cx);
+        match db::open(home.db()).and_then(|conn| self.start_board(record, &conn)) {
             Ok(()) => self.board_changed(cx),
-            Err(e) => self.say_error(base, &e, cx),
+            Err(e) => self.say_error(ingest, &e, cx),
         }
     }
 
     /// Deletes the board on screen, and shows the one before it. It can be brought
     /// back for a while. The padlock keeps it.
-    pub(crate) fn delete_board(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
+    pub(crate) fn delete_board(
+        &mut self,
+        ingest: &mut Ingest,
+        record: &Record,
+        home: &Home,
+        undo: &mut Undo,
+        cx: &mut Context<Rosier>,
+    ) {
         let Some(id) = self.desk.id.filter(|_| !self.desk.board.locked) else { return };
-        self.keep_draft(base, cx);
+        self.keep_draft(ingest, record, cx);
         self.put_by();
         let Some(Put { name, board, .. }) = self.shelf.kept.remove(&id) else { return };
-        self.shelf.order(base, |saving| Order::BoardGone(id, saving));
+        self.shelf.order(record, |saving| Order::BoardGone(id, saving));
         self.shelf.gone.insert(id);
         self.shelf.list.retain(|b| b.id != id);
-        base.keep_undo(Undoable::BoardDeleted(DeletedBoard { id, name, board }), cx);
+        crate::app::keep_undo(undo, Undoable::BoardDeleted(DeletedBoard { id, name, board }), cx);
         // The next one that can be read. A new one when there is none.
         let next: Vec<i64> = self.shelf.list.iter().map(|b| b.id).collect();
-        let shown = match next.into_iter().find_map(|id| Some((id, self.shelf.find(base, id).ok()?))) {
+        let shown = match next.into_iter().find_map(|id| Some((id, self.shelf.find(record, home, id).ok()?))) {
             Some((id, put)) => {
                 self.show(id, put);
                 Ok(())
             }
-            None => db::open(base.home.db()).and_then(|conn| self.start_board(base, &conn)),
+            None => db::open(home.db()).and_then(|conn| self.start_board(record, &conn)),
         };
         if let Err(e) = shown {
             (self.shelf.loaded, self.shelf.unread) = (false, Some("board.unread"));
-            self.say_error(base, &e, cx);
+            self.say_error(ingest, &e, cx);
         }
         self.board_changed(cx);
     }
 
-    pub(crate) fn bring_board_back(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
+    pub(crate) fn bring_board_back(
+        &mut self,
+        ingest: &mut Ingest,
+        record: &Record,
+        undo: &mut Undo,
+        cx: &mut Context<Rosier>,
+    ) {
         if self.private() || self.shelf.unread.is_some() {
             return;
         }
-        let Some(Undoable::BoardDeleted(DeletedBoard { id, name, board })) = base.undo.take(undo::Kind::BoardDeleted)
-        else {
+        let Some(Undoable::BoardDeleted(DeletedBoard { id, name, board })) = undo.take(undo::Kind::BoardDeleted) else {
             return;
         };
-        self.flush(base, cx);
+        self.flush(ingest, record, cx);
         self.put_by();
         // It has its number again, which its folder is called after. The database takes it
         // out first, if it has not yet.
         self.shelf.gone.remove(&id);
         self.shelf.list.insert(0, Listed { id, name: name.clone() });
         let kept = Arc::new(Boards::to_keep(&board));
-        self.shelf.order(base, |saving| Order::BoardBack(id, name.clone(), kept, saving));
+        self.shelf.order(record, |saving| Order::BoardBack(id, name.clone(), kept, saving));
         self.show(id, Put { name, board });
         self.board_changed(cx);
     }
@@ -109,15 +135,16 @@ impl Boards {
     /// Does `change` to the board, and saves it when it says that something changed.
     pub(crate) fn change(
         &mut self,
-        base: &mut Base,
+        ingest: &mut Ingest,
+        record: &Record,
         change: impl FnOnce(&mut Boards) -> bool,
         cx: &mut Context<Rosier>,
     ) {
         if let Some(why) = self.shelf.unread {
-            return self.say(base, why, cx);
+            return self.say(ingest, why, cx);
         }
         if change(self) {
-            self.save_board(base);
+            self.save_board(record);
         }
         let Desk { board, picked, pictures, looking, .. } = &mut self.desk;
         let there: HashSet<u64> = board.items().iter().map(|i| i.id).collect();
@@ -129,10 +156,11 @@ impl Boards {
 
     /// Puts the note that is being written on the board. All that takes the board or its
     /// window away does it first, so that no text is lost.
-    pub(crate) fn keep_draft(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
+    pub(crate) fn keep_draft(&mut self, ingest: &mut Ingest, record: &Record, cx: &mut Context<Rosier>) {
         let Some(Draft { of, text, tall }) = self.desk.draft.take() else { return };
         self.change(
-            base,
+            ingest,
+            record,
             |b| match of {
                 Note::There(id) => b.desk.board.set_note(id, &text, tall),
                 Note::New { at: (x, y, w, h), color, on } => {
@@ -149,11 +177,11 @@ impl Boards {
     /// A note in both windows.
     /// Says why something was not done, also on the board's own window, as the main one may be
     /// behind it or another app.
-    fn say(&mut self, base: &mut Base, key: &'static str, cx: &mut Context<Rosier>) {
+    fn say(&mut self, ingest: &mut Ingest, key: &'static str, cx: &mut Context<Rosier>) {
         if let Some(window) = self.stand.window {
             cx.defer(move |app| _ = window.update(app, |board, _, cx| board.say(key, cx)));
         }
-        base.flash_note(i18n::t(key).to_string(), cx);
+        crate::app::flash_note(ingest, i18n::t(key).to_string(), cx);
     }
 }
 
@@ -177,15 +205,20 @@ use std::time::{Duration, Instant};
 
 use gpui::{AppContext as _, Bounds, Context, Entity, Pixels, WindowHandle};
 
-use crate::app::{Base, Rosier, now_ms};
+use crate::app::{Rosier, now_ms};
 use crate::board::{Board, New, Source, Stamp};
 use crate::db::boards::{self, Listed};
 use crate::features::{self, On};
+use crate::home::Home;
+use crate::ingest::Ingest;
 use crate::jobs;
+use crate::library::Library;
 use crate::library::Scope;
 use crate::pane::Compared;
+use crate::record::Record;
 use crate::render_images::Drawable;
 use crate::saver::{Order, Saving};
+use crate::undo::Undo;
 use crate::undo::{self, DeletedBoard, Undoable};
 use crate::{db, i18n, thumb};
 use rosier_media::media::{self, Entry, Kind};
@@ -490,11 +523,11 @@ fn measured(mut source: Source) -> Option<New> {
 
 impl Boards {
     /// Makes an empty board and shows it.
-    fn start_board(&mut self, base: &Base, conn: &rusqlite::Connection) -> anyhow::Result<()> {
+    fn start_board(&mut self, record: &Record, conn: &rusqlite::Connection) -> anyhow::Result<()> {
         let (name, board) = (new_name(&self.shelf.list), Board::default());
         let id = boards::create(conn, &name, now_ms(), &board)?;
         // That a board was shown just before may still wait to be saved. It would count as the last.
-        self.shelf.order(base, |saving| Order::BoardShown(id, now_ms(), saving));
+        self.shelf.order(record, |saving| Order::BoardShown(id, now_ms(), saving));
         self.put_by();
         self.shelf.list.insert(0, Listed { id, name: name.clone() });
         self.show(id, Put { name, board });
@@ -517,14 +550,13 @@ impl Boards {
 
 impl crate::boards::list::Shelf {
     /// Board `id` to be shown, as it was left here or from the database.
-    fn find(&mut self, base: &Base, id: i64) -> anyhow::Result<Put> {
+    fn find(&mut self, record: &Record, home: &Home, id: i64) -> anyhow::Result<Put> {
         if let Some(put) = self.kept.remove(&id) {
-            self.order(base, |saving| Order::BoardShown(id, now_ms(), saving));
+            self.order(record, |saving| Order::BoardShown(id, now_ms(), saving));
             return Ok(put);
         }
-        let board =
-            boards::load(&db::open(base.home.db())?, id)?.ok_or_else(|| anyhow::anyhow!("board {id} is gone"))?;
-        self.order(base, |saving| Order::BoardShown(id, now_ms(), saving));
+        let board = boards::load(&db::open(home.db())?, id)?.ok_or_else(|| anyhow::anyhow!("board {id} is gone"))?;
+        self.order(record, |saving| Order::BoardShown(id, now_ms(), saving));
         let name = self.list.iter().find(|b| b.id == id).map_or_default(|b| b.name.clone());
         Ok(Put { name, board })
     }
@@ -561,11 +593,11 @@ impl crate::boards::Desk {
 impl Boards {
     /// Why `source` leaves its place on the board blank, if it does. It is hidden, or no
     /// folder of the library has it any more.
-    pub(crate) fn kept_off_board(&self, base: &Base, source: &Source) -> Option<&'static str> {
+    pub(crate) fn kept_off_board(&self, lib: &Library, ingest: &Ingest, source: &Source) -> Option<&'static str> {
         // What is hidden is not known before the library is.
-        let hidden = !base.ingest.is_loaded()
-            || base.lib.excluded().iter().any(|x| source.path.starts_with(x))
-            || base.lib.find(&source.path).is_some_and(|i| base.lib.is_hidden(i));
+        let hidden = !ingest.is_loaded()
+            || lib.excluded().iter().any(|x| source.path.starts_with(x))
+            || lib.find(&source.path).is_some_and(|i| lib.is_hidden(i));
         if hidden {
             return Some("board.hidden");
         }
@@ -574,29 +606,29 @@ impl Boards {
             return None;
         }
         // Those that the scan leaves out are not in the library either.
-        (!self.may_go_on_board(&base.lib, &source.path)).then_some("board.outside")
+        (!self.may_go_on_board(lib, &source.path)).then_some("board.outside")
     }
 
-    pub(crate) fn hidden_on_board(&self, base: &Base, source: &Source) -> bool {
-        self.kept_off_board(base, source).is_some()
+    pub(crate) fn hidden_on_board(&self, lib: &Library, ingest: &Ingest, source: &Source) -> bool {
+        self.kept_off_board(lib, ingest, source).is_some()
     }
 
     /// Whether item `id` of the board is a picture that may be shown.
-    pub(crate) fn can_look_at(&self, base: &Base, id: u64) -> bool {
-        self.desk.board.item(id).and_then(|i| i.source.as_ref()).is_some_and(|s| !self.hidden_on_board(base, s))
+    pub(crate) fn can_look_at(&self, lib: &Library, ingest: &Ingest, id: u64) -> bool {
+        self.desk.board.item(id).and_then(|i| i.source.as_ref()).is_some_and(|s| !self.hidden_on_board(lib, ingest, s))
     }
 
     /// Reads the board shown last, or makes the first one. Returns whether it made one.
-    pub(crate) fn have_board(&mut self, base: &mut Base) -> bool {
+    pub(crate) fn have_board(&mut self, record: &Record, home: &Home) -> bool {
         if self.shelf.loaded {
             return false;
         }
-        if base.record.private().on() {
+        if record.private().on() {
             self.shelf.loaded = true;
             self.desk.name = i18n::t("board.private").to_string();
             return false;
         }
-        let Some(mut held) = self.shelf.held.take().or_else(|| boards::hold(base.home.db())) else {
+        let Some(mut held) = self.shelf.held.take().or_else(|| boards::hold(home.db())) else {
             self.shelf.unread = Some(ELSEWHERE);
             return false;
         };
@@ -606,54 +638,59 @@ impl Boards {
         }
         held.same = true;
         self.shelf.held = Some(held);
-        self.shelf.find_home(base);
-        self.read_first_board(base).unwrap_or_else(|e| {
+        self.shelf.find_home(home);
+        self.read_first_board(record, home).unwrap_or_else(|e| {
             log::warn!("reading the boards: {e:#}");
             self.shelf.unread = Some("board.unread");
             false
         })
     }
 
-    fn read_first_board(&mut self, base: &mut Base) -> anyhow::Result<bool> {
-        let conn = db::open(base.home.db())?;
+    fn read_first_board(&mut self, record: &Record, home: &Home) -> anyhow::Result<bool> {
+        let conn = db::open(home.db())?;
         // One that was just deleted may still be there.
         self.shelf.list = boards::list(&conn)?.into_iter().filter(|b| !self.shelf.gone.contains(&b.id)).collect();
         let Some(first) = self.shelf.list.first().map(|b| b.id) else {
-            return self.start_board(base, &conn).map(|()| true);
+            return self.start_board(record, &conn).map(|()| true);
         };
-        let put = self.shelf.find(base, first)?;
+        let put = self.shelf.find(record, home, first)?;
         self.show(first, put);
         Ok(false)
     }
 
-    pub(crate) fn rename_board(&mut self, base: &mut Base, name: &str, cx: &mut Context<Rosier>) {
+    pub(crate) fn rename_board(&mut self, record: &Record, name: &str, cx: &mut Context<Rosier>) {
         let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
         let Some(id) = self.desk.id.filter(|_| !name.is_empty()) else { return };
         if let Some(b) = self.shelf.list.iter_mut().find(|b| b.id == id) {
             b.name.clone_from(&name);
         }
         self.desk.name.clone_from(&name);
-        self.shelf.order(base, |saving| Order::BoardName(id, name, saving));
+        self.shelf.order(record, |saving| Order::BoardName(id, name, saving));
         cx.notify();
     }
 
     /// Has the boards follow files that were renamed. Only private mode's own board takes a
     /// name given in that mode.
-    pub(crate) fn board_follows(&mut self, base: &mut Base, renamed: &[(PathBuf, PathBuf)]) {
+    pub(crate) fn board_follows(
+        &mut self,
+        lib: &Library,
+        record: &Record,
+        undo: &mut Undo,
+        renamed: &[(PathBuf, PathBuf)],
+    ) {
         if renamed.is_empty() {
             return;
         }
         let all: HashMap<&Path, &Path> = renamed.iter().map(|(from, to)| (from.as_path(), to.as_path())).collect();
         let renamed: HashMap<&Path, &Path> = all
             .iter()
-            .filter(|(_, to)| !base.record.private().in_private_source(&base.lib, to))
+            .filter(|(_, to)| !record.private().in_private_source(lib, to))
             .map(|(from, to)| (*from, *to))
             .collect();
         let shown = if self.private() { &all } else { &renamed };
         // What is read for a board goes by the board it was put on, which need not be the one
         // shown now. Only private mode's has no number.
         // The library is read again after this. It may have the file by either name, until then.
-        let lib = &base.lib;
         let of = |p: &Path| lib.find(p).and_then(|i| lib.entries().get(i)).map(stamp_of);
         let kept = |from: &Path, to: &Path| of(to).or_else(|| of(from));
         for coming in &self.work.coming {
@@ -668,52 +705,52 @@ impl Boards {
         let ours = b.shelf.held.is_some();
         let kept = b.shelf.kept.iter_mut().map(|(id, put)| (Some(*id), &mut put.board));
         let aside = b.shelf.aside.as_mut().map(|(id, put)| (Some(*id), &mut put.board));
-        let deleted = base.undo.board_mut().map(|deleted| (None, &mut deleted.board));
+        let deleted = undo.board_mut().map(|deleted| (None, &mut deleted.board));
         let others = kept.chain(aside).chain(deleted).filter_map(|(id, board)| {
             let again = board.renamed(&renamed) && ours;
             Some((id.filter(|_| again)?, Boards::to_keep(board)))
         });
         let again: Vec<_> = others.collect();
-        again.into_iter().for_each(|(id, board)| b.shelf.save_kept(base, id, board));
+        again.into_iter().for_each(|(id, board)| b.shelf.save_kept(record, id, board));
         if shows {
-            self.save_board(base);
+            self.save_board(record);
         }
     }
 
-    fn save_board(&mut self, base: &mut Base) {
+    fn save_board(&mut self, record: &Record) {
         self.desk.view_unsaved = false;
         if let Some(id) = self.desk.id {
-            self.shelf.save_kept(base, id, Boards::to_keep(&self.desk.board));
+            self.shelf.save_kept(record, id, Boards::to_keep(&self.desk.board));
         }
     }
 
-    pub(crate) fn save_board_view(&mut self, base: &mut Base) {
+    pub(crate) fn save_board_view(&mut self, record: &Record) {
         if !std::mem::take(&mut self.desk.view_unsaved) {
             return;
         }
         let Some(id) = self.desk.id else { return };
         if self.shelf.saving.failed(id) {
-            return self.save_board(base);
+            return self.save_board(record);
         }
         // What lies there is saved already, and a large board is much to save every second.
-        self.shelf.order(base, |saving| Order::BoardView(id, self.desk.board.view, saving));
+        self.shelf.order(record, |saving| Order::BoardView(id, self.desk.board.view, saving));
     }
 }
 
 impl crate::boards::list::Shelf {
     /// Finds where the boards have their folders.
-    fn find_home(&mut self, base: &mut Base) {
-        self.home = base.home.boards();
+    fn find_home(&mut self, home: &Home) {
+        self.home = home.boards();
     }
 
-    fn save_kept(&self, base: &Base, id: i64, kept: Board) {
-        self.order(base, |saving| Order::Board(id, Arc::new(kept), saving));
+    fn save_kept(&self, record: &Record, id: i64, kept: Board) {
+        self.order(record, |saving| Order::Board(id, Arc::new(kept), saving));
     }
 
     /// Has the writer save something of a board. The boards stay this rosier's until it is.
-    fn order(&self, base: &Base, order: impl FnOnce(Arc<Saving>) -> Order) {
+    fn order(&self, record: &Record, order: impl FnOnce(Arc<Saving>) -> Order) {
         self.saving.gave();
-        base.record.board(order(self.saving.clone()));
+        record.board(order(self.saving.clone()));
     }
 }
 
@@ -726,7 +763,7 @@ impl Rosier {
             if self.browser.listing().scope == Scope::Boards {
                 self.set_scope(Scope::All, cx);
             }
-            self.boards.flush(&mut self.base, cx);
+            self.boards.flush(&mut self.base.ingest, &self.base.record, cx);
             if let Some(id) = self.boards.desk.id {
                 self.boards.put_by();
                 self.boards.shelf.aside = self.boards.shelf.kept.remove(&id).map(|put| (id, put));
@@ -743,11 +780,11 @@ impl Rosier {
                 None => {
                     self.boards.shelf.loaded = false;
                     if self.boards.stand.is_open() {
-                        self.boards.have_board(&mut self.base);
+                        self.boards.have_board(&self.base.record, &self.base.home);
                     }
                     // A list that was read during the mode was thrown away.
                     if let Some(on) = self.base.settings.features().boards() {
-                        self.boards.list_boards(on, &mut self.base, cx);
+                        self.boards.list_boards(on, &self.base.record, &self.base.home, cx);
                     }
                 }
             }

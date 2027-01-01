@@ -287,7 +287,7 @@ pub(crate) fn start_marks(
     // (closed from the system, as on Windows).
     cx.on_app_quit(|this, cx| {
         this.save_video_places();
-        this.boards.flush_at_quit(&mut this.base, cx);
+        this.boards.flush_at_quit(&mut this.base.ingest, &this.base.record, &mut this.base.undo, cx);
         // The session too: it is written every second, and a change
         // made just before quitting (the file shown, the split) was lost.
         this.save_session();

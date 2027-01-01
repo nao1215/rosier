@@ -148,7 +148,7 @@ impl SettingsWindow {
                     cx.notify();
                 }
             }
-            SearchEvent::Leave => this.shell.settings_back(&mut this.base, cx),
+            SearchEvent::Leave => this.shell.settings_back(&mut this.base.window, &this.base.home, cx),
             _ => {}
         })
         .detach();

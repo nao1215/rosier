@@ -4,7 +4,10 @@
 use super::pictures::read;
 use super::{Arc, Context, Path, Rosier, Source, TINY, Tiny, boards, db};
 use crate::board::{Item, around};
+use crate::home::Home;
 use crate::jobs;
+use crate::library::Library;
+use crate::prefs::Settings;
 use crate::render_images::Drawable;
 
 /// The items of board `id` as they are in the database.
@@ -59,16 +62,22 @@ impl crate::boards::list::Gallery {
 
 impl crate::boards::Boards {
     /// Has none of the small pictures as sharp, or as blurred, as they were.
-    pub(crate) fn blur_boards(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+    pub(crate) fn blur_boards(&mut self, lib: &Library, settings: &Settings, home: &Home, cx: &mut Context<Rosier>) {
         self.gallery.drop_faces();
         if self.gallery.lists {
-            self.read_tiny_boards(base, cx);
+            self.read_tiny_boards(lib, settings, home, cx);
         }
     }
 
     /// Reads what the list of boards shows of each. What was read for it before is let
     /// go of.
-    pub(crate) fn read_tiny_boards(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+    pub(crate) fn read_tiny_boards(
+        &mut self,
+        lib: &Library,
+        settings: &Settings,
+        home: &Home,
+        cx: &mut Context<Rosier>,
+    ) {
         self.gallery.drop_tiny();
         if self.private() {
             return;
@@ -76,8 +85,8 @@ impl crate::boards::Boards {
         let of = |id: i64| self.items_of(id).map(<[_]>::to_vec);
         let boards: Vec<_> = self.shelf.list.iter().map(|b| (b.id, of(b.id))).collect();
         (self.gallery.tinies, self.gallery.lists) = (self.gallery.tinies + 1, true);
-        let (db_path, this_time) = (base.home.db().to_path_buf(), self.gallery.tinies);
-        let (hidden, blur) = (base.lib.excluded().to_vec(), base.settings.blur());
+        let (db_path, this_time) = (home.db().to_path_buf(), self.gallery.tinies);
+        let (hidden, blur) = (lib.excluded().to_vec(), settings.blur());
         jobs::steps(cx, async move |this, cx| {
             for (id, items) in boards {
                 let (db_path, hidden) = (db_path.clone(), hidden.clone());
