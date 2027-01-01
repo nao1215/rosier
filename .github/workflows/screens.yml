@@ -43,52 +43,15 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ inputs.approve && 'approve' || 'check' }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Decides whether the code changed. The workflow runs on every pull
-  # request so the check below always reports, and the heavy jobs skip
-  # themselves when only documentation changed.
   changes:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
     permissions:
+      contents: read
       pull-requests: read
-    outputs:
-      code: ${{ steps.diff.outputs.code }}
-    steps:
-      - name: Look at the changed paths
-        id: diff
-        env:
-          EVENT: ${{ github.event_name }}
-          GH_TOKEN: ${{ github.token }}
-          PULL: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-        run: |
-          # The list below is of the pull request as it is now, 3,000 files at
-          # most. A run started again for an older commit, or one of a larger
-          # pull request, checks everything.
-          if [ "${EVENT}" != pull_request ] ||
-            [ "$(gh api "${PULL}" --jq '"\(.head.sha) \(.changed_files < 3000)"')" != "${HEAD} true" ]; then
-            echo "code=true" >> "${GITHUB_OUTPUT}"
-            exit
-          fi
-          # Asked of GitHub, as a checkout took most of this job's time and
-          # the heavy jobs wait for it. A file moved counts by both names.
-          # Cargo.toml and Cargo.lock do not count when only the version of
-          # rosier changes in them, as in a release. main checks that one. A crate from
-          # crates.io changes its checksum too.
-          paths=$(gh api --paginate "${PULL}/files?per_page=100" --jq '.[]
-            | select(((.filename | test("^Cargo[.](toml|lock)$"))
-              and ([.patch // "" | split("\n")[] | select(test("^[+-]"))] | length > 0
-                and all(test("^[+-](version = \"[^\"]+\"|rosier-media = [{] path = \"crates/rosier-media\", version = \"=[^\"]+\" [}])$")))) | not)
-            | .filename, .previous_filename // empty')
-          if grep -qE '^(crates/|Cargo\.(toml|lock)|rust-toolchain\.toml|\.github/actions/setup-build/|packaging/windows/fetch-libmpv\.sh|tests/screens/|scripts/screens/(pick-specs|light-specs|kago-retry|check-light|date-samples|install-mpv-macos)\.sh|tests/fixtures/|\.github/workflows/screens(-run)?\.yml)' <<< "${paths}"; then
-            echo "code=true" >> "${GITHUB_OUTPUT}"
-          else
-            echo "code=false" >> "${GITHUB_OUTPUT}"
-          fi
+    uses: ./.github/workflows/changes.yml
 
   # The same specs on X11 (rosier under Xwayland on labwc, its own title
   # bar), on Wayland (rosier native on sway, which keeps the decorations:
@@ -100,7 +63,7 @@ jobs:
   screens:
     needs: changes
     # The quit spec runs on macOS only.
-    if: needs.changes.outputs.code == 'true' && inputs.spec != 'quit'
+    if: needs.changes.outputs.screens == 'true' && inputs.spec != 'quit'
     uses: ./.github/workflows/screens-run.yml
     with:
       jobs: >-
@@ -128,16 +91,15 @@ jobs:
   # macOS (the runner's own desktop, rosier's title bar around the system's
   # traffic lights, images under __screens__/macos-<size>) on three jobs, as
   # a plan runs at most five macOS jobs at once. Since gpui 0.3 its input
-  # sometimes changes nothing (#284), so it only warns, and "screens ok"
-  # does not wait for it. Put it back with the others once a gpui release
-  # has the Metal drawable fix (zed-industries/gpui#728).
+  # sometimes changes nothing (#284), so differences only warn. Put it back
+  # with the others once gpui has the Metal drawable fix (zed-industries/gpui#728).
   #
   # A pull request does not run it. It only warns, and its jobs kept those that
   # count waiting for one of the five.
   screens-macos:
     needs: changes
     # The titlebar spec runs on X11 only.
-    if: github.event_name != 'pull_request' && needs.changes.outputs.code == 'true' && inputs.spec != 'titlebar'
+    if: github.event_name != 'pull_request' && needs.changes.outputs.screens == 'true' && inputs.spec != 'titlebar'
     uses: ./.github/workflows/screens-run.yml
     with:
       jobs: >-
@@ -149,19 +111,32 @@ jobs:
       approve: ${{ inputs.approve == true }}
       spec: ${{ inputs.spec || '' }}
 
-  # The check the branch rule requires (see rust.yml).
   screens-ok:
     name: screens ok
-    needs: [changes, screens]
+    needs: [changes, screens, screens-macos]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Check the results
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          CHANGES: ${{ needs.changes.result }}
+          SELECTED: ${{ needs.changes.outputs.screens }}
+          SCREENS: ${{ needs.screens.result }}
+          MACOS: ${{ needs.screens-macos.result }}
+          SPEC: ${{ inputs.spec }}
         run: |
-          echo "${RESULTS}"
-          for r in ${RESULTS}; do
-            case "${r}" in success|skipped) ;; *) exit 1 ;; esac
-          done
+          echo "${CHANGES} ${SELECTED} ${SCREENS} ${MACOS}"
+          test "${CHANGES}" = success
+          case "${SELECTED}" in
+            true)
+              expected=success
+              expected_macos=success
+              if [ "${SPEC}" = quit ]; then expected=skipped; fi
+              if [ "${GITHUB_EVENT_NAME}" = pull_request ] || [ "${SPEC}" = titlebar ]; then expected_macos=skipped; fi
+              ;;
+            false) expected=skipped; expected_macos=skipped ;;
+            *) exit 1 ;;
+          esac
+          test "${SCREENS}" = "${expected}"
+          test "${MACOS}" = "${expected_macos}"

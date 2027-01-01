@@ -15,6 +15,8 @@ workflows:
         - 'taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786'
     '.github/workflows/cflite.yml':
         - 'google/clusterfuzzlite@884713a6c30a92e5e8544c39945cd7cb630abcd1'
+    '.github/workflows/changes.yml':
+        - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
     '.github/workflows/codeql.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'github/codeql-action@536ab0cf61cdc964bbc218ac93b5274e7c297b2c'

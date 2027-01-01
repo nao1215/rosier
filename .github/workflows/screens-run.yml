@@ -1,9 +1,8 @@
 name: Screenshots (run)
 
 # The screenshot jobs of screens.yml, for the displays it names: it calls
-# this once for X11, Wayland and Windows, which "screens ok" waits for, and
-# once for macOS, which only warns (#284) and which "screens ok" does not
-# wait for.
+# this once for X11, Wayland and Windows, and separately for macOS outside
+# pull requests. Screenshot differences on macOS only warn (#284).
 
 on:
   workflow_call:
@@ -242,6 +241,10 @@ jobs:
         run: |
           if [ -z "${ONLY}" ]; then
             paths=$(scripts/screens/pick-specs.sh "${DISPLAY_KIND}" "${SHARD}" "${SHARDS}")
+            if [[ ! "${paths}" =~ [^[:space:]] ]]; then
+              echo "::error::No specs selected for ${DISPLAY_KIND} shard ${SHARD}/${SHARDS}"
+              exit 1
+            fi
             # The light-scheme copies of this shard's specs (tests/screens/light.txt).
             # They replay whole scenarios, about a third of a job's time. A
             # pull request runs them on X11 only, as the light scheme

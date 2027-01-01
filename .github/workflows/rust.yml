@@ -1,26 +1,18 @@
 name: Build/Test/Lint
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "crates/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-      - ".github/actions/setup-build/**"
-      - ".github/workflows/rust.yml"
-  # Every pull request, so "rust ok" (a required check) always reports.
   pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
 
 # Every job only reads the repository.
 permissions:
   contents: read
 
 concurrency:
-  group: rust-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # A fetch from GitHub that stands still for 30 s ends, and the checkout tries
@@ -37,53 +29,16 @@ env:
 # cache and does not write its own, so pull requests do not push main's
 # entries out of the repository's 10 GB cache.
 jobs:
-  # Decides whether the code changed. The workflow runs on every pull
-  # request so the check below always reports, and the heavy jobs skip
-  # themselves when only documentation changed.
   changes:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
     permissions:
+      contents: read
       pull-requests: read
-    outputs:
-      code: ${{ steps.diff.outputs.code }}
-    steps:
-      - name: Look at the changed paths
-        id: diff
-        env:
-          EVENT: ${{ github.event_name }}
-          GH_TOKEN: ${{ github.token }}
-          PULL: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-        run: |
-          # The list below is of the pull request as it is now, 3,000 files at
-          # most. A run started again for an older commit, or one of a larger
-          # pull request, checks everything.
-          if [ "${EVENT}" != pull_request ] ||
-            [ "$(gh api "${PULL}" --jq '"\(.head.sha) \(.changed_files < 3000)"')" != "${HEAD} true" ]; then
-            echo "code=true" >> "${GITHUB_OUTPUT}"
-            exit
-          fi
-          # Asked of GitHub, as a checkout took most of this job's time and
-          # the heavy jobs wait for it. A file moved counts by both names.
-          # Cargo.toml and Cargo.lock do not count when only the version of
-          # rosier changes in them, as in a release. main checks that one. A crate from
-          # crates.io changes its checksum too.
-          paths=$(gh api --paginate "${PULL}/files?per_page=100" --jq '.[]
-            | select(((.filename | test("^Cargo[.](toml|lock)$"))
-              and ([.patch // "" | split("\n")[] | select(test("^[+-]"))] | length > 0
-                and all(test("^[+-](version = \"[^\"]+\"|rosier-media = [{] path = \"crates/rosier-media\", version = \"=[^\"]+\" [}])$")))) | not)
-            | .filename, .previous_filename // empty')
-          if grep -qE '^(crates/|tests/fixtures/|Cargo\.(toml|lock)|rust-toolchain\.toml|\.github/actions/setup-build/|\.github/workflows/rust\.yml)' <<< "${paths}"; then
-            echo "code=true" >> "${GITHUB_OUTPUT}"
-          else
-            echo "code=false" >> "${GITHUB_OUTPUT}"
-          fi
+    uses: ./.github/workflows/changes.yml
 
   # The release ships all three systems, so the tests run on all three.
   test:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.rust == 'true'
     name: test (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -154,7 +109,7 @@ jobs:
   # Each system has code the others do not compile.
   clippy:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.rust == 'true'
     name: clippy (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -215,7 +170,7 @@ jobs:
 
   fmt:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -234,8 +189,6 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
 
-  # The one check the branch rule requires: it passes when the jobs above
-  # passed or were skipped (no code changed), and fails otherwise.
   rust-ok:
     name: rust ok
     needs: [changes, test, clippy, fmt]
@@ -245,9 +198,15 @@ jobs:
     steps:
       - name: Check the results
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          CHANGES: ${{ needs.changes.result }}
+          SELECTED: ${{ needs.changes.outputs.rust }}
+          TEST: ${{ needs.test.result }}
+          CLIPPY: ${{ needs.clippy.result }}
+          FMT: ${{ needs.fmt.result }}
         run: |
-          echo "${RESULTS}"
-          for r in ${RESULTS}; do
-            case "${r}" in success|skipped) ;; *) exit 1 ;; esac
-          done
+          results="${CHANGES} ${SELECTED} ${TEST} ${CLIPPY} ${FMT}"
+          echo "${results}"
+          case "${results}" in
+            "success true success success success"|"success false skipped skipped skipped") ;;
+            *) exit 1 ;;
+          esac
