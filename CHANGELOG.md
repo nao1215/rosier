@@ -9,17 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - The Library page of the settings can turn off favorites, stars, tags, the color tags of folders and boards, one by one. One that is off leaves the tiles, the bars, the sidebar, the menus, the keys and the list of shortcuts. What your files have stays, and comes back when you turn it on again (#519).
-- Point at a tile to see five stars at its top right, before the heart and the eye as in the bar of chosen files. Click the fourth to give the file four stars, and click the fourth again to take them away. The stars a file has stay in the same place. A small tile has no room for the five, and shows the stars at its bottom right as before (#548).
+- Point at a tile to see five stars at its bottom left. They light up to the one under the pointer, as in the bar of chosen files and on the player's bar, and a click on the fourth gives the file four stars. Click the fourth again to take them away. The stars a file has stay in the same place. A tile narrower than 130 pixels has no room for the five, and shows how many it has at its bottom left (#548).
+- Space moves a page down the library and Shift + Space a page up, as in a web browser. Held, it keeps going.
+- The wheel over the sliders of the tile size, the filmstrip, the magnifier and the blur moves them, as it moves the seek bar and the volume.
 - The window opens where you closed it, at the same size, and maximized if it was. One closed in full screen comes back maximized, and one that is no longer on a screen opens in the middle. On Wayland, where an app cannot place its window, only the size comes back. The General page can have it open in the middle every time (#518).
 - The Viewer page can turn off the frames over the seek bar of a video. The bar then shows the time alone (#520).
 
 ### Changed
 
-- On a tile the heart comes before the eye, as in the bar of chosen files.
+- On a tile the heart is at the bottom right, under the eye, and the name and size are over the stars, or at the bottom when the stars are off. Under the pointer the heart shows what a click does, filled on a file that is not a favorite and an outline on one that is.
+- The settings show each choice as a card with a drawing of how it looks, on every page as on General, in muted colors so that the words read easily. The settings window is larger.
 - With the filmstrip turned off, an empty pane stays empty, without the row of what you opened last (#521).
 
 ### Fixed
 
+- A tag made in private mode is no longer the list the next start opens, as the tag is gone by then.
+- A kept search renamed in private mode keeps its name. Private mode kept the new one.
+- A pane on the list of stars, favorites or a tag goes to the folder of its file when you turn that off, also after a restart and when panes come back from the board. It stayed on the list.
+- Turning favorites, stars, tags or boards on or off no longer reads the color tags of every folder again.
+- With boards turned off, Rosier no longer reads the list of boards, and a file still on its way to the board goes nowhere.
 - When two Rosier windows save their settings at the same moment, both changes stay. One of them could be lost.
 - Quitting while another program holds the database no longer drops the stars, tags, bookmarks and board changes that wait to be saved. Rosier tries again until just before it closes; it tried once, and what failed was lost with everything after it.
 - A check of the lock screen picture at the start no longer deletes a new one that another Rosier window picked meanwhile.
