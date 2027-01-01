@@ -88,6 +88,12 @@ jobs:
           echo "TMP=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
           echo "TEMP=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
 
+      # The boundaries test reads Cargo's graph for every target offline, so the
+      # packages of other targets have to be here too.
+      - name: Fetch the packages of every target
+        if: runner.os == 'Linux'
+        run: cargo fetch --locked
+
       - name: Run tests
         # rosier itself at level 1 builds faster (133 s, 152 s at level 2, on four
         # cores), and the tests take as long.

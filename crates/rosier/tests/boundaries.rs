@@ -77,8 +77,9 @@ fn forbidden(root: &str, package: &Value, kind: &str, direct: bool) -> bool {
         return true;
     }
     if matches!(name, "rusqlite" | "libsqlite3-sys" | "sqlite" | "sqlx" | "diesel") {
-        // layered.rs reads the preview in a .clip file's embedded SQLite database.
-        if root == "rosier-media" && direct && kind == "normal" && name == "rusqlite" {
+        // layered.rs reads the preview in a .clip file's embedded SQLite database, with rusqlite
+        // and the SQLite it builds. What those depend on is checked as usual.
+        if root == "rosier-media" && kind == "normal" && matches!(name, "rusqlite" | "libsqlite3-sys") {
             return false;
         }
         return !desktop && root != "rosier-store";
@@ -186,10 +187,7 @@ impl<'a> Graph<'a> {
                     continue;
                 }
                 // These adapters own their SQLite dependencies. Check each under its own role.
-                let adapter = matches!(
-                    (name, to),
-                    ("rosier-server", "rosier-store" | "rosier-media") | ("rosier-media", "rusqlite")
-                );
+                let adapter = matches!((name, to), ("rosier-server", "rosier-store" | "rosier-media"));
                 if per_target && !adapter {
                     self.walk(&mut vec![id, edge.to], &mut seen, &mut errors);
                 }
@@ -443,4 +441,12 @@ fn only_the_clip_reader_needs_sql_in_media() {
     assert!(Graph::read(&data).violations(true).is_empty());
     data["resolve"]["nodes"][0]["deps"][0]["dep_kinds"][0]["kind"] = json!("dev");
     assert_eq!(Graph::read(&data).violations(true), ["forbidden dev dependency: rosier-media -> rusqlite"]);
+    // The SQLite under rusqlite is the clip reader's too, and nothing else below it is let through.
+    let sqlite = &[("rosier-media", "rusqlite"), ("rusqlite", "libsqlite3-sys")];
+    assert!(Graph::read(&fixture(&["rosier-media"], sqlite)).violations(true).is_empty());
+    let below = fixture(&["rosier-media"], &[("rosier-media", "rusqlite"), ("rusqlite", "gpui")]);
+    assert_eq!(
+        Graph::read(&below).violations(true),
+        ["forbidden transitive dependency: rosier-media -> rusqlite -> gpui"]
+    );
 }
