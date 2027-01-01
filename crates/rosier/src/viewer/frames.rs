@@ -62,18 +62,16 @@ impl Viewer {
         settings: &crate::prefs::Settings,
         record: &mut crate::record::Record,
         nav: &crate::navigation::Navigation,
-        ingest: &mut crate::ingest::Ingest,
-        home: &crate::home::Home,
-        window: &mut crate::window::MainWindow,
+        ingest: &crate::ingest::Ingest,
         tagging: &mut crate::tagging::Tagging,
         input: &mut crate::input::Input,
         generation: u64,
         msg: Msg,
         cx: &mut Context<Rosier>,
     ) -> bool {
-        self.panes.pane_of(generation).is_some_and(|ix| {
-            self.film_of(lib, settings, record, nav, ingest, home, window, tagging, input, ix).hear(msg, cx)
-        })
+        self.panes
+            .pane_of(generation)
+            .is_some_and(|ix| self.film_of(lib, settings, record, nav, ingest, tagging, input, ix).hear(msg, cx))
     }
 
     /// Has the video that ended under its tags go on, now that they are closed.
@@ -84,9 +82,7 @@ impl Viewer {
         settings: &crate::prefs::Settings,
         record: &mut crate::record::Record,
         nav: &crate::navigation::Navigation,
-        ingest: &mut crate::ingest::Ingest,
-        home: &crate::home::Home,
-        window: &mut crate::window::MainWindow,
+        ingest: &crate::ingest::Ingest,
         tagging: &mut crate::tagging::Tagging,
         input: &mut crate::input::Input,
         cx: &mut Context<Rosier>,
@@ -94,8 +90,8 @@ impl Viewer {
         let ended = tagging.take_ended().and_then(|generation| self.panes.pane_of(generation));
         if let Some(ix) = ended {
             // They may have been opened since.
-            self.film_of(lib, settings, record, nav, ingest, home, window, tagging, input, ix).close_its_controls();
-            self.film_of(lib, settings, record, nav, ingest, home, window, tagging, input, ix).go_on_after_end(cx);
+            self.film_of(lib, settings, record, nav, ingest, tagging, input, ix).close_its_controls();
+            self.film_of(lib, settings, record, nav, ingest, tagging, input, ix).go_on_after_end(cx);
         }
     }
 }
@@ -193,17 +189,7 @@ impl Film<'_> {
     fn go_on_after_end(&mut self, cx: &mut Context<Rosier>) {
         let away = !self.viewer.panes_show(self.nav);
         let paused = away || self.viewer.panes[self.ix].play.paused;
-        let mut stepper = self.viewer.stepper_of(
-            self.lib,
-            self.settings,
-            self.record,
-            self.nav,
-            self.ingest,
-            self.home,
-            self.window,
-            self.tagging,
-            self.ix,
-        );
+        let mut stepper = self.viewer.stepper_of(self.lib, self.settings, self.record, self.nav, self.ingest, self.ix);
         if paused {
             stepper.stay_at_end(cx);
         } else {

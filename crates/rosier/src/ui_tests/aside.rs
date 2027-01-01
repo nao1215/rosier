@@ -587,30 +587,10 @@ fn shuffle_leaves_the_film_on_screen_as_it_is(cx: &mut TestAppContext) {
     // Set in the pane beside it with the settings in sync too.
     h.update(|r, cx| {
         r.viewer.panes.set_sync_settings(true);
-        r.viewer.share_settings(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            cx,
-        );
+        r.viewer.share_settings(&mut r.base.lib, &r.base.settings, &mut r.base.record, &r.base.nav, &r.base.ingest, cx);
         r.viewer.panes[0].state_mut().list.order = if !was { PlayOrder::Shuffle } else { PlayOrder::Loop };
         r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 0);
-        r.viewer.share_settings(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            cx,
-        );
+        r.viewer.share_settings(&mut r.base.lib, &r.base.settings, &mut r.base.record, &r.base.nav, &r.base.ingest, cx);
     });
     h.settle();
     assert!(ticked(&mut h, |r| at(r).is_some() && !r.viewer.panes[1].play.tracks.is_empty()));

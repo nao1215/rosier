@@ -153,31 +153,11 @@ fn the_seek_bar_and_the_keys_go_to_another_scene(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.viewer.controls.set_slider(Some(crate::viewer::Slider::Seek(0)));
         job::film(0, r).seek(0.75);
-        r.viewer.settle_scenes(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            cx,
-        );
+        r.viewer.settle_scenes(&mut r.base.lib, &r.base.settings, &mut r.base.record, &r.base.nav, &r.base.ingest, cx);
         assert_eq!(r.viewer.panes[0].play.reel.as_ref().unwrap().reel.at(), 0, "still held");
         assert!((r.viewer.panes[0].play.bar_time().0 - 2.25).abs() < 1e-6);
         r.viewer.controls.let_go_of_slider();
-        r.viewer.settle_scenes(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            cx,
-        );
+        r.viewer.settle_scenes(&mut r.base.lib, &r.base.settings, &mut r.base.record, &r.base.nav, &r.base.ingest, cx);
         assert_eq!(r.viewer.panes[0].play.reel.as_ref().unwrap().reel.at(), 1);
     });
     h.wait_for(|r| playing(r).filter(|now| now.0 == 1)).unwrap();
@@ -301,17 +281,7 @@ fn a_pane_set_aside_comes_back_to_its_scene(cx: &mut TestAppContext) {
     h.wait_for(|r| r.viewer.panes[1].on_screen().then_some(())).unwrap();
     h.update(|r, cx| {
         job::film(1, r).seek(0.9);
-        r.viewer.settle_scenes(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            cx,
-        );
+        r.viewer.settle_scenes(&mut r.base.lib, &r.base.settings, &mut r.base.record, &r.base.nav, &r.base.ingest, cx);
     });
     ticked(&mut h, |r| r.viewer.panes[1].play.reel.as_ref()?.from.is_none().then_some(())).unwrap();
     let before = h.read(|r| r.viewer.panes[1].play.bar_time().0);
@@ -415,29 +385,9 @@ fn the_seek_bar_goes_before_the_next_scene(cx: &mut TestAppContext) {
     assert!((h.read(place) - 2.7).abs() < 0.01, "{}", h.read(place));
     h.update(|r, cx| {
         job::film(0, r).seek(0.0);
-        r.viewer.settle_scenes(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            cx,
-        );
+        r.viewer.settle_scenes(&mut r.base.lib, &r.base.settings, &mut r.base.record, &r.base.nav, &r.base.ingest, cx);
         job::film(0, r).seek(1.0);
-        r.viewer.settle_scenes(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            cx,
-        );
+        r.viewer.settle_scenes(&mut r.base.lib, &r.base.settings, &mut r.base.record, &r.base.nav, &r.base.ingest, cx);
     });
     assert_eq!(h.read(reel), Some((1, 2)));
     assert!(h.read(place) > 2.8, "{}", h.read(place));

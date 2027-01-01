@@ -106,32 +106,12 @@ impl Hand<'_> {
             "space" => self.pane().play_pause(),
             "right" => {
                 self.viewer
-                    .stepper_of(
-                        self.lib,
-                        self.settings,
-                        self.record,
-                        self.nav,
-                        self.ingest,
-                        self.home,
-                        self.window,
-                        self.tagging,
-                        self.ix,
-                    )
+                    .stepper_of(self.lib, self.settings, self.record, self.nav, self.ingest, self.ix)
                     .sideways(true, cx);
             }
             "left" => {
                 self.viewer
-                    .stepper_of(
-                        self.lib,
-                        self.settings,
-                        self.record,
-                        self.nav,
-                        self.ingest,
-                        self.home,
-                        self.window,
-                        self.tagging,
-                        self.ix,
-                    )
+                    .stepper_of(self.lib, self.settings, self.record, self.nav, self.ingest, self.ix)
                     .sideways(false, cx);
             }
             _ => return false,
@@ -186,17 +166,7 @@ impl Hand<'_> {
         if n != 0 {
             // Wheel up (away from the user) goes back.
             self.viewer
-                .stepper_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    self.ix,
-                )
+                .stepper_of(self.lib, self.settings, self.record, self.nav, self.ingest, self.ix)
                 .by_hand(-n as isize, cx);
         }
     }

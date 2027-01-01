@@ -88,9 +88,7 @@ impl Viewer {
         settings: &crate::prefs::Settings,
         record: &mut crate::record::Record,
         nav: &crate::navigation::Navigation,
-        ingest: &mut crate::ingest::Ingest,
-        home: &crate::home::Home,
-        window: &mut crate::window::MainWindow,
+        ingest: &crate::ingest::Ingest,
         tagging: &mut crate::tagging::Tagging,
         input: &mut crate::input::Input,
         cx: &mut Context<Rosier>,
@@ -104,7 +102,7 @@ impl Viewer {
                 && pane.play.seek_preview.at.is_some()
             {
                 let f = pane.play.seek_preview.at;
-                self.film_of(lib, settings, record, nav, ingest, home, window, tagging, input, ix).hover_seek(f, cx);
+                self.film_of(lib, settings, record, nav, ingest, tagging, input, ix).hover_seek(f, cx);
             }
         }
     }
@@ -132,17 +130,13 @@ impl Rosier {
 impl Viewer {
     /// Goes where the seek bar was left in another scene. While it is held only the
     /// frame there shows, as each scene passed over would be opened.
-    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     pub(crate) fn settle_scenes(
         &mut self,
         lib: &mut Library,
         settings: &crate::prefs::Settings,
         record: &mut crate::record::Record,
         nav: &crate::navigation::Navigation,
-        ingest: &mut crate::ingest::Ingest,
-        home: &crate::home::Home,
-        window: &mut crate::window::MainWindow,
-        tagging: &mut crate::tagging::Tagging,
+        ingest: &crate::ingest::Ingest,
         cx: &mut Context<Rosier>,
     ) {
         for ix in 0..self.panes.len() {
@@ -154,11 +148,7 @@ impl Viewer {
             let Some(secs) = playing.sought else { continue };
             let (k, pos) = playing.reel.find(secs);
             if k != playing.reel.at() {
-                self.stepper_of(lib, settings, record, nav, ingest, home, window, tagging, ix).go_scene(
-                    k,
-                    Some(pos),
-                    cx,
-                );
+                self.stepper_of(lib, settings, record, nav, ingest, ix).go_scene(k, Some(pos), cx);
             } else if playing.from.is_none() {
                 pane.seek_to(secs);
             }
