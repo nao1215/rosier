@@ -188,7 +188,7 @@ fn the_first_file_stays_selected_as_others_come_in(cx: &mut TestAppContext) {
             let id = r.base.lib.entries()[first].id;
             let shape = r.base.lib.shapes_mut().remove(&id).unwrap();
             r.browser.tiles.deselect();
-            r.browser.recompute_shown(&mut r.base);
+            r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
             shape
         });
         let second = h.read(|r| r.browser.tiles.shown()[0]);

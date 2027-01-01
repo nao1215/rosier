@@ -308,7 +308,14 @@ impl Rosier {
             .overflow_hidden()
             .occlude()
             .on_drop(cx.listener(move |this, paths: &gpui::ExternalPaths, _, cx| {
-                this.viewer.dropped(&mut this.base, paths.paths(), Some(ix), cx);
+                this.viewer.dropped(
+                    this.base.record.private(),
+                    &mut this.base.input,
+                    &mut this.base.ingest,
+                    paths.paths(),
+                    Some(ix),
+                    cx,
+                );
             }))
             .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
                 this.viewer.pointer_moved(&mut this.base, Some(ix), cx);

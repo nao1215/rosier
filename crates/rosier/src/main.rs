@@ -325,7 +325,18 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
                 let opens = view.downgrade();
                 cx.spawn(async move |cx| {
                     while let Ok(files) = given.recv().await {
-                        if opens.update(cx, |r, cx| r.viewer.open_given(&mut r.base, &files, cx)).is_err() {
+                        if opens
+                            .update(cx, |r, cx| {
+                                r.viewer.open_given(
+                                    r.base.record.private(),
+                                    &mut r.base.input,
+                                    &mut r.base.ingest,
+                                    &files,
+                                    cx,
+                                );
+                            })
+                            .is_err()
+                        {
                             break;
                         }
                     }

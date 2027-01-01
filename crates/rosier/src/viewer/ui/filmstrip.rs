@@ -630,7 +630,14 @@ impl Viewer {
             // A file dropped on it is for the pane, which does not hear
             // of it under the strip.
             .on_drop(cx.listener(move |this, paths: &gpui::ExternalPaths, _, cx| {
-                this.viewer.dropped(&mut this.base, paths.paths(), Some(ix), cx);
+                this.viewer.dropped(
+                    this.base.record.private(),
+                    &mut this.base.input,
+                    &mut this.base.ingest,
+                    paths.paths(),
+                    Some(ix),
+                    cx,
+                );
             }))
             .map(|d| hears_pointer(d, ix, origin_x, (glass_left, glass_w), zoom, cx))
             // Glass at the resting height, made like the player bar's.

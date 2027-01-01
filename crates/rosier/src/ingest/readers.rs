@@ -1004,7 +1004,12 @@ impl Queues<'_> {
     fn list_by_dates(&mut self, cx: &mut Context<Rosier>) {
         let mut just = None;
         if self.browser.listing().sort == SortBy::Taken || self.base.settings.stack_bursts {
-            just = Some(self.browser.reshow(self.base));
+            just = Some(self.browser.reshow(
+                &self.base.lib,
+                &self.base.settings,
+                &mut self.base.record,
+                &mut self.base.tagging,
+            ));
         }
         let bursts = self.base.settings.stack_bursts;
         self.order(|list| bursts || list.sort == SortBy::Taken, just, cx);
@@ -1015,7 +1020,9 @@ impl Queues<'_> {
         if self.any_list(|list| !list.query.is_empty()) {
             // As in `list_sizes`, a picture made meanwhile is found now.
             let following = self.following_of(|list| !list.query.is_empty());
-            let just = listed.then(|| self.browser.reshow(self.base));
+            let just = listed.then(|| {
+                self.browser.reshow(&self.base.lib, &self.base.settings, &mut self.base.record, &mut self.base.tagging)
+            });
             // The search may leave out one that it let through before its prompt was known.
             self.leave_out_unfit(&following, cx);
             self.take_in_new(&following, just, cx);
@@ -1031,7 +1038,12 @@ impl Queues<'_> {
             crate::query::Query::new(&self.browser.search.input().read(cx).text(), self.base.settings.search_prompts);
         if query != self.browser.listing().query {
             self.browser.look_for(query);
-            self.browser.recompute_shown(self.base);
+            self.browser.recompute_shown(
+                &self.base.lib,
+                &self.base.settings,
+                &mut self.base.record,
+                &mut self.base.tagging,
+            );
         }
         for list in self.viewer.panes.all_mut().filter_map(|p| p.list_mut().opened_from_mut()) {
             list.query = crate::query::Query::new(list.query.typed(), self.base.settings.search_prompts);
@@ -1066,10 +1078,20 @@ impl Queues<'_> {
             let mut just = None;
             if listed && self.browser.tiles.is_on_first() {
                 let first = self.browser.tiles.selected();
-                just = Some(self.browser.recompute_shown(self.base));
+                just = Some(self.browser.recompute_shown(
+                    &self.base.lib,
+                    &self.base.settings,
+                    &mut self.base.record,
+                    &mut self.base.tagging,
+                ));
                 self.browser.tiles.stay_on_first(first);
             } else if listed {
-                just = Some(self.browser.reshow(self.base));
+                just = Some(self.browser.reshow(
+                    &self.base.lib,
+                    &self.base.settings,
+                    &mut self.base.record,
+                    &mut self.base.tagging,
+                ));
             }
             self.take_in_new(&following, just, cx);
             self.base.lib.learned.listed_shapes();

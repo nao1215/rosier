@@ -92,7 +92,14 @@ impl Rosier {
             .rounded(px(theme::RADIUS))
             .drag_over::<gpui::ExternalPaths>(|style, _, _, _| style.bg(theme::accent_soft()))
             .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
-                this.viewer.dropped(&mut this.base, paths.paths(), None, cx);
+                this.viewer.dropped(
+                    this.base.record.private(),
+                    &mut this.base.input,
+                    &mut this.base.ingest,
+                    paths.paths(),
+                    None,
+                    cx,
+                );
             }))
             .child(list);
         let can_continue = !self.base.ingest.picked_folders().is_empty();

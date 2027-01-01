@@ -127,7 +127,12 @@ impl Rosier {
                 });
             }
         }
-        self.browser.recompute_shown(&mut self.base);
+        self.browser.recompute_shown(
+            &self.base.lib,
+            &self.base.settings,
+            &mut self.base.record,
+            &mut self.base.tagging,
+        );
         // The tile of a burst that the search left out has the photo now.
         self.browser.select(self.browser.tiles.tile_of(i));
         self.base.window.to_front(cx);

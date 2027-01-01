@@ -61,13 +61,13 @@ fn a_search_is_kept_and_run_again(cx: &mut TestAppContext) {
     h.update(|r, _| {
         r.browser.filter_kind(KindFilter::Photos);
         r.browser.filter_orientation(Orientation::Wide);
-        r.browser.recompute_shown(&mut r.base);
+        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
     });
     keep(&mut h, "wide");
     h.update(|r, _| {
         r.browser.filter_kind(KindFilter::All);
         r.browser.filter_orientation(Orientation::All);
-        r.browser.recompute_shown(&mut r.base);
+        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
     });
     assert!(!drawn(&mut h, "kept-searches"));
     press(&mut h, "search", LEFT);

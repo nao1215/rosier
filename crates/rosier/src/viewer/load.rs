@@ -618,7 +618,7 @@ impl Marker<'_> {
         // orientation filter makes of it.
         self.browser.grid.pack_again();
         if self.browser.listing().sifts_shapes() {
-            self.browser.reshow(self.base);
+            self.browser.reshow(&self.base.lib, &self.base.settings, &mut self.base.record, &mut self.base.tagging);
         }
         self.base.pictures.make_again(i);
         // What every pane decoded ahead (another may hold it), and every

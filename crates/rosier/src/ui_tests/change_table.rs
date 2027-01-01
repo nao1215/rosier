@@ -299,7 +299,7 @@ fn changes_under_a_list_by_date(cx: &mut TestAppContext) {
         h.update(|r, cx| {
             r.browser.set_sort(SortBy::Date);
             r.browser.set_sort_dir(Some(Dir::Desc));
-            r.browser.recompute_shown(&mut r.base);
+            r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
             cx.notify();
         });
         play(h, 0, &dir.join("c.jpg"));

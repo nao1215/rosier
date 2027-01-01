@@ -70,7 +70,14 @@ impl crate::browser::saved::SearchBox {
             .capture_any_mouse_down(cx.listener(|this, _, _, _| this.browser.search.pressed = true))
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                 // A name half written is kept, as a tag's is.
-                this.browser.finish_search_name(&mut this.base, true, cx);
+                this.browser.finish_search_name(
+                    &mut this.base.lib,
+                    &mut this.base.record,
+                    &mut this.base.ingest,
+                    &mut this.base.window,
+                    true,
+                    cx,
+                );
                 this.browser.search.close();
                 cx.notify();
             }))
@@ -125,7 +132,13 @@ impl crate::browser::saved::SearchBox {
             .child(end.flex_none().hover(|s| s.bg(theme::raised_active())).on_click(cx.listener(
                 move |this, _, _, cx| {
                     cx.stop_propagation();
-                    this.browser.delete_search(&mut this.base, &delete, cx);
+                    this.browser.delete_search(
+                        &mut this.base.lib,
+                        &mut this.base.record,
+                        &this.base.ingest,
+                        &delete,
+                        cx,
+                    );
                 },
             )))
             .on_mouse_down(

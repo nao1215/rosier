@@ -5,11 +5,14 @@ use std::path::PathBuf;
 
 use gpui::{Context, PathPromptOptions};
 
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::browser::Browser;
+use crate::home::Home;
 use crate::jobs;
 use crate::library::{Library, Scope};
+use crate::prefs::Settings;
 use crate::private_mode::{Origin, PrivateMode};
+use crate::record::Record;
 use crate::{db, desktop, i18n};
 
 impl crate::ingest::Ingest {}
@@ -77,14 +80,22 @@ impl Rosier {
 
 impl Browser {
     /// Forgets a source folder (the files on disk are untouched).
-    pub(crate) fn remove_source(&mut self, base: &mut Base, id: i64, cx: &mut Context<Rosier>) {
-        if let Some(src) = base.lib.source(id)
+    pub(crate) fn remove_source(
+        &mut self,
+        lib: &mut Library,
+        settings: &Settings,
+        record: &Record,
+        home: &Home,
+        id: i64,
+        cx: &mut Context<Rosier>,
+    ) {
+        if let Some(src) = lib.source(id)
             && matches!(&self.listing().scope, Scope::Folder(p) if p.starts_with(&src.path))
         {
-            self.list(Scope::All, base.settings.features());
-            base.lib.settle_hidden();
+            self.list(Scope::All, settings.features());
+            lib.settle_hidden();
         }
-        let dir = base.lib.source(id).map(|s| s.path.clone());
+        let dir = lib.source(id).map(|s| s.path.clone());
         let gone = move |this: &mut Rosier, files: Vec<rosier_media::media::Entry>| {
             let ids: HashSet<i64> = files.iter().map(|e| e.id).collect();
             crate::thumb::forget_all(files);
@@ -98,6 +109,6 @@ impl Browser {
             }
             this.base.record.forget_files(&ids);
         };
-        base.change_db(move |conn| db::remove_source(conn, id), gone, cx);
+        crate::app::marks::change_db(home, record, move |conn| db::remove_source(conn, id), gone, cx);
     }
 }

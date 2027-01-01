@@ -745,7 +745,7 @@ fn marks_of_a_removed_folder_do_not_go_to_a_new_picture(cx: &mut TestAppContext)
         h.wait_for(|r| (r.base.lib.entries().len() == n + 3 && !r.base.ingest.is_reading()).then_some(())).is_some()
     );
     let id = h.read(|r| r.base.lib.sources().iter().find(|s| s.path != src).unwrap().id);
-    h.update(|r, cx| r.browser.remove_source(&mut r.base, id, cx));
+    h.update(|r, cx| r.browser.remove_source(&mut r.base.lib, &r.base.settings, &r.base.record, &r.base.home, id, cx));
     assert!(h.wait_for(|r| (r.base.lib.entries().len() == n && !r.base.ingest.is_reading()).then_some(())).is_some());
     for i in 0..4 {
         picture(&src.join(format!("trip/new_{i}.png")), 30, 30, 9);
@@ -771,7 +771,7 @@ fn a_folder_that_stays_keeps_its_unsaved_places(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         let place = crate::db::Watch { position: 7.0, duration: Some(60.0), at: 1, finished: false };
         r.base.record.note(r.base.lib.a_place(item, place));
-        r.browser.remove_source(&mut r.base, source, cx);
+        r.browser.remove_source(&mut r.base.lib, &r.base.settings, &r.base.record, &r.base.home, source, cx);
     });
     assert!(h.wait_for(|r| r.base.ingest.note().map(|_| ())).is_some(), "the failure is said");
     let saved = || conn.query_row("SELECT position FROM watch WHERE item_id = ?1", [item], |r| r.get::<_, f64>(0));

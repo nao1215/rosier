@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use gpui::Context;
 
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::browser::Browser;
 use crate::features::{FolderColors, On};
 use crate::folder_colors::{self, Change};
@@ -15,6 +15,7 @@ use crate::ingest::Ingest;
 use crate::jobs;
 use crate::library::Library;
 use crate::prefs::Settings;
+use crate::record::Record;
 use crate::watch::Changed;
 
 /// A folder, and what saves the change to its colors. The color writer runs it.
@@ -177,16 +178,27 @@ fn sidebar_folders(lib: &Library) -> impl Iterator<Item = &PathBuf> {
 impl Browser {
     /// Reads the colors of `dir` back after the writer changed them. The status
     /// bar tells of a save that failed.
-    fn colors_saved(&mut self, base: &mut Base, dir: PathBuf, saved: anyhow::Result<()>, cx: &mut Context<Rosier>) {
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
+    fn colors_saved(
+        &mut self,
+        lib: &Library,
+        settings: &Settings,
+        record: &mut Record,
+        ingest: &mut Ingest,
+        home: &Home,
+        dir: PathBuf,
+        saved: anyhow::Result<()>,
+        cx: &mut Context<Rosier>,
+    ) {
         self.colors.saving = self.colors.saving.saturating_sub(1);
         if let Err(e) = saved {
             log::warn!("could not save the colors of {}: {e:#}", dir.display());
-            let name = base.names().folder_alias(&dir);
+            let name = crate::names::Names { lib, settings }.folder_alias(&dir);
             let name =
                 name.unwrap_or_else(|| dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy().into_owned());
-            base.save_failed(i18n::tf("status.colors_error", &[("name", name)]), cx);
+            crate::app::save_failed(record, ingest, i18n::tf("status.colors_error", &[("name", name)]), cx);
         }
-        self.colors.read_again(&base.lib, &base.home, vec![dir], cx);
+        self.colors.read_again(lib, home, vec![dir], cx);
         cx.notify();
     }
 }
@@ -207,7 +219,9 @@ pub(crate) fn start_color_writer(cx: &mut Context<Rosier>) -> async_channel::Sen
         })
         .detach();
     jobs::listen(cx, saved_rx, move |this, (dir, saved), cx| {
-        this.browser.colors_saved(&mut this.base, dir, saved, cx);
+        let base = &mut this.base;
+        let (lib, settings, home) = (&base.lib, &base.settings, &base.home);
+        this.browser.colors_saved(lib, settings, &mut base.record, &mut base.ingest, home, dir, saved, cx);
         true
     });
     crate::app::wait_at_quit(tx.clone(), stopped_rx, cx);

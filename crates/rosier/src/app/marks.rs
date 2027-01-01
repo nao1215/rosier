@@ -78,41 +78,33 @@ impl Base {
         let marked = self.lib.as_marked(mark);
         self.keep([marked]);
     }
-
-    /// Says that a save failed, in the library's status bar and over the
-    /// viewer.
-    pub(crate) fn save_failed(&mut self, note: String, cx: &mut Context<crate::app::Rosier>) {
-        self.show_a_while(super::Notes::SaveError, note.clone(), cx);
-        self.flash_note(note, cx);
-    }
 }
 
-impl Base {
-    /// Runs `change` on the database in the background, then reloads.
-    pub(crate) fn change_db<T: Send + 'static>(
-        &mut self,
-        change: impl FnOnce(&rusqlite::Connection) -> anyhow::Result<T> + Send + 'static,
-        done: impl FnOnce(&mut crate::app::Rosier, T) + 'static,
-        cx: &mut Context<crate::app::Rosier>,
-    ) {
-        let db_path = self.home.db().to_path_buf();
-        // After the marks made before it. Saved later, one would be back for a
-        // folder that was taken out.
-        let saved = self.record.saver().saved();
-        let change = async move {
-            crate::saver::all_saved(saved.recv().await)?;
-            change(&db::open(&db_path)?)
-        };
-        jobs::run(cx, change, |this: &mut crate::app::Rosier, res, cx| {
-            match res {
-                Ok(told) => done(this, told),
-                Err(e) => {
-                    this.base.ingest.say(i18n::tf("status.index_error", &[("error", format!("{e:#}"))]));
-                }
+/// Runs `change` on the database in the background, then reloads.
+pub(crate) fn change_db<T: Send + 'static>(
+    home: &crate::home::Home,
+    record: &crate::record::Record,
+    change: impl FnOnce(&rusqlite::Connection) -> anyhow::Result<T> + Send + 'static,
+    done: impl FnOnce(&mut crate::app::Rosier, T) + 'static,
+    cx: &mut Context<crate::app::Rosier>,
+) {
+    let db_path = home.db().to_path_buf();
+    // After the marks made before it. Saved later, one would be back for a
+    // folder that was taken out.
+    let saved = record.saver().saved();
+    let change = async move {
+        crate::saver::all_saved(saved.recv().await)?;
+        change(&db::open(&db_path)?)
+    };
+    jobs::run(cx, change, |this: &mut crate::app::Rosier, res, cx| {
+        match res {
+            Ok(told) => done(this, told),
+            Err(e) => {
+                this.base.ingest.say(i18n::tf("status.index_error", &[("error", format!("{e:#}"))]));
             }
-            this.load_library(Vec::new(), cx);
-        });
-    }
+        }
+        this.load_library(Vec::new(), cx);
+    });
 }
 
 impl Browser {
@@ -128,7 +120,7 @@ impl Browser {
             self.list(Scope::All, base.settings.features());
             base.lib.settle_hidden();
         }
-        base.change_db(move |conn| db::set_excluded(conn, &path, hidden), |_, ()| (), cx);
+        change_db(&base.home, &base.record, move |conn| db::set_excluded(conn, &path, hidden), |_, ()| (), cx);
     }
 }
 
@@ -161,7 +153,7 @@ impl Browser {
             base.keep(heat);
         }
         if listed {
-            self.reshow(base);
+            self.reshow(&base.lib, &base.settings, &mut base.record, &mut base.tagging);
         }
         listed
     }
@@ -212,7 +204,7 @@ impl Browser {
             return;
         }
         if self.listing().scope == Scope::Rated {
-            self.recompute_keeping_place(base);
+            self.recompute_keeping_place(&base.lib, &base.settings, &mut base.record, &mut base.tagging);
             self.count_again();
         }
         cx.notify();
@@ -279,7 +271,8 @@ pub(crate) fn start_marks(
         })
         .detach();
     jobs::listen(cx, err_rx, |this: &mut crate::app::Rosier, error, cx| {
-        this.base.save_failed(i18n::tf("status.save_error", &[("error", error)]), cx);
+        let note = i18n::tf("status.save_error", &[("error", error)]);
+        crate::app::save_failed(&mut this.base.record, &mut this.base.ingest, note, cx);
         true
     });
     // Where the videos are now, given before the writer stops: here
@@ -328,7 +321,12 @@ impl Marker<'_> {
         self.base.keep(std::mem::take(&mut changed.marked));
         let mut just = None;
         if self.browser.listing().scope == Scope::Favorites {
-            just = Some(self.browser.recompute_keeping_place(self.base));
+            just = Some(self.browser.recompute_keeping_place(
+                &self.base.lib,
+                &self.base.settings,
+                &mut self.base.record,
+                &mut self.base.tagging,
+            ));
             self.browser.count_again();
         }
         self.queues().take_favorites(&changed, just, cx);
@@ -372,7 +370,7 @@ impl Marker<'_> {
         }
         self.base.keep([Marked::from(place).erasing()]);
         if self.browser.listing().scope == Scope::Continue {
-            self.browser.reshow(self.base);
+            self.browser.reshow(&self.base.lib, &self.base.settings, &mut self.base.record, &mut self.base.tagging);
         }
         cx.notify();
     }
@@ -389,7 +387,7 @@ impl Marker<'_> {
         self.base.keep([unfinished.erasing()]);
         self.viewer.panes.end_of_file_was_seen(i);
         if self.browser.listing().scope == Scope::Unfinished {
-            self.browser.reshow(self.base);
+            self.browser.reshow(&self.base.lib, &self.base.settings, &mut self.base.record, &mut self.base.tagging);
         }
         cx.notify();
     }

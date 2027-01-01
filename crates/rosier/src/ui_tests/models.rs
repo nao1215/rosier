@@ -170,7 +170,7 @@ impl Replay {
                 let folder = self.folders[1].clone();
                 self.act(|r, cx| {
                     let id = r.base.lib.sources().iter().find(|s| s.path == folder).unwrap().id;
-                    r.browser.remove_source(&mut r.base, id, cx);
+                    r.browser.remove_source(&mut r.base.lib, &r.base.settings, &r.base.record, &r.base.home, id, cx);
                 });
             }
             "busy" => {

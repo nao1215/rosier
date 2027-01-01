@@ -82,7 +82,12 @@ fn sort_control(listing: &ListOf, cx: &mut Context<Rosier>) -> gpui::Div {
             .on_click(cx.listener(move |this, _, _, cx| {
                 (this.browser.listing.sort, this.browser.listing.dir) =
                     crate::library::next_sort((this.browser.listing.sort, this.browser.listing.dir), s);
-                this.browser.recompute_shown(&mut this.base);
+                this.browser.recompute_shown(
+                    &this.base.lib,
+                    &this.base.settings,
+                    &mut this.base.record,
+                    &mut this.base.tagging,
+                );
                 cx.notify();
             }))
     }))
@@ -107,7 +112,12 @@ fn subfolders_control(listing: &ListOf, cx: &mut Context<Rosier>) -> Option<gpui
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if this.browser.listing.subfolders != choice {
                             this.browser.list_subfolders(choice);
-                            this.browser.recompute_shown(&mut this.base);
+                            this.browser.recompute_shown(
+                                &this.base.lib,
+                                &this.base.settings,
+                                &mut this.base.record,
+                                &mut this.base.tagging,
+                            );
                             cx.notify();
                         }
                     }))

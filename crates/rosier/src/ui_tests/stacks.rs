@@ -57,7 +57,7 @@ fn a_burst_is_one_tile_that_opens_to_every_photo(cx: &mut TestAppContext) {
     }
     h.update(|r, _| {
         r.base.settings.stack_bursts = false;
-        r.browser.reshow(&mut r.base);
+        r.browser.reshow(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
     });
     assert_eq!(h.read(|r| r.browser.tiles.shown().len()), 6);
 }
@@ -84,7 +84,7 @@ fn what_is_marked_on_a_photo_goes_to_its_raw_file(cx: &mut TestAppContext) {
     // Its own tile, a RAW file is marked alone.
     h.update(|r, _| {
         r.base.settings.raw_with_jpeg = false;
-        r.browser.reshow(&mut r.base);
+        r.browser.reshow(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
     });
     h.update(|r, cx| r.marker().toggle_favorite(On::test(), nr(jpeg), cx));
     assert_eq!(h.read(|r| (marks(r, nr(raw)).0, marks(r, nr(jpeg)).0)), (true, false));
@@ -98,11 +98,11 @@ fn a_chosen_raw_file_stays_chosen_under_its_photo(cx: &mut TestAppContext) {
     let mut h = taken(cx, &[("a.CR2", at), ("a.JPG", at), ("b.CR2", at)]);
     h.update(|r, cx| {
         r.base.settings.raw_with_jpeg = false;
-        r.browser.reshow(&mut r.base);
+        r.browser.reshow(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
         let raw = r.base.lib.path(nr(0)).unwrap().to_path_buf();
         r.browser.picks_mut().files = [raw].into();
         r.base.settings.raw_with_jpeg = true;
-        r.browser.reshow(&mut r.base);
+        r.browser.reshow(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
         cx.notify();
     });
     let shown: Vec<PathBuf> =
@@ -125,7 +125,7 @@ fn the_month_shows_while_a_list_by_date_is_scrolled(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.browser.set_sort(SortBy::Taken);
         r.browser.set_sort_dir(None);
-        r.browser.recompute_shown(&mut r.base);
+        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
         cx.notify();
     });
     h.keys("home");
@@ -156,10 +156,10 @@ fn a_hidden_photo_is_no_part_of_a_burst(cx: &mut TestAppContext) {
     );
     h.update(|r, cx| {
         r.base.settings.stack_bursts = false;
-        r.browser.reshow(&mut r.base);
+        r.browser.reshow(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
         r.marker().toggle_hidden(nr(0), cx);
         r.base.settings.stack_bursts = true;
-        r.browser.reshow(&mut r.base);
+        r.browser.reshow(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
     });
     assert_eq!(names(&mut h, |r| r.browser.tiles.shown().to_vec()), ["DSC_1.jpg", "DSC_2.jpg"]);
     assert_eq!(h.read(|r| r.browser.stacks().burst(nr(1)).map(<[EntryIx]>::len)), Some(3));

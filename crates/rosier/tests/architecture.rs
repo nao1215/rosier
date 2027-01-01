@@ -285,8 +285,9 @@ fn what_keeps_state_does_not_hold_the_lock() {
     }
 }
 
-/// Only the record holds the saver, so whatever is kept goes by private mode first. What draws and
-/// what shows does not need it at all.
+/// Only the record holds the saver, so whatever is kept goes by private mode first. The browser
+/// keeps stars, tags and scenes through the record, which says what private mode leaves out. What
+/// only draws or shows does not need the record at all.
 #[test]
 fn only_the_record_holds_the_saver() {
     let holders: Vec<PathBuf> = source_files()
@@ -298,7 +299,7 @@ fn only_the_record_holds_the_saver() {
         .collect();
     let record = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/record.rs");
     assert_eq!(holders, [record]);
-    for from in ["src/browser.rs", "src/shell.rs", "src/pictures.rs", "src/pip.rs", "src/navigation.rs"] {
+    for from in ["src/shell.rs", "src/pictures.rs", "src/pip.rs", "src/navigation.rs"] {
         stays_off(from, &["src/saver.rs", "src/record.rs"]);
     }
 }

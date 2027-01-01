@@ -222,19 +222,19 @@ fn filters_and_sort_change_what_the_grid_shows(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.browser.tiles.shown().len()), 7);
     h.update(|r, _| {
         r.browser.filter_kind(KindFilter::Videos);
-        r.browser.recompute_shown(&mut r.base);
+        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
     });
     assert_eq!(h.read(|r| r.browser.tiles.shown().len()), 0, "no videos here");
     h.update(|r, cx| {
         r.browser.filter_kind(KindFilter::Photos);
         r.browser.set_sort(SortBy::Size);
-        r.browser.recompute_shown(&mut r.base);
+        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
         r.set_scope(Scope::All, cx);
     });
     assert_eq!(h.read(|r| r.browser.tiles.shown().len()), 11);
     h.update(|r, _| {
         r.browser.set_sort(SortBy::Date);
-        r.browser.recompute_shown(&mut r.base);
+        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
     });
     // The sidebar lists the source's folders, each before its subfolders,
     // with their counts.
@@ -313,7 +313,7 @@ fn sorting_again_keeps_the_grid_where_it_was_scrolled(cx: &mut TestAppContext) {
     let before = h.read(|r| r.browser.grid.scroll_top());
     assert!(before > 0.0);
     // What a batch of dates read does (`read_taken`).
-    h.update(|r, _| r.browser.reshow(&mut r.base));
+    h.update(|r, _| r.browser.reshow(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging));
     h.settle();
     assert_eq!(h.read(|r| r.browser.grid.scroll_top()), before);
 }
@@ -506,7 +506,7 @@ fn favorites_opened_with_a_filter_keep_it(cx: &mut TestAppContext) {
         }
         r.set_scope(Scope::Favorites, cx);
         r.browser.filter_kind(KindFilter::Photos);
-        r.browser.recompute_shown(&mut r.base);
+        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
     });
     assert_eq!(h.read(|r| r.browser.tiles.shown().to_vec()), vec![a, c]);
     h.update(|r, cx| r.open(a, cx));
@@ -615,7 +615,7 @@ fn enter_goes_back_to_the_panes_as_they_were(cx: &mut TestAppContext) {
     h.keys("escape");
     h.update(|r, _| {
         r.browser.filter_kind(KindFilter::Photos);
-        r.browser.recompute_keeping_place(&mut r.base);
+        r.browser.recompute_keeping_place(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
     });
     h.keys("enter");
     h.settle();
@@ -947,7 +947,7 @@ fn sorting_by_date_taken_reads_the_photos_dates(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.set_scope(Scope::Folder(dir.clone()), cx);
         r.browser.set_sort(SortBy::Taken);
-        r.browser.recompute_shown(&mut r.base);
+        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
     });
     let names: Vec<String> =
         h.read(|r| r.browser.tiles.shown().to_vec()).into_iter().map(|i| h.name(Some(nr(i.row())))).collect();
@@ -1113,7 +1113,7 @@ fn a_folder_taken_out_takes_its_thumbnails_along(cx: &mut TestAppContext) {
     }
     let (out, kept): (Vec<_>, Vec<_>) = two.iter().partition(|e| e.path.ends_with("out/a.png"));
     let id = h.read(|r| r.base.lib.sources().iter().find(|s| s.path.ends_with("out")).unwrap().id);
-    h.update(|r, cx| r.browser.remove_source(&mut r.base, id, cx));
+    h.update(|r, cx| r.browser.remove_source(&mut r.base.lib, &r.base.settings, &r.base.record, &r.base.home, id, cx));
     assert!(h.wait_for(|_| crate::thumb::cached(out[0], side).is_none().then_some(())).is_some());
     assert!(crate::thumb::cached(kept[0], side).is_some());
     assert!(out[0].path.exists());

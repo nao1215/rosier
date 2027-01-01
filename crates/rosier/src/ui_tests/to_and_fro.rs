@@ -134,14 +134,14 @@ fn a_pane_of_photos_takes_in_no_video(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.set_scope(Scope::Folder(folder.clone()), cx);
         r.browser.filter_kind(KindFilter::Photos);
-        r.browser.recompute_shown(&mut r.base);
+        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
         let first = r.browser.tiles.shown()[0];
         r.open(first, cx);
     });
     h.keys("escape");
     h.update(|r, _| {
         r.browser.filter_kind(KindFilter::All);
-        r.browser.recompute_shown(&mut r.base);
+        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
     });
     let clip = folder.join("a.webm");
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), &clip).unwrap();
@@ -445,7 +445,7 @@ fn a_favorite_put_back_keeps_to_the_sort(cx: &mut TestAppContext) {
         all.into_iter().for_each(|i| r.marker().toggle_favorite(On::test(), i, cx));
         r.set_scope(Scope::Favorites, cx);
         r.browser.set_sort(SortBy::Size);
-        r.browser.recompute_shown(&mut r.base);
+        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
         r.set_split(3 - 1, cx);
     });
     let list = h.read(|r| r.browser.tiles.shown().to_vec());
@@ -478,12 +478,12 @@ fn each_pane_keeps_its_kind_of_file_after_a_restart(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.set_scope(Scope::Folder(folder.clone()), cx);
         r.browser.filter_kind(KindFilter::Photos);
-        r.browser.recompute_shown(&mut r.base);
+        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
         r.open(a, cx);
         r.set_split(2, cx);
         r.screens().browse(Some(1), cx);
         r.browser.filter_kind(KindFilter::All);
-        r.browser.recompute_shown(&mut r.base);
+        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
         r.open(c, cx);
     });
     let lists = |r: &Rosier| -> Vec<Vec<PathBuf>> {
@@ -557,13 +557,13 @@ fn a_pane_of_raw_files_keeps_them(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.set_scope(Scope::Folder(dir.clone()), cx);
         r.browser.look_for(crate::query::Query::new(".cr2", false));
-        r.browser.recompute_shown(&mut r.base);
+        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
         r.open(raw, cx);
     });
     h.keys("escape");
     h.update(|r, _| {
         r.browser.look_for(crate::query::Query::new("", false));
-        r.browser.recompute_shown(&mut r.base);
+        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
     });
     picture(&dir.join("a.jpg"), 40, 30, 5);
     h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));

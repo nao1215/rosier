@@ -15,6 +15,7 @@ use crate::library::{Library, Replaced, Revisions, Scope, Subfolders};
 use crate::lists::{JustListed, Tiling};
 use crate::navigation::Navigation;
 use crate::private_mode::PrivateMode;
+use crate::record::Record;
 use crate::tagging::Tagging;
 use crate::window::MainWindow;
 use crate::{grid, lists, theme, thumbpool};
@@ -571,19 +572,19 @@ impl Browser {
 impl super::Browser {
     /// Recomputes which files the grid shows from scope, kind and sort. The counts, the tiles
     /// that stand for several files and what is chosen follow.
-    pub(crate) fn recompute_shown(&mut self, base: &mut Base) -> JustListed {
-        base.record.listed_anew();
+    pub(crate) fn recompute_shown(
+        &mut self,
+        lib: &Library,
+        settings: &Settings,
+        record: &mut Record,
+        tagging: &mut Tagging,
+    ) -> JustListed {
+        record.listed_anew();
         crate::probe::count(crate::probe::Count::Recomputed);
-        let Tiling { shown, stacks, just } = lists::tiling(&base.lib, &base.settings, &self.listing);
+        let Tiling { shown, stacks, just } = lists::tiling(lib, settings, &self.listing);
         (self.tiles.of, self.tiles.shown, self.tiles.stacks) = (Some(self.listing.clone()), shown, stacks);
-        self.count_narrowed(
-            &base.lib,
-            &base.settings,
-            base.record.private(),
-            base.record.revisions(),
-            &mut base.tagging,
-        );
-        self.tiles.picks_follow(&base.lib);
+        self.count_narrowed(lib, settings, record.private(), record.revisions(), tagging);
+        self.tiles.picks_follow(lib);
         // One that went under another's tile, as dates taken came in.
         self.follow_stacks();
         just
@@ -594,9 +595,15 @@ impl super::Browser {
     ///
     /// For dates taken that were read, a video's place saved, or one dropped
     /// from Continue.
-    pub(crate) fn reshow(&mut self, base: &mut Base) -> JustListed {
+    pub(crate) fn reshow(
+        &mut self,
+        lib: &Library,
+        settings: &Settings,
+        record: &mut Record,
+        tagging: &mut Tagging,
+    ) -> JustListed {
         self.grid.anchor_top_left();
-        self.recompute_shown(base)
+        self.recompute_shown(lib, settings, record, tagging)
     }
 
     /// Rebuilds the list shown after a file left it by a change made to it
@@ -604,10 +611,16 @@ impl super::Browser {
     ///
     /// The selection goes to the file that took its place, or the one before at
     /// the end, instead of back to the first.
-    pub(crate) fn recompute_keeping_place(&mut self, base: &mut Base) -> JustListed {
+    pub(crate) fn recompute_keeping_place(
+        &mut self,
+        lib: &Library,
+        settings: &Settings,
+        record: &mut Record,
+        tagging: &mut Tagging,
+    ) -> JustListed {
         let tiles = &self.tiles;
         let at = tiles.selected.and_then(|i| tiles.shown.iter().position(|&k| k == i));
-        let just = self.recompute_shown(base);
+        let just = self.recompute_shown(lib, settings, record, tagging);
         let tiles = &mut self.tiles;
         if let Some(k) = at
             && tiles.selected.is_some_and(|i| !tiles.shown.contains(&i))
@@ -644,7 +657,12 @@ impl Rosier {
             }
             // Files hidden or shown again on the last list leave it now.
             self.viewer.settle_hidden(&mut self.base, cx);
-            self.browser.recompute_shown(&mut self.base);
+            self.browser.recompute_shown(
+                &self.base.lib,
+                &self.base.settings,
+                &mut self.base.record,
+                &mut self.base.tagging,
+            );
             // The month was the last list's.
             self.browser.grid.month_shown = (None, None);
             self.browser.grid.list.scroll_to(ListOffset { item_ix: 0, offset_in_item: px(0.0) });
@@ -656,7 +674,12 @@ impl Rosier {
 
     /// Lists the files again after the kind or orientation filter changed.
     pub(crate) fn filters_changed(&mut self, cx: &mut Context<Self>) {
-        self.browser.recompute_shown(&mut self.base);
+        self.browser.recompute_shown(
+            &self.base.lib,
+            &self.base.settings,
+            &mut self.base.record,
+            &mut self.base.tagging,
+        );
         // A tile that is left out now is selected no more. Enter would still open it.
         let tiles = &mut self.browser.tiles;
         tiles.selected.take_if(|i| !tiles.shown.contains(i));
@@ -706,7 +729,15 @@ impl crate::app::Browser {
 
 impl Browser {
     /// Handles the search box having changed or let the keys go.
-    pub(crate) fn on_search(&mut self, base: &mut Base, ev: &crate::search::SearchEvent, cx: &mut Context<Rosier>) {
+    pub(crate) fn on_search(
+        &mut self,
+        lib: &Library,
+        settings: &Settings,
+        record: &mut Record,
+        tagging: &mut Tagging,
+        ev: &crate::search::SearchEvent,
+        cx: &mut Context<Rosier>,
+    ) {
         use crate::query::Query;
         use crate::search::SearchEvent;
         match ev {
@@ -714,14 +745,14 @@ impl Browser {
                 self.search.choose_none();
                 let text = self.search.input.read(cx).text();
                 // Also for another spelling of the same search, which is kept as it is typed.
-                self.search.private = base.record.private().on() && !text.is_empty();
-                let query = Query::new(&text, base.settings.search_prompts);
+                self.search.private = record.private().on() && !text.is_empty();
+                let query = Query::new(&text, settings.search_prompts);
                 if query == self.listing.query {
                     // It finds the same, but may no longer do so once prompts are searched.
                     return self.look_for(query);
                 }
                 self.look_for(query);
-                self.recompute_shown(base);
+                self.recompute_shown(lib, settings, record, tagging);
                 self.grid.list.scroll_to(ListOffset { item_ix: 0, offset_in_item: px(0.0) });
                 self.tiles.deselect();
                 self.tiles.pick_no_tiles();
@@ -729,7 +760,7 @@ impl Browser {
             // After Enter or Down the first match takes the selection, so
             // the arrows and Enter go on from there.
             SearchEvent::Confirm => {
-                let chosen = self.search.cursor.and_then(|k| base.lib.kept.searches().get(k));
+                let chosen = self.search.cursor.and_then(|k| lib.kept.searches().get(k));
                 let chosen = chosen.filter(|_| self.search.open).map(|s| s.name.clone());
                 self.search.close();
                 if let Some(name) = chosen {
@@ -745,7 +776,7 @@ impl Browser {
                 self.sidebar.give_keys_back();
                 self.search.close();
             }
-            SearchEvent::Step(down) => self.search.step(&base.lib, *down, cx),
+            SearchEvent::Step(down) => self.search.step(lib, *down, cx),
             SearchEvent::Keep => self.search.next = Some(super::saved::Next::Keep),
             SearchEvent::Enter => self.sidebar.give_keys_back(),
         }
