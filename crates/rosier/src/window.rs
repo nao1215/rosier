@@ -1,8 +1,9 @@
 //! The window itself, and how it looks.
 
-use gpui::{App, FocusHandle, Window};
+use gpui::{App, Context, FocusHandle, Window};
 
-use crate::{theme, ui};
+use crate::home::Home;
+use crate::{i18n, theme, ui};
 
 mod backdrop;
 
@@ -244,8 +245,27 @@ impl MainWindow {
         self.lang_system
     }
 
-    pub(crate) fn follow_lang_of_system(&mut self, follow: bool) {
-        self.lang_system = follow;
+    /// Switches the display language and remembers it beside the library in `home` for next time.
+    pub(crate) fn set_language<V: 'static>(&mut self, lang: usize, home: &Home, cx: &mut Context<V>) {
+        i18n::set(lang);
+        let path = home.lang();
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(path, i18n::LANGS[i18n::current()].0);
+        self.lang_system = false;
+        crate::ui_app_menu::show(cx);
+        cx.notify();
+    }
+
+    /// Forgets the chosen language and uses the system's, now and at the next
+    /// starts.
+    pub(crate) fn follow_system_language<V: 'static>(&mut self, home: &Home, cx: &mut Context<V>) {
+        i18n::set(i18n::system_language());
+        let _ = std::fs::remove_file(home.lang());
+        self.lang_system = true;
+        crate::ui_app_menu::show(cx);
+        cx.notify();
     }
 
     /// Whether rosier is added to the app menu once the first screen is done.

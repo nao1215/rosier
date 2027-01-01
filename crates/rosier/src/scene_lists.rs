@@ -6,9 +6,11 @@ use std::path::{Path, PathBuf};
 
 use gpui::Context;
 
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::entries::EntryIx;
-use crate::library::KindFilter;
+use crate::library::{KindFilter, Library};
+use crate::prefs::ScenesOf;
+use crate::private_mode::PrivateMode;
 use crate::reel::Playing;
 use crate::scenes::{Reel, Scene};
 use crate::viewer::Asked;
@@ -59,58 +61,57 @@ impl Scenes {
     }
 }
 
-impl crate::scene_lists::Scenes {
+impl Scenes {
     pub(crate) fn scene_count(&self) -> usize {
         self.lists.first().map_or(0, |l| l.scenes.len())
     }
+
+    /// Lists the scenes anew, if the settings say so.
+    pub(crate) fn list(&mut self, lib: &Library, of: ScenesOf, private: &PrivateMode, kind: KindFilter) {
+        let lists = lists_of(lib, of, private, kind);
+        let on = self.at.and_then(|k| self.lists.get(k)).map(|l| l.folder.clone());
+        self.at = on.and_then(|folder| lists.iter().position(|l| l.folder == folder));
+        self.lists = lists;
+    }
 }
 
-impl Base {
-    /// Lists the scenes anew, if the settings say so.
-    pub(super) fn list_scenes(&mut self, kind: KindFilter) {
-        let lists = self.scene_lists(kind);
-        let on = self.scenes.at.and_then(|k| self.scenes.lists.get(k)).map(|l| l.folder.clone());
-        self.scenes.at = on.and_then(|folder| lists.iter().position(|l| l.folder == folder));
-        self.scenes.lists = lists;
+/// The lists as they are now.
+pub(crate) fn lists_of(lib: &Library, of: ScenesOf, private: &PrivateMode, kind: KindFilter) -> Vec<Listed> {
+    let on = !private.on() && matches!(kind, KindFilter::All | KindFilter::Videos);
+    let of_videos = if on { lib.scenes(of) } else { Vec::new() };
+    let mut lists: Vec<Listed> = Vec::new();
+    let all: Vec<Scene> = of_videos.iter().flat_map(|(_, scenes)| scenes.iter().copied()).collect();
+    // In the order of their paths, those of a folder are in a row, but for
+    // the files after its subfolders.
+    for (i, scenes) in of_videos {
+        let Some(dir) = lib.path(i).and_then(Path::parent) else { continue };
+        match lists.iter_mut().find(|l| l.folder.as_deref() == Some(dir)) {
+            Some(list) => list.scenes.extend(scenes),
+            None => lists.push(Listed { folder: Some(dir.to_path_buf()), face: scenes[0].item, scenes }),
+        }
     }
-
-    /// The lists as they are now.
-    pub(crate) fn scene_lists(&self, kind: KindFilter) -> Vec<Listed> {
-        let on = !self.record.private().on() && matches!(kind, KindFilter::All | KindFilter::Videos);
-        let of_videos = if on { self.lib.scenes(self.settings.scenes) } else { Vec::new() };
-        let mut lists: Vec<Listed> = Vec::new();
-        let all: Vec<Scene> = of_videos.iter().flat_map(|(_, scenes)| scenes.iter().copied()).collect();
-        // In the order of their paths, those of a folder are in a row, but for
-        // the files after its subfolders.
-        for (i, scenes) in of_videos {
-            let Some(dir) = self.lib.path(i).and_then(Path::parent) else { continue };
-            match lists.iter_mut().find(|l| l.folder.as_deref() == Some(dir)) {
-                Some(list) => list.scenes.extend(scenes),
-                None => lists.push(Listed { folder: Some(dir.to_path_buf()), face: scenes[0].item, scenes }),
-            }
-        }
-        // One folder that has them all is not listed again.
-        if lists.len() == 1 {
-            lists.clear();
-        }
-        // The longest scene stands for the whole library, of the videos that do not
-        // stand for their folder.
-        let taken: HashSet<i64> = lists.iter().map(|l| l.face).collect();
-        let longest = all.iter().max_by(|a, b| {
-            let key = |s: &Scene| (!taken.contains(&s.item), s.long());
-            key(a).0.cmp(&key(b).0).then(key(a).1.total_cmp(&key(b).1))
-        });
-        if let Some(face) = longest.map(|s| s.item) {
-            lists.insert(0, Listed { folder: None, face, scenes: all });
-        }
-        lists
+    // One folder that has them all is not listed again.
+    if lists.len() == 1 {
+        lists.clear();
     }
+    // The longest scene stands for the whole library, of the videos that do not
+    // stand for their folder.
+    let taken: HashSet<i64> = lists.iter().map(|l| l.face).collect();
+    let longest = all.iter().max_by(|a, b| {
+        let key = |s: &Scene| (!taken.contains(&s.item), s.long());
+        key(a).0.cmp(&key(b).0).then(key(a).1.total_cmp(&key(b).1))
+    });
+    if let Some(face) = longest.map(|s| s.item) {
+        lists.insert(0, Listed { folder: None, face, scenes: all });
+    }
+    lists
 }
 
 impl Rosier {
     /// Plays the scenes of `folder`, or of the whole library with None.
     pub(crate) fn open_scenes_of(&mut self, folder: Option<&Path>, cx: &mut Context<Self>) {
-        if let Some(k) = self.base.scenes.lists.iter().position(|l| l.folder.as_deref() == folder) {
+        let scenes = &self.browser.scenes;
+        if let Some(k) = scenes.lists.iter().position(|l| l.folder.as_deref() == folder) {
             self.open_scenes(k, cx);
         }
     }
@@ -119,8 +120,9 @@ impl Rosier {
     pub(crate) fn open_scenes(&mut self, k: usize, cx: &mut Context<Self>) {
         // One clicked takes the keys from the sidebar.
         self.browser.sidebar.give_keys_back();
-        self.base.scenes.at = Some(k);
-        let Some(list) = self.base.scenes.lists.get(k) else { return };
+        let scenes = &mut self.browser.scenes;
+        scenes.at = Some(k);
+        let Some(list) = scenes.lists.get(k) else { return };
         let there = |s: &Scene| self.base.lib.find_id(s.item);
         let scenes: Vec<Scene> = list.scenes.iter().copied().filter(|s| there(s).is_some()).collect();
         let mut videos: Vec<EntryIx> = scenes.iter().filter_map(there).collect();
@@ -135,17 +137,18 @@ impl Rosier {
 
     /// The keys of the lists of scenes. Whether `key` is one.
     pub(crate) fn scene_list_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
-        let Some(last) = self.base.scenes.lists.len().checked_sub(1) else { return false };
-        if let ("enter", Some(at)) = (key, self.base.scenes.at) {
+        let scenes = &mut self.browser.scenes;
+        let Some(last) = scenes.lists.len().checked_sub(1) else { return false };
+        if let ("enter", Some(at)) = (key, scenes.at) {
             self.open_scenes(at, cx);
             return true;
         }
-        let to = crate::grid::step_in_tiles(key, self.base.scenes.at, self.base.scenes.cols, last);
+        let to = crate::grid::step_in_tiles(key, scenes.at, scenes.cols, last);
         if to.is_none() {
             return false;
         }
-        self.base.scenes.at = to;
-        self.base.scenes.at_moved = true;
+        scenes.at = to;
+        scenes.at_moved = true;
         true
     }
 }

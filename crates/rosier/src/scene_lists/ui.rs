@@ -7,6 +7,8 @@ use crate::app::{Base, Rosier};
 use crate::assets::Icon;
 use crate::browser::Browser;
 use crate::i18n::{clock, t, tn};
+use crate::names::Names;
+use crate::pictures::Pictures;
 use crate::scene_lists::Listed;
 use crate::theme;
 use crate::ui::{icon, identified};
@@ -20,64 +22,71 @@ const GAP: f32 = 12.0;
 const EDGE: f32 = 7.0;
 const LINE: f32 = 28.0;
 
-impl Base {
-    fn scene_tile(&self, k: usize, list: &Listed, w: f32, cx: &Context<Rosier>) -> gpui::Stateful<gpui::Div> {
-        let (pw, ph) = (w - 2.0 * EDGE, (w - 2.0 * EDGE) * HIGH);
-        let (n, folder) = (list.scenes.len(), list.folder.clone());
-        let name = match &list.folder {
-            Some(dir) => self.names().folder_title(dir),
-            None => t("scenes.all").to_string(),
-        };
-        let picture = self.lib.find_id(list.face).and_then(|i| self.pictures.grid().get(i)).map(|image| {
-            // Fills it, and what is over is cut off.
-            let (iw, ih) = crate::render_images::size_of(image);
-            let by = (pw / iw).max(ph / ih);
-            img(image.clone()).flex_none().w(px(iw * by)).h(px(ih * by))
-        });
-        let edge = if self.scenes.at == Some(k) { theme::accent() } else { theme::line() };
-        identified(gpui::SharedString::from(format!("scenes-{k}")))
-            .w(px(w))
-            .h_full()
-            .p(px(EDGE))
-            .flex()
-            .flex_col()
-            .rounded(px(theme::R_PANEL))
-            .bg(theme::raised())
-            .hover(|s| s.bg(theme::raised_hover()))
-            .child(
-                div()
-                    .relative()
-                    .w_full()
-                    .h(px(ph))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(theme::RADIUS))
-                    .overflow_hidden()
-                    .bg(theme::board())
-                    .border_1()
-                    .border_color(edge)
-                    .children(picture)
-                    .child(crate::browser::tile_badge(Icon::Play, 10.0, Some(clock(list.long())))),
-            )
-            .child(
-                div()
-                    .h(px(LINE))
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .text_sm()
-                    .child(icon(Icon::Scenes, 14.0, theme::accent()))
-                    .child(div().flex_1().min_w_0().truncate().text_color(theme::text()).child(name))
-                    .child(div().text_xs().text_color(theme::text_faint()).child(tn(
-                        "scenes.count",
-                        n,
-                        &[("n", n.to_string())],
-                    ))),
-            )
-            .on_click(cx.listener(move |this, _, _, cx| this.open_scenes_of(folder.as_deref(), cx)))
-    }
+/// The tile of the `k`th list, with a line around its picture when the keys are `on` it.
+fn scene_tile(
+    names: Names<'_>,
+    pictures: &Pictures,
+    k: usize,
+    list: &Listed,
+    on: bool,
+    w: f32,
+    cx: &Context<Rosier>,
+) -> gpui::Stateful<gpui::Div> {
+    let (pw, ph) = (w - 2.0 * EDGE, (w - 2.0 * EDGE) * HIGH);
+    let (n, folder) = (list.scenes.len(), list.folder.clone());
+    let name = match &list.folder {
+        Some(dir) => names.folder_title(dir),
+        None => t("scenes.all").to_string(),
+    };
+    let picture = names.lib.find_id(list.face).and_then(|i| pictures.grid().get(i)).map(|image| {
+        // Fills it, and what is over is cut off.
+        let (iw, ih) = crate::render_images::size_of(image);
+        let by = (pw / iw).max(ph / ih);
+        img(image.clone()).flex_none().w(px(iw * by)).h(px(ih * by))
+    });
+    let edge = if on { theme::accent() } else { theme::line() };
+    identified(gpui::SharedString::from(format!("scenes-{k}")))
+        .w(px(w))
+        .h_full()
+        .p(px(EDGE))
+        .flex()
+        .flex_col()
+        .rounded(px(theme::R_PANEL))
+        .bg(theme::raised())
+        .hover(|s| s.bg(theme::raised_hover()))
+        .child(
+            div()
+                .relative()
+                .w_full()
+                .h(px(ph))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(theme::RADIUS))
+                .overflow_hidden()
+                .bg(theme::board())
+                .border_1()
+                .border_color(edge)
+                .children(picture)
+                .child(crate::browser::tile_badge(Icon::Play, 10.0, Some(clock(list.long())))),
+        )
+        .child(
+            div()
+                .h(px(LINE))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .text_sm()
+                .child(icon(Icon::Scenes, 14.0, theme::accent()))
+                .child(div().flex_1().min_w_0().truncate().text_color(theme::text()).child(name))
+                .child(div().text_xs().text_color(theme::text_faint()).child(tn(
+                    "scenes.count",
+                    n,
+                    &[("n", n.to_string())],
+                ))),
+        )
+        .on_click(cx.listener(move |this, _, _, cx| this.open_scenes_of(folder.as_deref(), cx)))
 }
 
 impl Browser {
@@ -86,7 +95,7 @@ impl Browser {
         if self.counts_are_old(base) {
             self.count_narrowed(base);
         }
-        if base.scenes.lists.is_empty() {
+        if self.scenes.lists.is_empty() {
             return div()
                 .flex_grow_1()
                 .flex()
@@ -100,27 +109,27 @@ impl Browser {
         }
         let room = self.grid.tiles_w();
         let cols = (((room + GAP) / (WIDE + GAP)) as usize).max(1);
-        base.scenes.cols = cols;
+        self.scenes.cols = cols;
         let w = ((room + GAP) / cols as f32 - GAP).floor();
         // The list goes to its row as it is laid out, which is after this.
-        let to = base.scenes.at.filter(|_| std::mem::take(&mut base.scenes.at_moved)).map(|at| at / cols);
+        let scenes = &mut self.scenes;
+        let to = scenes.at.filter(|_| std::mem::take(&mut scenes.at_moved)).map(|at| at / cols);
         if let Some(row) = to {
-            base.scenes.scroll.scroll_to_item(row);
+            scenes.scroll.scroll_to_item(row);
         }
         let pitch = (w - 2.0 * EDGE) * HIGH + 2.0 * EDGE + LINE + GAP;
         // The rows in sight and one either way. Only they ask for their pictures.
-        let top = -f32::from(base.scenes.scroll.offset().y);
+        let top = -f32::from(scenes.scroll.offset().y);
         // Not known before it is drawn once.
-        let high = match f32::from(base.scenes.scroll.bounds().size.height) {
+        let high = match f32::from(scenes.scroll.bounds().size.height) {
             0.0 => 2000.0,
             high => high,
         };
         let seen = ((top / pitch) as usize).saturating_sub(1)..((top + high) / pitch) as usize + 2;
         let around = seen.len();
         let seen = |r: usize| seen.contains(&r) || to.is_some_and(|row| r.abs_diff(row) < around);
-        let lists = std::mem::take(&mut base.scenes.lists);
         let mut rows = Vec::new();
-        for (r, row) in lists.chunks(cols).enumerate() {
+        for (r, row) in scenes.lists.chunks(cols).enumerate() {
             let line = div().flex().flex_row().flex_none().gap(px(GAP)).h(px(pitch - GAP));
             if !seen(r) {
                 rows.push(line);
@@ -129,16 +138,19 @@ impl Browser {
             for i in row.iter().filter_map(|l| base.lib.find_id(l.face)) {
                 base.pictures.saw(i);
             }
-            rows.push(line.children(row.iter().enumerate().map(|(k, l)| base.scene_tile(r * cols + k, l, w, cx))));
+            let tile = |(k, l)| {
+                let k = r * cols + k;
+                scene_tile(base.names(), &base.pictures, k, l, scenes.at == Some(k), w, cx)
+            };
+            rows.push(line.children(row.iter().enumerate().map(tile)));
         }
-        base.scenes.lists = lists;
         base.flush_wanted();
         div()
             .id("scene-list")
             .flex_grow_1()
             .min_h_0()
             .overflow_y_scroll()
-            .track_scroll(&base.scenes.scroll)
+            .track_scroll(&scenes.scroll)
             .flex()
             .flex_col()
             .gap(px(GAP))

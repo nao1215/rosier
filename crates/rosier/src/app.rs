@@ -42,7 +42,7 @@ use crate::both::Screens;
 use crate::jobs;
 use crate::library::Library;
 use crate::navigation::{Enter, Screen, To};
-use crate::note::Note;
+use crate::note::Said;
 use crate::viewer::loupe::HeldBy;
 use crate::{i18n, theme, thumbpool, ui};
 
@@ -151,7 +151,6 @@ pub(crate) struct Base {
     pub(crate) lib: Library,
     /// What the settings window sets.
     pub(crate) settings: crate::prefs::Chosen,
-    pub(crate) scenes: crate::scene_lists::Scenes,
     pub(crate) pictures: Pictures,
     pub(crate) input: Input,
     pub(crate) window: MainWindow,
@@ -193,29 +192,6 @@ pub struct Rosier {
 }
 
 impl Base {
-    /// Switches the display language and remembers it for next time.
-    pub(crate) fn set_language(&mut self, lang: usize, cx: &mut Context<Rosier>) {
-        i18n::set(lang);
-        let path = self.home.lang();
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let _ = std::fs::write(path, i18n::LANGS[i18n::current()].0);
-        self.window.follow_lang_of_system(false);
-        crate::ui_app_menu::show(cx);
-        cx.notify();
-    }
-
-    /// Forgets the chosen language and uses the system's, now and at the next
-    /// starts.
-    pub(crate) fn follow_system_language(&mut self, cx: &mut Context<Rosier>) {
-        i18n::set(i18n::system_language());
-        let _ = std::fs::remove_file(self.home.lang());
-        self.window.follow_lang_of_system(true);
-        crate::ui_app_menu::show(cx);
-        cx.notify();
-    }
-
     /// Tells of a failed save over the viewer. In the library the status bar does.
     fn save_alert(&self) -> Option<gpui::Div> {
         self.record.saver().save_error().cloned().filter(|_| self.nav.in_player()).map(|note| {
@@ -296,7 +272,6 @@ impl Rosier {
                 nav: Default::default(),
                 lib: Library::default(),
                 settings: Default::default(),
-                scenes: crate::scene_lists::Scenes::default(),
                 pictures: Pictures::new(pool, thumbs_made),
                 input: Input::new(),
                 window: MainWindow::new(lang_system, focus),
@@ -578,19 +553,43 @@ impl Base {
 
     /// Shows `note` in the status bar for a few seconds.
     pub(crate) fn flash_note(&mut self, note: String, cx: &mut Context<Rosier>) {
-        self.show_a_while(|base| base.ingest.note_mut(), note, cx);
+        self.show_a_while(Notes::Sync, note, cx);
     }
 
-    /// Puts `note` where `place` says for a few seconds, or until another one is
-    /// put there.
-    fn show_a_while(&mut self, place: fn(&mut Self) -> &mut Note, note: String, cx: &mut Context<Rosier>) {
-        let said = place(self).say(note);
+    /// Puts `note` in `notes` for a few seconds, or until another one is put there.
+    fn show_a_while(&mut self, notes: Notes, note: String, cx: &mut Context<Rosier>) {
+        let said = notes.say(self, note);
         cx.notify();
         jobs::later(cx, NOTE_SHOWN, move |this: &mut Rosier, cx| {
-            if place(&mut this.base).take_back(said) {
+            if notes.take_back(&mut this.base, said) {
                 cx.notify();
             }
         });
+    }
+}
+
+/// Where a note is said, each kept by its owner.
+#[derive(Clone, Copy)]
+enum Notes {
+    /// The library's status bar, of the ingest.
+    Sync,
+    /// The failed save the record tells of, over the viewer.
+    SaveError,
+}
+
+impl Notes {
+    fn say(self, base: &mut Base, text: String) -> Said {
+        match self {
+            Self::Sync => base.ingest.say_note(text),
+            Self::SaveError => base.record.say_save_error(text),
+        }
+    }
+
+    fn take_back(self, base: &mut Base, said: Said) -> bool {
+        match self {
+            Self::Sync => base.ingest.take_back_note(said),
+            Self::SaveError => base.record.take_back_save_error(said),
+        }
     }
 }
 

@@ -301,7 +301,7 @@ impl SettingsWindow {
             // First: follow the system.
             let system = menu_row("lang-system".into(), t("lang.system").into(), base.window.lang_system()).on_click(
                 cx.listener(|this, _, _, cx| {
-                    this.base.follow_system_language(cx);
+                    this.base.window.follow_system_language(&this.base.home, cx);
                     this.shell.close_list(cx);
                 }),
             );
@@ -309,7 +309,7 @@ impl SettingsWindow {
             let languages = i18n::LANGS.iter().enumerate().map(|(i, (_, name, _))| {
                 let on = i == current && !base.window.lang_system();
                 menu_row(format!("lang-{i}").into(), (*name).into(), on).on_click(cx.listener(move |this, _, _, cx| {
-                    this.base.set_language(i, cx);
+                    this.base.window.set_language(i, &this.base.home, cx);
                     this.shell.close_list(cx);
                 }))
             });

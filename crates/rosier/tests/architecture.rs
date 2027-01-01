@@ -378,7 +378,7 @@ fn the_main_object_holds_only_the_owners() {
     };
     assert_eq!(held("Rosier"), ["base", "boards", "browser", "viewer", "shell"]);
     let base = [
-        "nav", "lib", "settings", "scenes", "pictures", "input", "window", "ingest", "record",
+        "nav", "lib", "settings", "pictures", "input", "window", "ingest", "record",
         // Until the base goes, and each owner that writes a file has its own.
         "home", "tagging", // What both the viewer and the boards undo.
         "undo",
@@ -408,7 +408,7 @@ const CLOSED: [(&str, &str); 14] = [
 /// The parts an owner shows whole, as these keep their own fields to themselves.
 const PARTS_SHOWN: [(&str, &[&str]); 5] = [
     ("boards", &["stand", "desk", "shelf", "gallery", "plays", "carried", "work"]),
-    ("browser", &["tiles", "grid", "search", "sidebar", "colors", "plays"]),
+    ("browser", &["tiles", "grid", "search", "sidebar", "colors", "scenes", "plays"]),
     ("library", &["marks", "kept", "learned", "since"]),
     ("shell", &["menus", "bars", "lock"]),
     ("viewer", &["panes", "came_back", "details", "books", "magnifier", "strip", "controls", "recent", "pip"]),
