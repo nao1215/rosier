@@ -10,7 +10,7 @@ use gpui::Context;
 
 use crate::app::Queues;
 use crate::app::Rosier;
-use crate::entries::Entries;
+use crate::entries::{Entries, EntryIx};
 use crate::flows::lists::Favorites;
 use crate::library::{Before, Library, ListOf, Replaced};
 use crate::lists::{JustListed, NewOrders, OldOrders};
@@ -319,5 +319,41 @@ impl Queues<'_> {
                 prefetch_picture(self.viewer, self.lib, self.settings, ix, cx);
             }
         }
+    }
+}
+
+impl Viewer {
+    /// Reads the details in an open info panel again when their file was edited.
+    pub(crate) fn read_info_of_edited(&mut self, lib: &Library, changed: &[i64], cx: &mut Context<Rosier>) {
+        let edited = |i: EntryIx| lib.entries().get(i).is_some_and(|e| changed.contains(&e.id));
+        for ix in self.panes.forget_info_of(edited) {
+            if self.details.info_open() {
+                self.details.read_info(&self.panes[ix], lib, cx);
+            }
+        }
+    }
+
+    /// The folders only looked at that the panes show, but for panes `waiting`, which show
+    /// the files waiting to open there next. Folders opened from outside are kept while a pane
+    /// shows one. The others go, or each one opened would stay till rosier quits.
+    pub(crate) fn folders_looked_at(&self, lib: &Library, waiting: &[usize]) -> Vec<PathBuf> {
+        let mut shown: Vec<PathBuf> = self
+            .panes
+            .iter()
+            .enumerate()
+            .filter(|(ix, _)| !waiting.contains(ix))
+            .filter_map(|(_, p)| match &p.source {
+                Some(crate::library::PaneSource::Folder(d)) => Some(d.clone()),
+                _ => None,
+            })
+            .chain(self.panes.folders_set_aside())
+            .collect();
+        // A list of files given at once has files of other folders too.
+        let of_lists = self.panes.all().enumerate().filter(|(ix, p)| p.listed && !waiting.contains(ix));
+        let of_lists = of_lists.map(|(_, p)| p);
+        let looked_at = of_lists.flat_map(|p| &p.items).filter_map(|&i| lib.entries().get(i));
+        let looked_at = looked_at.filter(|e| !crate::library::kept(e.id));
+        shown.extend(looked_at.filter_map(|e| e.path.parent()).map(PathBuf::from));
+        shown
     }
 }

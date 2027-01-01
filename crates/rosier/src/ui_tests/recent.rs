@@ -406,7 +406,7 @@ fn a_dot_file_given_in_private_stays_out_of_the_row(cx: &mut TestAppContext) {
     let stands = |h: &mut Harness| super::stacks::names(h, |r| r.lib.stand_for(&f9).collect());
     h.keys("ctrl-shift-n");
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, &[f9.join(".dot.png")], Some(0), cx);
+        crate::app::dropped(r, &[f9.join(".dot.png")], Some(0), cx);
     });
     assert!(
         h.wait_for(|r| r.viewer.panes[0].current().filter(|&i| r.lib.path(i).unwrap().ends_with(".dot.png"))).is_some()

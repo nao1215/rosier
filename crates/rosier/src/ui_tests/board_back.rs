@@ -241,7 +241,7 @@ fn undoing_a_hide_after_the_lent_pane_is_back_goes_list_by_list(cx: &mut TestApp
     // Four files from a file manager, with the RAW file by itself.
     let given = ["a.jpg", "c.cr2", "c.jpg", "d.jpg"].map(|name| root.join(name));
     b.h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, &given, None, cx);
+        crate::app::dropped(r, &given, None, cx);
     });
     assert!(b.h.wait_for(|r| (r.viewer.panes[0].items.len() == 4).then_some(())).is_some());
     let spread = rosier_media::book::Layout { spread: true, rtl: false, vertical: false, cover: false };

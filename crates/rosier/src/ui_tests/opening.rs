@@ -96,7 +96,7 @@ fn a_file_outside_the_library_is_looked_at_without_joining_it(cx: &mut TestAppCo
     // Added to the library after all, the folder's files are the library's
     // and the viewer stays on the photo.
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&elsewhere), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&elsewhere), None, cx);
     });
     let added = h.wait_for(|r| (r.lib.sources().len() == 2 && !r.is_reading()).then_some(()));
     assert!(added.is_some(), "the dropped folder joins the library");
@@ -118,12 +118,12 @@ fn two_folders_looked_at_stay_side_by_side(cx: &mut TestAppContext) {
     picture(&b, 20, 20, 2);
     let shown = |r: &Rosier, ix: usize| r.viewer.panes[ix].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf);
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&a), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&a), None, cx);
     });
     assert!(h.wait_frame(0));
     h.keys("2");
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&b), Some(1), cx);
+        crate::app::dropped(r, std::slice::from_ref(&b), Some(1), cx);
     });
     assert!(h.wait_frame(1));
     assert!(h.wait_for(|r| (!r.is_reading() && !r.ingest.looks_at_drops()).then_some(())).is_some());
@@ -136,7 +136,7 @@ fn two_folders_looked_at_stay_side_by_side(cx: &mut TestAppContext) {
     let other = h._dir.0.join("More");
     picture(&other.join("x.png"), 20, 20, 3);
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&other), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&other), None, cx);
     });
     assert!(h.wait_for(|r| (r.lib.sources().len() == 2 && !r.is_reading()).then_some(())).is_some());
     assert_eq!(h.read(|r| shown(r, 0)), Some(a.canonicalize().unwrap()));
@@ -219,7 +219,7 @@ fn the_pane_kept_over_a_file_looked_at_keeps_what_it_had(cx: &mut TestAppContext
     let file = h._dir.0.join("Downloads/a.png");
     picture(&file, 20, 20, 1);
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&file), Some(3), cx);
+        crate::app::dropped(r, std::slice::from_ref(&file), Some(3), cx);
     });
     assert!(
         h.wait_for(|r| (!r.is_reading()
@@ -271,7 +271,7 @@ fn the_other_panes_are_kept_beside_a_file_looked_at(cx: &mut TestAppContext) {
     let file = h._dir.0.join("Downloads/a.png");
     picture(&file, 20, 20, 1);
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&file), Some(0), cx);
+        crate::app::dropped(r, std::slice::from_ref(&file), Some(0), cx);
     });
     assert!(
         h.wait_for(|r| (!r.is_reading()
@@ -339,7 +339,7 @@ fn the_library_comes_back_beside_a_file_looked_at(cx: &mut TestAppContext) {
     let file = h._dir.0.join("Downloads/a.png");
     picture(&file, 20, 20, 1);
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&file), Some(0), cx);
+        crate::app::dropped(r, std::slice::from_ref(&file), Some(0), cx);
     });
     assert!(
         h.wait_for(|r| (!r.is_reading()
@@ -373,11 +373,11 @@ fn a_folder_looked_at_and_added_leaves_no_copy(cx: &mut TestAppContext) {
     picture(&trip.join("Day/a.png"), 20, 20, 1);
     let file = trip.join("Day/a.png");
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&file), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&file), None, cx);
     });
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&trip), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&trip), None, cx);
     });
     assert!(h.wait_for(|r| (r.lib.sources().len() == 2 && !r.is_reading()).then_some(())).is_some());
     h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
@@ -400,12 +400,12 @@ fn a_new_file_in_a_folder_looked_at_opens(cx: &mut TestAppContext) {
     let (a, b) = (h._dir.0.join("Downloads/a.png"), h._dir.0.join("Downloads/b.png"));
     picture(&a, 20, 20, 1);
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&a), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&a), None, cx);
     });
     assert!(h.wait_frame(0));
     picture(&b, 20, 20, 2);
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&b), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&b), None, cx);
     });
     let b = b.canonicalize().unwrap();
     let shown = h.wait_for(|r| {
@@ -428,7 +428,7 @@ fn a_file_opened_later_outlives_an_earlier_read(cx: &mut TestAppContext) {
     let before = probe::at_gate("library").0;
     h.update(|r, cx| {
         probe::close_gate("library", gate);
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&a), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&a), None, cx);
     });
     let shows =
         |r: &Rosier, file: &Path| (r.viewer.panes[0].current().and_then(|i| r.lib.path(i)) == Some(file)).then_some(());
@@ -436,7 +436,7 @@ fn a_file_opened_later_outlives_an_earlier_read(cx: &mut TestAppContext) {
     assert!(h.wait_for(|_| (probe::at_gate("library").0 > before).then_some(())).is_some());
     picture(&b, 20, 20, 2);
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&b), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&b), None, cx);
     });
     assert!(h.wait_for(|r| shows(r, &b)).is_some());
     drop(open);
@@ -458,7 +458,7 @@ fn a_tile_opened_after_a_drop_is_not_replaced_by_it(cx: &mut TestAppContext) {
     let i = h.wait_for(|r| r.lib.find(&tile).filter(|_| !r.is_reading())).unwrap();
     h.cx.update(|_, cx| {
         h.view.update(cx, |r, cx| {
-            r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&outside), None, cx);
+            crate::app::dropped(r, std::slice::from_ref(&outside), None, cx);
             r.open(i, cx);
         });
     });
@@ -482,7 +482,7 @@ fn the_tile_left_at_opened_after_a_drop_stays(cx: &mut TestAppContext) {
     h.keys("escape");
     assert!(h.read(|r| r.nav.in_library()));
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&outside), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&outside), None, cx);
         r.open(i, cx);
     });
     assert!(h.wait_for(|r| (!r.is_reading() && !r.ingest.looks_at_drops()).then_some(())).is_some());
@@ -505,14 +505,14 @@ fn a_drop_opens_whatever_happens_before_the_disk_answers(cx: &mut TestAppContext
         (r.viewer.panes[ix].current().and_then(|i| r.lib.path(i)) == Some(file)).then_some(())
     };
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&a), Some(0), cx);
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&notes), Some(0), cx);
+        crate::app::dropped(r, std::slice::from_ref(&a), Some(0), cx);
+        crate::app::dropped(r, std::slice::from_ref(&notes), Some(0), cx);
     });
     assert!(h.wait_for(|r| shows(r, 0, &a)).is_some());
     h.update(|r, cx| {
         r.set_split(2, cx);
         r.viewer.panes.focus(0);
-        r.viewer.open_given(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&b), cx);
+        crate::app::open_given(r, std::slice::from_ref(&b), cx);
         r.viewer.panes.focus(1);
     });
     assert!(h.wait_for(|r| shows(r, 0, &b)).is_some());
@@ -533,16 +533,16 @@ fn drops_come_in_the_order_they_were_made(cx: &mut TestAppContext) {
     };
     let (a, b) = (out(&h, "A/a.png"), out(&h, "B/b.png"));
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&a), None, cx);
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&b), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&a), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&b), None, cx);
     });
     assert!(h.wait_for(|r| (!r.is_reading() && !r.ingest.looks_at_drops()).then_some(())).is_some());
     assert!(h.wait_frame(0));
     assert_eq!(shown(&mut h, 0), Some(b.clone()));
     h.update(|r, cx| {
         r.set_split(2, cx);
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&b), Some(0), cx);
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&a), Some(1), cx);
+        crate::app::dropped(r, std::slice::from_ref(&b), Some(0), cx);
+        crate::app::dropped(r, std::slice::from_ref(&a), Some(1), cx);
     });
     let both = |r: &Rosier| {
         let on = |ix: usize| r.viewer.panes[ix].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf);
@@ -554,7 +554,7 @@ fn drops_come_in_the_order_they_were_made(cx: &mut TestAppContext) {
     let tile = h.read(|r| r.lib.find(&r.lib.sources()[0].path.join("trip/img_2.jpg")).unwrap());
     h.update(|r, cx| {
         r.set_split(1, cx);
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&folder), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&folder), None, cx);
         r.open(tile, cx);
     });
     assert!(h.wait_for(|r| r.lib.find(&folder.join("c.png")).filter(|_| !r.is_reading())).is_some());
@@ -572,15 +572,8 @@ fn a_second_drop_on_a_pane_is_not_replaced_by_the_first(cx: &mut TestAppContext)
     assert!(h.wait_for(|r| r.lib.find(&tile).filter(|_| !r.is_reading())).is_some());
     h.cx.update(|_, cx| {
         h.view.update(cx, |r, cx| {
-            r.viewer.dropped(
-                r.record.private(),
-                &mut r.input,
-                &mut r.ingest,
-                std::slice::from_ref(&outside),
-                Some(0),
-                cx,
-            );
-            r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&tile), Some(0), cx);
+            crate::app::dropped(r, std::slice::from_ref(&outside), Some(0), cx);
+            crate::app::dropped(r, std::slice::from_ref(&tile), Some(0), cx);
         });
     });
     assert!(h.wait_for(|r| (!r.is_reading() && !r.ingest.looks_at_drops()).then_some(())).is_some());
@@ -598,7 +591,7 @@ fn folders_looked_at_and_left_are_let_go(cx: &mut TestAppContext) {
         let file = h._dir.0.join(format!("Out{k}/f.png"));
         picture(&file, 20, 20, k);
         h.update(|r, cx| {
-            r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&file), Some(0), cx);
+            crate::app::dropped(r, std::slice::from_ref(&file), Some(0), cx);
         });
         let file = file.canonicalize().unwrap();
         assert!(
@@ -671,12 +664,12 @@ fn onboarding_takes_dropped_folders_and_files(cx: &mut TestAppContext) {
     // its folder, and what does not exist is ignored.
     let dropped = [src.clone(), other, h._dir.0.join("missing")];
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, &dropped, None, cx);
+        crate::app::dropped(r, &dropped, None, cx);
     });
     assert_eq!(h.read(|r| r.nav.screen()), Screen::Onboarding, "nothing opens before Open is pressed");
     assert_eq!(h.read(|r| r.ingest.picked_folders().to_vec()), vec![src.clone()]);
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&src), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&src), None, cx);
     });
     assert_eq!(h.read(|r| r.ingest.picked_folders().len()), 1, "dropped again: listed once");
     // Two more folders dropped at once are both listed, each once.
@@ -684,7 +677,7 @@ fn onboarding_takes_dropped_folders_and_files(cx: &mut TestAppContext) {
     picture(&third.join("a.png"), 16, 16, 3);
     picture(&fourth.join("b.png"), 16, 16, 4);
     let more = [third.clone(), fourth.clone(), third.clone()];
-    h.update(|r, cx| r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, &more, None, cx));
+    h.update(|r, cx| crate::app::dropped(r, &more, None, cx));
     assert_eq!(h.read(|r| r.ingest.picked_folders().to_vec()), vec![src.clone(), third, fourth]);
     h.update(|r, cx| r.finish_folder_step(cx));
     assert_eq!(h.read(|r| r.lib.entries().len()), 13);
@@ -728,7 +721,7 @@ fn a_new_file_in_a_library_folder_opens_when_dropped(cx: &mut TestAppContext) {
     let new = root.join("trip/new.png");
     picture(&new, 24, 24, 3);
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&new), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&new), None, cx);
     });
     assert!(h.wait_frame(0), "it opens without a rescan");
     let shown = h.read(|r| r.viewer.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
@@ -750,7 +743,7 @@ fn settings_changed_while_a_file_from_outside_shows_are_saved(cx: &mut TestAppCo
     let outside = h._dir.0.join("elsewhere/x.png");
     picture(&outside, 20, 20, 5);
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&outside), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&outside), None, cx);
     });
     assert!(h.wait_for(|r| r.viewer.panes.iter().any(|p| r.ingest.looking_at(&r.lib, p)).then_some(())).is_some());
     h.update(|r, _| r.window.choose_scheme(Some(true)));
@@ -774,7 +767,7 @@ fn a_hidden_file_opened_from_outside_shows(cx: &mut TestAppContext) {
     // Gone from the lists once the grid has changed list.
     h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&pic), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&pic), None, cx);
     });
     assert!(h.wait_frame(0));
     assert_eq!(h.read(|r| r.viewer.panes[0].current()), Some(i));
@@ -826,13 +819,13 @@ fn dropped_files_and_folders_open(cx: &mut TestAppContext) {
     let src = h.read(|r| r.lib.sources()[0].path.clone());
     // A folder already in the library is shown in the grid.
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, &[src.join("trip")], None, cx);
+        crate::app::dropped(r, &[src.join("trip")], None, cx);
     });
     assert_eq!(h.read(|r| (r.nav.screen(), r.browser.tiles.shown().len())), (Screen::Browse, 7));
     // A picture in the library plays at once, in the pane it was dropped on.
     h.keys("2");
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, &[src.join("pngs/shot_2.png")], Some(1), cx);
+        crate::app::dropped(r, &[src.join("pngs/shot_2.png")], Some(1), cx);
     });
     assert!(h.wait_frame(1));
     let cur = h.read(|r| r.viewer.panes[1].current());
@@ -843,7 +836,7 @@ fn dropped_files_and_folders_open(cx: &mut TestAppContext) {
     picture(&elsewhere, 20, 20, 1);
     std::fs::write(h._dir.0.join("Downloads/notes.txt"), b"x").unwrap();
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&elsewhere), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&elsewhere), None, cx);
     });
     let mut played = false;
     for _ in 0..200 {
@@ -861,7 +854,7 @@ fn dropped_files_and_folders_open(cx: &mut TestAppContext) {
     let before = h.read(|r| r.lib.sources().len());
     let others = [PathBuf::from("/no/such/file.jpg"), h._dir.0.join("Downloads/notes.txt")];
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, &others, None, cx);
+        crate::app::dropped(r, &others, None, cx);
     });
     assert_eq!(h.read(|r| r.lib.sources().len()), before);
 }
@@ -1039,7 +1032,7 @@ fn regression_a_picture_dropped_on_one_pane_leaves_the_other(cx: &mut TestAppCon
     let other = h._dir.0.join("Elsewhere/new.jpg");
     picture(&other, 32, 32, 3);
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&other), Some(1), cx);
+        crate::app::dropped(r, std::slice::from_ref(&other), Some(1), cx);
     });
     assert!(h.wait_frame(1));
     let shown = |r: &Rosier, ix: usize| r.viewer.panes[ix].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf);
@@ -1060,7 +1053,7 @@ fn a_file_in_a_folder_the_user_hid_opens_when_dropped(cx: &mut TestAppContext) {
             .is_some()
     );
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&file), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&file), None, cx);
     });
     assert!(h.wait_frame(0));
     let shown = |r: &Rosier| r.viewer.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf);
@@ -1133,7 +1126,7 @@ fn several_files_given_are_a_list_of_their_own(cx: &mut TestAppContext) {
             .is_some()
     );
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, &files, None, cx);
+        crate::app::dropped(r, &files, None, cx);
     });
     assert!(h.wait_frame(0));
     assert_eq!(way_of(&mut h), expected);
@@ -1149,7 +1142,7 @@ fn several_files_given_are_a_list_of_their_own(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.viewer.panes[0].pos), 2);
     // One alone has its folder again.
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, &files[..1], None, cx);
+        crate::app::dropped(r, &files[..1], None, cx);
     });
     h.settle();
     assert_eq!(way_of(&mut h), ["b1.png", "b2.png"]);
@@ -1176,7 +1169,7 @@ fn a_file_given_by_the_system_opens_over_the_first_screen(cx: &mut TestAppContex
     h.settle();
     assert_eq!(h.read(|r| r.nav.screen()), Screen::Onboarding);
     h.update(|r, cx| {
-        r.viewer.open_given(r.record.private(), &mut r.input, &mut r.ingest, &files[1..], cx);
+        crate::app::open_given(r, &files[1..], cx);
     });
     assert!(h.wait_frame(0));
     h.settle();
@@ -1212,7 +1205,7 @@ pub(super) fn read_again(h: &mut Harness) {
 fn a_new_file_does_not_join_the_files_given(cx: &mut TestAppContext) {
     let (mut h, src) = four_pictures(cx, "given-new");
     let all = ["a", "b", "c", "d"].map(|n| src.join(format!("{n}.png")));
-    h.update(|r, cx| r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, &all, None, cx));
+    h.update(|r, cx| crate::app::dropped(r, &all, None, cx));
     h.settle();
     picture(&src.join("b2.png"), 60, 90, 9);
     read_again(&mut h);
@@ -1231,7 +1224,7 @@ fn one_file_left_of_those_given_is_alone(cx: &mut TestAppContext) {
     }
     let files = [out.join("x.png"), out.join("z.png")];
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, &files, None, cx);
+        crate::app::dropped(r, &files, None, cx);
         std::fs::remove_file(&files[1]).unwrap();
     });
     assert!(h.wait_frame(0));
@@ -1250,8 +1243,8 @@ fn files_dropped_on_two_panes_open_in_both(cx: &mut TestAppContext) {
     left.iter().chain(&right).for_each(|f| picture(f, 60, 90, 1));
     h.update(|r, cx| {
         r.set_split(2, cx);
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, &left, Some(0), cx);
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, &right, Some(1), cx);
+        crate::app::dropped(r, &left, Some(0), cx);
+        crate::app::dropped(r, &right, Some(1), cx);
     });
     assert!(h.wait_for(|r| r.viewer.panes.iter().all(|p| p.items.len() == 2).then_some(())).is_some());
     h.settle();
@@ -1276,7 +1269,7 @@ fn a_file_that_came_back_opens_with_the_others(cx: &mut TestAppContext) {
     std::fs::write(&c, bytes).unwrap();
     std::fs::File::options().write(true).open(&c).unwrap().set_modified(time).unwrap();
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, &[src.join("a.png"), c.clone()], None, cx);
+        crate::app::dropped(r, &[src.join("a.png"), c.clone()], None, cx);
     });
     assert!(h.wait_frame(0));
     h.settle();
@@ -1291,7 +1284,7 @@ fn several_dotfiles_given_are_all_there(cx: &mut TestAppContext) {
     let files = [".a.jpg", ".b.jpg", "c.jpg"].map(|n| h._dir.0.join("Dots").join(n));
     files.iter().for_each(|f| picture(f, 60, 90, 1));
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, &files, None, cx);
+        crate::app::dropped(r, &files, None, cx);
     });
     assert!(h.wait_frame(0));
     h.settle();
@@ -1307,14 +1300,7 @@ fn files_given_are_not_in_the_next_start(cx: &mut TestAppContext) {
     h.settle();
     h.update(|r, _| r.save_session());
     h.update(|r, cx| {
-        r.viewer.dropped(
-            r.record.private(),
-            &mut r.input,
-            &mut r.ingest,
-            &[src.join("a.png"), src.join("b.png")],
-            None,
-            cx,
-        );
+        crate::app::dropped(r, &[src.join("a.png"), src.join("b.png")], None, cx);
     });
     h.settle();
     let mut h = h.restart(cx);
@@ -1356,14 +1342,7 @@ fn a_dot_file_opened_with_another_stays_after_a_rescan(cx: &mut TestAppContext) 
     picture(&dir.join("b.jpg"), 40, 40, 2);
     let dir = dir.canonicalize().unwrap();
     h.update(|r, cx| {
-        r.viewer.dropped(
-            r.record.private(),
-            &mut r.input,
-            &mut r.ingest,
-            &[dir.join(".a.jpg"), dir.join("b.jpg")],
-            None,
-            cx,
-        );
+        crate::app::dropped(r, &[dir.join(".a.jpg"), dir.join("b.jpg")], None, cx);
     });
     let names = |r: &Rosier| {
         let p = &r.viewer.panes[0];
@@ -1396,7 +1375,7 @@ fn marks_on_a_file_looked_at_do_not_go_to_the_next_of_its_name(cx: &mut TestAppC
     picture(&folder.join("one.png"), 20, 20, 1);
     let photo = folder.canonicalize().unwrap().join("one.png");
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&photo), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&photo), None, cx);
     });
     assert!(h.wait_frame(0));
     let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.is_reading())).unwrap();
@@ -1404,7 +1383,7 @@ fn marks_on_a_file_looked_at_do_not_go_to_the_next_of_its_name(cx: &mut TestAppC
     h.keys("escape");
     picture(&photo, 90, 70, 9);
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&folder), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&folder), None, cx);
     });
     let stars = |r: &Rosier| {
         let i = r.lib.find(&photo).filter(|&i| !r.is_reading() && r.lib.entries()[i].id > 0)?;
@@ -1422,7 +1401,7 @@ fn marks_on_a_file_looked_at_go_with_it_into_the_library(cx: &mut TestAppContext
     picture(&folder.join("one.png"), 20, 20, 1);
     let photo = folder.canonicalize().unwrap().join("one.png");
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&photo), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&photo), None, cx);
     });
     assert!(h.wait_frame(0));
     let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.is_reading())).unwrap();
@@ -1433,7 +1412,7 @@ fn marks_on_a_file_looked_at_go_with_it_into_the_library(cx: &mut TestAppContext
     });
     h.keys("escape");
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&folder), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&folder), None, cx);
     });
     let marked = |r: &Rosier| {
         let i = r.lib.find(&photo).filter(|&i| !r.is_reading() && r.lib.entries()[i].id > 0)?;

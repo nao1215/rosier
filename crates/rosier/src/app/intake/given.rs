@@ -192,3 +192,48 @@ impl Rosier {
         cx.notify();
     }
 }
+
+/// Opens `paths`, given to the rosier that runs by the system (the Finder's "Open With").
+pub(crate) fn open_given(app: &mut Rosier, paths: &[PathBuf], cx: &mut Context<Rosier>) {
+    look_at_dropped(app, paths, None, true, cx);
+}
+
+/// Takes files or folders dropped on the window, or on pane `pane`, once the disk has said what
+/// they are. A drive that is asleep or gone takes a while to.
+pub(crate) fn dropped(app: &mut Rosier, paths: &[PathBuf], pane: Option<usize>, cx: &mut Context<Rosier>) {
+    look_at_dropped(app, paths, pane, false, cx);
+}
+
+/// `dropped`. `given` by the system, a file opens from the first screen too.
+fn look_at_dropped(app: &mut Rosier, paths: &[PathBuf], pane: Option<usize>, given: bool, cx: &mut Context<Rosier>) {
+    let (paths, origin) = (paths.to_vec(), app.record.private().origin());
+    let id = app.input.next_drop();
+    app.ingest.begin_drop(id, pane.unwrap_or(app.viewer.panes.focused()));
+    let gate = crate::probe::gate("drop");
+    let look = async move {
+        gate.pass().await;
+        Dropped::look(&paths).asked_in(origin)
+    };
+    jobs::run(cx, look, move |this: &mut Rosier, dropped, cx| {
+        let waits = this.ingest.finish_drop(id, &dropped);
+        // Dropped in private mode, it is not for what comes after that.
+        if !origin.is_public() && this.record.private().origin() != origin {
+            return;
+        }
+        // The first screen asks for folders. A file opens all the same, as one
+        // given at the start does.
+        if given && this.nav.onboarding() && !dropped.files.is_empty() {
+            this.screens().go(crate::navigation::To::Browse, cx);
+        }
+        match waits {
+            Some(ix) => {
+                // Files open in the pane that had the keys at the drop.
+                let pane = pane.map(|_| ix).or((!dropped.files.is_empty()).then_some(ix));
+                this.take_dropped(dropped, pane, true, cx);
+            }
+            // Something else was opened there since. A folder joins the library all
+            // the same.
+            None => this.take_dropped(Dropped { files: Vec::new(), ..dropped }, None, false, cx),
+        }
+    });
+}

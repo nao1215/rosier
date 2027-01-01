@@ -166,7 +166,7 @@ fn private_mode_leaves_no_word_behind(cx: &mut TestAppContext) {
 
     // A folder dropped, and all that is done with it.
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&secret), None, cx);
+        crate::app::dropped(r, std::slice::from_ref(&secret), None, cx);
     });
     let secret = secret.canonicalize().unwrap();
     let (photo, secret_book) = (secret.join(format!("{GONE}_a.png")), secret.join(format!("{GONE}_book.cbz")));

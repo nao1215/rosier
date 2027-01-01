@@ -84,7 +84,7 @@ fn the_first_screen_is_done_with_the_mouse(cx: &mut TestAppContext) {
     h.settle();
     assert_eq!(h.read(|r| (r.nav.screen(), r.ingest.picked_folders().len())), (Screen::Onboarding, 0), "cancelled");
     h.update(|r, cx| {
-        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, &[src.clone(), other.clone()], None, cx);
+        crate::app::dropped(r, &[src.clone(), other.clone()], None, cx);
     });
     h.settle();
     h.click("onboard-remove-0");

@@ -9,7 +9,7 @@ use gpui::Context;
 
 use super::Ingest;
 use crate::app::Rosier;
-use crate::entries::{Entries, EntryIx};
+use crate::entries::Entries;
 use crate::home::Home;
 use crate::jobs;
 use crate::library::{Index, Library, ListOf, Looked, SourceIssue};
@@ -239,18 +239,6 @@ impl Ingest {
         self.index
             .renamed
             .retain(|renamed| renamed.iter().any(|(from, to)| lib.holds_folder(from) && !lib.holds_folder(to)));
-    }
-}
-
-impl crate::viewer::Viewer {
-    /// Reads the details in an open info panel again when their file was edited.
-    pub(crate) fn read_info_of_edited(&mut self, lib: &Library, changed: &[i64], cx: &mut Context<Rosier>) {
-        let edited = |i: EntryIx| lib.entries().get(i).is_some_and(|e| changed.contains(&e.id));
-        for ix in self.panes.forget_info_of(edited) {
-            if self.details.info_open() {
-                self.details.read_info(&self.panes[ix], lib, cx);
-            }
-        }
     }
 }
 

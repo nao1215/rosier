@@ -868,26 +868,12 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                     (0..=file).map(|k| h._dir.0.join(format!("Downloads/dl_{k}.png"))).collect();
                 files.extend(any_file(h, own));
                 h.update(|r, cx| {
-                    r.viewer.dropped(
-                        r.record.private(),
-                        &mut r.input,
-                        &mut r.ingest,
-                        &files,
-                        (pane < r.viewer.panes.len()).then_some(pane),
-                        cx,
-                    );
+                    crate::app::dropped(r, &files, (pane < r.viewer.panes.len()).then_some(pane), cx);
                 });
                 return format!("dropped {} files on {pane}", files.len());
             }
             h.update(|r, cx| {
-                r.viewer.dropped(
-                    r.record.private(),
-                    &mut r.input,
-                    &mut r.ingest,
-                    std::slice::from_ref(&path),
-                    (pane < r.viewer.panes.len()).then_some(pane),
-                    cx,
-                );
+                crate::app::dropped(r, std::slice::from_ref(&path), (pane < r.viewer.panes.len()).then_some(pane), cx);
             });
             format!("dropped dl_{file} on {pane}")
         }
@@ -935,14 +921,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             }
             let pane = rng.below(5);
             h.update(|r, cx| {
-                r.viewer.dropped(
-                    r.record.private(),
-                    &mut r.input,
-                    &mut r.ingest,
-                    std::slice::from_ref(&path),
-                    (pane < r.viewer.panes.len()).then_some(pane),
-                    cx,
-                );
+                crate::app::dropped(r, std::slice::from_ref(&path), (pane < r.viewer.panes.len()).then_some(pane), cx);
             });
             format!("dropped {name}, just made, on {pane}")
         }
@@ -959,14 +938,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             }
             let pane = rng.below(5);
             h.update(|r, cx| {
-                r.viewer.dropped(
-                    r.record.private(),
-                    &mut r.input,
-                    &mut r.ingest,
-                    std::slice::from_ref(&file),
-                    (pane < r.viewer.panes.len()).then_some(pane),
-                    cx,
-                );
+                crate::app::dropped(r, std::slice::from_ref(&file), (pane < r.viewer.panes.len()).then_some(pane), cx);
             });
             if rng.below(2) == 0 {
                 h.settle();
@@ -983,14 +955,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             let i = rng.below(1000);
             let Some(file) = any_file(h, i) else { return "nothing to drop".into() };
             h.update(|r, cx| {
-                r.viewer.dropped(
-                    r.record.private(),
-                    &mut r.input,
-                    &mut r.ingest,
-                    std::slice::from_ref(&file),
-                    None,
-                    cx,
-                );
+                crate::app::dropped(r, std::slice::from_ref(&file), None, cx);
             });
             format!("dropped {}", file.display())
         }

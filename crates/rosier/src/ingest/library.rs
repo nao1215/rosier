@@ -6,12 +6,10 @@ use std::sync::Arc;
 use gpui::Context;
 
 use crate::app::Rosier;
-use crate::ingest::Ingest;
 use crate::jobs;
 use crate::library::{Index, Library, Looked, Snapshot};
 use crate::private_mode::PrivateMode;
 use crate::saver::{Moment, UpTo};
-use crate::viewer::Viewer;
 use crate::{db, i18n, watch};
 use rosier_media::media::{Entry, Kind};
 
@@ -204,6 +202,21 @@ impl crate::ingest::Ingest {
         self.opening.iter().filter(|o| o.looking.is_none()).map(|o| o.files.clone()).collect()
     }
 
+    /// The panes that files wait to open in. What was dropped and is still looked at may be
+    /// nothing to open, so its pane is not among them.
+    pub(crate) fn panes_waiting(&self) -> Vec<usize> {
+        self.opening.iter().filter(|o| o.looking.is_none()).map(|o| o.pane).collect()
+    }
+
+    /// Lets go of the folders only looked at but those `shown`, and those of the files that
+    /// wait to open: each is read again with the ids it had (another file of a folder looked
+    /// at, dropped on it).
+    pub(crate) fn let_go_of_looked(&mut self, mut shown: Vec<PathBuf>) {
+        let waiting = self.opening.iter().filter(|o| o.looking.is_none()).flat_map(|o| &o.files);
+        shown.extend(waiting.filter_map(|f| f.parent()).map(PathBuf::from));
+        self.looked = self.looked.keep(&shown);
+    }
+
     /// Whether files wait to open (see `waiting_files`).
     pub(crate) fn waits_to_open(&self) -> bool {
         self.opening.iter().any(|o| o.looking.is_none())
@@ -315,37 +328,4 @@ pub(crate) fn marks_on_looked_at(lib: &Library, private: &PrivateMode) -> Vec<Ma
             private: private.files().has(&e.path, || false),
         })
         .collect()
-}
-
-impl Viewer {
-    /// Lets go of the folders only looked at that no pane shows, but for those of
-    /// `files`, which wait to open.
-    pub(crate) fn let_go_of_looked(&mut self, lib: &Library, ingest: &mut Ingest, files: &[PathBuf]) {
-        // Folders opened from outside are kept while a pane shows one. The
-        // others go, or each one opened would stay till rosier quits. Not
-        // the pane the file waiting to open goes to, which shows it next. What was dropped
-        // and is still looked at may be nothing to open.
-        let into: Vec<usize> = ingest.opening.iter().filter(|o| o.looking.is_none()).map(|o| o.pane).collect();
-        let mut shown: Vec<PathBuf> = self
-            .panes
-            .iter()
-            .enumerate()
-            .filter(|(ix, _)| !into.contains(ix))
-            .filter_map(|(_, p)| match &p.source {
-                Some(crate::library::PaneSource::Folder(d)) => Some(d.clone()),
-                _ => None,
-            })
-            .chain(self.panes.folders_set_aside())
-            .collect();
-        // A list of files given at once has files of other folders too.
-        let of_lists = self.panes.all().enumerate().filter(|(ix, p)| p.listed && !into.contains(ix));
-        let of_lists = of_lists.map(|(_, p)| p);
-        let looked_at = of_lists.flat_map(|p| &p.items).filter_map(|&i| lib.entries().get(i));
-        let looked_at = looked_at.filter(|e| !crate::library::kept(e.id));
-        shown.extend(looked_at.filter_map(|e| e.path.parent()).map(PathBuf::from));
-        // The folder of a file waiting to open stays, read again with the
-        // ids it had (another file of a folder looked at, dropped on it).
-        shown.extend(files.iter().filter_map(|f| f.parent()).map(PathBuf::from));
-        ingest.looked = ingest.looked.keep(&shown);
-    }
 }
