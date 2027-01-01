@@ -350,9 +350,10 @@ impl crate::boards::Boards {
             }),
             move |this, (all, private, left_out, unread), cx| {
                 this.boards.work.measuring -= 1;
+                let awaited = this.boards.work.coming.iter().any(|c| Arc::ptr_eq(c, &coming));
                 this.boards.work.coming.retain(|c| !Arc::ptr_eq(c, &coming));
-                // The boards turned off meanwhile take nothing.
-                if this.settings.features().boards().is_none() {
+                // The boards turned off meanwhile take nothing, even if they are on again.
+                if !awaited || this.settings.features().boards().is_none() {
                     return cx.notify();
                 }
                 let came = this.boards.came(&mut this.ingest, &this.record, &mut this.undo, &coming, cx);

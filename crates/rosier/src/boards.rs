@@ -429,6 +429,12 @@ impl Boards {
 }
 
 impl crate::boards::pictures::Work {
+    /// Lets go of what is being read for the boards, turned off: it goes on none of them, also
+    /// when they are turned on again before it is read.
+    pub(crate) fn forget_coming(&mut self) {
+        self.coming.clear();
+    }
+
     /// How many files are read that are not on a board yet, for the tests.
     #[cfg(test)]
     pub(crate) fn came_so_far(&self) -> usize {
