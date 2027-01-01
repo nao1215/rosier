@@ -321,8 +321,9 @@ impl crate::shell::Menus {
                 crate::viewer::ui::menus::menu_row(format!("color-menu-{k}").into(), t(label).to_string(), on)
                     .when(menu.cursor == Some(k), |row| row.bg(theme::raised_hover()))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        let home = this.home.clone();
-                        this.overlays().pick_color_menu_row(&home, k, cx);
+                        if let Some(pick) = this.overlays().pick_color_menu_row(k) {
+                            pick.apply(this, cx);
+                        }
                     }))
             };
             let color_rows = Color::ALL.into_iter().enumerate().map(|(k, color)| {

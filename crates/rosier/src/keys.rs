@@ -193,8 +193,9 @@ impl Rosier {
             Some(Command::Close) if self.overlays().close_menus() => cx.notify(),
             // The other keys stay with it. They move through the rows of some and pick one.
             _ if over == Over::Folder => {
-                let home = self.home.clone();
-                self.overlays().folder_menu_key(&home, press.key, cx);
+                if let Some(pick) = self.overlays().folder_menu_key(press.key, cx) {
+                    pick.apply(self, cx);
+                }
             }
             _ if over == Over::Tags => self.tags_key(press.key, window, cx),
             // The fit menu shows the keys of some of its rows.

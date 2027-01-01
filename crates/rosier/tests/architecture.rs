@@ -249,6 +249,18 @@ fn where_rosier_writes_needs_nothing_of_the_app() {
     stays_off("src/home.rs", &["src/*.rs"]);
 }
 
+/// `Home` is copied only for work in the background, which must own what it uses. A menu or a
+/// key that needs it says what was picked, and the app does it with its own `Home`.
+#[test]
+fn home_is_copied_only_for_the_background() {
+    let copies: Vec<PathBuf> = source_files()
+        .into_iter()
+        .filter(|f| without_tests(&std::fs::read_to_string(f).unwrap()).contains("home.clone()"))
+        .collect();
+    let lock = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/shell/lock_screen.rs");
+    assert_eq!(copies, [lock]);
+}
+
 /// Which screen shows is a value of its own, with nothing of the app in it.
 #[test]
 fn the_screen_shown_needs_nothing_of_the_app() {
