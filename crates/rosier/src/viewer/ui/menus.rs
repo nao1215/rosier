@@ -79,7 +79,8 @@ impl crate::viewer::books::Books {
     ///
     /// Each has its page's picture and number, a click to go there and × to
     /// take the bookmark away. Nothing while the book has none.
-    fn bookmark_rows(&self, lib: &Library, pane: &Pane, ix: usize, cx: &mut Context<Rosier>) -> Vec<AnyElement> {
+    fn bookmark_rows(&self, base: &Base, pane: &Pane, ix: usize, cx: &mut Context<Rosier>) -> Vec<AnyElement> {
+        let lib = &base.lib;
         // Pages past the book's end (a shorter file under the same name)
         // are left out.
         let n = pane.reading.orig_count();
@@ -101,7 +102,7 @@ impl crate::viewer::books::Books {
             .into_any_element();
         let number = |page: usize| pane.reading.number_of(page);
         let rows = marks.into_iter().map(|page| {
-            let thumb = self.thumb(lib, pane, page);
+            let thumb = Self::thumb(&base.pictures, lib, pane, page);
             crate::ui::menu_item(SharedString::from(format!("bookmark-{ix}-{page}")))
                 .h(px(40.0))
                 .text_color(theme::text_dim())
@@ -343,7 +344,7 @@ pub(crate) fn book_menu_el(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Con
         .children(crop)
         .children(split)
         .children(shift)
-        .children(viewer.books.bookmark_rows(&base.lib, &viewer.panes[ix], ix, cx))
+        .children(viewer.books.bookmark_rows(base, &viewer.panes[ix], ix, cx))
         .into_any_element()
 }
 
@@ -396,9 +397,7 @@ pub(crate) fn contents_menu_el(
                     .overflow_hidden()
                     .bg(theme::raised_hover())
                     .children(
-                        viewer
-                            .books
-                            .thumb(&base.lib, &viewer.panes[ix], page)
+                        crate::viewer::books::Books::thumb(&base.pictures, &base.lib, &viewer.panes[ix], page)
                             .map(|img| gpui::img(img).size_full().object_fit(gpui::ObjectFit::Cover)),
                     ),
             )

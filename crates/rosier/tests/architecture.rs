@@ -193,6 +193,12 @@ fn the_viewer_does_not_depend_on_how_it_is_drawn() {
     stays_off("src/viewer.rs", &["src/ui_*.rs"]);
 }
 
+/// The small pictures of the grid, the filmstrip, the pages and the bookmarks are made in `Pictures`.
+#[test]
+fn the_viewer_leaves_small_pictures_to_pictures() {
+    stays_off("src/viewer.rs", &["src/thumb.rs"]);
+}
+
 /// The screen draws what is in memory. Only the app reads and writes the database, off the UI
 /// thread.
 #[test]
