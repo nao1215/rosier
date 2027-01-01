@@ -19,7 +19,7 @@ impl Browser {
     /// The files the open list of tags is for.
     fn files_to_tag(&self, lib: &Library, tagging: &Tagging) -> Vec<EntryIx> {
         match &tagging.open {
-            Some(TagsOf::Pane(_, path)) => lib.find(path).into_iter().collect(),
+            Some(TagsOf::Pane(_, path) | TagsOf::Tile(path)) => lib.find(path).into_iter().collect(),
             _ => self.tiles.tiles_to_mark(lib),
         }
     }
@@ -58,7 +58,8 @@ impl Rosier {
         self.open_tag_list(on, TagsOf::Pane(ix, path.to_path_buf()), window, cx);
     }
 
-    fn open_tag_list(&mut self, on: On<Tags>, of: TagsOf, window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens the tags for `of`: the chosen tiles, a pane's file, or one tile's file over it.
+    pub(crate) fn open_tag_list(&mut self, on: On<Tags>, of: TagsOf, window: &mut Window, cx: &mut Context<Self>) {
         self.overlays().close_menus();
         // Asked for by hand, it shows even right after an item of an empty pane's row was
         // opened.
@@ -331,6 +332,8 @@ impl Marker<'_> {
                 let shows = self.viewer.panes.get(*ix).and_then(|p| p.current()).and_then(|i| self.lib.path(i));
                 self.nav.in_player() && shows == Some(path.as_path())
             }
+            // Not once the tile left the grid.
+            Some(TagsOf::Tile(path)) => browse && self.lib.find(path).is_some_and(|i| self.browser.tiles.shows(i)),
             None => false,
         };
         if !there && self.tagging.open.is_some() {

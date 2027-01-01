@@ -55,6 +55,7 @@ icons! {
     Pin => "pin",
     Note => "note",
     Tag => "tag",
+    TagFill => "tag-fill",
     Tidy => "tidy",
     PanelLeft => "panel-left",
     PanelLeftOff => "panel-left-off",

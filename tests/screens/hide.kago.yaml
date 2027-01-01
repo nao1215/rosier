@@ -1,6 +1,8 @@
 # Hiding a file from the library: the eye on a tile, the tile dimmed until
 # the grid changes list, then the hidden list in the sidebar. Delete in the
-# viewer, with the note about it, and Ctrl+Z.
+# viewer, with the note about it, and Ctrl+Z. The tag beside the heart of a
+# tile opens the tag list over that tile and tags only its file. After Page Down the tile that
+# came under the pointer shows all its buttons, its name and its size, not its stars alone.
 version: '1'
 vars_from: displays.kago-vars.yaml
 suite:
@@ -70,3 +72,30 @@ scenarios:
       - key: cmdorctrl-z
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: back
+  - name: tag-on-tile
+    steps:
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
+      - move: [640, "${top} + 114"]
+      - wait: {delay: 300ms}
+      - click: [746, "${tag_y}"]
+      - wait: {delay: 500ms}
+      - shot: opened
+      - type: owl
+      - key: enter
+      - wait: {delay: 500ms}
+      - shot: tagged
+      - key: esc
+      - wait: {delay: 500ms}
+      - shot: closed
+  - name: hover-after-page-down
+    steps:
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
+      - move: [640, "${top} + 114"]
+      - wait: {delay: 300ms}
+      - key: pagedown
+      - wait: {delay: 800ms}
+      - shot: under-pointer

@@ -98,9 +98,13 @@ impl Rosier {
         // The folder's remembered book view, if it has one; else the pane
         // keeps the one it reads in.
         let remembered = self.lib.path(i).and_then(|p| p.parent()).and_then(|d| self.lib.kept.layout_of(d));
+        let unseen = !self.nav.in_player() && self.viewer.pip.window.is_none();
         let pane = &mut self.viewer.panes[ix];
         if remembered.is_some() {
             pane.reading_mut().read_folders_as(remembered);
+        }
+        if unseen {
+            pane.let_go_of_what_it_showed(Some(i));
         }
         let compared_or_scenes = compared.is_some() || reel.is_some();
         pane.open(crate::pane::Opened {

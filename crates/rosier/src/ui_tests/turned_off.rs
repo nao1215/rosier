@@ -67,7 +67,7 @@ fn features_turned_off_leave_the_screen_and_the_keys(cx: &mut TestAppContext) {
         "{lists:?}"
     );
     over(&mut h, i);
-    assert!(shown("tile-fav-").is_empty() && shown("tile-star-").is_empty());
+    assert!(shown("tile-fav-").is_empty() && shown("tile-star-").is_empty() && shown("tile-tags-").is_empty());
     h.update(|r, _| r.browser.select(i));
     h.keys("f ctrl-5 g");
     let state = h.read(|r| (r.lib.is_favorite(i), r.lib.rating(i), r.boards.stand.is_open()));
@@ -173,8 +173,8 @@ fn a_key_turned_off_leaves_the_selection(cx: &mut TestAppContext) {
 }
 
 /// A book's tile has its pages and check at the top left, and the eye at the top right. At its
-/// bottom are the stars on the left and the heart on the right, in line with the eye, with the
-/// name and size over them.
+/// bottom are the stars on the left and the heart and the tag on the right, the tag in line with
+/// the eye, with the name and size over them.
 #[gpui::test]
 fn the_stars_and_the_heart_of_a_tile_are_at_its_bottom(cx: &mut TestAppContext) {
     let dir = TempDir::new("stars-badge");
@@ -190,14 +190,58 @@ fn the_stars_and_the_heart_of_a_tile_are_at_its_bottom(cx: &mut TestAppContext) 
     let bounds = |name: String| floating().into_iter().find(|(n, _)| *n == name).map(|(_, b)| b);
     let first = bounds(format!("tile-star-{i}-1")).expect("its stars");
     let heart = bounds(format!("tile-fav-{i}")).expect("its heart");
+    let tag = bounds(format!("tile-tags-{i}")).expect("its tag");
     let eye = bounds(format!("tile-hide-{i}")).expect("its eye");
     let tile = drawn_bounds(&format!("tile-{i}")).expect("the tile");
     assert!((first.center().y - heart.center().y).abs() < px(1.5), "one row: {first:?} {heart:?}");
+    assert!((heart.center().y - tag.center().y).abs() < px(0.5), "one row: {heart:?} {tag:?}");
     assert!(
         first.left() - tile.left() < px(12.0) && tile.bottom() - heart.bottom() < px(8.0),
         "{first:?} {heart:?} {tile:?}"
     );
-    assert!((heart.right() - eye.right()).abs() < px(0.5), "{heart:?} {eye:?}");
+    assert!(heart.right() < tag.left() && (tag.right() - eye.right()).abs() < px(0.5), "{heart:?} {tag:?} {eye:?}");
+}
+
+/// With the tags turned off the heart goes in line with the eye, and with the favorites off the
+/// tag stays there. The bar under a picture leaves out what is off and keeps the rest in order.
+#[gpui::test]
+fn the_marks_left_keep_their_order(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let i = h.read(|r| r.browser.tiles.shown()[2]);
+    let right = |name: String| floating().into_iter().find(|(n, _)| *n == name).map(|(_, b)| b.right());
+    let tile = |h: &mut Harness, set: fn(&mut crate::prefs::Settings)| {
+        h.update(|r, cx| r.set_settings(|s| (s.favorites, s.stars, s.tags) = (true, true, true), cx));
+        h.update(|r, cx| r.set_settings(set, cx));
+        over(h, i);
+        (right(format!("tile-fav-{i}")), right(format!("tile-tags-{i}")), right(format!("tile-hide-{i}")))
+    };
+    let (heart, tag, eye) = tile(&mut h, |s| s.tags = false);
+    assert!(tag.is_none() && heart.is_some() && (heart.unwrap() - eye.unwrap()).abs() < px(0.5));
+    let (heart, tag, eye) = tile(&mut h, |s| s.favorites = false);
+    assert!(heart.is_none() && (tag.unwrap() - eye.unwrap()).abs() < px(0.5));
+    h.update(|r, cx| r.set_settings(|s| (s.favorites, s.stars, s.tags) = (true, true, true), cx));
+    h.update(|r, cx| r.open(i, cx));
+    assert!(h.wait_for(|r| r.viewer.panes[0].current()).is_some());
+    let bar = |h: &mut Harness| {
+        h.cx.simulate_mouse_move(point(px(600.0), px(400.0)), None, Modifiers::none());
+        h.settle();
+        ["stars-0", "fav-0", "tags-0", "hide-0"].map(|n| drawn_bounds(n).map(|b| b.left()))
+    };
+    for off in [0, 1, 2] {
+        h.update(|r, cx| {
+            r.set_settings(
+                |s| {
+                    (s.stars, s.favorites, s.tags) = (true, true, true);
+                    *[&mut s.stars, &mut s.favorites, &mut s.tags][off] = false;
+                },
+                cx,
+            );
+        });
+        let xs = bar(&mut h);
+        assert!(xs[off].is_none(), "{off}: {xs:?}");
+        let left: Vec<_> = xs.iter().flatten().collect();
+        assert!(left.len() == 3 && left.windows(2).all(|w| w[0] < w[1]), "{off}: {xs:?}");
+    }
 }
 
 /// rosier closed on a pane opened from the list of stars starts with that pane on the files of its

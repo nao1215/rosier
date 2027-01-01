@@ -805,18 +805,42 @@ pub(crate) fn star(lit: bool, size: f32, over: Backdrop) -> Div {
     )))
 }
 
+/// A mark of `size` that is `look(now)`, and under the pointer on what has the `group`, what a
+/// click leaves: `look(after)`.
+fn shows_the_click(
+    (now, after): (bool, bool),
+    size: f32,
+    group: SharedString,
+    look: impl Fn(bool) -> gpui::Svg,
+) -> Div {
+    let at = |lit: bool| div().absolute().top_0().left_0().child(look(lit));
+    let mark = div().relative().flex_none().size(px(size));
+    if now == after {
+        return mark.child(at(now));
+    }
+    mark.child(at(now).group_hover(group.clone(), |s| s.opacity(0.0)))
+        .child(at(after).opacity(0.0).group_hover(group, |s| s.opacity(1.0)))
+}
+
 /// The heart of a file, filled red on a favorite and an outline in `outline` on another. Under
 /// the pointer on what has the `group`, it is what a click leaves: the other one.
 pub(crate) fn heart(favorite: bool, size: f32, group: impl Into<SharedString>, outline: gpui::Rgba) -> Div {
-    let group = group.into();
-    let look = |fill: bool| {
-        let shape = if fill { icon(Icon::HeartFill, size, theme::heart()) } else { icon(Icon::Heart, size, outline) };
-        div().absolute().top_0().left_0().child(shape)
-    };
-    div()
-        .relative()
-        .flex_none()
-        .size(px(size))
-        .child(look(favorite).group_hover(group.clone(), |s| s.opacity(0.0)))
-        .child(look(!favorite).opacity(0.0).group_hover(group, |s| s.opacity(1.0)))
+    shows_the_click((favorite, !favorite), size, group.into(), move |fill| {
+        if fill { icon(Icon::HeartFill, size, theme::heart()) } else { icon(Icon::Heart, size, outline) }
+    })
+}
+
+/// The tag that opens the tag list of a file, filled in `lit` while the list is open or the file
+/// has a tag, and an outline in `outline` otherwise. Under the pointer on what has the `group`, it
+/// is what a click leaves, as the heart is: the list open, or closed again.
+pub(crate) fn tag_mark(
+    (open, tagged): (bool, bool),
+    size: f32,
+    group: impl Into<SharedString>,
+    (outline, lit): (gpui::Rgba, gpui::Rgba),
+) -> Div {
+    let after = if open { tagged } else { true };
+    shows_the_click((open || tagged, after), size, group.into(), move |on| {
+        if on { icon(Icon::TagFill, size, lit) } else { icon(Icon::Tag, size, outline) }
+    })
 }

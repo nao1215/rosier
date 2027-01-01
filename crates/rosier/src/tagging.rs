@@ -36,6 +36,8 @@ pub(crate) enum TagsOf {
     Tiles,
     /// The file that pane shows.
     Pane(usize, std::path::PathBuf),
+    /// The file of one tile, whose list opens over the tile.
+    Tile(std::path::PathBuf),
 }
 
 /// What of the tags is open on screen.
@@ -70,6 +72,11 @@ impl Tagging {
     /// Whether the tags for the file of pane `ix` are open.
     pub(crate) fn open_for_pane(&self, ix: usize) -> bool {
         matches!(&self.open, Some(TagsOf::Pane(at, _)) if *at == ix)
+    }
+
+    /// Whether the tags for the tile of `path` are open over it.
+    pub(crate) fn open_for_tile(&self, path: &std::path::Path) -> bool {
+        matches!(&self.open, Some(TagsOf::Tile(at)) if at == path)
     }
 
     /// Whether the list of tags or the menu of one is open.

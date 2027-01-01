@@ -23,3 +23,5 @@ keep_x: {x11: 1048, wayland: 1215, windows: 1048, macos: 1048}
 keep_y: {x11: 17, wayland: 29, windows: 17, macos: 17}
 # The eye on a tile of the first row, which is lower where the search box is over the tiles.
 eye_y: {x11: 72, wayland: 69, windows: 72, macos: 72}
+# The tag at the bottom of the same tile, beside its heart.
+tag_y: {x11: 283, wayland: 280, windows: 283, macos: 283}
