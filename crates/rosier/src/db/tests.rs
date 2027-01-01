@@ -823,6 +823,43 @@ fn tags_made_in_private_mode_leave_nothing() {
     }
 }
 
+/// Two rosiers in private mode make the same tag and put it on files of their own
+/// private folders. Whichever quits first, neither leaves the tag behind. On a file of
+/// the library, the same tag stays.
+#[test]
+fn a_tag_two_private_rosiers_made_goes_with_both() {
+    use crate::tags::Change;
+    for on_the_library in [false, true] {
+        let (d, mut c) = tmpdb();
+        let other = open(&d.0.join("t.db")).unwrap();
+        let mut ids = Vec::new();
+        for (name, private) in [("library", false), ("first", true), ("second", true)] {
+            let folder = d.0.join(name);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join("a.png"), "a").unwrap();
+            add_source_in(&c, &folder, private).unwrap();
+            let src = sources(&c).unwrap().into_iter().find(|s| s.path == folder).unwrap();
+            sync_source(&mut c, &src).unwrap();
+            ids.push(present_items(&c).unwrap().into_iter().find(|i| i.path.starts_with(&folder)).unwrap().id);
+        }
+        for (conn, id) in [(&c, ids[1]), (&other, ids[2])] {
+            change_tags(conn, &Change::New { name: "secret".into(), private: true }).unwrap();
+            change_tags(conn, &Change::Put { id, name: "secret".into(), on: true }).unwrap();
+        }
+        if on_the_library {
+            change_tags(&c, &Change::Put { id: ids[0], name: "secret".into(), on: true }).unwrap();
+        }
+        for (conn, folder) in [(&c, "first"), (&other, "second")] {
+            forget_private_source(conn, &d.0.join(folder)).unwrap();
+            forget_private_tag(conn, "secret").unwrap();
+        }
+        let left: Vec<String> = tags(&c).unwrap().into_keys().collect();
+        let kept = if on_the_library { vec!["secret".to_string()] } else { Vec::new() };
+        assert_eq!(left, kept, "on a file of the library: {on_the_library}");
+        assert!(private_tags(&c).unwrap().is_empty());
+    }
+}
+
 /// What was kept of the pictures before their settings were is read again, once.
 #[test]
 fn prompts_kept_without_the_settings_are_read_again() {
