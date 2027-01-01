@@ -123,7 +123,6 @@ jobs:
           # shellcheck source=/dev/null
           source <(cargo llvm-cov show-env --export-prefix)
           cargo llvm-cov clean --workspace
-          # At level 1, as rust.yml builds it for the tests.
           build=(--release --locked --features "devtools,vendored-turbojpeg" --config profile.release.package.rosier.opt-level=1)
           cargo test --workspace "${build[@]}" --no-run
           bash scripts/test-apart.sh "${build[@]}"

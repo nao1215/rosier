@@ -95,14 +95,14 @@ jobs:
         run: cargo fetch --locked
 
       - name: Run tests
-        # rosier itself at level 1 builds faster (133 s, 152 s at level 2, on four
-        # cores), and the tests take as long.
+        # Skip optimization only for rosier. With dependencies cached on Linux,
+        # this saved 62 s of compilation and added 22 s to the tests.
         shell: bash
         run: |
           if [ "${RUNNER_OS}" = Linux ]; then
             scripts/stuck-tests.sh 1200 &
           fi
-          cargo test --workspace --release --locked --features vendored-turbojpeg --config profile.release.package.rosier.opt-level=1
+          cargo test --workspace --release --locked --features vendored-turbojpeg --config profile.release.package.rosier.opt-level=0
 
       # The tests build gpui and its dependencies with test-only features, so
       # the screenshot tests' build found none of its own in the cache and
