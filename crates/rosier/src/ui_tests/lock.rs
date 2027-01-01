@@ -460,7 +460,7 @@ fn blurred_thumbnails_stay_blurred_until_a_file_is_open(cx: &mut TestAppContext)
     let sharp = detail(&mut h, "bars.png").unwrap();
     assert!(sharp > 2000, "{sharp}");
     open_privacy(&mut h);
-    h.click("settings-blur");
+    h.click("settings-blur-0");
     h.keys("escape");
     let i = h.read(|r| name(r, "bars.png"));
     h.update(|r, cx| {

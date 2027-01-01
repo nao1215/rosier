@@ -3,7 +3,7 @@
 use gpui::{Context, Div, Stateful, div, img, prelude::*, px};
 
 use super::super::Lock;
-use super::{SettingsWindow, cards, drawing, drawn_row, group, heading, layered_row, moving, row, switch};
+use super::{SettingsWindow, cards, group, heading, moving, row, switch};
 use crate::app::{Base, Rosier};
 use crate::assets::Icon;
 use crate::i18n::{self, t, tf};
@@ -18,6 +18,23 @@ use crate::viewer::{Look, Slider};
 use rosier_media::book::{FirstBook, FirstView};
 use rosier_media::media::Kind;
 
+/// Two cards for a setting that is on or off, each with a drawing of how it looks then: on first.
+/// Their ids are `id`-0 and `id`-1.
+fn on_off<D: IntoElement>(
+    id: &'static str,
+    on: bool,
+    labels: [&'static str; 2],
+    cx: &mut Context<Rosier>,
+    drawing: impl Fn(bool) -> D,
+    set: impl Fn(&mut Rosier, bool, &mut Context<Rosier>) + Copy + 'static,
+) -> Div {
+    let [yes, no] = labels.map(t);
+    cards((id, on), &[(true, yes), (false, no)], false, cx, move |on, _| drawing(on), set)
+}
+
+/// The names of the two cards of most settings that are on or off.
+const USE: [&str; 2] = ["settings.use", "settings.unused"];
+
 /// A quiet button in a row.
 pub(super) fn small_button(id: &'static str, label: impl Into<gpui::SharedString>) -> Stateful<Div> {
     button(id)
@@ -30,19 +47,12 @@ pub(super) fn small_button(id: &'static str, label: impl Into<gpui::SharedString
         .child(label.into())
 }
 
-/// The drawing of a choice of `cards`, `on` when it is the one set.
-fn choice_drawing(ic: Icon, on: bool) -> gpui::Svg {
-    drawing(ic, (96.0, 58.0), if on { theme::text() } else { theme::text_faint() })
-}
-
 /// The narrowest card with the longest choice of any language on one line under
 /// its drawing.
 const CARD_MIN: f32 = 160.0;
 
 /// The size of the picture the sizes on the Viewer page are shown on.
 const SAMPLE: (f32, f32) = (90.0, 56.0);
-/// How wide a switch is.
-const SWITCH_W: f32 = 38.0;
 /// How long their sliders are.
 const SIZE_W: f32 = 110.0;
 /// The picture of the drawings as it is when it was small and is enlarged.
@@ -364,13 +374,15 @@ impl SettingsWindow {
             .child(wheel)
             .child(heading(tf("settings.wheel-ctrl", &[("ctrl", shortcut_key())])))
             .child(with_ctrl)
-            .child(div().h(px(14.0)))
-            .child(group(vec![
-                self.samples.filmstrip_row(settings, cx),
-                self.samples.magnifier_row(settings, cx),
-                self.samples.sharp_row(settings, cx),
-                self.samples.seek_frames_row(settings, cx),
-            ]))
+            .child(heading(t("settings.filmstrip")))
+            .child(self.samples.filmstrip_cards(settings, cx))
+            .children(settings.filmstrip.then(|| group(vec![self.samples.filmstrip_size_row(settings, cx)])))
+            .child(heading(t("settings.magnifier")))
+            .child(group(vec![self.samples.magnifier_row(settings, cx)]))
+            .child(heading(t("fit.sharp")))
+            .child(self.samples.sharp_cards("settings-sharp-photos", settings.sharp_photos, false, cx))
+            .child(heading(t("settings.seek-frames")))
+            .child(self.samples.seek_frames_cards(settings, cx))
     }
 
     /// The page in a space `w` wide.
@@ -411,11 +423,12 @@ impl SettingsWindow {
             |of, _| moving::scenes_drawing(of, frame),
             |this, of, cx| this.set_settings(|s| s.scenes = of, cx),
         );
-        let pairs = switch("settings-raw-jpeg", settings.raw_with_jpeg, cx, |this, cx| {
-            this.set_settings(|s| s.raw_with_jpeg ^= true, cx);
+        let together = ["settings.together", "settings.apart"];
+        let pairs = on_off("settings-raw-jpeg", settings.raw_with_jpeg, together, cx, |on| self.samples.group_drawing(on, 2), |this, on, cx| {
+            this.set_settings(|s| s.raw_with_jpeg = on, cx);
         });
-        let bursts = switch("settings-bursts", settings.stack_bursts, cx, |this, cx| {
-            this.set_settings(|s| s.stack_bursts ^= true, cx);
+        let bursts = on_off("settings-bursts", settings.stack_bursts, together, cx, |on| self.samples.group_drawing(on, 3), |this, on, cx| {
+            this.set_settings(|s| s.stack_bursts = on, cx);
         });
         div()
             .child(heading(t("settings.video-tiles")).pt_0())
@@ -424,35 +437,22 @@ impl SettingsWindow {
             .child(books)
             .child(heading(t("settings.scenes")))
             .child(scenes)
-            .child(heading(t("settings.group-photos")))
-            .child(group(vec![
-                drawn_row("settings-row-raw", Icon::RawJpeg, t("settings.raw-jpeg"), pairs),
-                drawn_row("settings-row-bursts", Icon::Burst, t("settings.bursts"), bursts),
-            ]))
-            .child(heading(t("settings.organize")))
-            .child(group(organize_rows(settings, cx)))
+            .child(heading(of_group("settings.group-photos", "settings.raw-jpeg")))
+            .child(pairs)
+            .child(heading(of_group("settings.group-photos", "settings.bursts")))
+            .child(bursts)
+            .children(self.organize_cards(settings, cx))
     }
 
     pub(super) fn privacy_page(&self, base: &Base, lock: &Lock, cx: &mut Context<Rosier>) -> Div {
         let settings = &base.settings;
         let private = switch("settings-private", base.private.on(), cx, Rosier::toggle_private);
-        let switch = switch("settings-blur", settings.blur_thumbs, cx, |this, cx| {
-            this.set_settings(|s| s.blur_thumbs ^= true, cx);
+        let blur = on_off("settings-blur", settings.blur_thumbs, USE, cx, |on| self.samples.blur_drawing(on), |this, on, cx| {
+            this.set_settings(|s| s.blur_thumbs = on, cx);
         });
-        // Beside its switch, so that the rows below stay where they are.
-        let level = settings.blur_thumbs.then(|| blur_slider(settings, cx));
-        let sample = self.samples.blurred.as_ref().map(|(_, p)| {
-            let picture = img(p.clone()).size_full().object_fit(gpui::ObjectFit::Cover);
-            div()
-                .drawn_as(|| "blur-drawing".into())
-                .flex_none()
-                .w(px(90.0))
-                .h(px(56.0))
-                .overflow_hidden()
-                .child(picture)
+        let strength = settings.blur_thumbs.then(|| {
+            group(vec![row("settings-row-blur-strength", t("settings.strength"), None, blur_slider(settings, cx))])
         });
-        let blur = div().flex().flex_none().flex_row().items_center().gap(px(14.0));
-        let blur = blur.children(sample).children(level).child(switch);
         let shown = [(false, t("names.show")), (true, t("names.hide"))];
         let files = cards(
             ("settings-file-names", settings.hide_file_names),
@@ -473,8 +473,9 @@ impl SettingsWindow {
         let about = tf("settings.private-about", &[("ctrl", shortcut_key())]);
         div()
             .child(self.lock.render(base, lock, self.lock_after_choice(&base.settings, cx), cx))
-            .child(heading(t("lock.thumbs")))
-            .child(group(vec![row("settings-row-blur", t("lock.blur"), Some(t("lock.blur-about").into()), blur)]))
+            .child(heading(t("lock.blur")))
+            .child(blur)
+            .children(strength)
             .child(heading(t("names.files")))
             .child(files)
             .child(heading(t("names.folders")))
@@ -486,29 +487,33 @@ impl SettingsWindow {
 
 /// The rows with a picture of what they set.
 impl Samples {
-    /// Whether there is a filmstrip, and its size.
-    fn filmstrip_row(&self, settings: &Settings, cx: &mut Context<Rosier>) -> Stateful<Div> {
-        let on = settings.filmstrip;
+    /// Whether there is a filmstrip, with a picture with it and one without.
+    fn filmstrip_cards(&self, settings: &Settings, cx: &mut Context<Rosier>) -> Div {
         let side = 7.5 * settings.filmstrip_scale();
-        let strip = on.then(|| {
-            let colors = [0xf4c06a, 0x5aa9ff, 0xff7fa8, 0x3ecf8e, 0xc9a7ff];
-            let pictures = colors.map(|c| div().size(px(side)).rounded(px(1.0)).bg(gpui::rgb(c)));
-            let glass = div().drawn_as(|| "filmstrip-drawing".into()).flex().flex_row().gap(px(1.5)).p(px(1.5));
-            let glass = glass.rounded(px(2.5)).bg(gpui::rgba(0x000000a0)).children(pictures);
-            div().absolute().left_0().bottom(px(5.0)).w_full().flex().justify_center().child(glass)
-        });
-        let sample = self.sample(div().absolute().size_full().children(strip));
+        let drawing = move |on: bool| {
+            let strip = on.then(|| {
+                let colors = [0xf4c06a, 0x5aa9ff, 0xff7fa8, 0x3ecf8e, 0xc9a7ff];
+                let pictures = colors.map(|c| div().size(px(side)).rounded(px(1.0)).bg(gpui::rgb(c)));
+                let glass = div().drawn_as(|| "filmstrip-drawing".into()).flex().flex_row().gap(px(1.5)).p(px(1.5));
+                let glass = glass.rounded(px(2.5)).bg(gpui::rgba(0x000000a0)).children(pictures);
+                div().absolute().left_0().bottom(px(5.0)).w_full().flex().justify_center().child(glass)
+            });
+            self.sample(div().absolute().size_full().children(strip))
+        };
+        on_off("settings-filmstrip", settings.filmstrip, USE, cx, drawing, |this, on, cx| {
+            this.set_settings(|s| s.filmstrip = on, cx);
+        })
+    }
+
+    /// How large the filmstrip is, while there is one.
+    fn filmstrip_size_row(&self, settings: &Settings, cx: &mut Context<Rosier>) -> Stateful<Div> {
         let at = f64::from(settings.filmstrip_size) / 100.0;
         let set = |this: &mut Rosier, f: f64| {
             this.base.settings.change_alone(|s| s.filmstrip_size = (f * 100.0).round() as u8);
         };
         let slider = slider(Slider::FilmstripSize, at, cx, set);
-        // Its place stays while it is off.
-        let slider = div().drawn_as(|| "settings-filmstrip-size".into()).w(px(SIZE_W)).children(on.then_some(slider));
-        let switch = switch("settings-filmstrip", on, cx, |this, cx| this.set_settings(|s| s.filmstrip ^= true, cx));
-        let control = div().flex().flex_none().flex_row().items_center().gap(px(14.0));
-        let control = control.child(sample).child(slider).child(switch);
-        row("settings-row-filmstrip", t("settings.filmstrip"), None, control)
+        let slider = div().drawn_as(|| "settings-filmstrip-size".into()).w(px(SIZE_W)).child(slider);
+        row("settings-row-filmstrip", t("settings.size"), None, slider)
     }
 
     /// The size of the magnifier, with a picture and how much of it that covers.
@@ -531,104 +536,291 @@ impl Samples {
             |this: &mut Rosier, f: f64| this.base.settings.change_alone(|s| s.magnifier = (f * 100.0).round() as u8);
         let slider = slider(Slider::MagnifierSize, at, cx, set);
         let slider = div().drawn_as(|| "settings-magnifier".into()).w(px(SIZE_W)).child(slider);
-        // Under those of the filmstrip, which has a switch after them.
         let control = div().flex().flex_none().flex_row().items_center().gap(px(14.0));
-        let control = control.child(sample).child(slider).child(div().w(px(SWITCH_W)));
-        row("settings-row-magnifier", t("settings.magnifier"), None, control)
+        let control = control.child(sample).child(slider);
+        row("settings-row-magnifier", t("settings.size"), None, control)
     }
 
-    /// Whether small photos are enlarged sharply, with a picture that is soft on
-    /// the left and sharp on the right.
-    fn sharp_row(&self, settings: &Settings, cx: &mut Context<Rosier>) -> Stateful<Div> {
-        let half = SAMPLE.0 / 2.0;
-        let soft = self.soft.clone();
-        let soft = soft.map(|p| img(p).absolute().top_0().left_0().w(px(SAMPLE.0)).h(px(SAMPLE.1)).rounded(px(5.0)));
-        let left = div().absolute().top_0().left_0().w(px(half)).h_full().overflow_hidden().children(soft);
-        let line = div().absolute().top_0().left(px(half - 0.5)).w(px(1.0)).h_full().bg(gpui::white());
-        let sample = self.sample(div().absolute().size_full().child(left).child(line));
-        let on = settings.sharp_photos;
-        let switch = switch("settings-sharp-photos", on, cx, |this, cx| this.base.toggle_sharp(false, cx));
-        // In line with those above.
-        let control = div().flex().flex_none().flex_row().items_center().gap(px(14.0));
-        let control = control.child(sample).child(div().w(px(SIZE_W))).child(switch);
-        row("settings-row-sharp-photos", t("fit.sharp"), None, control)
+    /// Whether small photos or the pages of books are enlarged sharply: the picture soft, as it is
+    /// when it is enlarged, or sharp.
+    fn sharp_cards(&self, id: &'static str, on: bool, books: bool, cx: &mut Context<Rosier>) -> Div {
+        let drawing = move |on: bool| {
+            let soft = (!on).then(|| self.soft.clone()).flatten();
+            let soft = soft.map(|p| img(p).absolute().top_0().left_0().w(px(SAMPLE.0)).h(px(SAMPLE.1)).rounded(px(5.0)));
+            self.sample(div().absolute().size_full().children(soft))
+        };
+        on_off(id, on, USE, cx, drawing, move |this, _, cx| this.base.toggle_sharp(books, cx))
     }
 
     /// Whether the seek bar of a video shows the frame under the pointer. The sample has the bar,
     /// and the frame over the place the pointer is at.
-    fn seek_frames_row(&self, settings: &Settings, cx: &mut Context<Rosier>) -> Stateful<Div> {
-        let on = settings.seek_frames;
-        let (w, h) = SAMPLE;
-        let at = w * 0.6;
-        let bar = div().absolute().left(px(6.0)).bottom(px(6.0)).w(px(w - 12.0)).h(px(3.0)).rounded(px(1.5));
-        let bar =
-            bar.bg(gpui::rgba(0xffffff70)).child(div().h_full().w(px(at - 6.0)).rounded(px(1.5)).bg(theme::accent()));
-        let (fw, fh) = (w * 0.34, h * 0.34);
-        let frame = div().absolute().left(px(at - fw / 2.0)).bottom(px(14.0)).w(px(fw)).h(px(fh)).rounded(px(2.0));
-        let frame = frame.border_1().border_color(gpui::white()).bg(gpui::rgba(0x00000040));
-        let sample = self.sample(div().absolute().size_full().child(bar).children(on.then_some(frame)));
-        let switch =
-            switch("settings-seek-frames", on, cx, |this, cx| this.set_settings(|s| s.seek_frames ^= true, cx));
-        // In line with those above.
-        let control = div().flex().flex_none().flex_row().items_center().gap(px(14.0));
-        let control = control.child(sample).child(div().w(px(SIZE_W))).child(switch);
-        row("settings-row-seek-frames", t("settings.seek-frames"), None, control)
+    fn seek_frames_cards(&self, settings: &Settings, cx: &mut Context<Rosier>) -> Div {
+        let drawing = |on: bool| {
+            let (w, h) = SAMPLE;
+            let at = w * 0.6;
+            let bar = div().absolute().left(px(6.0)).bottom(px(6.0)).w(px(w - 12.0)).h(px(3.0)).rounded(px(1.5));
+            let bar = bar
+                .bg(gpui::rgba(0xffffff70))
+                .child(div().h_full().w(px(at - 6.0)).rounded(px(1.5)).bg(theme::accent()));
+            let (fw, fh) = (w * 0.34, h * 0.34);
+            let frame = div().absolute().left(px(at - fw / 2.0)).bottom(px(14.0)).w(px(fw)).h(px(fh)).rounded(px(2.0));
+            let frame = frame.border_1().border_color(gpui::white()).bg(gpui::rgba(0x00000040));
+            self.sample(div().absolute().size_full().child(bar).children(on.then_some(frame)))
+        };
+        on_off("settings-seek-frames", settings.seek_frames, USE, cx, drawing, |this, on, cx| {
+            this.set_settings(|s| s.seek_frames = on, cx);
+        })
+    }
+
+    /// A thumbnail clear, or blurred as the thumbnails are now.
+    fn blur_drawing(&self, on: bool) -> Div {
+        let picture = if on { self.blurred.as_ref().map(|(_, p)| p.clone()) } else { self.pictures.first().cloned() };
+        let picture = picture.map(|p| img(p).size_full().object_fit(gpui::ObjectFit::Cover));
+        let (w, h) = moving::DRAWING;
+        div().drawn_as(move || if on { "blur-drawing".into() } else { "clear-drawing".into() })
+            .flex_none()
+            .w(px(w))
+            .h(px(h))
+            .rounded(px(4.0))
+            .overflow_hidden()
+            .children(picture)
+    }
+
+    /// A tile of the library with the marks at its top right, in the order a tile has them:
+    /// `stars` of five lit if it has stars, the heart if it has one, and the eye.
+    fn tile_drawing(&self, stars: Option<u8>, heart: bool) -> Div {
+        let (w, h) = moving::DRAWING;
+        let white = gpui::rgba(0xffffffe0);
+        let star = move |n: u8| {
+            let lit = stars.is_some_and(|s| n <= s);
+            icon(if lit { Icon::StarFill } else { Icon::Star }, 8.0, if lit { theme::star() } else { white })
+        };
+        let marks = div().absolute().top(px(4.0)).right(px(4.0)).flex().flex_row().items_center().gap(px(2.0));
+        let marks = marks
+            .children(stars.map(|_| (1..=5).map(star)).into_iter().flatten())
+            .children(heart.then(|| icon(Icon::Heart, 8.0, white)))
+            .child(icon(Icon::Eye, 8.0, white));
+        let tile = div().relative().flex_none().w(px(w)).h(px(h)).rounded(px(4.0)).overflow_hidden();
+        tile.children(self.over_all(0)).child(marks)
+    }
+
+    /// The sidebar's rows, each with its icon, the color tag it has and its name, beside a tile.
+    fn side_drawing(&self, rows: &[(Icon, Option<gpui::Rgba>, &'static str)]) -> Div {
+        let (w, h) = moving::DRAWING;
+        let [_, side, _] = theme::window_sketch(theme::is_light());
+        let rows = rows.iter().map(|&(ic, color, name)| {
+            let dot = color.map(|c| div().flex_none().size(px(5.0)).rounded_full().bg(c));
+            let row = div().flex().flex_row().items_center().gap(px(3.0)).h(px(12.0));
+            row.child(icon(ic, 9.0, theme::text_faint())).children(dot).child(name)
+        });
+        let list = div().flex_none().w(px(w * 0.56)).h_full().px(px(5.0)).rounded(px(4.0)).bg(side).overflow_hidden();
+        let list = list.border_1().border_color(theme::line()).flex().flex_col().justify_center();
+        let list = list.text_size(px(8.0)).line_height(px(12.0)).text_color(theme::text()).children(rows);
+        let tile = div().flex_1().h_full().rounded(px(4.0)).overflow_hidden().children(self.over_all(0));
+        div().flex_none().w(px(w)).h(px(h)).flex().flex_row().gap(px(3.0)).child(list).child(tile)
+    }
+
+    /// The library, with a board beside it or without.
+    fn board_drawing(&self, on: bool) -> Div {
+        let (w, h) = moving::DRAWING;
+        let [_, side, _] = theme::window_sketch(theme::is_light());
+        let board = on.then(|| {
+            let put = |k: usize, (x, y, pw, ph): (f32, f32, f32, f32)| {
+                let place = div().absolute().left(px(x)).top(px(y)).w(px(pw)).h(px(ph)).rounded(px(2.0));
+                place.overflow_hidden().children(self.over_all(k))
+            };
+            let panel = div().absolute().top(px(3.0)).right(px(3.0)).w(px(34.0)).h(px(h - 6.0)).rounded(px(3.0));
+            panel.bg(side).border_1().border_color(theme::line()).child(put(0, (3.0, 4.0, 22.0, 15.0))).child(put(1, (9.0, 22.0, 20.0, 14.0)))
+        });
+        div().relative().flex_none().w(px(w)).h(px(h)).child(self.library_drawing(theme::is_light())).children(board)
+    }
+
+    /// `n` photos of one shot (a RAW file and its JPEG, or a burst) as one tile or side by side.
+    fn group_drawing(&self, together: bool, n: usize) -> Div {
+        let (w, h) = moving::DRAWING;
+        let (pw, ph) = (30.0, h);
+        let badge = |text: String| {
+            let words = div().text_size(px(7.0)).line_height(px(9.0)).text_color(gpui::white()).child(text);
+            div().absolute().top(px(3.0)).left(px(3.0)).px(px(2.0)).rounded(px(2.0)).bg(gpui::rgba(0x000000a0)).child(words)
+        };
+        let name = |k: usize| if n == 2 { ["RAW", "JPG"][k].to_string() } else { format!("{}", k + 1) };
+        let tile = |text: String| {
+            let tile = div().relative().flex_none().w(px(pw)).h(px(ph)).rounded(px(3.0)).overflow_hidden();
+            tile.children(self.over_all(1)).child(badge(text))
+        };
+        let row = div().flex_none().w(px(w)).h(px(h)).flex().flex_row().justify_center().gap(px(3.0));
+        if together {
+            let text = if n == 2 { "RAW".to_string() } else { format!("×{n}") };
+            return row.child(tile(text));
+        }
+        row.children((0..n).map(|k| tile(name(k))))
+    }
+
+    /// A page of a book: the picture `k`, the number `n` on it if any, and a white margin round
+    /// the picture unless it is cropped.
+    fn page_drawing(&self, k: usize, n: Option<u8>, (w, h): (f32, f32), margin: f32) -> Div {
+        let picture = div().absolute().left(px(margin)).top(px(margin)).w(px(w - 2.0 * margin)).h(px(h - 2.0 * margin));
+        let picture = picture.overflow_hidden().children(self.over_all(k));
+        let number = n.map(|n| {
+            let words = div().text_size(px(10.0)).line_height(px(12.0)).text_color(gpui::white()).child(n.to_string());
+            div().absolute().top(px(2.0)).left_0().w_full().flex().justify_center().child(words)
+        });
+        let page = div().relative().flex_none().w(px(w)).h(px(h)).rounded(px(2.0)).overflow_hidden().bg(gpui::white());
+        page.child(picture).children(number)
+    }
+
+    /// Two pages read to the left or to the right, numbered in the order they are read.
+    fn direction_drawing(&self, rtl: bool) -> Div {
+        let page = (28.0, 40.0);
+        let (left, right) = if rtl { (2, 1) } else { (1, 2) };
+        let pages = div().flex().flex_row().gap(px(2.0));
+        let pages = pages.child(self.page_drawing(0, Some(left), page, 0.0)).child(self.page_drawing(1, Some(right), page, 0.0));
+        let arrow = div().text_size(px(11.0)).line_height(px(12.0)).text_color(theme::text_dim()).child(if rtl { "←" } else { "→" });
+        let (w, h) = moving::DRAWING;
+        div().flex_none().w(px(w)).h(px(h)).flex().flex_col().items_center().justify_center().gap(px(2.0)).child(pages).child(arrow)
+    }
+
+    /// A book one page at a time, two at a time, or pages one under another.
+    fn view_drawing(&self, view: FirstView) -> Div {
+        let (w, h) = moving::DRAWING;
+        let frame = div().flex_none().w(px(w)).h(px(h)).flex().items_center().justify_center().gap(px(2.0));
+        match view {
+            FirstView::Single => frame.child(self.page_drawing(0, None, (36.0, 52.0), 0.0)),
+            FirstView::Spread => frame.child(self.page_drawing(0, None, (36.0, 52.0), 0.0)).child(self.page_drawing(1, None, (36.0, 52.0), 0.0)),
+            FirstView::Vertical => {
+                let strips = div().flex().flex_col().gap(px(2.0)).children((0..3).map(|k| self.page_drawing(k % 2, None, (44.0, 16.0), 0.0)));
+                let arrow = div().text_size(px(12.0)).text_color(theme::text_dim()).child("↓");
+                frame.child(strips).child(arrow)
+            }
+        }
+    }
+
+    /// A wide page as it is, or cut into its two halves.
+    fn split_drawing(&self, on: bool) -> Div {
+        let (w, h) = moving::DRAWING;
+        let frame = div().flex_none().w(px(w)).h(px(h)).flex().items_center().justify_center().gap(px(3.0));
+        if !on {
+            return frame.child(self.page_drawing(0, None, (72.0, 48.0), 0.0));
+        }
+        let half = |left: bool| {
+            let whole = div().absolute().top_0().left(px(if left { 0.0 } else { -34.0 })).w(px(68.0)).h(px(48.0)).overflow_hidden().children(self.over_all(0));
+            div().relative().flex_none().w(px(34.0)).h(px(48.0)).rounded(px(2.0)).overflow_hidden().child(whole)
+        };
+        frame.child(half(true)).child(half(false))
+    }
+
+    /// The search box with a word in it, and the AI picture whose prompt has it found or not.
+    fn prompt_drawing(&self, on: bool) -> Div {
+        let (w, h) = moving::DRAWING;
+        let words = div().text_size(px(8.0)).line_height(px(10.0)).text_color(theme::text()).child("fox");
+        let field = div().flex().flex_row().items_center().gap(px(3.0)).h(px(14.0)).px(px(4.0)).rounded(px(7.0));
+        let field = field.border_1().border_color(theme::line()).bg(theme::raised()).child(icon(Icon::Search, 8.0, theme::text_faint())).child(words);
+        let found = div().flex_1().flex().items_center().justify_center();
+        let found = if on {
+            let tile = div().relative().w(px(44.0)).h(px(30.0)).rounded(px(3.0)).overflow_hidden().children(self.over_all(0));
+            let prompt = div().absolute().left_0().bottom_0().w_full().px(px(2.0)).bg(gpui::rgba(0x000000a0));
+            let prompt = prompt.text_size(px(6.0)).line_height(px(8.0)).text_color(gpui::white()).child("a fox in the snow");
+            found.child(tile.child(prompt))
+        } else {
+            found.child(div().text_size(px(10.0)).text_color(theme::text_faint()).child("0"))
+        };
+        div().flex_none().w(px(w)).h(px(h)).flex().flex_col().gap(px(3.0)).child(field).child(found)
     }
 }
 
-pub(super) fn books_page(settings: &Settings, look: Look, cx: &mut Context<Rosier>) -> Div {
-    let first = settings.first_book;
-    let direction = cards(
-        ("settings-direction", first.rtl),
-        &[(true, t("settings.rtl")), (false, t("settings.ltr"))],
-        false,
-        cx,
-        |rtl, on| choice_drawing(if rtl { Icon::BookRtl } else { Icon::BookLtr }, on),
-        move |this, rtl, cx| this.set_settings(|s| s.first_book = FirstBook { rtl, ..first }, cx),
-    );
-    let view = cards(
-        ("settings-first-view", first.view),
-        &[
-            (FirstView::Single, t("book.single")),
-            (FirstView::Spread, t("book.spread")),
-            (FirstView::Vertical, t("book.vertical")),
-        ],
-        false,
-        cx,
-        |view, on| {
-            let ic = match view {
-                FirstView::Single => Icon::BookOne,
-                FirstView::Spread => Icon::BookPair,
-                FirstView::Vertical => Icon::BookScroll,
-            };
-            choice_drawing(ic, on)
-        },
-        move |this, view, cx| this.set_settings(|s| s.first_book = FirstBook { view, ..first }, cx),
-    );
-    let crop = switch("settings-crop", look.crop_margins, cx, |this, cx| this.viewer.toggle_crop(&mut this.base, cx));
-    let split =
-        switch("settings-split", look.split_wide, cx, |this, cx| this.viewer.toggle_split_wide(&mut this.base, cx));
-    let on = settings.sharp_books;
-    let sharp = switch("settings-sharp-books", on, cx, |this, cx| this.base.toggle_sharp(true, cx));
-    div()
-        .child(heading(t("settings.direction")).pt_0())
-        .child(direction)
-        .child(heading(t("settings.first-view")))
-        .child(view)
-        .child(heading(t("settings.all-books")))
-        .child(group(vec![
-            drawn_row("settings-row-crop", Icon::BookCrop, t("settings.crop-others"), crop),
-            drawn_row("settings-row-split", Icon::BookHalves, t("book.split"), split),
-            drawn_row("settings-row-sharp-books", Icon::BookSharp, t("fit.sharp"), sharp),
-        ]))
+/// The name of one setting of a group, for its heading.
+fn of_group(group: &'static str, name: &'static str) -> String {
+    format!("{} · {}", t(group), t(name))
 }
 
-pub(super) fn search_page(settings: &Settings, cx: &mut Context<Rosier>) -> Div {
-    let prompts = switch("settings-prompts", settings.search_prompts, cx, |this, cx| {
-        this.set_settings(|s| s.search_prompts ^= true, cx);
-    });
-    let name = t("settings.search-prompts");
-    div().child(group(vec![drawn_row("settings-row-prompts", Icon::PromptSearch, name, prompts)]))
+impl SettingsWindow {
+    pub(super) fn books_page(&self, settings: &Settings, look: Look, cx: &mut Context<Rosier>) -> Div {
+        let first = settings.first_book;
+        let direction = cards(
+            ("settings-direction", first.rtl),
+            &[(true, t("settings.rtl")), (false, t("settings.ltr"))],
+            false,
+            cx,
+            |rtl, _| self.samples.direction_drawing(rtl),
+            move |this, rtl, cx| this.set_settings(|s| s.first_book = FirstBook { rtl, ..first }, cx),
+        );
+        let view = cards(
+            ("settings-first-view", first.view),
+            &[
+                (FirstView::Single, t("book.single")),
+                (FirstView::Spread, t("book.spread")),
+                (FirstView::Vertical, t("book.vertical")),
+            ],
+            false,
+            cx,
+            |view, _| self.samples.view_drawing(view),
+            move |this, view, cx| this.set_settings(|s| s.first_book = FirstBook { view, ..first }, cx),
+        );
+        let page = (38.0, 54.0);
+        let crop = on_off("settings-crop", look.crop_margins, USE, cx, |on| {
+            self.samples.page_drawing(0, None, page, if on { 0.0 } else { 5.0 })
+        }, |this, on, cx| {
+            if this.viewer.look().crop_margins != on {
+                this.viewer.toggle_crop(&mut this.base, cx);
+            }
+        });
+        let split = on_off("settings-split", look.split_wide, USE, cx, |on| self.samples.split_drawing(on), |this, on, cx| {
+            if this.viewer.look().split_wide != on {
+                this.viewer.toggle_split_wide(&mut this.base, cx);
+            }
+        });
+        let sharp = self.samples.sharp_cards("settings-sharp-books", settings.sharp_books, true, cx);
+        div()
+            .child(heading(t("settings.direction")).pt_0())
+            .child(direction)
+            .child(heading(t("settings.first-view")))
+            .child(view)
+            .child(heading(of_group("settings.all-books", "settings.crop-others")))
+            .child(crop)
+            .child(heading(of_group("settings.all-books", "book.split")))
+            .child(split)
+            .child(heading(of_group("settings.all-books", "fit.sharp")))
+            .child(sharp)
+    }
+
+    pub(super) fn search_page(&self, settings: &Settings, cx: &mut Context<Rosier>) -> Div {
+        let prompts = on_off("settings-prompts", settings.search_prompts, USE, cx, |on| self.samples.prompt_drawing(on), |this, on, cx| {
+            this.set_settings(|s| s.search_prompts = on, cx);
+        });
+        div().child(heading(t("settings.search-prompts")).pt_0()).child(prompts)
+    }
+
+    /// What files and folders can be given: the heart, stars, tags, the color tags of folders, and
+    /// the boards. Each has the look of the library with it and without it.
+    fn organize_cards(&self, settings: &Settings, cx: &mut Context<Rosier>) -> Vec<Div> {
+        use crate::folder_colors::Color;
+        let samples = &self.samples;
+        let folders = |colored: bool| -> Vec<(Icon, Option<gpui::Rgba>, &'static str)> {
+            let color = |c: Color| colored.then(|| theme::folder_color(c));
+            vec![
+                (Icon::Folder, color(Color::Red), "2024"),
+                (Icon::Folder, color(Color::Green), "2025"),
+                (Icon::Folder, color(Color::Blue), "2026"),
+            ]
+        };
+        let tags = |on: bool| -> Vec<(Icon, Option<gpui::Rgba>, &'static str)> {
+            let mut rows = vec![(Icon::Folder, None, "2024"), (Icon::Folder, None, "2025")];
+            if on {
+                rows.extend([(Icon::Tag, None, "owl"), (Icon::Tag, None, "sea")]);
+            } else {
+                rows.push((Icon::Folder, None, "2026"));
+            }
+            rows
+        };
+        let pair = |name: &'static str, cards: Div| div().child(heading(of_group("settings.organize", name))).child(cards);
+        vec![
+            pair("side.favorites", on_off("settings-favorites", settings.favorites, USE, cx, |on| samples.tile_drawing(None, on), |this, on, cx| this.set_settings(|s| s.favorites = on, cx))),
+            pair("settings.stars", on_off("settings-stars", settings.stars, USE, cx, |on| samples.tile_drawing(on.then_some(3), true), |this, on, cx| this.set_settings(|s| s.stars = on, cx))),
+            pair("side.tags", on_off("settings-tags", settings.tags, USE, cx, |on| samples.side_drawing(&tags(on)), |this, on, cx| this.set_settings(|s| s.tags = on, cx))),
+            pair("settings.folder-colors", on_off("settings-folder-colors", settings.folder_colors, USE, cx, |on| samples.side_drawing(&folders(on)), |this, on, cx| this.set_settings(|s| s.folder_colors = on, cx))),
+            pair("side.boards", on_off("settings-boards", settings.boards, USE, cx, |on| samples.board_drawing(on), |this, on, cx| this.set_settings(|s| s.boards = on, cx))),
+        ]
+    }
 }
 
 /// How much the thumbnails are blurred, from the lightest on the left.
@@ -638,72 +830,6 @@ fn blur_slider(settings: &Settings, cx: &mut Context<Rosier>) -> Div {
         |this: &mut Rosier, f: f64| this.base.settings.change_alone(|s| s.blur_strength = (f * 100.0).round() as u8);
     let slider = slider(Slider::Blur, at, cx, set);
     div().drawn_as(|| "settings-blur-strength".into()).w(px(SIZE_W)).child(slider)
-}
-
-/// One switch under Organize: its ids, its name, its drawing with the parts that have colors,
-/// whether it is on, and what turns it over.
-struct Organize {
-    ids: [&'static str; 2],
-    name: &'static str,
-    drawing: (Icon, Vec<(Icon, gpui::Rgba)>),
-    on: bool,
-    flip: fn(&mut Settings),
-}
-
-/// The switches of what files and folders can be given: the heart, stars, tags, the color tags of
-/// folders, and the boards. Off, the drawing has no colors, as the files then show none.
-fn organize_rows(settings: &Settings, cx: &mut Context<Rosier>) -> Vec<Stateful<Div>> {
-    use crate::folder_colors::Color;
-    let rows = [
-        Organize {
-            ids: ["settings-favorites", "settings-row-favorites"],
-            name: "side.favorites",
-            drawing: (Icon::SetFavorites, vec![(Icon::SetFavoritesOn, theme::heart())]),
-            on: settings.favorites,
-            flip: |s| s.favorites ^= true,
-        },
-        Organize {
-            ids: ["settings-stars", "settings-row-stars"],
-            name: "settings.stars",
-            drawing: (Icon::SetStars, vec![(Icon::SetStarsOn, theme::star())]),
-            on: settings.stars,
-            flip: |s| s.stars ^= true,
-        },
-        Organize {
-            ids: ["settings-tags", "settings-row-tags"],
-            name: "side.tags",
-            drawing: (Icon::SetTags, Vec::new()),
-            on: settings.tags,
-            flip: |s| s.tags ^= true,
-        },
-        Organize {
-            ids: ["settings-folder-colors", "settings-row-folder-colors"],
-            name: "settings.folder-colors",
-            drawing: (
-                Icon::SetFolderColors,
-                vec![
-                    (Icon::SetDotRed, theme::folder_color(Color::Red)),
-                    (Icon::SetDotBlue, theme::folder_color(Color::Blue)),
-                    (Icon::SetDotGreen, theme::folder_color(Color::Green)),
-                ],
-            ),
-            on: settings.folder_colors,
-            flip: |s| s.folder_colors ^= true,
-        },
-        Organize {
-            ids: ["settings-boards", "settings-row-boards"],
-            name: "side.boards",
-            drawing: (Icon::SetBoards, Vec::new()),
-            on: settings.boards,
-            flip: |s| s.boards ^= true,
-        },
-    ];
-    rows.into_iter()
-        .map(|Organize { ids: [id, row_id], name, drawing: (ic, colored), on, flip }| {
-            let control = switch(id, on, cx, move |this, cx| this.set_settings(flip, cx));
-            layered_row(row_id, (ic, &colored), t(name), on, control)
-        })
-        .collect()
 }
 
 /// A screen with the window on it, where it was closed (to the upper right) or in the middle.
