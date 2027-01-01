@@ -950,7 +950,7 @@ fn the_board_survives_rough_hands(cx: &mut TestAppContext) {
             b.h.update(|r, cx| r.boards.change(&mut r.base, |b| b.board_mut().redo(), cx));
         }
         assert_eq!(b.items(), end, "undone and redone it is another\n{done}");
-        let private = b.h.read(|r| r.base.saver.private());
+        let private = b.h.read(|r| r.base.private.on());
         let (end, view) = (b.items(), b.h.read(|r| r.boards.board().view));
         let b = if private {
             b

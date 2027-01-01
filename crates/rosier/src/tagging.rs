@@ -55,8 +55,6 @@ pub(crate) struct Tagging {
     /// The video that came to its end while its tags were open, by its generation. It goes
     /// on to the next once they close, unless it plays again.
     pub ended: Option<u64>,
-    /// Those made in private mode since the start.
-    pub private: Vec<String>,
     /// The star under the pointer among those for the tiles chosen.
     pub star_over: Option<u8>,
 }
@@ -97,11 +95,6 @@ impl Tagging {
             Some(TagsOf::Pane(ix, _)) => Some(ix),
             _ => None,
         }
-    }
-
-    /// The tags made in private mode since the start.
-    pub(crate) fn made_in_private(&self) -> &[String] {
-        &self.private
     }
 
     /// Notes that the video `generation` ended under its open tags. The next one waits for them.

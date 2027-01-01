@@ -29,8 +29,8 @@ impl crate::ingest::Ingest {
 impl Rosier {
     /// What to remember of this run (see `session`).
     pub(crate) fn session(&self) -> Session {
-        let scope = self.base.saver.public_scope().unwrap_or(&self.browser.listing().scope);
-        let private = matches!(scope, Scope::Folder(d) if self.base.ingest.in_private_source(&self.base.lib, d));
+        let scope = self.base.private.public_scope().unwrap_or(&self.browser.listing().scope);
+        let private = matches!(scope, Scope::Folder(d) if self.base.private.in_private_source(&self.base.lib, d));
         let (sidebar, sidebar_w) = self.browser.sidebar.look();
         let (board, board_side) = self.boards.stand.places(&self.shell.lock);
         let look = self.viewer.look();
@@ -68,32 +68,32 @@ impl Rosier {
     /// showing what it opened in private mode stays out of the record (see
     /// `Pane::opened_private`).
     pub(crate) fn toggle_private(&mut self, cx: &mut Context<Self>) {
-        if !self.base.saver.private() {
+        if !self.base.private.on() {
             self.viewer.panes.note_video_places(&mut self.base);
             self.browser.save_watch(&mut self.base);
             self.save_session();
         }
         // A video sought in private mode stands where nobody is to know. It is
         // noted again once it has played on from there.
-        self.viewer.panes.quiet_places(self.base.saver.private());
-        if self.base.saver.private() {
-            self.base.saver.leave_private();
+        self.viewer.panes.quiet_places(self.base.private.on());
+        if self.base.private.on() {
+            self.base.private.leave_private();
         } else {
-            self.base.saver.go_private(&self.browser.listing().scope);
+            self.base.private.go_private(&self.browser.listing().scope);
         }
         // Their lists are not for private mode.
         self.browser.count_narrowed(&mut self.base);
         // Opened in private mode, it is not for what comes after that.
-        if !self.base.saver.private() {
+        if !self.base.private.on() {
             self.base.ingest.forget_given();
             // The search box has what was typed there too.
             let search = self.browser.search.input().clone();
             cx.defer(move |app| search.update(app, |s, _| s.forget_steps()));
         }
         // What is looked at in private mode leaves no thumbnail on disk.
-        self.base.pictures.keep_on_disk(!self.base.saver.private());
+        self.base.pictures.keep_on_disk(!self.base.private.on());
         self.board_goes_private(cx);
-        let text = i18n::t(if self.base.saver.private() { "note.private_on" } else { "note.private_off" }).to_string();
+        let text = i18n::t(if self.base.private.on() { "note.private_on" } else { "note.private_off" }).to_string();
         match self.base.screen {
             Screen::Split => self.viewer.note_key(self.viewer.panes.focused(), text, cx),
             _ => self.base.flash_note(text, cx),
@@ -120,14 +120,14 @@ impl Rosier {
         if self.base.screen == Screen::Onboarding {
             let now = self.session();
             let was = self.base.saver.last_session(self.session());
-            if !self.base.saver.private() && self.base.saver.has_session() {
+            if !self.base.private.on() && self.base.saver.has_session() {
                 self.base.saver.write_session(
                     Session { board: now.board, board_side: now.board_side, window: now.window, ..was }.to_text(),
                 );
             }
             return;
         }
-        if self.base.saver.private() {
+        if self.base.private.on() {
             let now = self.session();
             return self.base.saver.write_settings(&now);
         }

@@ -431,7 +431,7 @@ fn unsure(r: &Rosier) -> bool {
     let open = books.len();
     books.sort_unstable();
     books.dedup();
-    r.base.saver.private() || books.len() < open
+    r.base.private.on() || books.len() < open
 }
 
 /// What a pane shows, as the user sees it.
@@ -498,14 +498,14 @@ fn listed(r: &Rosier, p: &crate::pane::Pane) -> Vec<PathBuf> {
 /// session as it was before.
 fn kept(r: &Rosier, pages: bool) -> Option<Kept> {
     // Without a folder in the library, rosier starts on the first screen.
-    if r.base.saver.private() || r.base.screen == Screen::Onboarding || r.base.lib.sources().is_empty() {
+    if r.base.private.on() || r.base.screen == Screen::Onboarding || r.base.lib.sources().is_empty() {
         return None;
     }
     let shown = |p: &crate::pane::Pane| {
         let i = p.current()?;
         let file = r.base.lib.path(i)?.to_path_buf();
         let comes = !p.opened_private
-            && !r.base.ingest.in_private_source(&r.base.lib, &file)
+            && !r.base.private.in_private_source(&r.base.lib, &file)
             && !r.base.ingest.looking_at(&r.base.lib, p)
             && p.notes.error.is_none()
             && file.exists()
@@ -719,7 +719,7 @@ fn board_step(h: &mut Harness, rng: &mut Rng) -> String {
         let ids: HashSet<u64> = r.boards.board().items().iter().map(|i| i.id).collect();
         assert_eq!(ids.len(), r.boards.board().items().len());
         assert!(
-            r.boards.private() == r.base.saver.private() || !r.boards.shelf.is_loaded(),
+            r.boards.private() == r.base.private.on() || !r.boards.shelf.is_loaded(),
             "the board of another mode"
         );
     });
@@ -942,7 +942,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             if !file.exists() {
                 return format!("no {name}");
             }
-            if !h.read(|r| r.base.saver.private()) {
+            if !h.read(|r| r.base.private.on()) {
                 h.update(|r, cx| r.toggle_private(cx));
             }
             let pane = rng.below(5);
@@ -957,7 +957,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             if rng.below(2) == 0 {
                 h.settle();
             }
-            let over = rng.below(2) == 0 && h.read(|r| r.base.saver.private());
+            let over = rng.below(2) == 0 && h.read(|r| r.base.private.on());
             if over {
                 h.update(|r, cx| r.toggle_private(cx));
             }
@@ -1274,7 +1274,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                 let e = (n > 4).then(|| &r.base.lib.entries()[nr(i % n)]).filter(|e| crate::library::kept(e.id))?;
                 (e.path.starts_with(&src) && e.path.is_file()).then(|| {
                     let at = i % n;
-                    (e.path.clone(), r.base.lib.is_favorite(nr(at)), stars_of(r, nr(at)), r.base.saver.private())
+                    (e.path.clone(), r.base.lib.is_favorite(nr(at)), stars_of(r, nr(at)), r.base.private.on())
                 })
             });
             let Some((was, favorite, stars, false)) = file else { return "nothing to take away".into() };
@@ -1689,7 +1689,7 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
     let saved: HashSet<i64> = crate::db::favorites(&conn).unwrap().into_iter().collect();
     // Files only looked at keep theirs until rosier quits.
     let marked = |r: &Rosier| r.base.lib.favorites().iter().copied().filter(|&id| crate::library::kept(id)).collect();
-    if !h.read(|r| r.base.saver.private()) {
+    if !h.read(|r| r.base.private.on()) {
         assert_eq!(h.read::<HashSet<i64>>(marked), saved, "favorites");
         let mut stars = h.read(|r| r.base.lib.ratings().clone());
         stars.retain(|&id, n| crate::library::kept(id) && *n > 0);

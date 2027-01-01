@@ -96,9 +96,9 @@ impl Books {
             return;
         }
         // In private mode the picture stays in memory.
-        let keep = !base.saver.private()
+        let keep = !base.private.on()
             && !panes[ix].opened_private
-            && !base.ingest.in_private_source(&base.lib, &entry.path);
+            && !base.private.in_private_source(&base.lib, &entry.path);
         jobs::steps(cx, async move |this, cx| Self::make_page_picture(&this, entry, keep, cx).await);
     }
 

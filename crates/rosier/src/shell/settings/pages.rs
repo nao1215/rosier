@@ -435,7 +435,7 @@ impl SettingsWindow {
 
     pub(super) fn privacy_page(&self, base: &Base, lock: &Lock, cx: &mut Context<Rosier>) -> Div {
         let settings = &base.settings;
-        let private = switch("settings-private", base.saver.private(), cx, Rosier::toggle_private);
+        let private = switch("settings-private", base.private.on(), cx, Rosier::toggle_private);
         let switch = switch("settings-blur", settings.blur_thumbs, cx, |this, cx| {
             this.set_settings(|s| s.blur_thumbs ^= true, cx);
         });

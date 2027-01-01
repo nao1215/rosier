@@ -262,7 +262,7 @@ impl Rosier {
         let all = lib.count_in_sources(self.browser.listing.kind);
         let all = self.browser.narrowed.as_ref().map_or(all, |n| n.all);
         // Private mode has a board of its own, which is in no list.
-        let boards = if self.base.saver.private() { 0 } else { self.boards.shelf.count() };
+        let boards = if self.base.private.on() { 0 } else { self.boards.shelf.count() };
         let lists = [
             (Scope::All, "side-all", Icon::Library, "side.all", all, true),
             (Scope::Boards, "side-boards", Icon::Board, "side.boards", boards, false),

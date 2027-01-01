@@ -603,7 +603,7 @@ impl Boards {
         if self.shelf.loaded {
             return false;
         }
-        if base.saver.private() {
+        if base.private.on() {
             self.shelf.loaded = true;
             self.desk.name = i18n::t("board.private").to_string();
             return false;
@@ -658,7 +658,7 @@ impl Boards {
         let all: HashMap<&Path, &Path> = renamed.iter().map(|(from, to)| (from.as_path(), to.as_path())).collect();
         let renamed: HashMap<&Path, &Path> = all
             .iter()
-            .filter(|(_, to)| !base.ingest.in_private_source(&base.lib, to))
+            .filter(|(_, to)| !base.private.in_private_source(&base.lib, to))
             .map(|(from, to)| (*from, *to))
             .collect();
         let shown = if self.private() { &all } else { &renamed };
@@ -736,7 +736,7 @@ impl Rosier {
     /// comes back with the end of the mode.
     pub(crate) fn board_goes_private(&mut self, cx: &mut Context<Self>) {
         self.boards.carried.drop_all();
-        if self.base.saver.private() {
+        if self.base.private.on() {
             if self.browser.listing().scope == Scope::Boards {
                 self.set_scope(Scope::All, cx);
             }

@@ -49,6 +49,7 @@ mod pip;
 mod pointer;
 mod prefs;
 mod privacy;
+mod private_mode;
 mod prompts;
 #[cfg(test)]
 mod proofs;

@@ -240,7 +240,7 @@ impl crate::app::Base {
             looked: before.looked.clone(),
             entries: self.lib.entries().clone(),
             hidden: self.lib.excluded().to_vec(),
-            own: self.ingest.private_files.added().to_vec(),
+            own: self.private.files_mut().added().to_vec(),
             away: self.ingest.watch.as_ref().map(watch::Watch::away),
             saved: self.saver.given().saved(),
         };
@@ -366,7 +366,7 @@ impl Rosier {
         self.base.lib.apply_sync(&total);
         self.boards.board_follows(&mut self.base, for_boards.as_ref().unwrap_or(&total.renamed));
         for (from, to) in &total.renamed_folders {
-            self.base.ingest.private_files.renamed(from, to);
+            self.base.private.files_mut().renamed(from, to);
         }
         self.queues().follow_folders(&total.renamed_folders);
         self.viewer.panes.compared_were_renamed(&total.renamed);

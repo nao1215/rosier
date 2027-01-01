@@ -519,7 +519,7 @@ impl Browser {
 impl Base {
     /// Hands this frame's wanted tiles to the workers (see `Pictures::ask`).
     pub(crate) fn flush_wanted(&mut self) {
-        let (lib, private) = (&self.lib, self.ingest.private_files());
+        let (lib, private) = (&self.lib, self.private.files());
         self.pictures.ask(lib.entries(), |path| !private.has(path, || lib.holds(path)));
     }
 
@@ -623,8 +623,8 @@ impl Rosier {
             }
             self.browser.list(scope);
             self.browser.list_subfolders(Subfolders::Included);
-            if !self.base.saver.private() {
-                self.base.saver.forget_public_scope();
+            if !self.base.private.on() {
+                self.base.private.forget_public_scope();
             }
             // Files hidden or shown again on the last list leave it now.
             self.viewer.settle_hidden(&mut self.base, cx);
@@ -698,7 +698,7 @@ impl Browser {
                 self.search.choose_none();
                 let text = self.search.input.read(cx).text();
                 // Also for another spelling of the same search, which is kept as it is typed.
-                self.search.private = base.saver.private() && !text.is_empty();
+                self.search.private = base.private.on() && !text.is_empty();
                 let query = Query::new(&text, base.settings.search_prompts);
                 if query == self.listing.query {
                     // It finds the same, but may no longer do so once prompts are searched.

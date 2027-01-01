@@ -93,7 +93,7 @@ impl SetAside {
     /// With no file left it is empty but for the settings. A file it did not
     /// show before is opened in the mode it is now (`private`).
     fn come_back(self, base: &Base) -> Pane {
-        let (lib, private) = (&base.lib, base.saver.private());
+        let (lib, private) = (&base.lib, base.private.on());
         let mut p = self.pane;
         let on = p.current();
         let favorites = p.source == Some(PaneSource::Favorites);
@@ -237,7 +237,7 @@ impl Panes {
         p.drop_every_image();
         // Sought in private mode, it stands where nobody is to know, also after
         // the mode.
-        let private = base.saver.private() && p.play.video.is_some();
+        let private = base.private.on() && p.play.video.is_some();
         let Some(mut aside) = SetAside::of(p, &base.lib) else {
             self.set_aside.remove(&key);
             return;

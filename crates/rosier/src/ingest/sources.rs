@@ -8,22 +8,16 @@ use gpui::{Context, PathPromptOptions};
 use crate::app::{Base, Order, Rosier, Screen};
 use crate::browser::Browser;
 use crate::jobs;
-use crate::library::{Library, Scope};
+use crate::library::Scope;
 use crate::{db, desktop, i18n};
 
 impl crate::ingest::Ingest {
-    /// Whether the file at `path` is in a folder added in private mode. What is
-    /// made of it stays off the disk after the mode too, as the folder is
-    /// forgotten on quit.
-    pub(crate) fn in_private_source(&self, lib: &Library, path: &std::path::Path) -> bool {
-        self.private_files.has(path, || lib.holds(path))
-    }
 }
 
 impl Base {
     /// What the log says for the file at `path`. Nothing seen in private mode is named there.
     pub(crate) fn name_in_log(&self, path: &std::path::Path) -> String {
-        if self.saver.private() || self.ingest.in_private_source(&self.lib, path) {
+        if self.private.on() || self.private.in_private_source(&self.lib, path) {
             "a private file".into()
         } else {
             path.display().to_string()
@@ -42,11 +36,11 @@ impl Base {
     /// The list of them stays, as the session is written once more after this
     /// and leaves them out.
     pub(crate) fn forget_private_sources(&mut self) {
-        let any = !self.ingest.private_files.added().is_empty() || !self.tagging.made_in_private().is_empty();
-        if any && self.ingest.private_files.forget() {
+        let any = !self.private.files_mut().added().is_empty() || !self.private.tags().is_empty();
+        if any && self.private.files_mut().forget() {
             self.saver.order(Order::ForgetPrivate(
-                self.ingest.private_files.added().to_vec(),
-                self.tagging.made_in_private().to_vec(),
+                self.private.files_mut().added().to_vec(),
+                self.private.tags().to_vec(),
             ));
         }
     }
@@ -73,8 +67,8 @@ impl Rosier {
             cx.notify();
         } else {
             self.base
-                .ingest
-                .private_files
+                .private
+                .files_mut()
                 .keep(paths.iter().map(|p| rosier_media::media::canonical_or_original(p)).collect());
             self.load_library(paths, cx);
         }
@@ -115,10 +109,10 @@ impl Browser {
             this.base.lib.source_removed(&ids);
             if let Some(dir) = &dir {
                 this.base.lib.forget_opened_under(dir, crate::app::now_ms());
-                if this.base.ingest.private_files.added().contains(dir) {
+                if this.base.private.files_mut().added().contains(dir) {
                     rosier_media::turn::forget_in(dir);
                 }
-                this.base.ingest.private_files.retain_kept(|k| !k.starts_with(dir));
+                this.base.private.files_mut().retain_kept(|k| !k.starts_with(dir));
             }
             this.base.saver.forget_files(&ids);
         };

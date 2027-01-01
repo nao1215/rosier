@@ -71,7 +71,7 @@ impl Film<'_> {
     /// mode.
     pub(crate) fn keep_loop(&mut self) {
         let Some(p) = self.viewer.panes.get(self.ix) else { return };
-        let Some(i) = noted_for(&self.base.lib, p, self.base.saver.private()) else { return };
+        let Some(i) = noted_for(&self.base.lib, p, self.base.private.on()) else { return };
         // Nothing was dragged yet, and any loop looks like the whole of it.
         if p.play.video_length() <= 0.0 {
             return;
