@@ -10,6 +10,8 @@ settling: {stable_for: 300ms, timeout: 15s}
 scenarios:
   - name: wide
     steps:
+      # Chrome can fill the output before it took its size, and stay there.
+      - exec: 'bash "${specdir}/../../../scripts/web/resize.sh" 800x600'
       - exec: {command: 'node "${specdir}/../../../scripts/web/input.mjs" load 800 600', timeout: 30s}
       - wait: {screen: grid, stable_for: 500ms, timeout: 15s}
       - shot: grid
@@ -50,6 +52,8 @@ scenarios:
   - name: phone
     app: {size: [420, 620]}
     steps:
+      # Chrome can fill the output before it took its size, and stay there.
+      - exec: 'bash "${specdir}/../../../scripts/web/resize.sh" 420x620'
       - exec: {command: 'node "${specdir}/../../../scripts/web/input.mjs" load 420 620', timeout: 30s}
       - wait: {screen: grid, stable_for: 500ms, timeout: 15s}
       - shot: grid
