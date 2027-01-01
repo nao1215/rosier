@@ -1,6 +1,7 @@
 //! Vertical scroll, with the pages one under another, scrolled as one column
 //! (`strip` has the geometry).
 
+use crate::library::Library;
 use crate::prefs::Settings;
 use crate::viewer::Viewer;
 use crate::viewer::drive;
@@ -39,82 +40,77 @@ impl Viewer {
     }
 }
 
-impl Strip<'_> {
-    /// Keeps the pages on screen and around them decoded for the pane's
-    /// column, lets go of the others, and puts the top page under the glass
-    /// controls.
-    pub(crate) fn fill(&mut self, cx: &mut Context<Rosier>) {
-        let Some(want) = self.viewer.panes.pages(self.lib, self.ix).and_then(|p| p.column().wanted(self.settings))
-        else {
-            return;
+/// Keeps the pages on screen and around them decoded for pane `ix`'s column, lets go of the
+/// others, and puts the top page under the glass controls.
+pub(crate) fn fill_column(
+    viewer: &mut Viewer,
+    lib: &Library,
+    settings: &Settings,
+    ix: usize,
+    cx: &mut Context<Rosier>,
+) {
+    let Some(want) = viewer.panes.pages(lib, ix).and_then(|p| p.column().wanted(settings)) else {
+        return;
+    };
+    viewer.trim_strip(settings, ix, &want, cx);
+    // Pages known to be broken and nothing else around here: said again,
+    // as reading a page elsewhere took the error away.
+    let p = &mut viewer.panes[ix];
+    if let Some((e, _)) = want.first()
+        && p.reading.column.pages.is_empty()
+        && p.reading.column.loading.is_empty()
+        && want.iter().all(|(e, _)| p.reading.column.failed.contains_key(&e.path))
+        && let Some(why) = p.reading.column.failed.get(&e.path).cloned()
+    {
+        p.notes_mut().fail(why);
+    }
+    let px_scale = p.view.px_size.0 as f32 / p.view.rect.2.max(1.0);
+    for (e, width) in want {
+        let p = &mut viewer.panes[ix];
+        // Wide enough for the column; a tall page needs a longer side.
+        let aspect = p.reading.column.aspects.get(&e.path).copied().unwrap_or(crate::strip::GUESS).max(1.0);
+        let long = strip_long(width * px_scale, aspect);
+        // A page decoded before its shape was known (at the guessed
+        // aspect) is decoded again once it turns out taller.
+        // A memory-limited decode may stay smaller than requested;
+        // retry only for a larger request. Allow decoder rounding too.
+        let sharp = |s: &StripPage| {
+            s.long >= long || crate::render_images::image_long(&s.image) + 2 >= long.min(s.full.0.max(s.full.1))
         };
-        self.viewer.trim_strip(self.settings, self.ix, &want, cx);
-        // Pages known to be broken and nothing else around here: said again,
-        // as reading a page elsewhere took the error away.
-        let p = self.pane();
-        if let Some((e, _)) = want.first()
-            && p.reading.column.pages.is_empty()
-            && p.reading.column.loading.is_empty()
-            && want.iter().all(|(e, _)| p.reading.column.failed.contains_key(&e.path))
-            && let Some(why) = p.reading.column.failed.get(&e.path).cloned()
+        if e.kind == Kind::Image
+            && !p.reading.column.pages.iter().any(|s| s.path == e.path && sharp(s))
+            && !p.reading.column.loading.contains(&e.path)
+            && !p.reading.column.failed.contains_key(&e.path)
         {
-            p.notes_mut().fail(why);
-        }
-        let px_scale = p.view.px_size.0 as f32 / p.view.rect.2.max(1.0);
-        for (e, width) in want {
-            let p = &self.viewer.panes[self.ix];
-            // Wide enough for the column; a tall page needs a longer side.
-            let aspect = p.reading.column.aspects.get(&e.path).copied().unwrap_or(crate::strip::GUESS).max(1.0);
-            let long = strip_long(width * px_scale, aspect);
-            // A page decoded before its shape was known (at the guessed
-            // aspect) is decoded again once it turns out taller.
-            // A memory-limited decode may stay smaller than requested;
-            // retry only for a larger request. Allow decoder rounding too.
-            let sharp = |s: &StripPage| {
-                s.long >= long || crate::render_images::image_long(&s.image) + 2 >= long.min(s.full.0.max(s.full.1))
-            };
-            if e.kind == Kind::Image
-                && !p.reading.column.pages.iter().any(|s| s.path == e.path && sharp(s))
-                && !p.reading.column.loading.contains(&e.path)
-                && !p.reading.column.failed.contains_key(&e.path)
-            {
-                self.read_page(e, long, cx);
-            }
+            read_page(p, e, long, cx);
         }
     }
+}
 
-    /// Reads the page `e` for the pane's column in the background, `long`
-    /// pixels on its longer side.
-    fn read_page(&mut self, e: Entry, long: u32, cx: &mut Context<Rosier>) {
-        let p = self.pane();
-        p.reading_mut().column_mut().loading.push(e.path.clone());
-        crate::probe::count(crate::probe::Count::StripRequests);
-        let gate = crate::probe::gate("strip");
-        let read = e.clone();
-        let turn = rosier_media::turn::of(&e.path);
-        run_for(
-            &self.viewer.panes[self.ix],
-            cx,
-            gate.hold(async move {
-                let d = rosier_media::picture::decode_image(&e, long).map_err(|_| cannot_open(&e.path))?;
-                let glass = glass::strip(&d.image);
-                let (full, animated) = (d.full, d.more || !d.frames.is_empty());
-                let image = to_render_image(rosier_media::resize::roomy(d.image, d.full, long))
-                    .ok_or_else(|| cannot_open(&e.path))?;
-                Ok(StripPage { path: e.path, long, image, glass, full, animated })
-            }),
-            move |this, ix, page, cx| {
-                // Turned while it was read, it is read again as it is now.
-                if turn != rosier_media::turn::of(&read.path) {
-                    this.viewer.panes[ix].reading_mut().column_mut().loading.retain(|q| *q != read.path);
-                    drive::strip(ix, this).fill(cx);
-                    return;
-                }
-                drive::strip(ix, this).take_page(&read, page, cx);
-            },
-        );
-    }
+/// Reads the page `e` for the column of pane `p` in the background, `long` pixels on its longer
+/// side. What is read goes to `drive::column_page_read`.
+fn read_page(p: &mut Pane, e: Entry, long: u32, cx: &mut Context<Rosier>) {
+    p.reading_mut().column_mut().loading.push(e.path.clone());
+    crate::probe::count(crate::probe::Count::StripRequests);
+    let gate = crate::probe::gate("strip");
+    let read = e.clone();
+    let turn = rosier_media::turn::of(&e.path);
+    run_for(
+        p,
+        cx,
+        gate.hold(async move {
+            let d = rosier_media::picture::decode_image(&e, long).map_err(|_| cannot_open(&e.path))?;
+            let glass = glass::strip(&d.image);
+            let (full, animated) = (d.full, d.more || !d.frames.is_empty());
+            let image = to_render_image(rosier_media::resize::roomy(d.image, d.full, long))
+                .ok_or_else(|| cannot_open(&e.path))?;
+            Ok(StripPage { path: e.path, long, image, glass, full, animated })
+        }),
+        move |this, ix, page, cx| drive::column_page_read(ix, this, &read, turn, page, cx),
+    );
+}
 
+impl Strip<'_> {
     /// Makes the column of the pane `factor` times as wide (Ctrl + wheel or
     /// Ctrl + plus and minus in vertical scroll).
     ///
@@ -185,7 +181,7 @@ impl Strip<'_> {
         if self.viewer.details.show_info && another {
             self.viewer.details.read_info(&self.viewer.panes[self.ix], self.lib, cx);
         }
-        self.fill(cx);
+        fill_column(self.viewer, self.lib, self.settings, self.ix, cx);
         cx.notify();
     }
 
@@ -231,30 +227,18 @@ impl Strip<'_> {
                 .and_then(|p| p.column().pages())
                 .is_some_and(|(_, shown)| shown.iter().all(|(_, k)| book.own_page(*k) != page))
         {
-            self.viewer
-                .reader_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    self.ix,
-                )
-                .peek(None);
+            super::pages::peek_page(self.viewer, self.lib, self.settings, self.ix, None);
         }
         stopped
     }
 
     /// Puts the page `read` in the column it was read for, or says that it
     /// could not be read.
-    fn take_page(&mut self, read: &Entry, page: Result<StripPage, PaneError>, cx: &mut Context<Rosier>) {
+    pub(super) fn take_page(&mut self, read: &Entry, page: Result<StripPage, PaneError>, cx: &mut Context<Rosier>) {
         self.pane().reading_mut().column_mut().loading.retain(|q| *q != read.path);
         // Written over meanwhile: read again as it is now.
         if self.lib.rewritten(read) {
-            self.fill(cx);
+            fill_column(self.viewer, self.lib, self.settings, self.ix, cx);
             return;
         }
         let p = self.pane();
@@ -283,7 +267,7 @@ impl Strip<'_> {
             // Shorter than was thought, it may leave the column past its end.
             None => self.keep_within(cx),
         }
-        self.fill(cx);
+        fill_column(self.viewer, self.lib, self.settings, self.ix, cx);
         cx.notify();
     }
 }

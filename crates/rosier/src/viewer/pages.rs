@@ -5,6 +5,7 @@ use crate::library::Library;
 use crate::prefs::Settings;
 use crate::viewer::Viewer;
 use crate::viewer::drive;
+use crate::viewer::fill_column;
 use crate::viewer::jobs_on_a_pane::Reader;
 use crate::viewer::prefetch::prefetch_spread;
 use crate::viewer::present::show_ready;
@@ -125,7 +126,7 @@ impl Viewer {
             let paged =
                 p.reading.layout.is_some_and(|l| !l.vertical) && p.play.video.is_none() && p.reading.book.is_some();
             if paged {
-                self.reader_of(lib, settings, record, nav, ingest, home, window, tagging, ix).split();
+                split_pages(self, lib, settings, ix);
                 self.opener_of(lib, settings, record, nav, ingest, home, window, tagging, ix).reload(cx);
             }
         }
@@ -204,7 +205,7 @@ impl Viewer {
             if lib.kept.layout_of(path).is_none() {
                 let layout = book_layout(lib, settings, path, book.says());
                 self.panes[ix].reading_mut().read_as(Some(layout));
-                self.reader_of(lib, settings, record, nav, ingest, home, window, tagging, ix).split();
+                split_pages(self, lib, settings, ix);
                 self.opener_of(lib, settings, record, nav, ingest, home, window, tagging, ix).reload(cx);
             }
         }
@@ -212,52 +213,49 @@ impl Viewer {
     }
 }
 
+/// Puts the pages of the book in pane `ix` as they are to be shown, in reading order. The view
+/// stays on the same page of the book, the second half of a wide one too.
+///
+/// Each wide page is cut in two when "Split wide pages" is on (not in vertical scroll, where a
+/// wide page takes the column's width). Otherwise they are the book's own.
+pub(super) fn split_pages(viewer: &mut Viewer, lib: &Library, settings: &Settings, ix: usize) {
+    let Some(p) = viewer.panes.get(ix) else { return };
+    let Some(book) = &p.reading.book else { return };
+    let page = book.own_page(p.reading.page.min(book.len().saturating_sub(1)));
+    // A book that is to open at its end is at no page yet.
+    let at = (p.reading.page < book.len()).then(|| p.reading.book_at());
+    let layout =
+        p.reading.layout.unwrap_or_else(|| book_layout(lib, settings, &lib.entries()[book.entry].path, book.says()));
+    let halves = viewer.books.split_wide && !layout.vertical;
+    let skipped = p.pages(lib).shift().map_or_default(|s| s.skipped.clone());
+    let p = &mut viewer.panes[ix];
+    p.reading_mut().cut_book(halves, layout.rtl, &skipped, page);
+    if let Some(at) = at {
+        p.reading_mut().turn_back_to(at);
+    }
+}
+
+/// Has the skipped page `page` of the book in pane `ix` on screen, or none. What shows stays.
+pub(super) fn peek_page(viewer: &mut Viewer, lib: &Library, settings: &Settings, ix: usize, page: Option<usize>) {
+    let Some(book) = viewer.panes.get_mut(ix).and_then(|p| p.reading_mut().book_mut()) else { return };
+    if book.peeked() != page {
+        book.peek(page);
+        cut_pages_again(viewer, lib, settings, ix);
+    }
+}
+
+/// Lists the pages of pane `ix` anew after one was skipped or came back. It stays on its page, the
+/// second half of a wide one too, or goes to the next.
+fn cut_pages_again(viewer: &mut Viewer, lib: &Library, settings: &Settings, ix: usize) {
+    split_pages(viewer, lib, settings, ix);
+    // In a column the pages may pair another way now.
+    let laid = viewer.panes[ix].pages(lib).column().laid_out();
+    if let Some(top) = laid.map(|laid| laid.rows.start(laid.row)) {
+        viewer.panes[ix].reading_mut().turn_to(top);
+    }
+}
+
 impl Reader<'_> {
-    /// Puts the pages of the pane's book as they are to be shown, in reading
-    /// order. The view stays on the same page of the book, the second half of a wide one too.
-    ///
-    /// Each wide page is cut in two when "Split wide pages" is on (not in
-    /// vertical scroll, where a wide page takes the column's width). Otherwise
-    /// they are the book's own.
-    pub(super) fn split(&mut self) {
-        let Some(p) = self.viewer.panes.get(self.ix) else { return };
-        let Some(book) = &p.reading.book else { return };
-        let page = book.own_page(p.reading.page.min(book.len().saturating_sub(1)));
-        // A book that is to open at its end is at no page yet.
-        let at = (p.reading.page < book.len()).then(|| p.reading.book_at());
-        let layout = p
-            .reading
-            .layout
-            .unwrap_or_else(|| book_layout(self.lib, self.settings, &self.lib.entries()[book.entry].path, book.says()));
-        let halves = self.viewer.books.split_wide && !layout.vertical;
-        let skipped = self.pages().shift().map_or_default(|s| s.skipped.clone());
-        self.pane().reading_mut().cut_book(halves, layout.rtl, &skipped, page);
-        if let Some(at) = at {
-            self.pane().reading_mut().turn_back_to(at);
-        }
-    }
-
-    /// Has the skipped page `page` of the pane's book on screen, or none. What
-    /// shows stays.
-    pub(super) fn peek(&mut self, page: Option<usize>) {
-        let Some(book) = self.viewer.panes.get_mut(self.ix).and_then(|p| p.reading_mut().book_mut()) else { return };
-        if book.peeked() != page {
-            book.peek(page);
-            self.cut_again();
-        }
-    }
-
-    /// Lists the pane's pages anew after one was skipped or came back. It stays
-    /// on its page, the second half of a wide one too, or goes to the next.
-    fn cut_again(&mut self) {
-        self.split();
-        // In a column the pages may pair another way now.
-        let laid = self.pages().column().laid_out();
-        if let Some(top) = laid.map(|laid| laid.rows.start(laid.row)) {
-            self.pane().reading_mut().turn_to(top);
-        }
-    }
-
     /// Shows the pane's book view, if it is in one, from the views decoded
     /// ahead, or decoded now. Returns whether it was a book view.
     pub(super) fn show(&mut self, cx: &mut Context<Rosier>) -> bool {
@@ -472,7 +470,7 @@ impl Reader<'_> {
         };
         // Without the one looked at before, or the pairs are those with it.
         let peek = self.pages().skips(own).then_some(own);
-        self.peek(peek);
+        peek_page(self.viewer, self.lib, self.settings, self.ix, peek);
         if let Some(page) = self.viewer.panes[self.ix].reading.book.as_ref().and_then(|b| b.at_place(k)) {
             self.go_to_page(page, cx);
         }
@@ -485,7 +483,7 @@ impl Reader<'_> {
             self.viewer.panes[self.ix].reading.orig_page(self.viewer.panes[self.ix].reading.page),
             self.viewer.panes[self.ix].reading.column.scroll,
         );
-        self.cut_again();
+        cut_pages_again(self.viewer, self.lib, self.settings, self.ix);
         self.viewer
             .opener_of(
                 self.lib,
@@ -504,19 +502,7 @@ impl Reader<'_> {
         if same {
             p.reading_mut().column_mut().scroll = scroll;
             // From further down it shows more than from the top of the page.
-            self.viewer
-                .strip_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    self.ix,
-                )
-                .fill(cx);
+            fill_column(self.viewer, self.lib, self.settings, self.ix, cx);
         }
         same
     }
@@ -641,7 +627,7 @@ impl Reader<'_> {
         let at = p.reading.orig_page(p.reading.page);
         let leaves = p.reading.book.as_ref().is_some_and(|b| b.entry != i);
         if p.reading.book.as_ref().and_then(|b| b.peeked()).is_some_and(|page| page != at) && !leaves {
-            self.peek(None);
+            peek_page(self.viewer, self.lib, self.settings, self.ix, None);
         }
         let entry = &self.lib.entries()[i];
         let p = &mut self.viewer.panes[self.ix];
@@ -674,14 +660,14 @@ impl Reader<'_> {
                 .map(|b| b.at as usize);
             if let Some(page) = asked.or(left) {
                 let peek = self.pages().skips(page).then_some(page);
-                self.peek(peek);
+                peek_page(self.viewer, self.lib, self.settings, self.ix, peek);
             }
             let p = self.pane();
             let was = p.reading_mut().read_as(Some(layout));
             // Chosen in another pane on the book. Wide pages are whole in vertical
             // scroll, and their halves follow the reading direction.
             if was.is_some_and(|was| (was.vertical, was.rtl) != (layout.vertical, layout.rtl)) {
-                self.split();
+                split_pages(self.viewer, self.lib, self.settings, self.ix);
             }
             let p = &mut self.viewer.panes[self.ix];
             let n = p.reading.book.as_ref().map_or(0, |b| b.len());
@@ -746,7 +732,7 @@ impl Reader<'_> {
         } else {
             // The halves of wide pages follow the reading direction.
             self.pane().reading_mut().read_as(layout);
-            self.split();
+            split_pages(self.viewer, self.lib, self.settings, self.ix);
         }
         self.record.keep(self.lib, marked, self.ingest.reads_library());
         // A video has no pages, and started again it lost its tracks and its A-B loop.
@@ -822,7 +808,7 @@ pub(super) fn read_wide_pages(path: PathBuf, pages: Arc<Vec<String>>, known: Vec
             return;
         };
         book.learn_wide(wide);
-        drive::reader(ix, this).split();
+        split_pages(&mut this.viewer, &this.base.lib, &this.base.settings, ix);
         // Drawn again only when what is on screen changed: a wide
         // page found further on leaves the view, its scroll and zoom
         // as they are. Kept out of the record if it was opened in

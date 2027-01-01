@@ -8,6 +8,7 @@ mod asked;
 pub(crate) mod books;
 mod clock;
 mod column;
+pub(crate) use column::fill_column;
 mod controls;
 mod crisp;
 pub(crate) mod decode;

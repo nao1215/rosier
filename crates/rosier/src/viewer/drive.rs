@@ -5,7 +5,11 @@
 //! Each function names the owners it lends. None of them keeps the app or all of its owners
 //! together in a type of its own.
 
+use gpui::Context;
+
 use crate::app::Rosier;
+use crate::pane::{PaneError, StripPage};
+use crate::viewer::column::fill_column;
 use crate::viewer::jobs_on_a_pane::{Film, Follower, Hand, Opener, Reader, Sight, Stepper, Strip};
 
 /// The `Strip` of pane `ix`.
@@ -136,4 +140,22 @@ pub(crate) fn follower(ix: usize, app: &mut Rosier) -> Follower<'_> {
         &mut b.tagging,
         ix,
     )
+}
+
+/// Puts the page `read` in the column of pane `ix` it was read for. One turned while it was read is
+/// read again as it is now.
+pub(super) fn column_page_read(
+    ix: usize,
+    app: &mut Rosier,
+    read: &rosier_media::media::Entry,
+    turn: u8,
+    page: Result<StripPage, PaneError>,
+    cx: &mut Context<Rosier>,
+) {
+    if turn != rosier_media::turn::of(&read.path) {
+        app.viewer.panes[ix].reading_mut().column_mut().loading.retain(|q| *q != read.path);
+        fill_column(&mut app.viewer, &app.base.lib, &app.base.settings, ix, cx);
+        return;
+    }
+    strip(ix, app).take_page(read, page, cx);
 }

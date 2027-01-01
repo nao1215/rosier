@@ -45,3 +45,8 @@ pub(crate) fn show_ready(ix: usize, r: &mut Rosier, ready: Ready, cx: &mut gpui:
         cx,
     );
 }
+
+/// Fills in the column of pane `ix`, as a change of its size or its pages does.
+pub(crate) fn fill(ix: usize, r: &mut Rosier, cx: &mut gpui::Context<Rosier>) {
+    crate::viewer::fill_column(&mut r.viewer, &r.base.lib, &r.base.settings, ix, cx);
+}

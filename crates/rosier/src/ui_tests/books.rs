@@ -1771,7 +1771,7 @@ fn a_column_tries_a_broken_page_once_and_says_when_all_are(cx: &mut TestAppConte
     let asked = probe::counted(Count::StripRequests);
     for _ in 0..3 {
         h.update(|r, cx| {
-            job::strip(0, r).fill(cx);
+            job::fill(0, r, cx);
         });
         assert!(h.wait_for(idle).is_some());
     }
@@ -2678,7 +2678,7 @@ fn regression_recreated_pane_rejects_old_strip_page(cx: &mut TestAppContext) {
         let entry = r.base.lib.entries().named("img_1.jpg").unwrap();
         let path = r.base.lib.entries()[entry].path.clone();
         prepare_strip(&mut r.viewer.panes[1], entry.row());
-        job::strip(1, r).fill(cx);
+        job::fill(1, r, cx);
         let generation = r.viewer.panes[1].generation;
         r.set_split(1, cx);
         r.set_split(2, cx);
@@ -2687,7 +2687,7 @@ fn regression_recreated_pane_rejects_old_strip_page(cx: &mut TestAppContext) {
         prepare_strip(&mut r.viewer.panes[1], entry.row());
         probe::close_gate("every strip", new_rx);
         // The new pane has its own request for exactly the same path.
-        job::strip(1, r).fill(cx);
+        job::fill(1, r, cx);
         path
     });
     tx.try_send(()).unwrap();
@@ -2719,7 +2719,7 @@ fn regression_budget_limited_strip_stops_after_one_redecode(cx: &mut TestAppCont
         r.base.nav.set(Screen::Browse);
         probe::close_gate("every strip", rx);
         prepare_strip(&mut r.viewer.panes[0], 0);
-        job::strip(0, r).fill(cx);
+        job::fill(0, r, cx);
     });
     tx.try_send(()).unwrap();
     assert!(h.wait_for(|_| (probe::at_gate("strip").1 == 1).then_some(())).is_some());
@@ -2729,13 +2729,13 @@ fn regression_budget_limited_strip_stops_after_one_redecode(cx: &mut TestAppCont
     assert_eq!(h.read(|r| i32::from(r.viewer.panes[0].reading.column.pages[0].image.size(0).height)), 225);
     assert_eq!(probe::counted(Count::StripRequests), 2, "the memory cap must not cause another request");
     h.update(|r, cx| {
-        job::strip(0, r).fill(cx);
+        job::fill(0, r, cx);
         r.viewer.panes[0].state_mut().view.px_size = (500, 750);
-        job::strip(0, r).fill(cx);
+        job::fill(0, r, cx);
         assert!(r.viewer.panes[0].reading.column.loading.is_empty());
         assert_eq!(probe::counted(Count::StripRequests), 2, "same or smaller requests are already satisfied");
         r.viewer.panes[0].state_mut().view.px_size = (800, 1200);
-        job::strip(0, r).fill(cx);
+        job::fill(0, r, cx);
         assert_eq!(probe::counted(Count::StripRequests), 3, "a larger request still decodes again");
     });
 }
@@ -2753,7 +2753,7 @@ fn regression_vertical_scroll_keeps_ready_image_uploaded(cx: &mut TestAppContext
         p.state_mut().ahead.ready.push(old);
         prepare_strip(p, entry.row());
         crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
-        job::strip(0, r).fill(cx);
+        job::fill(0, r, cx);
         id
     });
     assert!(h.wait_for(|r| (!r.viewer.panes[0].reading.column.pages.is_empty()).then_some(())).is_some());

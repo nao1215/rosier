@@ -324,13 +324,13 @@ const OWNERS_OF_A_JOB_WITH_INPUT: [&str; 11] = [
 /// shrinks: what one job does for another goes to a function that borrows what that work needs.
 const JOBS_BUILT_BY_JOBS: [(&str, &[&str]); 8] = [
     ("Film", &["Opener", "Sight", "Stepper"]),
-    ("Follower", &["Opener", "Reader", "Strip"]),
+    ("Follower", &["Opener", "Reader"]),
     ("Hand", &["Sight", "Stepper", "Strip"]),
     ("Opener", &["Reader", "Strip"]),
     ("Reader", &["Opener", "Strip"]),
     ("Sight", &["Strip"]),
-    ("Stepper", &["Opener", "Reader", "Strip"]),
-    ("Strip", &["Opener", "Reader"]),
+    ("Stepper", &["Opener", "Strip"]),
+    ("Strip", &["Opener"]),
 ];
 
 /// Each job in `jobs_on_a_pane.rs` with its fields as `name: type`, the lifetimes left out.
@@ -467,12 +467,12 @@ const JOBS_BUILT_ELSEWHERE: [(&str, usize); 16] = [
     ("src/app.rs", 1),
     ("src/viewer/clock.rs", 1),
     ("src/viewer/column.rs", 1),
-    ("src/viewer/follow.rs", 9),
+    ("src/viewer/follow.rs", 8),
     ("src/viewer/frames.rs", 3),
     ("src/viewer/growing.rs", 1),
     ("src/viewer/hide.rs", 5),
-    ("src/viewer/load.rs", 2),
-    ("src/viewer/pages.rs", 7),
+    ("src/viewer/load.rs", 1),
+    ("src/viewer/pages.rs", 4),
     ("src/viewer/playing.rs", 1),
     ("src/viewer/present.rs", 4),
     ("src/viewer/resize.rs", 5),

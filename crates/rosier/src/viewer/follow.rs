@@ -2,6 +2,7 @@
 //! changes.
 
 use crate::viewer::drive;
+use crate::viewer::fill_column;
 use crate::viewer::growing::follow_a_growing_file;
 use crate::viewer::prefetch::prefetch_picture;
 use std::path::{Path, PathBuf};
@@ -302,19 +303,7 @@ impl Follower<'_> {
         }
         // Those that could not be read are tried again too.
         if self.viewer.panes.in_column(self.lib, self.ix) {
-            self.viewer
-                .strip_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    self.ix,
-                )
-                .fill(cx);
+            fill_column(self.viewer, self.lib, self.settings, self.ix, cx);
         }
     }
 }
@@ -392,19 +381,7 @@ impl Queues<'_> {
                 continue;
             }
             if self.viewer.panes.in_column(&self.base.lib, ix) {
-                self.viewer
-                    .strip_of(
-                        &mut self.base.lib,
-                        &self.base.settings,
-                        &mut self.base.record,
-                        &self.base.nav,
-                        &mut self.base.ingest,
-                        &self.base.home,
-                        &mut self.base.window,
-                        &mut self.base.tagging,
-                        ix,
-                    )
-                    .fill(cx);
+                fill_column(self.viewer, &self.base.lib, &self.base.settings, ix, cx);
             } else if self.viewer.panes[ix].screen.shown.is_some() {
                 prefetch_picture(self.viewer, &self.base.lib, &self.base.settings, ix, cx);
             }
