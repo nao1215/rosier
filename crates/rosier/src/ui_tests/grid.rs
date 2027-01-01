@@ -751,7 +751,7 @@ fn ctrl_0_says_it_took_the_stars_off(cx: &mut TestAppContext) {
     let i = h.read(|r| r.browser.tiles.selected().unwrap());
     let name = h.read(|r| r.base.lib.path(i).unwrap().file_name().unwrap().to_string_lossy().into_owned());
     let said = crate::i18n::tf("note.unrated", &[("name", name)]);
-    h.update(|r, _| *r.base.ingest.note_mut() = None);
+    h.update(|r, _| r.base.ingest.close_note());
     h.keys("ctrl-0");
     assert_eq!(h.read(|r| r.base.ingest.note().cloned()), None, "no stars to take off: nothing said");
     h.keys("ctrl-3 ctrl-0");

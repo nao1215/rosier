@@ -1970,3 +1970,20 @@ fn a_panorama_stepped_back_to_is_looked_around_in(cx: &mut TestAppContext) {
     h.keys("left");
     assert!(h.wait_for(round).is_some(), "flat");
 }
+
+/// A note put again before the first one's time is up stays its own full time:
+/// the earlier time does not take the same words away.
+#[gpui::test]
+fn a_note_said_again_stays_its_own_time(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let note = "saved nowhere".to_string();
+    h.update(|r, cx| r.base.flash_note(note.clone(), cx));
+    h.cx.executor().advance_clock(Duration::from_secs(5));
+    h.update(|r, cx| r.base.flash_note(note.clone(), cx));
+    h.cx.executor().advance_clock(Duration::from_secs(2));
+    h.settle();
+    assert_eq!(h.read(|r| r.base.ingest.note().cloned()), Some(note.clone()), "the first time is over");
+    h.cx.executor().advance_clock(Duration::from_secs(5));
+    h.settle();
+    assert_eq!(h.read(|r| r.base.ingest.note().cloned()), None, "the second time is over");
+}
