@@ -122,7 +122,7 @@ jobs:
         if: runner.os == 'Linux'
         uses: nao1215/setup-kago@b3884c39944ba8ca5879a1f826d61e9dc3fa991d # v0.2.1
         with:
-          version: v0.17.0
+          version: v0.18.0
           packages: fonts-noto-cjk${{ matrix.display == 'wayland' && ' sway' || '' }}
 
       # fonts-noto-cjk holds a serif and a sans, and which one a letter missing
@@ -137,7 +137,7 @@ jobs:
         if: runner.os != 'Linux'
         uses: nao1215/setup-kago@b3884c39944ba8ca5879a1f826d61e9dc3fa991d # v0.2.1
         with:
-          version: v0.17.0
+          version: v0.18.0
 
       # macOS still needs Go to run kago's displaymode program below.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0

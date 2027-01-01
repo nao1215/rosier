@@ -97,7 +97,7 @@ jobs:
       - name: Install kago, the compositor and CJK fonts
         uses: nao1215/setup-kago@b3884c39944ba8ca5879a1f826d61e9dc3fa991d # v0.2.1
         with:
-          version: v0.17.0
+          version: v0.18.0
           packages: fonts-noto-cjk
 
       # The boundaries test reads Cargo's graph for every target offline, so the

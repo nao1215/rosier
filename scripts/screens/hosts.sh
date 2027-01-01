@@ -9,7 +9,7 @@ target=$1
 [[ $target = web || $target = android ]] || fail "$usage"
 mode=(run)
 if [[ $# = 2 ]]; then mode=(snapshot update); fi
-[[ $(kago version) = 'kago v0.17.1' ]] || fail 'Install kago v0.17.1.'
+[[ $(kago version) = 'kago v0.18.0' ]] || fail 'Install kago v0.18.0.'
 export CARGO_TARGET_DIR
 CARGO_TARGET_DIR=$(realpath -m "${CARGO_TARGET_DIR:-target}")
 specs=(tests/screens/"$target"/*.kago.yaml)

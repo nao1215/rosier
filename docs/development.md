@@ -122,7 +122,7 @@ python3 scripts/proofs.py check
 
 ### Web and Android
 
-Use Linux x86_64, the [client build tools](#server-web-and-android-builds), kago v0.17.1 and the desktop X11 compositor packages below. Run from the repository root.
+Use Linux x86_64, the [client build tools](#server-web-and-android-builds), kago v0.18.0 and the desktop X11 compositor packages below. Run from the repository root.
 
 ```sh
 scripts/screens/hosts.sh web

@@ -32,7 +32,7 @@ jobs:
 
       - uses: nao1215/setup-kago@b3884c39944ba8ca5879a1f826d61e9dc3fa991d # v0.2.1
         with:
-          version: v0.17.1
+          version: v0.18.0
           packages: ${{ inputs.target == 'android' && 'acl libxkbcommon-x11-0 libxcb-cursor0 libpulse0 libnss3 libxcomposite1 libxcursor1 libxi6 libxtst6' || '' }}
 
       - name: Install Rust and the client targets
