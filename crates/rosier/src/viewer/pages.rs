@@ -6,7 +6,7 @@ use crate::prefs::Settings;
 use crate::viewer::Viewer;
 use crate::viewer::drive;
 use crate::viewer::fill_column;
-use crate::viewer::jobs_on_a_pane::Reader;
+use crate::viewer::jobs_on_a_pane::{Opener, Reader};
 use crate::viewer::prefetch::prefetch_spread;
 use crate::viewer::present::show_ready;
 use rosier_media::book::Together;
@@ -103,17 +103,12 @@ impl Viewer {
 impl Viewer {
     /// Shows wide pages as their two halves, or whole again, in every pane
     /// ("Split wide pages" in the book menu).
-    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     pub(crate) fn toggle_split_wide(
         &mut self,
-        lib: &mut Library,
+        lib: &Library,
         settings: &crate::prefs::Settings,
-        record: &mut crate::record::Record,
+        record: &crate::record::Record,
         nav: &crate::navigation::Navigation,
-        ingest: &mut crate::ingest::Ingest,
-        home: &crate::home::Home,
-        window: &mut crate::window::MainWindow,
-        tagging: &mut crate::tagging::Tagging,
         cx: &mut Context<Rosier>,
     ) {
         self.books.split_wide = !self.books.split_wide;
@@ -127,7 +122,7 @@ impl Viewer {
                 p.reading.layout.is_some_and(|l| !l.vertical) && p.play.video.is_none() && p.reading.book.is_some();
             if paged {
                 split_pages(self, lib, settings, ix);
-                self.opener_of(lib, settings, record, nav, ingest, home, window, tagging, ix).reload(cx);
+                self.opener_of(lib, settings, record, nav, ix).reload(cx);
             }
         }
         cx.notify();
@@ -135,36 +130,26 @@ impl Viewer {
 
     /// Crops the margins of the books that have nothing said for them, and of
     /// folders read as books, or keeps them ("Crop margins" in the settings).
-    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     pub(crate) fn toggle_crop(
         &mut self,
-        lib: &mut Library,
+        lib: &Library,
         settings: &crate::prefs::Settings,
-        record: &mut crate::record::Record,
+        record: &crate::record::Record,
         nav: &crate::navigation::Navigation,
-        ingest: &mut crate::ingest::Ingest,
-        home: &crate::home::Home,
-        window: &mut crate::window::MainWindow,
-        tagging: &mut crate::tagging::Tagging,
         cx: &mut Context<Rosier>,
     ) {
         let before: Vec<bool> = (0..self.panes.len()).map(|ix| self.books.crops(lib, &self.panes[ix])).collect();
         self.books.crop_margins = !self.books.crop_margins;
-        self.show_cropped(lib, settings, record, nav, ingest, home, window, tagging, &before, cx);
+        self.show_cropped(lib, settings, record, nav, &before, cx);
     }
 
     /// Shows again the panes whose margins changed from `before`.
-    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     fn show_cropped(
         &mut self,
-        lib: &mut Library,
+        lib: &Library,
         settings: &crate::prefs::Settings,
-        record: &mut crate::record::Record,
+        record: &crate::record::Record,
         nav: &crate::navigation::Navigation,
-        ingest: &mut crate::ingest::Ingest,
-        home: &crate::home::Home,
-        window: &mut crate::window::MainWindow,
-        tagging: &mut crate::tagging::Tagging,
         before: &[bool],
         cx: &mut Context<Rosier>,
     ) {
@@ -178,24 +163,19 @@ impl Viewer {
             // The same pages again, in private mode or not as they were
             // opened.
             if paged && self.panes[ix].pages(lib).view().is_some() {
-                self.opener_of(lib, settings, record, nav, ingest, home, window, tagging, ix).reload(cx);
+                self.opener_of(lib, settings, record, nav, ix).reload(cx);
             }
         }
         cx.notify();
     }
 
     /// How books open that were never set to another view changed. One on screen goes over to it.
-    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     pub(crate) fn first_book_changed(
         &mut self,
-        lib: &mut Library,
+        lib: &Library,
         settings: &crate::prefs::Settings,
-        record: &mut crate::record::Record,
+        record: &crate::record::Record,
         nav: &crate::navigation::Navigation,
-        ingest: &mut crate::ingest::Ingest,
-        home: &crate::home::Home,
-        window: &mut crate::window::MainWindow,
-        tagging: &mut crate::tagging::Tagging,
         cx: &mut Context<Rosier>,
     ) {
         for ix in 0..self.panes.len() {
@@ -206,7 +186,7 @@ impl Viewer {
                 let layout = book_layout(lib, settings, path, book.says());
                 self.panes[ix].reading_mut().read_as(Some(layout));
                 split_pages(self, lib, settings, ix);
-                self.opener_of(lib, settings, record, nav, ingest, home, window, tagging, ix).reload(cx);
+                self.opener_of(lib, settings, record, nav, ix).reload(cx);
             }
         }
         cx.notify();
@@ -256,116 +236,19 @@ fn cut_pages_again(viewer: &mut Viewer, lib: &Library, settings: &Settings, ix: 
 }
 
 impl Reader<'_> {
-    /// Shows the pane's book view, if it is in one, from the views decoded
-    /// ahead, or decoded now. Returns whether it was a book view.
-    pub(super) fn show(&mut self, cx: &mut Context<Rosier>) -> bool {
-        if self.viewer.panes.in_column(self.lib, self.ix) {
-            self.pane().screen_mut().forget_shown();
-            // Stepping back into a book lands on its last page: keep the
-            // column within its end.
-            self.viewer
-                .strip_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    self.ix,
-                )
-                .keep_within(cx);
-            return true;
-        }
-        self.pane().reading_mut().column_mut().pages.clear();
-        let Some((pages, rtl)) = self.pages().view() else { return false };
-        let long = page_long(&self.viewer.panes[self.ix], pages.len());
-        self.pane().screen_mut().forget_shown();
-        let crop = self.viewer.books.crops(self.lib, &self.viewer.panes[self.ix]);
-        let key = book_key(&pages, rtl, long, crop);
-        if let Some(r) = self.viewer.panes[self.ix].ahead_mut().take_book_ready(&key) {
-            show_ready(self.viewer, self.lib, self.settings, self.record.private(), self.ix, r, cx);
-            self.pane().screen_mut().forget_shown();
-            prefetch_spread(self.viewer, self.lib, self.settings, self.ix, cx);
-            return true;
-        }
-        let early = self.viewer.early_page.take();
-        let background = cx.background_executor().clone();
-        let decoded = async move {
-            let early = match early {
-                Some(first) => first.take(&pages, long, crop).await,
-                None => None,
-            };
-            match early {
-                Some(ready) => Ok(ready),
-                None => background.spawn(async move { decode_pages(&pages, rtl, long, crop) }).await,
-            }
-        };
-        wait_for(&self.viewer.panes[self.ix], cx, decoded, |this, ix, res, cx| {
-            match res {
-                Ok(r) => {
-                    show_ready(
-                        &mut this.viewer,
-                        &this.base.lib,
-                        &this.base.settings,
-                        this.base.record.private(),
-                        ix,
-                        r,
-                        cx,
-                    );
-                    this.viewer.panes[ix].screen_mut().forget_shown();
-                }
-                Err(_) => {
-                    let name = this.viewer.panes[ix]
-                        .current()
-                        .and_then(|i| this.base.lib.path(i))
-                        .and_then(|p| p.file_name())
-                        .map(|n| n.to_string_lossy().into_owned());
-                    this.viewer.panes[ix].notes_mut().fail(PaneError { reason: "pane.reason_format", name });
-                }
-            }
-            prefetch_spread(&mut this.viewer, &this.base.lib, &this.base.settings, ix, cx);
-            cx.notify();
-        });
-        cx.notify();
-        true
-    }
-
     /// Shows the pages of the pane's book without the plain border around them,
     /// or with it again, and remembers it for that book ("Crop margins" in the
     /// book menu). In a folder read as a book it is the setting.
     pub(crate) fn crop(&mut self, cx: &mut Context<Rosier>) {
         let book = self.viewer.panes.get(self.ix).and_then(|p| p.reading.book.as_ref()).map(|b| b.entry);
         let Some(book) = book else {
-            return self.viewer.toggle_crop(
-                self.lib,
-                self.settings,
-                self.record,
-                self.nav,
-                self.ingest,
-                self.home,
-                self.window,
-                self.tagging,
-                cx,
-            );
+            return self.viewer.toggle_crop(self.lib, self.settings, self.record, self.nav, cx);
         };
         let before: Vec<bool> = self.viewer.panes.iter().map(|p| self.viewer.books.crops(self.lib, p)).collect();
         let crop = !self.viewer.books.crops(self.lib, &self.viewer.panes[self.ix]);
         let marked = self.lib.set_crop(book, crop);
         self.record.keep(self.lib, marked, self.ingest.reads_library());
-        self.viewer.show_cropped(
-            self.lib,
-            self.settings,
-            self.record,
-            self.nav,
-            self.ingest,
-            self.home,
-            self.window,
-            self.tagging,
-            &before,
-            cx,
-        );
+        self.viewer.show_cropped(self.lib, self.settings, self.record, self.nav, &before, cx);
     }
 
     /// Bookmarks the page on screen in the pane's book, or takes away the
@@ -428,19 +311,7 @@ impl Reader<'_> {
         p.reading_mut().stand_at(start, 0.0);
         // A slideshow stopped at the end of a column glides on from here.
         p.reading_mut().column_mut().stopped = false;
-        self.viewer
-            .opener_of(
-                self.lib,
-                self.settings,
-                self.record,
-                self.nav,
-                self.ingest,
-                self.home,
-                self.window,
-                self.tagging,
-                self.ix,
-            )
-            .load(cx);
+        self.viewer.opener_of(self.lib, self.settings, self.record, self.nav, self.ix).load(cx);
     }
 
     /// Goes to page `k` of the pane's filmstrip. A skipped one shows until
@@ -458,37 +329,6 @@ impl Reader<'_> {
         }
     }
 
-    /// Cuts the pane's book again and reads what is on screen. Says whether that is
-    /// the page of before, which then stays scrolled as it was.
-    pub(crate) fn cut_again_in_place(&mut self, cx: &mut Context<Rosier>) -> bool {
-        let (before, scroll) = (
-            self.viewer.panes[self.ix].reading.orig_page(self.viewer.panes[self.ix].reading.page),
-            self.viewer.panes[self.ix].reading.column.scroll,
-        );
-        cut_pages_again(self.viewer, self.lib, self.settings, self.ix);
-        self.viewer
-            .opener_of(
-                self.lib,
-                self.settings,
-                self.record,
-                self.nav,
-                self.ingest,
-                self.home,
-                self.window,
-                self.tagging,
-                self.ix,
-            )
-            .reload(cx);
-        let p = self.pane();
-        let same = p.reading.orig_page(p.reading.page) == before;
-        if same {
-            p.reading_mut().column_mut().scroll = scroll;
-            // From further down it shows more than from the top of the page.
-            fill_column(self.viewer, self.lib, self.settings, self.ix, cx);
-        }
-        same
-    }
-
     /// Leaves the own page `page` of the pane's book out when pages are turned,
     /// or has it back. The last page left stays. The book's file is not changed.
     pub(crate) fn toggle_skip(&mut self, page: usize, cx: &mut Context<Rosier>) {
@@ -504,21 +344,7 @@ impl Reader<'_> {
         for k in 0..self.viewer.panes.len() {
             let Some(book) = self.viewer.panes[k].reading_mut().book_mut().filter(|o| o.entry == b) else { continue };
             book.peek(None);
-            if !self
-                .viewer
-                .reader_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    k,
-                )
-                .cut_again_in_place(cx)
-            {
+            if !self.viewer.opener_of(self.lib, self.settings, self.record, self.nav, k).cut_again_in_place(cx) {
                 // The page that came up instead was seen in this mode.
                 self.viewer.panes[k].also_seen_in(self.record.private().on());
             }
@@ -568,42 +394,168 @@ impl Reader<'_> {
             };
             self.viewer.panes[k].reading_mut().turn_to(start);
             if k != self.ix {
-                self.viewer
-                    .opener_of(
-                        self.lib,
-                        self.settings,
-                        self.record,
-                        self.nav,
-                        self.ingest,
-                        self.home,
-                        self.window,
-                        self.tagging,
-                        k,
-                    )
-                    .reload(cx);
+                self.viewer.opener_of(self.lib, self.settings, self.record, self.nav, k).reload(cx);
             }
         }
         self.record.keep(self.lib, marked, self.ingest.reads_library());
-        self.viewer
-            .opener_of(
-                self.lib,
-                self.settings,
-                self.record,
-                self.nav,
-                self.ingest,
-                self.home,
-                self.window,
-                self.tagging,
-                self.ix,
-            )
-            .reload(cx);
+        self.viewer.opener_of(self.lib, self.settings, self.record, self.nav, self.ix).reload(cx);
+    }
+
+    /// Turns book view on or off for the folder or book in the pane, or gives
+    /// it another layout. It is remembered for that folder or book.
+    pub(crate) fn set_layout(&mut self, layout: Option<rosier_media::book::Layout>, cx: &mut Context<Rosier>) {
+        if let Some(compared) = self.viewer.panes.get_mut(self.ix).and_then(|p| p.reading_mut().compared_mut()) {
+            compared.alone = false;
+        }
+        let Some(i) = self.viewer.panes.get(self.ix).and_then(|p| p.current()) else { return };
+        let entry = &self.lib.entries()[i];
+        let in_book = entry.kind == Kind::Book;
+        if !in_book && entry.path.parent().is_none() {
+            return;
+        }
+        // A book is always read as a book: "off" is one page at a time.
+        let layout = if in_book {
+            Some(layout.unwrap_or(rosier_media::book::Layout {
+                spread: false,
+                rtl: true,
+                vertical: false,
+                cover: true,
+            }))
+        } else {
+            layout
+        };
+        let marked = self.lib.set_layout(i, layout);
+        // The pane goes on reading folders this way, across folders too.
+        if !in_book {
+            self.pane().reading_mut().read_folders_as(layout);
+        } else {
+            // The halves of wide pages follow the reading direction.
+            self.pane().reading_mut().read_as(layout);
+            split_pages(self.viewer, self.lib, self.settings, self.ix);
+        }
+        self.record.keep(self.lib, marked, self.ingest.reads_library());
+        // A video has no pages, and started again it lost its tracks and its A-B loop.
+        let p = &mut self.viewer.panes[self.ix];
+        if p.play.video.is_some() && !in_book {
+            p.reading_mut().read_as(layout);
+            let random = p.shuffled() && layout.is_some();
+            p.list_mut().queue_mut().arrange(random, &mut self.viewer.rng);
+            return cx.notify();
+        }
+        // The same item in another view, opened in private mode or not as
+        // it was.
+        self.viewer.opener_of(self.lib, self.settings, self.record, self.nav, self.ix).reload(cx);
+    }
+
+    /// Turns book view on or off for a folder, or goes between one page and two
+    /// for a book (B).
+    pub(crate) fn toggle(&mut self, cx: &mut Context<Rosier>) {
+        let Some(p) = self.viewer.panes.get(self.ix) else { return };
+        let next = match (p.reading.book.is_some(), p.reading.layout) {
+            (true, Some(l)) => {
+                Some(rosier_media::book::Layout { spread: !l.spread || l.vertical, vertical: false, ..l })
+            }
+            (_, Some(_)) => None,
+            // A folder of pictures: two at a time from the first (a book
+            // keeps its cover alone).
+            (_, None) => {
+                let rtl = self.settings.first_book.rtl;
+                Some(rosier_media::book::Layout { cover: false, rtl, ..Default::default() })
+            }
+        };
+        self.set_layout(next, cx);
+    }
+}
+
+impl Opener<'_> {
+    /// Shows the pane's book view, if it is in one, from the views decoded
+    /// ahead, or decoded now. Returns whether it was a book view.
+    pub(super) fn show_pages(&mut self, cx: &mut Context<Rosier>) -> bool {
+        if self.viewer.panes.in_column(self.lib, self.ix) {
+            self.pane().screen_mut().forget_shown();
+            // Stepping back into a book lands on its last page: keep the
+            // column within its end.
+            self.viewer.strip_of(self.lib, self.settings, self.record, self.nav, self.ix).keep_within(cx);
+            return true;
+        }
+        self.pane().reading_mut().column_mut().pages.clear();
+        let Some((pages, rtl)) = self.pages().view() else { return false };
+        let long = page_long(&self.viewer.panes[self.ix], pages.len());
+        self.pane().screen_mut().forget_shown();
+        let crop = self.viewer.books.crops(self.lib, &self.viewer.panes[self.ix]);
+        let key = book_key(&pages, rtl, long, crop);
+        if let Some(r) = self.viewer.panes[self.ix].ahead_mut().take_book_ready(&key) {
+            show_ready(self.viewer, self.lib, self.settings, self.record.private(), self.ix, r, cx);
+            self.pane().screen_mut().forget_shown();
+            prefetch_spread(self.viewer, self.lib, self.settings, self.ix, cx);
+            return true;
+        }
+        let early = self.viewer.early_page.take();
+        let background = cx.background_executor().clone();
+        let decoded = async move {
+            let early = match early {
+                Some(first) => first.take(&pages, long, crop).await,
+                None => None,
+            };
+            match early {
+                Some(ready) => Ok(ready),
+                None => background.spawn(async move { decode_pages(&pages, rtl, long, crop) }).await,
+            }
+        };
+        wait_for(&self.viewer.panes[self.ix], cx, decoded, |this, ix, res, cx| {
+            match res {
+                Ok(r) => {
+                    show_ready(
+                        &mut this.viewer,
+                        &this.base.lib,
+                        &this.base.settings,
+                        this.base.record.private(),
+                        ix,
+                        r,
+                        cx,
+                    );
+                    this.viewer.panes[ix].screen_mut().forget_shown();
+                }
+                Err(_) => {
+                    let name = this.viewer.panes[ix]
+                        .current()
+                        .and_then(|i| this.base.lib.path(i))
+                        .and_then(|p| p.file_name())
+                        .map(|n| n.to_string_lossy().into_owned());
+                    this.viewer.panes[ix].notes_mut().fail(PaneError { reason: "pane.reason_format", name });
+                }
+            }
+            prefetch_spread(&mut this.viewer, &this.base.lib, &this.base.settings, ix, cx);
+            cx.notify();
+        });
+        cx.notify();
+        true
+    }
+
+    /// Cuts the pane's book again and reads what is on screen. Says whether that is
+    /// the page of before, which then stays scrolled as it was.
+    pub(crate) fn cut_again_in_place(&mut self, cx: &mut Context<Rosier>) -> bool {
+        let (before, scroll) = (
+            self.viewer.panes[self.ix].reading.orig_page(self.viewer.panes[self.ix].reading.page),
+            self.viewer.panes[self.ix].reading.column.scroll,
+        );
+        cut_pages_again(self.viewer, self.lib, self.settings, self.ix);
+        self.reload(cx);
+        let p = self.pane();
+        let same = p.reading.orig_page(p.reading.page) == before;
+        if same {
+            p.reading_mut().column_mut().scroll = scroll;
+            // From further down it shows more than from the top of the page.
+            fill_column(self.viewer, self.lib, self.settings, self.ix, cx);
+        }
+        same
     }
 
     /// Lists the pages before the pane shows item `i`, when it is a book, and
     /// sets the book view the folder or book was left in.
     ///
     /// Returns false while a book's pages still have to be listed.
-    pub(super) fn open(&mut self, i: EntryIx) -> bool {
+    pub(super) fn list_pages(&mut self, i: EntryIx) -> bool {
         // A skipped page that was looked at goes once another is on screen.
         let p = self.pane();
         let at = p.reading.orig_page(p.reading.page);
@@ -682,83 +634,6 @@ impl Reader<'_> {
             }
         }
         true
-    }
-
-    /// Turns book view on or off for the folder or book in the pane, or gives
-    /// it another layout. It is remembered for that folder or book.
-    pub(crate) fn set_layout(&mut self, layout: Option<rosier_media::book::Layout>, cx: &mut Context<Rosier>) {
-        if let Some(compared) = self.viewer.panes.get_mut(self.ix).and_then(|p| p.reading_mut().compared_mut()) {
-            compared.alone = false;
-        }
-        let Some(i) = self.viewer.panes.get(self.ix).and_then(|p| p.current()) else { return };
-        let entry = &self.lib.entries()[i];
-        let in_book = entry.kind == Kind::Book;
-        if !in_book && entry.path.parent().is_none() {
-            return;
-        }
-        // A book is always read as a book: "off" is one page at a time.
-        let layout = if in_book {
-            Some(layout.unwrap_or(rosier_media::book::Layout {
-                spread: false,
-                rtl: true,
-                vertical: false,
-                cover: true,
-            }))
-        } else {
-            layout
-        };
-        let marked = self.lib.set_layout(i, layout);
-        // The pane goes on reading folders this way, across folders too.
-        if !in_book {
-            self.pane().reading_mut().read_folders_as(layout);
-        } else {
-            // The halves of wide pages follow the reading direction.
-            self.pane().reading_mut().read_as(layout);
-            split_pages(self.viewer, self.lib, self.settings, self.ix);
-        }
-        self.record.keep(self.lib, marked, self.ingest.reads_library());
-        // A video has no pages, and started again it lost its tracks and its A-B loop.
-        let p = &mut self.viewer.panes[self.ix];
-        if p.play.video.is_some() && !in_book {
-            p.reading_mut().read_as(layout);
-            let random = p.shuffled() && layout.is_some();
-            p.list_mut().queue_mut().arrange(random, &mut self.viewer.rng);
-            return cx.notify();
-        }
-        // The same item in another view, opened in private mode or not as
-        // it was.
-        self.viewer
-            .opener_of(
-                self.lib,
-                self.settings,
-                self.record,
-                self.nav,
-                self.ingest,
-                self.home,
-                self.window,
-                self.tagging,
-                self.ix,
-            )
-            .reload(cx);
-    }
-
-    /// Turns book view on or off for a folder, or goes between one page and two
-    /// for a book (B).
-    pub(crate) fn toggle(&mut self, cx: &mut Context<Rosier>) {
-        let Some(p) = self.viewer.panes.get(self.ix) else { return };
-        let next = match (p.reading.book.is_some(), p.reading.layout) {
-            (true, Some(l)) => {
-                Some(rosier_media::book::Layout { spread: !l.spread || l.vertical, vertical: false, ..l })
-            }
-            (_, Some(_)) => None,
-            // A folder of pictures: two at a time from the first (a book
-            // keeps its cover alone).
-            (_, None) => {
-                let rtl = self.settings.first_book.rtl;
-                Some(rosier_media::book::Layout { cover: false, rtl, ..Default::default() })
-            }
-        };
-        self.set_layout(next, cx);
     }
 }
 

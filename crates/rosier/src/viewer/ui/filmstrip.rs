@@ -501,19 +501,7 @@ impl Stepper<'_> {
         if self.viewer.panes[self.ix].pos != k {
             // A jump by the user, like a key: shown at once, no fade.
             self.pane().jump_by_hand(k);
-            self.viewer
-                .opener_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    self.ix,
-                )
-                .load(cx);
+            self.viewer.opener_of(self.lib, self.settings, self.record, self.nav, self.ix).load(cx);
             self.viewer.note_opened(self.lib, self.record, self.ingest, self.ix);
         }
     }

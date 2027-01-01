@@ -759,17 +759,7 @@ fn a_page_is_put_back_to_how_rosier_comes(cx: &mut TestAppContext) {
         (s.video_tiles, s.background) = (crate::prefs::TileMotion::All, crate::prefs::Background::Mist);
         s.first_book.rtl ^= true;
         r.base.window.choose_scheme(Some(true));
-        r.viewer.toggle_crop(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            cx,
-        );
+        r.viewer.toggle_crop(&r.base.lib, &r.base.settings, &r.base.record, &r.base.nav, cx);
         r.base.settings
     });
     let password = crate::lock::Password::new("fox-1").unwrap();

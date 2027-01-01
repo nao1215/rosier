@@ -256,17 +256,7 @@ fn a_book_comes_back_on_the_same_half_of_a_page(cx: &mut TestAppContext) {
         job::reader(1, r).set_layout(Some(single), cx);
     });
     h.update(|r, cx| {
-        r.viewer.toggle_split_wide(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            cx,
-        );
+        r.viewer.toggle_split_wide(&r.base.lib, &r.base.settings, &r.base.record, &r.base.nav, cx);
     });
     for page in 0..4 {
         h.update(|r, cx| {

@@ -76,30 +76,10 @@ impl Rosier {
         // A picture for the lock screen that is still read is not to come after this.
         self.shell.lock.pick_anew();
         if now.crop_margins != to.crop_margins {
-            self.viewer.toggle_crop(
-                &mut self.base.lib,
-                &self.base.settings,
-                &mut self.base.record,
-                &self.base.nav,
-                &mut self.base.ingest,
-                &self.base.home,
-                &mut self.base.window,
-                &mut self.base.tagging,
-                cx,
-            );
+            self.viewer.toggle_crop(&self.base.lib, &self.base.settings, &self.base.record, &self.base.nav, cx);
         }
         if now.split_wide != to.split_wide {
-            self.viewer.toggle_split_wide(
-                &mut self.base.lib,
-                &self.base.settings,
-                &mut self.base.record,
-                &self.base.nav,
-                &mut self.base.ingest,
-                &self.base.home,
-                &mut self.base.window,
-                &mut self.base.tagging,
-                cx,
-            );
+            self.viewer.toggle_split_wide(&self.base.lib, &self.base.settings, &self.base.record, &self.base.nav, cx);
         }
         self.set_settings(|s| *s = to.settings, cx);
         self.browser

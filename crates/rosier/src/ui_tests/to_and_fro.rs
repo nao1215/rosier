@@ -103,17 +103,7 @@ fn the_second_half_of_a_page_comes_back_after_a_restart(cx: &mut TestAppContext)
     let pages = [60, 60, 120, 60, 60].map(|w| png(w, 90, 90)).to_vec();
     open_comic(&mut h, pages, SINGLE);
     h.update(|r, cx| {
-        r.viewer.toggle_split_wide(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            cx,
-        );
+        r.viewer.toggle_split_wide(&r.base.lib, &r.base.settings, &r.base.record, &r.base.nav, cx);
     });
     h.update(|r, cx| {
         job::reader(0, r).go_to_page(3, cx);
@@ -634,17 +624,7 @@ fn the_first_direction_and_back_leaves_the_half(cx: &mut TestAppContext) {
         r.base.lib.layouts_mut().set(&path, None);
         let first = rosier_media::book::FirstBook { view: rosier_media::book::FirstView::Single, rtl: true };
         r.set_settings(|s| s.first_book = first, cx);
-        r.viewer.toggle_split_wide(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            cx,
-        );
+        r.viewer.toggle_split_wide(&r.base.lib, &r.base.settings, &r.base.record, &r.base.nav, cx);
     });
     h.update(|r, cx| {
         job::reader(0, r).go_to_page(3, cx);
@@ -716,17 +696,7 @@ fn the_direction_changed_in_another_pane_leaves_the_half(cx: &mut TestAppContext
     let pages = [60, 60, 120, 60, 60].map(|w| png(w, 90, 90)).to_vec();
     let i = open_comic(&mut h, pages, SINGLE);
     h.update(|r, cx| {
-        r.viewer.toggle_split_wide(
-            &mut r.base.lib,
-            &r.base.settings,
-            &mut r.base.record,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.home,
-            &mut r.base.window,
-            &mut r.base.tagging,
-            cx,
-        );
+        r.viewer.toggle_split_wide(&r.base.lib, &r.base.settings, &r.base.record, &r.base.nav, cx);
         r.set_split(2, cx);
         r.play_in_pane(1, i, cx);
     });

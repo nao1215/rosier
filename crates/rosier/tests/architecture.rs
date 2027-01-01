@@ -281,15 +281,30 @@ fn what_is_borrowed_together_stays_small() {
 /// macros are expanded, so the rule reads the calls of `job!`. An owner a job stops borrowing comes
 /// off its list in the same change, and a shared borrow stays shared.
 const JOB_OWNERS: [(&str, &[&str]); 8] = [
-    ("Strip", &OWNERS_OF_A_JOB),
-    ("Reader", &OWNERS_OF_A_JOB),
+    ("Strip", &OWNERS_OF_WHAT_OPENS),
+    (
+        "Reader",
+        &[
+            "viewer: &mut Viewer",
+            "lib: &mut Library",
+            "settings: &Settings",
+            "record: &mut Record",
+            "nav: &Navigation",
+            "ingest: &Ingest",
+            "ix: usize",
+        ],
+    ),
     ("Sight", &["viewer: &mut Viewer", "lib: &Library", "settings: &Settings", "ix: usize"]),
     ("Stepper", &OWNERS_OF_A_JOB),
-    ("Opener", &OWNERS_OF_A_JOB),
+    ("Opener", &OWNERS_OF_WHAT_OPENS),
     ("Film", &OWNERS_OF_A_JOB_WITH_INPUT),
     ("Hand", &OWNERS_OF_A_JOB_WITH_INPUT),
-    ("Follower", &OWNERS_OF_A_JOB),
+    ("Follower", &OWNERS_OF_WHAT_OPENS),
 ];
+
+/// What opening an item in a pane reads, which the column and what follows the library open too.
+const OWNERS_OF_WHAT_OPENS: [&str; 6] =
+    ["viewer: &mut Viewer", "lib: &Library", "settings: &Settings", "record: &Record", "nav: &Navigation", "ix: usize"];
 
 /// What every job borrows for now, the rest of the owners but the input.
 const OWNERS_OF_A_JOB: [&str; 10] = [
@@ -324,10 +339,10 @@ const OWNERS_OF_A_JOB_WITH_INPUT: [&str; 11] = [
 /// shrinks: what one job does for another goes to a function that borrows what that work needs.
 const JOBS_BUILT_BY_JOBS: [(&str, &[&str]); 7] = [
     ("Film", &["Opener", "Sight", "Stepper"]),
-    ("Follower", &["Opener", "Reader"]),
+    ("Follower", &["Opener"]),
     ("Hand", &["Sight", "Stepper", "Strip"]),
-    ("Opener", &["Reader", "Strip"]),
-    ("Reader", &["Opener", "Strip"]),
+    ("Opener", &["Strip"]),
+    ("Reader", &["Opener"]),
     ("Stepper", &["Opener", "Strip"]),
     ("Strip", &["Opener"]),
 ];
@@ -462,10 +477,9 @@ const JOB_ENTRIES: [&str; 5] = ["src/keys.rs", "src/pip.rs", "src/shell/**", "sr
 /// The other files that still build a job on a pane, with how many they build. What comes back
 /// from the background and what takes more than one job goes to `viewer/drive.rs`, so the list
 /// only shrinks.
-const JOBS_BUILT_ELSEWHERE: [(&str, usize); 16] = [
+const JOBS_BUILT_ELSEWHERE: [(&str, usize); 15] = [
     ("src/app.rs", 1),
     ("src/viewer/clock.rs", 1),
-    ("src/viewer/column.rs", 1),
     ("src/viewer/follow.rs", 8),
     ("src/viewer/frames.rs", 3),
     ("src/viewer/growing.rs", 1),
@@ -516,14 +530,11 @@ fn a_job_on_a_pane_is_built_in_few_places() {
 /// The functions in the viewer that take more arguments than clippy allows, by file. Such a function
 /// lends many owners at once, which is what `viewer/drive.rs` is for, so the list only shrinks. The
 /// jobs are left to `JOB_OWNERS`.
-const WIDE_IN_THE_VIEWER: [(&str, usize); 13] = [
+const WIDE_IN_THE_VIEWER: [(&str, usize); 10] = [
     ("src/viewer/clock.rs", 1),
     ("src/viewer/frames.rs", 2),
-    ("src/viewer/hide.rs", 1),
     ("src/viewer/loupe.rs", 1),
-    ("src/viewer/pages.rs", 4),
     ("src/viewer/scenes.rs", 2),
-    ("src/viewer/session.rs", 2),
     ("src/viewer/sync.rs", 2),
     ("src/viewer/ui.rs", 1),
     ("src/viewer/ui/controls.rs", 3),

@@ -15,34 +15,14 @@ use crate::viewer::load::{Failure, Recovery};
 
 /// The `Strip` of pane `ix`.
 pub(crate) fn strip(ix: usize, app: &mut Rosier) -> Strip<'_> {
-    let b = &mut app.base;
-    app.viewer.strip_of(
-        &mut b.lib,
-        &b.settings,
-        &mut b.record,
-        &b.nav,
-        &mut b.ingest,
-        &b.home,
-        &mut b.window,
-        &mut b.tagging,
-        ix,
-    )
+    let b = &app.base;
+    app.viewer.strip_of(&b.lib, &b.settings, &b.record, &b.nav, ix)
 }
 
 /// The `Reader` of pane `ix`.
 pub(crate) fn reader(ix: usize, app: &mut Rosier) -> Reader<'_> {
     let b = &mut app.base;
-    app.viewer.reader_of(
-        &mut b.lib,
-        &b.settings,
-        &mut b.record,
-        &b.nav,
-        &mut b.ingest,
-        &b.home,
-        &mut b.window,
-        &mut b.tagging,
-        ix,
-    )
+    app.viewer.reader_of(&mut b.lib, &b.settings, &mut b.record, &b.nav, &b.ingest, ix)
 }
 
 /// The `Sight` of pane `ix`.
@@ -68,18 +48,8 @@ pub(crate) fn stepper(ix: usize, app: &mut Rosier) -> Stepper<'_> {
 
 /// The `Opener` of pane `ix`.
 pub(crate) fn opener(ix: usize, app: &mut Rosier) -> Opener<'_> {
-    let b = &mut app.base;
-    app.viewer.opener_of(
-        &mut b.lib,
-        &b.settings,
-        &mut b.record,
-        &b.nav,
-        &mut b.ingest,
-        &b.home,
-        &mut b.window,
-        &mut b.tagging,
-        ix,
-    )
+    let b = &app.base;
+    app.viewer.opener_of(&b.lib, &b.settings, &b.record, &b.nav, ix)
 }
 
 /// The `Film` of pane `ix`.
@@ -118,18 +88,8 @@ pub(crate) fn hand(ix: usize, app: &mut Rosier) -> Hand<'_> {
 
 /// The `Follower` of pane `ix`.
 pub(crate) fn follower(ix: usize, app: &mut Rosier) -> Follower<'_> {
-    let b = &mut app.base;
-    app.viewer.follower_of(
-        &mut b.lib,
-        &b.settings,
-        &mut b.record,
-        &b.nav,
-        &mut b.ingest,
-        &b.home,
-        &mut b.window,
-        &mut b.tagging,
-        ix,
-    )
+    let b = &app.base;
+    app.viewer.follower_of(&b.lib, &b.settings, &b.record, &b.nav, ix)
 }
 
 /// Puts the page `read` in the column of pane `ix` it was read for. One turned while it was read is
@@ -201,4 +161,11 @@ pub(super) fn open_failed(
             true
         }
     }
+}
+
+/// Moves the column of pane `ix` on by one frame of a slideshow in vertical scroll. Returns whether
+/// it moved.
+pub(crate) fn glide(ix: usize, app: &mut Rosier, cx: &mut Context<Rosier>) -> bool {
+    let b = &app.base;
+    app.viewer.strip_of(&b.lib, &b.settings, &b.record, &b.nav, ix).glide(&b.tagging, cx)
 }

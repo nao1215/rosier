@@ -129,14 +129,10 @@ impl Rosier {
         // The others too, not shown since rosier started in the library.
         if self.base.nav.in_player() {
             self.viewer.load_waiting_beside(
-                &mut self.base.lib,
+                &self.base.lib,
                 &self.base.settings,
-                &mut self.base.record,
+                &self.base.record,
                 &self.base.nav,
-                &mut self.base.ingest,
-                &self.base.home,
-                &mut self.base.window,
-                &mut self.base.tagging,
                 Some(ix),
                 cx,
             );

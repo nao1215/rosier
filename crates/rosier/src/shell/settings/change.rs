@@ -49,17 +49,7 @@ impl Rosier {
             );
         }
         if changes.first_book {
-            self.viewer.first_book_changed(
-                &mut self.base.lib,
-                &self.base.settings,
-                &mut self.base.record,
-                &self.base.nav,
-                &mut self.base.ingest,
-                &self.base.home,
-                &mut self.base.window,
-                &mut self.base.tagging,
-                cx,
-            );
+            self.viewer.first_book_changed(&self.base.lib, &self.base.settings, &self.base.record, &self.base.nav, cx);
         }
         if changes.file_names {
             // The status bar may still say what was done to a file by name.

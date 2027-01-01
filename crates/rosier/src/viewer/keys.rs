@@ -114,17 +114,7 @@ impl Hand<'_> {
         let step = self.viewer.panes[self.ix].view.rect.3 * ARROW_SCROLL;
         let before = self.viewer.panes[self.ix].cursor();
         self.viewer
-            .strip_of(
-                self.lib,
-                self.settings,
-                self.record,
-                self.nav,
-                self.ingest,
-                self.home,
-                self.window,
-                self.tagging,
-                self.ix,
-            )
+            .strip_of(self.lib, self.settings, self.record, self.nav, self.ix)
             .scroll(if down { step } else { -step }, cx);
         // Scrolled back from the end, a slideshow glides on, as with
         // the wheel. Still at the end, its wait goes on.

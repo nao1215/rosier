@@ -85,19 +85,7 @@ impl Hand<'_> {
     fn zoom_under(&mut self, factor: f32, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Rosier>) {
         let titlebar_h = self.window.titlebar_h();
         if !self.viewer.sight_of(self.lib, self.settings, self.ix).zoom_under(factor, at, titlebar_h, cx) {
-            self.viewer
-                .strip_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    self.ix,
-                )
-                .zoom(factor, cx);
+            self.viewer.strip_of(self.lib, self.settings, self.record, self.nav, self.ix).zoom(factor, cx);
         }
     }
 }
@@ -191,19 +179,7 @@ impl Hand<'_> {
             };
             // Scrolled back from the end, a slideshow glides on.
             self.pane().reading_mut().column_mut().stopped = false;
-            self.viewer
-                .strip_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    self.ix,
-                )
-                .scroll(dy, cx);
+            self.viewer.strip_of(self.lib, self.settings, self.record, self.nav, self.ix).scroll(dy, cx);
             return;
         }
         let n = self.input.notches(WheelOver::Picture(self.ix), &ev.delta);

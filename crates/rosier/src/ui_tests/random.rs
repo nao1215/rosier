@@ -1059,7 +1059,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             // A slide's time is up. A column glides on instead.
             h.update(|r, cx| {
                 for ix in 0..r.viewer.panes.len() {
-                    job::strip(ix, r).glide(cx);
+                    job::glide(ix, r, cx);
                 }
                 for p in r.viewer.panes.iter_mut() {
                     p.state_mut().play.shown_at = Instant::now() - Duration::from_secs(90);
@@ -1116,34 +1116,14 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                 if one {
                     job::reader(r.viewer.panes.focused(), r).crop(cx);
                 } else {
-                    r.viewer.toggle_crop(
-                        &mut r.base.lib,
-                        &r.base.settings,
-                        &mut r.base.record,
-                        &r.base.nav,
-                        &mut r.base.ingest,
-                        &r.base.home,
-                        &mut r.base.window,
-                        &mut r.base.tagging,
-                        cx,
-                    );
+                    r.viewer.toggle_crop(&r.base.lib, &r.base.settings, &r.base.record, &r.base.nav, cx);
                 }
             });
             format!("margins of {}", if one { "one" } else { "all" })
         }
         19 => {
             h.update(|r, cx| {
-                r.viewer.toggle_split_wide(
-                    &mut r.base.lib,
-                    &r.base.settings,
-                    &mut r.base.record,
-                    &r.base.nav,
-                    &mut r.base.ingest,
-                    &r.base.home,
-                    &mut r.base.window,
-                    &mut r.base.tagging,
-                    cx,
-                );
+                r.viewer.toggle_split_wide(&r.base.lib, &r.base.settings, &r.base.record, &r.base.nav, cx);
             });
             "split wide".into()
         }

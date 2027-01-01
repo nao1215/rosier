@@ -247,34 +247,24 @@ impl Rosier {
 impl crate::viewer::Viewer {
     /// Loads what panes restored from the last session show, the first time
     /// the player is on screen.
-    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     pub(crate) fn load_waiting_panes(
         &mut self,
-        lib: &mut crate::library::Library,
+        lib: &crate::library::Library,
         settings: &crate::prefs::Settings,
-        record: &mut crate::record::Record,
+        record: &crate::record::Record,
         nav: &crate::navigation::Navigation,
-        ingest: &mut crate::ingest::Ingest,
-        home: &crate::home::Home,
-        window: &mut crate::window::MainWindow,
-        tagging: &mut crate::tagging::Tagging,
         cx: &mut Context<Rosier>,
     ) {
-        self.load_waiting_beside(lib, settings, record, nav, ingest, home, window, tagging, None, cx);
+        self.load_waiting_beside(lib, settings, record, nav, None, cx);
     }
 
     /// `load_waiting_panes`, but for pane `loading`, whose file is being read.
-    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
     pub(crate) fn load_waiting_beside(
         &mut self,
-        lib: &mut crate::library::Library,
+        lib: &crate::library::Library,
         settings: &crate::prefs::Settings,
-        record: &mut crate::record::Record,
+        record: &crate::record::Record,
         nav: &crate::navigation::Navigation,
-        ingest: &mut crate::ingest::Ingest,
-        home: &crate::home::Home,
-        window: &mut crate::window::MainWindow,
-        tagging: &mut crate::tagging::Tagging,
         loading: Option<usize>,
         cx: &mut Context<Rosier>,
     ) {
@@ -283,7 +273,7 @@ impl crate::viewer::Viewer {
             if p.screen.frame.is_none() && p.play.video.is_none() && p.notes.error.is_none() && p.current().is_some() {
                 // Opened in private mode or not as it was: one still loading,
                 // back from the last session or from being set aside.
-                self.opener_of(lib, settings, record, nav, ingest, home, window, tagging, ix).reload(cx);
+                self.opener_of(lib, settings, record, nav, ix).reload(cx);
             }
         }
     }

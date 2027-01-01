@@ -195,19 +195,7 @@ impl Follower<'_> {
             let p = &mut self.viewer.panes[self.ix];
             p.reading_mut().forget_place();
             p.screen_mut().forget_shown();
-            self.viewer
-                .opener_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    self.ix,
-                )
-                .load(cx);
+            self.viewer.opener_of(self.lib, self.settings, self.record, self.nav, self.ix).load(cx);
             return;
         }
         let p = &mut self.viewer.panes[self.ix];
@@ -253,33 +241,9 @@ impl Follower<'_> {
         if moved {
             // One the user is shown now, in the mode it is now.
             p.screen_mut().forget_shown();
-            self.viewer
-                .opener_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    self.ix,
-                )
-                .load(cx);
+            self.viewer.opener_of(self.lib, self.settings, self.record, self.nav, self.ix).load(cx);
         } else if book_again || repaired || pair_changed || as_pages || (rewritten && p.screen.shown == p.current()) {
-            self.viewer
-                .opener_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    self.ix,
-                )
-                .reload(cx);
+            self.viewer.opener_of(self.lib, self.settings, self.record, self.nav, self.ix).reload(cx);
         } else if self.viewer.panes[self.ix].screen.shown.is_some() {
             prefetch_picture(self.viewer, self.lib, self.settings, self.ix, cx);
         }
@@ -287,19 +251,7 @@ impl Follower<'_> {
         if self.viewer.panes[self.ix].reading.book.is_some()
             && !self.viewer.panes[self.ix].pages(self.lib).is_cut_as_set()
         {
-            self.viewer
-                .reader_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    self.ix,
-                )
-                .cut_again_in_place(cx);
+            self.viewer.opener_of(self.lib, self.settings, self.record, self.nav, self.ix).cut_again_in_place(cx);
         }
         // Those that could not be read are tried again too.
         if self.viewer.panes.in_column(self.lib, self.ix) {
@@ -349,34 +301,14 @@ impl Queues<'_> {
         for Check { ix, before } in self.viewer.panes.take_in(&self.base.lib, &now, following) {
             if self
                 .viewer
-                .opener_of(
-                    &mut self.base.lib,
-                    &self.base.settings,
-                    &mut self.base.record,
-                    &self.base.nav,
-                    &mut self.base.ingest,
-                    &self.base.home,
-                    &mut self.base.window,
-                    &mut self.base.tagging,
-                    ix,
-                )
+                .opener_of(&self.base.lib, &self.base.settings, &self.base.record, &self.base.nav, ix)
                 .pair_again(before, cx)
             {
                 continue;
             }
             if !self.viewer.panes[ix].pages(&self.base.lib).starts_a_view() {
                 self.viewer
-                    .opener_of(
-                        &mut self.base.lib,
-                        &self.base.settings,
-                        &mut self.base.record,
-                        &self.base.nav,
-                        &mut self.base.ingest,
-                        &self.base.home,
-                        &mut self.base.window,
-                        &mut self.base.tagging,
-                        ix,
-                    )
+                    .opener_of(&self.base.lib, &self.base.settings, &self.base.record, &self.base.nav, ix)
                     .reload(cx);
                 continue;
             }
@@ -412,47 +344,17 @@ impl Queues<'_> {
             Became::Stays => {
                 _ = self
                     .viewer
-                    .opener_of(
-                        &mut self.base.lib,
-                        &self.base.settings,
-                        &mut self.base.record,
-                        &self.base.nav,
-                        &mut self.base.ingest,
-                        &self.base.home,
-                        &mut self.base.window,
-                        &mut self.base.tagging,
-                        ix,
-                    )
+                    .opener_of(&self.base.lib, &self.base.settings, &self.base.record, &self.base.nav, ix)
                     .pair_again(before, cx);
             }
             Became::Another => self
                 .viewer
-                .opener_of(
-                    &mut self.base.lib,
-                    &self.base.settings,
-                    &mut self.base.record,
-                    &self.base.nav,
-                    &mut self.base.ingest,
-                    &self.base.home,
-                    &mut self.base.window,
-                    &mut self.base.tagging,
-                    ix,
-                )
+                .opener_of(&self.base.lib, &self.base.settings, &self.base.record, &self.base.nav, ix)
                 .reload(cx),
             Became::Gone => {
                 self.viewer.panes[ix].screen_mut().forget_shown();
                 self.viewer
-                    .opener_of(
-                        &mut self.base.lib,
-                        &self.base.settings,
-                        &mut self.base.record,
-                        &self.base.nav,
-                        &mut self.base.ingest,
-                        &self.base.home,
-                        &mut self.base.window,
-                        &mut self.base.tagging,
-                        ix,
-                    )
+                    .opener_of(&self.base.lib, &self.base.settings, &self.base.record, &self.base.nav, ix)
                     .load(cx);
             }
         }
@@ -462,17 +364,7 @@ impl Queues<'_> {
     pub(crate) fn leave_out_unfit(&mut self, following: &Following, cx: &mut Context<Rosier>) {
         for Check { ix, before } in self.viewer.panes.drop_unfit(&self.base.lib, following) {
             self.viewer
-                .opener_of(
-                    &mut self.base.lib,
-                    &self.base.settings,
-                    &mut self.base.record,
-                    &self.base.nav,
-                    &mut self.base.ingest,
-                    &self.base.home,
-                    &mut self.base.window,
-                    &mut self.base.tagging,
-                    ix,
-                )
+                .opener_of(&self.base.lib, &self.base.settings, &self.base.record, &self.base.nav, ix)
                 .pair_again(before, cx);
         }
     }
@@ -499,17 +391,7 @@ impl Queues<'_> {
         for Check { ix, before } in self.viewer.panes.order_lists(&self.base.lib, now) {
             if !self
                 .viewer
-                .opener_of(
-                    &mut self.base.lib,
-                    &self.base.settings,
-                    &mut self.base.record,
-                    &self.base.nav,
-                    &mut self.base.ingest,
-                    &self.base.home,
-                    &mut self.base.window,
-                    &mut self.base.tagging,
-                    ix,
-                )
+                .opener_of(&self.base.lib, &self.base.settings, &self.base.record, &self.base.nav, ix)
                 .pair_again(before, cx)
             {
                 prefetch_picture(self.viewer, &self.base.lib, &self.base.settings, ix, cx);
