@@ -45,12 +45,12 @@ pub(crate) struct Scenes {
 }
 
 impl Scenes {
-    #[cfg(test)]
+    /// The lists, in the order of their tiles.
     pub(crate) fn lists(&self) -> &[Listed] {
         &self.lists
     }
 
-    #[cfg(test)]
+    /// The tile the keys are on.
     pub(crate) fn at(&self) -> Option<usize> {
         self.at
     }
@@ -58,6 +58,45 @@ impl Scenes {
     #[cfg(test)]
     pub(crate) fn put_at(&mut self, at: Option<usize>) {
         self.at = at;
+    }
+
+    /// Which list is of `folder`, or of the whole library with None.
+    pub(crate) fn of(&self, folder: Option<&Path>) -> Option<usize> {
+        self.lists.iter().position(|l| l.folder.as_deref() == folder)
+    }
+
+    /// Puts the keys on the `k`th tile, and gives its list if there is one.
+    pub(crate) fn pick(&mut self, k: usize) -> Option<&Listed> {
+        self.at = Some(k);
+        self.lists.get(k)
+    }
+
+    /// Moves the keys to the next or the previous tile, or to a row or an end, for `key`.
+    /// Returns whether `key` is one of these.
+    pub(crate) fn step(&mut self, key: &str) -> bool {
+        let Some(last) = self.lists.len().checked_sub(1) else { return false };
+        let to = crate::grid::step_in_tiles(key, self.at, self.cols, last);
+        if to.is_none() {
+            return false;
+        }
+        self.at = to;
+        self.at_moved = true;
+        true
+    }
+
+    /// Lays the tiles out in `cols` columns. When the keys moved since, scrolls to their row
+    /// and gives it.
+    pub(crate) fn lay_out(&mut self, cols: usize) -> Option<usize> {
+        self.cols = cols;
+        let to = self.at.filter(|_| std::mem::take(&mut self.at_moved)).map(|at| at / cols);
+        if let Some(row) = to {
+            self.scroll.scroll_to_item(row);
+        }
+        to
+    }
+
+    pub(crate) fn scroll(&self) -> &gpui::ScrollHandle {
+        &self.scroll
     }
 }
 
@@ -110,8 +149,7 @@ pub(crate) fn lists_of(lib: &Library, of: ScenesOf, private: &PrivateMode, kind:
 impl Rosier {
     /// Plays the scenes of `folder`, or of the whole library with None.
     pub(crate) fn open_scenes_of(&mut self, folder: Option<&Path>, cx: &mut Context<Self>) {
-        let scenes = &self.browser.scenes;
-        if let Some(k) = scenes.lists.iter().position(|l| l.folder.as_deref() == folder) {
+        if let Some(k) = self.browser.scenes.of(folder) {
             self.open_scenes(k, cx);
         }
     }
@@ -120,9 +158,7 @@ impl Rosier {
     pub(crate) fn open_scenes(&mut self, k: usize, cx: &mut Context<Self>) {
         // One clicked takes the keys from the sidebar.
         self.browser.sidebar.give_keys_back();
-        let scenes = &mut self.browser.scenes;
-        scenes.at = Some(k);
-        let Some(list) = scenes.lists.get(k) else { return };
+        let Some(list) = self.browser.scenes.pick(k) else { return };
         let there = |s: &Scene| self.base.lib.find_id(s.item);
         let scenes: Vec<Scene> = list.scenes.iter().copied().filter(|s| there(s).is_some()).collect();
         let mut videos: Vec<EntryIx> = scenes.iter().filter_map(there).collect();
@@ -137,18 +173,14 @@ impl Rosier {
 
     /// The keys of the lists of scenes. Whether `key` is one.
     pub(crate) fn scene_list_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
-        let scenes = &mut self.browser.scenes;
-        let Some(last) = scenes.lists.len().checked_sub(1) else { return false };
-        if let ("enter", Some(at)) = (key, scenes.at) {
+        let scenes = &self.browser.scenes;
+        if scenes.lists().is_empty() {
+            return false;
+        }
+        if let ("enter", Some(at)) = (key, scenes.at()) {
             self.open_scenes(at, cx);
             return true;
         }
-        let to = crate::grid::step_in_tiles(key, scenes.at, scenes.cols, last);
-        if to.is_none() {
-            return false;
-        }
-        scenes.at = to;
-        scenes.at_moved = true;
-        true
+        self.browser.scenes.step(key)
     }
 }

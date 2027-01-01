@@ -6,7 +6,6 @@ use std::time::Duration;
 use gpui::px;
 
 use super::{Rosier, no_backdrop, place_in};
-use crate::navigation::Screen;
 use crate::viewer::loupe::HeldBy;
 use rosier_media::media::Kind;
 
