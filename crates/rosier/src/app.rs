@@ -54,7 +54,7 @@ use crate::home::Home;
 use crate::jobs;
 use crate::library::Library;
 use crate::names::Names;
-use crate::navigation::{Enter, Navigation, Screen, To};
+use crate::navigation::{Navigation, Screen};
 use crate::note::Said;
 use crate::record::Record;
 use crate::viewer::loupe::HeldBy;
@@ -363,18 +363,6 @@ impl Rosier {
         if self.viewer.panes_show(&self.nav) {
             self.viewer.refresh_crisps(&self.lib, &self.settings, cx);
         }
-    }
-
-    pub(crate) fn go_split(&mut self, cx: &mut Context<Self>) {
-        self.viewer.stop_picking();
-        self.show_panes(cx);
-    }
-
-    /// Brings the player up, with every pane going on where it was.
-    pub(crate) fn show_panes(&mut self, cx: &mut Context<Self>) {
-        self.screens().go(To::Player(Enter::Back), cx);
-        self.viewer.resume_videos(self.shell.lock.unlocked());
-        cx.notify();
     }
 }
 

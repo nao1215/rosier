@@ -284,7 +284,10 @@ fn the_second_press_of_a_double_click_is_not_for_what_came_up(cx: &mut TestAppCo
     // A row of a menu: the pane under the menu is not made full screen.
     h.update(|r, cx| {
         r.set_split(1, cx);
-        r.go_split(cx);
+        {
+            let unlocked = r.shell.lock.unlocked();
+            r.screens().go_split(unlocked, cx);
+        };
     });
     over_pane(&mut h, 0);
     h.update(|r, cx| {
@@ -361,7 +364,10 @@ fn the_layouts_leave_the_keys_alone(cx: &mut TestAppContext) {
     h.settle();
     assert!(!h.read(|r| r.viewer.controls.layouts));
     // The key shown in the fit menu works with the menu open.
-    h.update(|r, cx| r.go_split(cx));
+    h.update(|r, cx| {
+        let unlocked = r.shell.lock.unlocked();
+        r.screens().go_split(unlocked, cx);
+    });
     h.update(|r, cx| {
         r.viewer.controls.open_menu(0, PaneMenu::Fit);
         cx.notify();

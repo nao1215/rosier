@@ -2,6 +2,7 @@
 //! kept as they change.
 
 use crate::browser::Browser;
+use crate::browser::SideOf;
 use crate::prefs::Settings;
 use std::time::{Duration, Instant};
 
@@ -644,7 +645,13 @@ impl Rosier {
         // A row clicked while the sidebar has the keys takes the cursor.
         if self.browser.sidebar.cursor.is_some() {
             self.browser.sidebar.put_cursor(scope.clone());
-            self.settle_side_cursor();
+            self.browser.settle_side_cursor(SideOf::new(
+                &self.lib,
+                &self.settings,
+                &self.tagging,
+                &self.boards,
+                self.record.private(),
+            ));
         }
         if self.browser.listing.scope != scope {
             if self.browser.listing.scope == Scope::Boards {
@@ -665,18 +672,6 @@ impl Rosier {
             self.browser.tiles.pick_no_tiles();
         }
         cx.notify();
-    }
-
-    /// Lists the files again after the kind or orientation filter changed.
-    pub(crate) fn filters_changed(&mut self, cx: &mut Context<Self>) {
-        self.browser.recompute_shown(&self.lib, &self.settings, &mut self.record, &mut self.tagging);
-        // A tile that is left out now is selected no more. Enter would still open it.
-        let tiles = &mut self.browser.tiles;
-        tiles.selected.take_if(|i| !tiles.shown.contains(i));
-        // A list with nothing left in it goes from the sidebar.
-        self.settle_side_cursor();
-        self.queues().read_sizes(cx);
-        self.queues().read_shapes(cx);
     }
 
     /// Takes every thumbnail made by now, `first` before them. Returns whether
@@ -785,5 +780,20 @@ impl crate::pictures::Pictures {
         let small = settings.save_memory;
         self.hold_few(small);
         rosier_media::mpv::keep_none(small);
+    }
+}
+
+impl crate::app::Queues<'_> {
+    /// Lists the files again after the kind or orientation filter changed.
+    pub(crate) fn filters_changed(&mut self, boards_listed: usize, cx: &mut Context<Rosier>) {
+        self.browser.recompute_shown(self.lib, self.settings, self.record, self.tagging);
+        // A tile that is left out now is selected no more. Enter would still open it.
+        let tiles = &mut self.browser.tiles;
+        tiles.selected.take_if(|i| !tiles.shown.contains(i));
+        // A list with nothing left in it goes from the sidebar.
+        let side = SideOf { lib: self.lib, settings: self.settings, tagging: self.tagging, boards: boards_listed };
+        self.browser.settle_side_cursor(side);
+        self.read_sizes(cx);
+        self.read_shapes(cx);
     }
 }

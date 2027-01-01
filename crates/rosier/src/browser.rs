@@ -14,7 +14,9 @@ mod ui;
 
 pub(crate) use folder_colors::{Colors, start_color_writer};
 pub(crate) use picks::Tiles;
-pub(crate) use sidebar::Sidebar;
+#[cfg(test)]
+pub(crate) use sidebar::SideRow;
+pub(crate) use sidebar::{SideOf, Sidebar};
 pub(crate) use tile_play::follow_window;
 pub(crate) use tiles::Grid;
 #[cfg(test)]

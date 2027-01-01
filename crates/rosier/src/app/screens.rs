@@ -10,6 +10,7 @@ use crate::navigation::{Enter, Navigation, Screen, To};
 use crate::pictures::Pictures;
 use crate::prefs::Chosen;
 use crate::record::Record;
+use crate::shell::Unlocked;
 use crate::tagging::Tagging;
 use crate::viewer::Viewer;
 use crate::window::MainWindow;
@@ -88,6 +89,20 @@ impl Screens<'_> {
                 });
             }
         }
+    }
+
+    /// Brings the player up from the library, not to pick a file for a pane (see `show_panes`).
+    pub(crate) fn go_split(&mut self, unlocked: Option<Unlocked>, cx: &mut Context<Rosier>) {
+        self.viewer.stop_picking();
+        self.show_panes(unlocked, cx);
+    }
+
+    /// Brings the player up, with every pane going on where it was. Its videos play on unless
+    /// rosier is locked.
+    pub(crate) fn show_panes(&mut self, unlocked: Option<Unlocked>, cx: &mut Context<Rosier>) {
+        self.go(To::Player(Enter::Back), cx);
+        self.viewer.resume_videos(unlocked);
+        cx.notify();
     }
 
     /// Pauses the videos and saves where they are, as the player is left for

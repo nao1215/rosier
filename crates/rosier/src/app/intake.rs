@@ -14,6 +14,7 @@ mod sources;
 use gpui::Context;
 
 use crate::app::Rosier;
+use crate::browser::SideOf;
 use crate::library::Fresh;
 use crate::lists::JustListed;
 use crate::viewer::PaneBefore;
@@ -58,7 +59,13 @@ impl Rosier {
         self.browser.leave_gone_folder(&mut self.lib, &self.settings, &self.ingest);
         self.marker().leave_gone_tag(cx);
         // The folder the keys are on may have gone, or been hidden.
-        self.settle_side_cursor();
+        self.browser.settle_side_cursor(SideOf::new(
+            &self.lib,
+            &self.settings,
+            &self.tagging,
+            &self.boards,
+            self.record.private(),
+        ));
         let just = self.browser.recompute_shown(&self.lib, &self.settings, &mut self.record, &mut self.tagging);
         self.queues().take_in_new(&following, Some(just), cx);
         self.lib.learned.listed_shapes();

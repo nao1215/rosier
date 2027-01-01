@@ -576,7 +576,10 @@ fn a_picture_hidden_again_does_not_come_back(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     h.update(|r, cx| r.screens().browse(None, cx));
     h.update(|r, cx| r.marker().toggle_tile_hidden(i, cx));
-    h.update(|r, cx| r.go_split(cx));
+    h.update(|r, cx| {
+        let unlocked = r.shell.lock.unlocked();
+        r.screens().go_split(unlocked, cx);
+    });
     h.settle();
     h.update(|r, cx| r.marker().hide_shown(0, cx));
     h.settle();
@@ -779,7 +782,10 @@ fn favorites_come_back_as_favorites(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.screens().browse(None, cx);
         r.set_scope(Scope::All, cx);
-        r.go_split(cx);
+        {
+            let unlocked = r.shell.lock.unlocked();
+            r.screens().go_split(unlocked, cx);
+        };
     });
     h.settle();
     let mut h = h.restart(cx);

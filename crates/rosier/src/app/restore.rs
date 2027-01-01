@@ -194,32 +194,32 @@ impl Rosier {
         self.pictures.tell_memory(&self.settings);
         self.boards.stand.restore(&s.board_side);
     }
+}
 
-    /// Checks, off the main thread, whether any file the last session showed is
-    /// still there.
-    ///
-    /// If none is, the viewer is not restored, or if it already was (the
-    /// library was read first), the library opens. This starts before the
-    /// library is read, so the answer usually comes first.
-    pub(crate) fn check_session_files(&mut self, s: &Session, cx: &mut Context<Self>) {
-        let files: Vec<PathBuf> = s.panes.iter().flatten().filter_map(|p| p.file.clone()).collect();
-        let check = files.clone();
-        // With no file listed, none of them is gone.
-        jobs::run(cx, async move { !check.is_empty() && !check.iter().any(|f| f.exists()) }, move |this, gone, cx| {
-            if !gone {
-                return;
-            }
-            this.ingest.miss_session_files();
-            // Only while the viewer still shows what was restored: not
-            // once the user has opened something else.
-            let restored = this
-                .viewer
-                .panes
-                .iter()
-                .all(|p| crate::viewer::current_path(&this.lib, p).is_none_or(|f| files.contains(&f)));
-            if !this.ingest.holds_last_session() && this.nav.in_player() && restored {
-                this.screens().browse(None, cx);
-            }
-        });
-    }
+/// Checks, off the main thread, whether any file the last session showed is
+/// still there.
+///
+/// If none is, the viewer is not restored, or if it already was (the
+/// library was read first), the library opens. This starts before the
+/// library is read, so the answer usually comes first.
+pub(crate) fn check_session_files(s: &Session, cx: &mut Context<Rosier>) {
+    let files: Vec<PathBuf> = s.panes.iter().flatten().filter_map(|p| p.file.clone()).collect();
+    let check = files.clone();
+    // With no file listed, none of them is gone.
+    jobs::run(cx, async move { !check.is_empty() && !check.iter().any(|f| f.exists()) }, move |this, gone, cx| {
+        if !gone {
+            return;
+        }
+        this.ingest.miss_session_files();
+        // Only while the viewer still shows what was restored: not
+        // once the user has opened something else.
+        let restored = this
+            .viewer
+            .panes
+            .iter()
+            .all(|p| crate::viewer::current_path(&this.lib, p).is_none_or(|f| files.contains(&f)));
+        if !this.ingest.holds_last_session() && this.nav.in_player() && restored {
+            this.screens().browse(None, cx);
+        }
+    });
 }

@@ -1234,7 +1234,10 @@ fn a_menu_no_longer_drawn_gives_the_keys_back(cx: &mut TestAppContext) {
     h.settle();
     assert!(!h.read(|r| r.menu_open()));
     // The bar's "…", its speeds and its tracks over a video that ends.
-    h.update(|r, cx| r.go_split(cx));
+    h.update(|r, cx| {
+        let unlocked = r.shell.lock.unlocked();
+        r.screens().go_split(unlocked, cx);
+    });
     for menu in [PaneMenu::Speed, PaneMenu::Tracks] {
         h.update(|r, cx| {
             r.viewer.controls.open_menu(0, menu);
@@ -1737,7 +1740,10 @@ fn the_pictures_kept_ready_go_in_the_library(cx: &mut TestAppContext) {
     });
     assert!(h.read(|r| ready(r).is_none() && r.viewer.panes[0].screen.frame.is_some()));
     h.update(|r, cx| {
-        r.go_split(cx);
+        {
+            let unlocked = r.shell.lock.unlocked();
+            r.screens().go_split(unlocked, cx);
+        };
         r.tick(cx);
     });
     assert!(h.wait_for(ready).is_some(), "read again");

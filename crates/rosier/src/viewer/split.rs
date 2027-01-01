@@ -295,7 +295,10 @@ impl Rosier {
             self.viewer.set_focus(&mut self.tagging, &mut self.window, empty);
         }
         self.keep_what_opened();
-        self.show_panes(cx);
+        {
+            let unlocked = self.shell.lock.unlocked();
+            self.screens().show_panes(unlocked, cx);
+        };
     }
 
     /// Lends all panes to pictures of the board, with none of their own left in

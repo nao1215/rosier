@@ -33,7 +33,7 @@ impl Rosier {
             self.apply_view(&s);
             let s = Session { in_player: s.in_player && !s.settings.start_in_library, ..s };
             if s.in_player {
-                self.check_session_files(&s, cx);
+                crate::app::restore::check_session_files(&s, cx);
             }
             self.ingest.wait_with(s);
         }

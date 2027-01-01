@@ -436,6 +436,14 @@ impl crate::boards::pictures::Work {
     }
 }
 
+impl Boards {
+    /// How many boards the list of them has. Private mode has a board of its own, which is in no
+    /// list.
+    pub(crate) fn listed(&self, private: &crate::private_mode::PrivateMode) -> usize {
+        if private.on() { 0 } else { self.shelf.count() }
+    }
+}
+
 impl crate::boards::list::Shelf {
     /// How many boards there are.
     pub(crate) fn count(&self) -> usize {

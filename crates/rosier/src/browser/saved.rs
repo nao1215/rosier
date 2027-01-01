@@ -220,7 +220,10 @@ impl Rosier {
         // It has the list made anew as it hears of the text, unless that is the same.
         self.browser.search.input.update(cx, |input, cx| input.search_for(&s.text, window, cx));
         self.browser.search.private = self.record.private().on() && !s.text.is_empty();
-        self.filters_changed(cx);
+        {
+            let listed = self.boards.listed(self.record.private());
+            self.queues().filters_changed(listed, cx);
+        };
         self.window.give_keys_back();
         if !self.record.private().on() {
             let marked =

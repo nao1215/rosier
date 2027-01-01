@@ -209,7 +209,10 @@ fn the_list_follows_what_is_hidden_and_the_viewer(cx: &mut TestAppContext) {
     h.keys("right");
     let at = h.read(|r| r.boards.at());
     assert!(at.is_some());
-    h.update(|r, cx| r.go_split(cx));
+    h.update(|r, cx| {
+        let unlocked = r.shell.lock.unlocked();
+        r.screens().go_split(unlocked, cx);
+    });
     h.settle();
     assert!(h.read(|r| r.nav.in_player() && r.boards.faces().is_empty()));
     h.update(|r, cx| r.screens().browse(None, cx));

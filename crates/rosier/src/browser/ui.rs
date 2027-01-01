@@ -51,9 +51,10 @@ impl Viewer {
     fn pick_banner(&self, cx: &mut Context<Rosier>) -> Option<gpui::Div> {
         self.picking_for().map(|ix| {
             banner(Icon::Split4, tf("grid.pick_banner", &[("n", (ix + 1).to_string())])).child(
-                button("pick-cancel")
-                    .child(t("grid.pick_cancel"))
-                    .on_click(cx.listener(|this, _, _, cx| this.go_split(cx))),
+                button("pick-cancel").child(t("grid.pick_cancel")).on_click(cx.listener(|this, _, _, cx| {
+                    let unlocked = this.shell.lock.unlocked();
+                    this.screens().go_split(unlocked, cx);
+                })),
             )
         })
     }

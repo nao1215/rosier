@@ -235,7 +235,10 @@ fn a_hide_undone_after_another_list_was_shown_is_in_its_place(cx: &mut TestAppCo
     open(&mut h, 0, Scope::All, b);
     h.keys("escape");
     h.update(|r, cx| r.marker().toggle_tile_hidden(a, cx));
-    h.update(|r, cx| r.go_split(cx));
+    h.update(|r, cx| {
+        let unlocked = r.shell.lock.unlocked();
+        r.screens().go_split(unlocked, cx);
+    });
     h.update(|r, cx| r.marker().hide_shown(0, cx));
     h.keys("escape");
     h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
