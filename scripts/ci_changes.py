@@ -237,6 +237,9 @@ def other_jobs(path):
         return DESKTOP | CLIENTS
     if path.startswith(("tests/contracts/", "tests/fixtures/contract", "tests/fixtures/api/", "contracts/")):
         return CONTRACT
+    for target in CONTRACT:
+        if path == f"scripts/build-{target}.sh":
+            return {target}
     if path.startswith(("android/", "gradle/", "scripts/android/", "packaging/android/")) or path in {
         "gradlew", "gradlew.bat", "gradle.properties",
     } or path.endswith((".gradle", ".gradle.kts")):

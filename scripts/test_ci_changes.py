@@ -1,6 +1,7 @@
 """Offline fixtures for ci_changes.py. No compiler, registry or Git history needed."""
 
 from contextlib import chdir
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -9,6 +10,25 @@ import unittest
 from unittest.mock import patch
 
 import ci_changes as ci
+
+
+class WorkspaceTests(unittest.TestCase):
+    def test_desktop_build_and_entry_points(self):
+        root = Path(__file__).resolve().parents[1]
+        # Guard the default-members glob used by the desktop build jobs.
+        metadata = json.loads(subprocess.check_output(
+            ["cargo", "metadata", "--offline", "--locked", "--no-deps", "--format-version", "1"],
+            cwd=root,
+        ))
+        defaults = set(metadata["workspace_default_members"])
+        names = {p["name"] for p in metadata["packages"] if p["id"] in defaults}
+        self.assertEqual(names, {"rosier", "rosier-media"})
+
+        graph = ci.Graph(root, resolve=False)
+        self.assertEqual(graph.jobs("crates/rosier/src/main.rs"), ci.DESKTOP)
+        self.assertEqual(graph.jobs("crates/rosier-server/src/main.rs"), {"server"})
+        self.assertEqual(graph.jobs("crates/rosier-web/src/lib.rs"), {"web"})
+        self.assertEqual(graph.jobs("crates/rosier-android/src/lib.rs"), {"android"})
 
 
 class ChangeTests(unittest.TestCase):
@@ -96,7 +116,14 @@ name = "{name}"
             ("assets/logo.svg", ci.DESKTOP | ci.CLIENTS),
             ("translations/ja.ftl", ci.DESKTOP | ci.CLIENTS),
             ("gradle/wrapper/gradle-wrapper.properties", {"android"}),
+            ("android/gradle/wrapper/gradle-wrapper.properties", {"android"}),
+            ("android/app/src/main/AndroidManifest.xml", {"android"}),
             ("android/app/build.gradle.kts", {"android"}),
+            ("web/index.html", {"web"}),
+            ("scripts/build-server.sh", {"server"}),
+            ("scripts/build-web.sh", {"web"}),
+            ("scripts/build-android.sh", {"android"}),
+            ("scripts/check-targets.sh", ci.ALL),
             ("scripts/ci_changes.py", ci.ALL),
             ("scripts/test_ci_changes.py", ci.ALL),
             (".github/workflows/changes.yml", ci.ALL),
@@ -106,6 +133,12 @@ name = "{name}"
                 self.write(path, "new")
                 self.assertEqual(ci.classify(self.base, self.tree()), expected)
                 Path(path).unlink()
+
+    def test_rename_across_hosts(self):
+        self.write("web/index.html", "host")
+        before = self.tree()
+        Path("web").rename("android")
+        self.assertEqual(ci.classify(before, self.tree()), ci.CLIENTS)
 
     def test_docs_and_mixed_changes(self):
         self.write("docs/guide.md", "guide")
