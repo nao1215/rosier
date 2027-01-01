@@ -69,6 +69,9 @@ scenarios:
       - shot: dark
       - click: [223, 766]
       - click: [491, "${middle} + 246"]
+      # On a Windows runner the card lies over the video tile, which moves
+      # under the pointer once the settings close.
+      - move: [700, 400]
       - key: esc
       - move: [700, 400]
       - wait: {delay: 300ms}
