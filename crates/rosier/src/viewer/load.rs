@@ -7,6 +7,7 @@ use crate::viewer::Viewer;
 use crate::viewer::growing::know_a_growing_file;
 use crate::viewer::jobs_on_a_pane::{Opener, Sight};
 use crate::viewer::prefetch::prefetch_picture;
+use crate::viewer::present::show_ready;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -15,15 +16,14 @@ use gpui::Context;
 use super::decode::decode_ready;
 use super::early::{Early, EarlyFile};
 use super::scenes;
-use super::work::{listen_for, run_for, wait_for_file};
+use super::work::{run_for, wait_for_file};
 use crate::app::{PaneMenu, Rosier};
 use crate::entries::EntryIx;
 use crate::i18n;
 use crate::jobs;
 use crate::open_book::OpenBook;
 use crate::pane::FADE;
-use crate::pane::{Pane, PaneError, Ready};
-use crate::render_images::to_render_image;
+use crate::pane::{Pane, PaneError};
 use rosier_media::media::{Entry, Kind};
 use rosier_media::video::Video;
 
@@ -223,61 +223,6 @@ impl Sight<'_> {
 }
 
 impl Opener<'_> {
-    /// Looks for the motion of the pane's picture in the background and,
-    /// for a motion photo, plays it once over the still (muted).
-    pub(crate) fn start_motion(&mut self, cx: &mut Context<Rosier>) {
-        let Some(p) = self.viewer.panes.get(self.ix) else { return };
-        let Some(i) = p.current() else { return };
-        let entry = &self.lib.entries()[i];
-        if entry.kind != Kind::Image || p.reading.layout.is_some() {
-            return;
-        }
-        let path = entry.path.clone();
-        let turn = rosier_media::turn::of(&path);
-        let private = self.record.private();
-        let keep = private.leaves(private.origin(), p.opened_private, self.lib, &path).is_some();
-        run_for(
-            &self.viewer.panes[self.ix],
-            cx,
-            async move {
-                rosier_media::motion::find(&path)
-                    .and_then(|c| rosier_media::motion::playable(&path, &c, &crate::dirs::motion_clips(), keep))
-            },
-            move |this, ix, clip, cx| {
-                let p = &mut this.viewer.panes[ix];
-                let Some(clip) = clip else { return };
-                p.motion_mut().has = true;
-                // Asked for twice while it was looked for, it plays once.
-                if p.motion.video.is_some() {
-                    return;
-                }
-                let Ok((video, rx)) = Video::start(&clip, true, false, p.play.volume, 1.0, 0.0) else { return };
-                video.set_target(p.view.px_size.0, p.view.px_size.1);
-                video.set_turn(turn);
-                p.motion_mut().video = Some(video);
-                cx.notify();
-                listen_for(&this.viewer.panes[ix], cx, rx, |this, ix, msg, cx| {
-                    let p = &mut this.viewer.panes[ix];
-                    match msg {
-                        rosier_media::video::Msg::Frame { image: b, .. } => {
-                            if let Some(image) = to_render_image(b) {
-                                p.motion_mut().frame = Some(image);
-                            }
-                            cx.notify();
-                            true
-                        }
-                        // Played once: back to the still.
-                        _ => {
-                            p.motion_mut().end();
-                            cx.notify();
-                            false
-                        }
-                    }
-                });
-            },
-        );
-    }
-
     /// Lists the pages of the book `entry`, the `entry_ix`th file, and shows
     /// it in the pane.
     fn read_book(&mut self, entry_ix: EntryIx, entry: Entry, cx: &mut Context<Rosier>) {
@@ -406,7 +351,20 @@ impl Opener<'_> {
             _ => None,
         };
         if let Some(r) = pane.ahead_mut().take_ready(entry_ix, long) {
-            self.show_ready(r, cx);
+            show_ready(
+                self.viewer,
+                self.lib,
+                self.settings,
+                self.record,
+                self.nav,
+                self.ingest,
+                self.home,
+                self.window,
+                self.tagging,
+                self.ix,
+                r,
+                cx,
+            );
             prefetch_picture(self.viewer, self.lib, self.settings, self.ix, cx);
         } else {
             let (path, read, read_from) = (entry.path.clone(), entry.path.clone(), entry.clone());
@@ -450,19 +408,20 @@ impl Opener<'_> {
                         // The early picture can be smaller than a
                         // large screen needs: shown now, sharpened.
                         let short = r.long < long;
-                        this.viewer
-                            .opener_of(
-                                &mut this.base.lib,
-                                &this.base.settings,
-                                &mut this.base.record,
-                                &this.base.nav,
-                                &mut this.base.ingest,
-                                &this.base.home,
-                                &mut this.base.window,
-                                &mut this.base.tagging,
-                                ix,
-                            )
-                            .show_ready(r, cx);
+                        show_ready(
+                            &mut this.viewer,
+                            &mut this.base.lib,
+                            &this.base.settings,
+                            &mut this.base.record,
+                            &this.base.nav,
+                            &mut this.base.ingest,
+                            &this.base.home,
+                            &mut this.base.window,
+                            &mut this.base.tagging,
+                            ix,
+                            r,
+                            cx,
+                        );
                         if short && this.viewer.panes[ix].screen.decoded_long < long {
                             this.viewer.panes[ix].screen_mut().expect_long(long);
                             this.viewer.sharpen(&this.base.lib, ix, long, cx);
@@ -492,112 +451,6 @@ impl Opener<'_> {
                 cx.notify();
             });
         }
-    }
-
-    /// Puts a decoded picture on screen in the pane.
-    pub(crate) fn show_ready(&mut self, r: Ready, cx: &mut Context<Rosier>) {
-        #[cfg(feature = "devtools")]
-        crate::optrace::decoded(self.viewer, self.lib, self.ix, &r);
-        // For packaging/macos/check-open.sh.
-        if let Some(path) = r.entry.and_then(|i| self.lib.path(i)) {
-            log::info!("shows {}", crate::ingest::name_in_log(self.record.private(), self.lib, path));
-        }
-        let pane = &mut self.viewer.panes[self.ix];
-        // A picture new on screen that says it is a 360° one (a sharper
-        // decode of the same picture keeps the mode the user chose).
-        let detect = pane.screen.shown != r.entry
-            && pane.around.mode.is_none()
-            && pane.reading.book.is_none()
-            && pane.reading.layout.is_none();
-        let (sphere, partial) = (r.sphere, r.partial);
-        // Only a slideshow fades; a picture the user steps to shows at once.
-        let fades = self.viewer.fade && pane.view.zoom <= 1.0 && pane.reading.auto_step;
-        pane.put_up(r, fades);
-        // Turned, an animation stays at its frame.
-        if pane.turning.is_none() {
-            pane.screen_mut().restart_frames();
-        }
-        self.viewer.refresh_glass(self.settings, self.ix, cx);
-        // Zoom and pan in sync (Y): the new picture takes the view the other
-        // panes show, instead of the fitted view a step starts from.
-        if let Some(view) = self.viewer.panes.synced_view(self.ix) {
-            self.pane().view_mut().set(view);
-        }
-        // A view kept from the picture before (Z, or sync) may be panned
-        // further than this one reaches past the pane, zoomed in or not:
-        // keep it in view.
-        self.pane().view_mut().clamp_pan();
-        // A locked, zoomed-in view, a fit that shows more than the pane, or a pane that grew
-        // while it was read: decode the new picture as sharp as it is drawn, and cut its
-        // full-size part past 8K.
-        let sharpening = self
-            .viewer
-            .sight_of(
-                self.lib,
-                self.settings,
-                self.record,
-                self.nav,
-                self.ingest,
-                self.home,
-                self.window,
-                self.tagging,
-                self.ix,
-            )
-            .sharpen_for_size(cx);
-        if self.viewer.panes[self.ix].view.zoom > 1.0 || self.viewer.panes[self.ix].wants_detail() {
-            self.viewer
-                .sight_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    self.ix,
-                )
-                .update_detail(cx);
-        }
-        // An animation shows its first frame at once; every frame follows.
-        if partial && !sharpening {
-            let long = self.viewer.panes[self.ix].screen.decoded_long;
-            self.viewer.sharpen(self.lib, self.ix, long, cx);
-        }
-        if let Some(mode) = sphere.filter(|_| detect) {
-            self.pane().around_mut().mode = Some(mode);
-            self.viewer
-                .sight_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    self.ix,
-                )
-                .apply_sphere(cx);
-        } else if self.viewer.panes[self.ix].around.mode.is_some() {
-            self.viewer
-                .sight_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    self.ix,
-                )
-                .update_sphere(cx);
-        }
-        if !self.viewer.panes[self.ix].motion.has && self.viewer.panes[self.ix].around.mode.is_none() {
-            self.start_motion(cx);
-        }
-        cx.notify();
     }
 
     /// Shows the pane's item again, by itself (written over, or its book's

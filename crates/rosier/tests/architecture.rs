@@ -326,7 +326,7 @@ const JOBS_BUILT_BY_JOBS: [(&str, &[&str]); 8] = [
     ("Film", &["Opener", "Sight", "Stepper"]),
     ("Follower", &["Opener", "Reader", "Strip"]),
     ("Hand", &["Sight", "Stepper", "Strip"]),
-    ("Opener", &["Reader", "Sight", "Strip"]),
+    ("Opener", &["Reader", "Strip"]),
     ("Reader", &["Opener", "Strip"]),
     ("Sight", &["Strip"]),
     ("Stepper", &["Opener", "Reader", "Strip"]),

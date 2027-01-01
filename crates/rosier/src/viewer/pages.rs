@@ -6,6 +6,7 @@ use crate::prefs::Settings;
 use crate::viewer::Viewer;
 use crate::viewer::jobs_on_a_pane::Reader;
 use crate::viewer::prefetch::prefetch_spread;
+use crate::viewer::present::show_ready;
 use rosier_media::book::Together;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -285,19 +286,20 @@ impl Reader<'_> {
         let crop = self.viewer.books.crops(self.lib, &self.viewer.panes[self.ix]);
         let key = book_key(&pages, rtl, long, crop);
         if let Some(r) = self.viewer.panes[self.ix].ahead_mut().take_book_ready(&key) {
-            self.viewer
-                .opener_of(
-                    self.lib,
-                    self.settings,
-                    self.record,
-                    self.nav,
-                    self.ingest,
-                    self.home,
-                    self.window,
-                    self.tagging,
-                    self.ix,
-                )
-                .show_ready(r, cx);
+            show_ready(
+                self.viewer,
+                self.lib,
+                self.settings,
+                self.record,
+                self.nav,
+                self.ingest,
+                self.home,
+                self.window,
+                self.tagging,
+                self.ix,
+                r,
+                cx,
+            );
             self.pane().screen_mut().forget_shown();
             prefetch_spread(self.viewer, self.lib, self.settings, self.ix, cx);
             return true;
@@ -317,19 +319,20 @@ impl Reader<'_> {
         wait_for(&self.viewer.panes[self.ix], cx, decoded, |this, ix, res, cx| {
             match res {
                 Ok(r) => {
-                    this.viewer
-                        .opener_of(
-                            &mut this.base.lib,
-                            &this.base.settings,
-                            &mut this.base.record,
-                            &this.base.nav,
-                            &mut this.base.ingest,
-                            &this.base.home,
-                            &mut this.base.window,
-                            &mut this.base.tagging,
-                            ix,
-                        )
-                        .show_ready(r, cx);
+                    show_ready(
+                        &mut this.viewer,
+                        &mut this.base.lib,
+                        &this.base.settings,
+                        &mut this.base.record,
+                        &this.base.nav,
+                        &mut this.base.ingest,
+                        &this.base.home,
+                        &mut this.base.window,
+                        &mut this.base.tagging,
+                        ix,
+                        r,
+                        cx,
+                    );
                     this.viewer.panes[ix].screen_mut().forget_shown();
                 }
                 Err(_) => {

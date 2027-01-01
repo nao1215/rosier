@@ -2,6 +2,7 @@
 //! and the owners are lent in one place. It changes here as each job borrows less.
 
 use crate::app::Rosier;
+use crate::pane::Ready;
 use crate::viewer::jobs_on_a_pane::{Film, Hand, Opener, Reader, Sight, Stepper, Strip};
 use rosier_media::video::Msg;
 
@@ -137,4 +138,24 @@ pub(crate) fn on_video(generation: u64, msg: Msg, r: &mut Rosier, cx: &mut gpui:
         msg,
         cx,
     )
+}
+
+/// Puts the decoded picture `ready` on screen in pane `ix`, as a file opened or a view of a book
+/// does.
+pub(crate) fn show_ready(ix: usize, r: &mut Rosier, ready: Ready, cx: &mut gpui::Context<Rosier>) {
+    let b = &mut r.base;
+    crate::viewer::present::show_ready(
+        &mut r.viewer,
+        &mut b.lib,
+        &b.settings,
+        &mut b.record,
+        &b.nav,
+        &mut b.ingest,
+        &b.home,
+        &mut b.window,
+        &mut b.tagging,
+        ix,
+        ready,
+        cx,
+    );
 }
