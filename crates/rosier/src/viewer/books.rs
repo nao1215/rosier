@@ -110,9 +110,8 @@ impl Books {
                         return None;
                     }
                     let name = book.own_pages().get(contents[k].page)?;
-                    let page = rosier_media::book::page_entry(this.base.lib.entries().get(book.entry)?, name);
-                    let wants =
-                        Self::wants_picture(&mut this.base.pictures, &this.viewer.panes, &this.base.lib, &page.path);
+                    let page = rosier_media::book::page_entry(this.lib.entries().get(book.entry)?, name);
+                    let wants = Self::wants_picture(&mut this.pictures, &this.viewer.panes, &this.lib, &page.path);
                     Some(wants.then_some(page))
                 });
                 let page = match next {

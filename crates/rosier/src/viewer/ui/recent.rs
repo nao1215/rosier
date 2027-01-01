@@ -5,11 +5,12 @@ use std::path::Path;
 
 use gpui::{AnyElement, Context, HoverListenerMode, MouseButton, MouseMoveEvent, Window, div, img, prelude::*, px};
 
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::browser::Browser;
 use crate::entries::EntryIx;
 use crate::fan;
 use crate::i18n::t;
+use crate::names::Names;
 use crate::render_images::to_render_image;
 use crate::theme;
 use crate::ui::DrawnAs as _;
@@ -143,12 +144,12 @@ impl crate::viewer::recent::Recent {
         let (path, at) = self.menu.clone()?;
         let forget = crate::viewer::ui::menus::menu_row("recent-forget".into(), t("recent.forget").to_string(), false)
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.viewer.forget_recent(&mut this.base.lib, &mut this.base.record, &path, cx);
+                this.viewer.forget_recent(&mut this.lib, &mut this.record, &path, cx);
             }));
         let menu =
             crate::ui::menu_surface().id("recent-menu").occlude().w(px(240.0)).p_1().child(forget).on_mouse_down_out(
                 cx.listener(|this, ev, _, cx| {
-                    this.base.input.menu_closed_by(ev, "recent-menu");
+                    this.input.menu_closed_by(ev, "recent-menu");
                     this.viewer.recent.menu = None;
                     cx.notify();
                 }),
@@ -158,28 +159,24 @@ impl crate::viewer::recent::Recent {
     }
 }
 
-impl Base {
-    /// The name of the item `k` of `row`, which starts at x `left` in a pane
-    /// `rw` wide.
-    fn recent_name(&self, row: &RecentRow, k: usize, left: f32, rw: f32) -> gpui::Div {
-        let path = &row.items[k];
-        let book = self.lib.find(path).is_some();
-        let name =
-            if book { self.names().file_name_of(path).unwrap_or_default() } else { self.names().folder_title(path) };
-        let middle = left + k as f32 * PITCH - row.scroll + SIDE / 2.0;
-        // Below its item, as wide as the nearer edge of the pane allows.
-        let w = NAME_W.min(2.0 * (middle.min(rw - middle) - 8.0)).max(PITCH);
-        div()
-            .absolute()
-            .left(px(middle - w / 2.0))
-            .bottom(px(6.0))
-            .w(px(w))
-            .text_xs()
-            .text_center()
-            .truncate()
-            .text_color(theme::text_dim())
-            .child(name)
-    }
+/// The name of the item `k` of `row`, which starts at x `left` in a pane `rw` wide.
+fn recent_name(names: Names<'_>, row: &RecentRow, k: usize, left: f32, rw: f32) -> gpui::Div {
+    let path = &row.items[k];
+    let book = names.lib.find(path).is_some();
+    let name = if book { names.file_name_of(path).unwrap_or_default() } else { names.folder_title(path) };
+    let middle = left + k as f32 * PITCH - row.scroll + SIDE / 2.0;
+    // Below its item, as wide as the nearer edge of the pane allows.
+    let w = NAME_W.min(2.0 * (middle.min(rw - middle) - 8.0)).max(PITCH);
+    div()
+        .absolute()
+        .left(px(middle - w / 2.0))
+        .bottom(px(6.0))
+        .w(px(w))
+        .text_xs()
+        .text_center()
+        .truncate()
+        .text_color(theme::text_dim())
+        .child(name)
 }
 
 impl Browser {
@@ -306,17 +303,18 @@ impl Rosier {
         let row = self.viewer.recent.row.as_mut()?;
         let track = row.track;
         let items = self.browser.recent_items(
-            &self.base.lib,
-            &self.base.settings,
-            &self.base.record,
-            &self.base.nav,
-            &mut self.base.pictures,
+            &self.lib,
+            &self.settings,
+            &self.record,
+            &self.nav,
+            &mut self.pictures,
             row,
             scale,
             cx,
         );
         let left = (rw - track.w) / 2.0;
-        let name = row.marked().map(|k| self.base.recent_name(row, k, left, rw));
+        let names = Names { lib: &self.lib, settings: &self.settings };
+        let name = row.marked().map(|k| recent_name(names, row, k, left, rw));
         let origin = rx + left;
         let view = div()
             .drawn_as(|| "recent-row".to_string())
@@ -330,16 +328,16 @@ impl Rosier {
             .occlude()
             .on_drop(cx.listener(move |this, paths: &gpui::ExternalPaths, _, cx| {
                 this.viewer.dropped(
-                    this.base.record.private(),
-                    &mut this.base.input,
-                    &mut this.base.ingest,
+                    this.record.private(),
+                    &mut this.input,
+                    &mut this.ingest,
                     paths.paths(),
                     Some(ix),
                     cx,
                 );
             }))
             .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
-                this.viewer.pointer_moved(&this.base.tagging, Some(ix), cx);
+                this.viewer.pointer_moved(&this.tagging, Some(ix), cx);
                 this.offers().point(Some(f32::from(ev.position.x) - origin), true, scale, cx);
             }))
             .hover_listener_mode(HoverListenerMode::InputModalityIndependent)

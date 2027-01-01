@@ -221,7 +221,7 @@ impl BoardView {
         if !over || r.boards.desk.board.locked || self.drag.is_some() {
             return None;
         }
-        let (page, pages, rtl) = r.boards.board_book(&r.base.lib, &r.base.settings, id)?;
+        let (page, pages, rtl) = r.boards.board_book(&r.lib, &r.settings, id)?;
         if self.covered(id, (x + w / 2.0 - 60.0, y + h - 36.0, 120.0, 28.0), cx) {
             return None;
         }
@@ -230,15 +230,7 @@ impl BoardView {
                 .hover(|s| s.bg(theme::scrim()))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.rosier.update(cx, |r, cx| {
-                        r.boards.turn_page(
-                            &r.base.lib,
-                            &r.base.settings,
-                            &mut r.base.ingest,
-                            &r.base.record,
-                            id,
-                            on,
-                            cx,
-                        );
+                        r.boards.turn_page(&r.lib, &r.settings, &mut r.ingest, &r.record, id, on, cx);
                     });
                 }))
                 .child(icon(ic, 13.0, gpui::white()))
@@ -284,7 +276,7 @@ impl BoardView {
                 .child(icon(ic, side * 0.5, gpui::white()))
         };
         let toggle = cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, _, cx| {
-            this.rosier.update(cx, |r, cx| r.boards.play_on_board(&r.base.lib, &r.base.ingest, id, cx));
+            this.rosier.update(cx, |r, cx| r.boards.play_on_board(&r.lib, &r.ingest, id, cx));
         });
         let Some(play) = play.filter(|p| !p.paused) else {
             let side = (w.min(h) * 0.4).clamp(24.0, 52.0);
@@ -384,14 +376,15 @@ impl BoardView {
         let says = match shows {
             _ if hidden => {
                 let r = self.rosier.read(cx);
-                r.boards.kept_off_board(&r.base.lib, &r.base.ingest, source)
+                r.boards.kept_off_board(&r.lib, &r.ingest, source)
             }
             Shows::Missing => Some("board.missing"),
             Shows::Another => Some("board.another"),
             Shows::Broken => Some("board.unreadable"),
             Shows::Nothing | Shows::Picture => None,
         };
-        let name = self.rosier.read(cx).base.names().file_name_of(&source.path);
+        let r = self.rosier.read(cx);
+        let name = crate::names::Names { lib: &r.lib, settings: &r.settings }.file_name_of(&source.path);
         let base = div().absolute().top_0().left_0().w(px(w)).h(px(h)).overflow_hidden();
         let Some(says) = says.filter(|_| w > 90.0 && h > 50.0) else { return base.into_any_element() };
         let (id, path) = (i.id, source.path.clone());
@@ -424,7 +417,7 @@ impl BoardView {
                 d.child(act("board-take", "board.take").on_click(cx.listener(move |this, _, _, cx| {
                     let of = (id, this.turn);
                     this.rosier.update(cx, |r, cx| {
-                        r.boards.file_found(&r.base.lib, &mut r.base.ingest, &r.base.record, of, &path, cx);
+                        r.boards.file_found(&r.lib, &mut r.ingest, &r.record, of, &path, cx);
                     });
                 })))
             })
@@ -466,7 +459,7 @@ impl BoardView {
     pub(super) fn closer(&self, id: u64, plane: (f32, f32), cx: &Context<Self>) -> Div {
         let r = self.rosier.read(cx);
         let b = &r.boards;
-        let shown = b.desk.board.item(id).filter(|_| r.boards.can_look_at(&r.base.lib, &r.base.ingest, id)).map(|i| {
+        let shown = b.desk.board.item(id).filter(|_| r.boards.can_look_at(&r.lib, &r.ingest, id)).map(|i| {
             let s = (plane.0 / i.w).min(plane.1 / i.h);
             let (w, h) = (i.w * s, i.h * s);
             let still = b.desk.pictures.get(&id).and_then(|p| p.image.as_ref());
@@ -524,7 +517,7 @@ impl BoardView {
                         |this, _, cx| this.look_on(true, cx),
                         cx,
                     ))
-                    .when(r.boards.plays_on_board(&r.base.lib, &r.base.ingest, id), |d| {
+                    .when(r.boards.plays_on_board(&r.lib, &r.ingest, id), |d| {
                         let play = r.boards.plays.of(id);
                         let on = play.is_some_and(|p| !p.paused);
                         d.child(self.tool(

@@ -95,7 +95,7 @@ impl Drop for Steps {
 
 /// Checks what must hold whatever was done before.
 fn check(r: &Rosier) {
-    let files = r.base.lib.entries().len();
+    let files = r.lib.entries().len();
     assert!([1, 2, 4].contains(&r.viewer.panes.len()), "{} panes", r.viewer.panes.len());
     assert!(
         r.viewer.panes.focused() < r.viewer.panes.len(),
@@ -120,7 +120,7 @@ fn check(r: &Rosier) {
         // One no scan lists is there only when asked for.
         let asked = |f: &Path| p.given || p.asked.as_deref() == Some(f);
         let dotted =
-            p.items.iter().filter_map(|&i| r.base.lib.path(i)).find(|f| rosier_media::media::dot_name(f) && !asked(f));
+            p.items.iter().filter_map(|&i| r.lib.path(i)).find(|f| rosier_media::media::dot_name(f) && !asked(f));
         assert!(dotted.is_none(), "pane {ix} lists {dotted:?}");
         assert!(p.screen.shown.is_none_or(|i| i < nr(files)), "pane {ix} shows a file past the library's");
         assert!(
@@ -128,10 +128,10 @@ fn check(r: &Rosier) {
             "pane {ix} is in another file's book"
         );
         if p.source == Some(PaneSource::Favorites) {
-            assert!(p.items.iter().all(|&i| r.base.lib.is_favorite(i)), "pane {ix} keeps a file that is no favorite");
+            assert!(p.items.iter().all(|&i| r.lib.is_favorite(i)), "pane {ix} keeps a file that is no favorite");
         }
         if let Some(playing) = &p.play.reel {
-            let now = p.current().map(|i| r.base.lib.entries()[i].id);
+            let now = p.current().map(|i| r.lib.entries()[i].id);
             assert_eq!(now, Some(playing.reel.scene().item), "pane {ix} is not in the video of its scene");
         }
         if let Some(order) = &p.unshuffled {
@@ -139,7 +139,7 @@ fn check(r: &Rosier) {
             assert_eq!(set(order), set(&p.items), "pane {ix}: two orders of the same files");
         }
     }
-    if r.viewer.panes.sync_settings() && r.base.nav.in_player() {
+    if r.viewer.panes.sync_settings() && r.nav.in_player() {
         let mut set = r.viewer.panes.iter().filter(|p| p.source.is_some()).map(|p| p.shared_settings());
         if let Some(first) = set.next() {
             assert!(set.all(|s| s == first), "in sync, but the settings differ");
@@ -148,51 +148,43 @@ fn check(r: &Rosier) {
     for menu in [r.viewer.controls.menu().map(|m| m.0), r.viewer.controls.stars(), r.viewer.controls.volume()] {
         assert!(menu.is_none_or(|ix| ix < r.viewer.panes.len()), "the menu of a pane that went");
     }
-    assert!(r.base.lib.loops().values().all(|(a, b)| 0.0 <= *a && a < b), "{:?}", r.base.lib.loops());
+    assert!(r.lib.loops().values().all(|(a, b)| 0.0 <= *a && a < b), "{:?}", r.lib.loops());
     // The keys go to the open list of tags, so it is one that shows.
-    if let Some(crate::tagging::TagsOf::Pane(ix, path)) = &r.base.tagging.open {
-        let now = r.viewer.panes.get(*ix).and_then(|p| p.current()).and_then(|i| r.base.lib.path(i));
+    if let Some(crate::tagging::TagsOf::Pane(ix, path)) = &r.tagging.open {
+        let now = r.viewer.panes.get(*ix).and_then(|p| p.current()).and_then(|i| r.lib.path(i));
         assert!(
-            r.base.nav.in_player() && *ix == r.viewer.panes.focused(),
+            r.nav.in_player() && *ix == r.viewer.panes.focused(),
             "the tags of pane {ix}, with the keys on {}",
             r.viewer.panes.focused()
         );
         assert_eq!(now, Some(path.as_path()), "the tags of a file no longer in pane {ix}");
     }
-    let gone = matches!(&r.browser.listing().scope, crate::library::Scope::Tag(Some(name)) if !r.base.lib.marks.tags().has(name));
-    assert!(
-        !gone || !r.base.ingest.is_loaded(),
-        "the library lists a tag that is no more: {:?}",
-        r.browser.listing().scope
-    );
+    let gone =
+        matches!(&r.browser.listing().scope, crate::library::Scope::Tag(Some(name)) if !r.lib.marks.tags().has(name));
+    assert!(!gone || !r.ingest.is_loaded(), "the library lists a tag that is no more: {:?}", r.browser.listing().scope);
     assert!(r.browser.tiles.selected().is_none_or(|i| i < nr(files)), "a file past the library's is selected");
     assert!(r.browser.tiles.shown().iter().all(|&i| i < nr(files)), "the grid lists a file past the library's");
     // What is kept for the sidebar is what it would be now, or is known not to be. Each of
     // them stood still once when a file was hidden, tagged or written over elsewhere.
-    if !r.browser.counts_are_old(r.base.record.revisions()) {
+    if !r.browser.counts_are_old(r.record.revisions()) {
         assert_eq!(
             r.browser.scenes.lists(),
-            crate::scene_lists::lists_of(
-                &r.base.lib,
-                r.base.settings.scenes,
-                r.base.record.private(),
-                r.browser.listing().kind
-            ),
+            crate::scene_lists::lists_of(&r.lib, r.settings.scenes, r.record.private(), r.browser.listing().kind),
             "the scenes in the sidebar"
         );
         assert_eq!(
-            r.base.tagging.counts,
+            r.tagging.counts,
             {
                 let list = r.browser.listing();
-                r.base.lib.count_tags(list.kind, list.orientation)
+                r.lib.count_tags(list.kind, list.orientation)
             },
             "the tags in the sidebar"
         );
         // Shapes that come in are listed together, twice a second.
-        if r.base.ingest.sizes_left().is_none() {
+        if r.ingest.sizes_left().is_none() {
             assert_eq!(
                 r.browser.narrowed(),
-                r.base.lib.narrowed(r.browser.listing().kind, r.browser.listing().orientation).as_ref(),
+                r.lib.narrowed(r.browser.listing().kind, r.browser.listing().orientation).as_ref(),
                 "the counts of the filters"
             );
         }
@@ -211,24 +203,15 @@ fn tag_step(h: &mut Harness, rng: &mut Rng) -> String {
             h.update(|r, cx| {
                 let tiles =
                     r.browser.tiles.shown().iter().skip(from % r.browser.tiles.shown().len().max(1)).take(n + 1);
-                r.browser.picks_mut().files = tiles.filter_map(|&i| r.base.lib.path(i)).map(PathBuf::from).collect();
-                r.browser.tag_chosen(
-                    On::test(),
-                    &mut r.base.lib,
-                    &r.base.settings,
-                    &mut r.base.record,
-                    &mut r.base.tagging,
-                    name,
-                    on,
-                    cx,
-                );
+                r.browser.picks_mut().files = tiles.filter_map(|&i| r.lib.path(i)).map(PathBuf::from).collect();
+                r.browser.tag_chosen(On::test(), &mut r.lib, &r.settings, &mut r.record, &mut r.tagging, name, on, cx);
             });
             format!("{} {name} on {} tiles", if on { "put" } else { "took" }, n + 1)
         }
         4 => {
             let on = rng.below(2) == 0;
             h.update(|r, cx| {
-                let chosen = r.browser.tiles.tiles_to_mark(&r.base.lib);
+                let chosen = r.browser.tiles.tiles_to_mark(&r.lib);
                 r.marker().set_favorites(On::test(), &chosen, on, cx);
             });
             format!("the chosen are favorites: {on}")
@@ -240,10 +223,10 @@ fn tag_step(h: &mut Harness, rng: &mut Rng) -> String {
         6 => {
             let to = ["owl", "bear", "to print"][rng.below(3)];
             h.update(|r, cx| {
-                if r.base.lib.marks.tags().has(name) && !r.base.lib.marks.tags().has(to) {
+                if r.lib.marks.tags().has(name) && !r.lib.marks.tags().has(to) {
                     {
-                        let marked = r.base.lib.change_tags(Change::Rename { from: name.into(), to: to.into() });
-                        r.base.record.keep(&r.base.lib, marked);
+                        let marked = r.lib.change_tags(Change::Rename { from: name.into(), to: to.into() });
+                        r.record.keep(&r.lib, marked);
                     }
                     r.marker().leave_gone_tag(cx);
                 }
@@ -253,7 +236,7 @@ fn tag_step(h: &mut Harness, rng: &mut Rng) -> String {
         _ => {
             let scope = Scope::Tag((n > 0).then(|| name.to_string()));
             h.update(|r, cx| {
-                if !r.base.lib.marks.tags().is_empty() && (n == 0 || r.base.lib.marks.tags().has(name)) {
+                if !r.lib.marks.tags().is_empty() && (n == 0 || r.lib.marks.tags().has(name)) {
                     r.set_scope(scope.clone(), cx);
                 }
             });
@@ -267,17 +250,16 @@ fn scenes(h: &mut Harness, rng: &mut Rng) -> String {
     let (what, n) = (rng.below(3), rng.below(1000));
     h.update(|r, cx| {
         let videos: Vec<EntryIx> =
-            r.base.lib.entries().numbers().filter(|&i| r.base.lib.entries()[i].kind == Kind::Video).collect();
+            r.lib.entries().numbers().filter(|&i| r.lib.entries()[i].kind == Kind::Video).collect();
         if what == 0 && !videos.is_empty() {
             let i = videos[n % videos.len()];
-            let ab = (r.base.lib.loop_of(i).is_none() && crate::library::kept(r.base.lib.entries()[i].id))
-                .then_some((0.2, 0.5));
-            let marked = r.base.lib.set_loop(i, ab);
-            r.base.record.keep(&r.base.lib, marked);
-            return format!("the loop of {:?} is {ab:?}", r.base.lib.path(i));
+            let ab = (r.lib.loop_of(i).is_none() && crate::library::kept(r.lib.entries()[i].id)).then_some((0.2, 0.5));
+            let marked = r.lib.set_loop(i, ab);
+            r.record.keep(&r.lib, marked);
+            return format!("the loop of {:?} is {ab:?}", r.lib.path(i));
         }
         r.set_settings(|s| s.scenes = crate::prefs::ScenesOf::Both, cx);
-        if r.base.nav.in_library() {
+        if r.nav.in_library() {
             r.set_scope(crate::library::Scope::Scenes, cx);
         }
         let k = n % r.browser.scenes.lists().len().max(1);
@@ -313,7 +295,7 @@ fn right_pictures(h: &mut Harness) {
         p.current().is_none() || p.on_screen() || p.reading.layout.is_some_and(|l| l.vertical)
     };
     let settled = |r: &Rosier| (0..r.viewer.panes.len()).all(|ix| ready(r, ix)) && !r.is_reading();
-    if h.read(|r| !r.base.nav.in_player()) {
+    if h.read(|r| !r.nav.in_player()) {
         return;
     }
     if h.wait_for(|r| settled(r).then_some(())).is_none() {
@@ -323,7 +305,7 @@ fn right_pictures(h: &mut Harness) {
     let shown = h.read(|r| {
         let one = |ix: usize| {
             let p = &r.viewer.panes[ix];
-            let e = r.base.lib.entries().get(p.current()?)?;
+            let e = r.lib.entries().get(p.current()?)?;
             let whole =
                 p.play.video.is_none() && p.notes.error.is_none() && p.around.mode.is_none() && !p.screen.partial;
             let plain = p.reading.layout.is_none_or(|l| !l.vertical) && p.screen.fade_from.is_none();
@@ -335,7 +317,7 @@ fn right_pictures(h: &mut Harness) {
             if !whole || !plain || !here(e) || (p.reading.book.is_none() && p.screen.shown != p.current()) {
                 return None;
             }
-            let (pages, rtl) = match (r.viewer.panes[ix].pages(&r.base.lib).view(), &p.reading.book) {
+            let (pages, rtl) = match (r.viewer.panes[ix].pages(&r.lib).view(), &p.reading.book) {
                 (Some(view), _) => view,
                 (None, Some(b)) => (vec![rosier_media::book::page_entry(e, b.pages().get(p.reading.page)?)], false),
                 _ if e.kind == Kind::Image => (vec![e.clone()], false),
@@ -344,8 +326,8 @@ fn right_pictures(h: &mut Harness) {
             if p.reading.book.is_none() && !pages.iter().all(here) {
                 return None;
             }
-            let crop = r.viewer.books.crops(&r.base.lib, &r.viewer.panes[ix])
-                && r.viewer.panes[ix].pages(&r.base.lib).view().is_some();
+            let crop =
+                r.viewer.books.crops(&r.lib, &r.viewer.panes[ix]) && r.viewer.panes[ix].pages(&r.lib).view().is_some();
             Some((pages, rtl, crop, p.screen.frame_long, p.screen.frame.clone()?))
         };
         (0..r.viewer.panes.len()).map(one).collect::<Vec<_>>()
@@ -378,8 +360,8 @@ fn right_columns(h: &mut Harness) {
         let want = r
             .viewer
             .panes
-            .pages(&r.base.lib, ix)
-            .and_then(|p| p.column().wanted(&r.base.settings))
+            .pages(&r.lib, ix)
+            .and_then(|p| p.column().wanted(&r.settings))
             .filter(|_| p.notes.error.is_none())
             .unwrap_or_default();
         want.into_iter().filter(|(e, _)| e.kind == Kind::Image && !there(&e.path)).map(|(e, _)| e.path).collect()
@@ -390,16 +372,12 @@ fn right_columns(h: &mut Harness) {
     let pages = h.read(|r| {
         let mut pages = Vec::new();
         for ix in 0..r.viewer.panes.len() {
-            for (e, _) in r
-                .viewer
-                .panes
-                .pages(&r.base.lib, ix)
-                .and_then(|p| p.column().wanted(&r.base.settings))
-                .unwrap_or_default()
+            for (e, _) in
+                r.viewer.panes.pages(&r.lib, ix).and_then(|p| p.column().wanted(&r.settings)).unwrap_or_default()
             {
                 let file = r.viewer.panes[ix]
                     .current()
-                    .and_then(|i| r.base.lib.entries().get(i))
+                    .and_then(|i| r.lib.entries().get(i))
                     .filter(|_| r.viewer.panes[ix].reading.book.is_some());
                 let file = file.unwrap_or(&e);
                 let now = rosier_media::media::entry(file.path.clone(), || std::fs::metadata(&file.path).ok());
@@ -449,7 +427,7 @@ fn unsure(r: &Rosier) -> bool {
     let open = books.len();
     books.sort_unstable();
     books.dedup();
-    r.base.record.private().on() || books.len() < open
+    r.record.private().on() || books.len() < open
 }
 
 /// What a pane shows, as the user sees it.
@@ -478,7 +456,7 @@ struct Kept {
 }
 
 fn stars_of(r: &Rosier, i: EntryIx) -> u8 {
-    r.base.lib.entries().get(i).and_then(|e| r.base.lib.ratings().get(&e.id)).copied().unwrap_or(0)
+    r.lib.entries().get(i).and_then(|e| r.lib.ratings().get(&e.id)).copied().unwrap_or(0)
 }
 
 /// What is kept of the library's view and the settings.
@@ -509,29 +487,29 @@ fn view_of(r: &Rosier) -> Session {
 
 /// The files pane `p` goes through, in its order.
 fn listed(r: &Rosier, p: &crate::pane::Pane) -> Vec<PathBuf> {
-    p.items.iter().filter_map(|&i| r.base.lib.path(i)).map(Path::to_path_buf).collect()
+    p.items.iter().filter_map(|&i| r.lib.path(i)).map(Path::to_path_buf).collect()
 }
 
 /// What the next start must show. None in private mode, which leaves the
 /// session as it was before.
 fn kept(r: &Rosier, pages: bool) -> Option<Kept> {
     // Without a folder in the library, rosier starts on the first screen.
-    if r.base.record.private().on() || r.base.nav.onboarding() || r.base.lib.sources().is_empty() {
+    if r.record.private().on() || r.nav.onboarding() || r.lib.sources().is_empty() {
         return None;
     }
     let shown = |p: &crate::pane::Pane| {
         let i = p.current()?;
-        let file = r.base.lib.path(i)?.to_path_buf();
+        let file = r.lib.path(i)?.to_path_buf();
         let comes = !p.opened_private
-            && !r.base.record.private().in_private_source(&r.base.lib, &file)
-            && !r.base.ingest.looking_at(&r.base.lib, p)
+            && !r.record.private().in_private_source(&r.lib, &file)
+            && !r.ingest.looking_at(&r.lib, p)
             && p.notes.error.is_none()
             && file.exists()
-            && !r.base.lib.is_hidden(i);
+            && !r.lib.is_hidden(i);
         // The book opens where it was read last, which may be in another pane since this one
         // took note of its place.
         let read_on = p.reading.noted.page.is_some_and(|(at, ..)| {
-            at == p.reading.book_at() && r.base.lib.resume_book_at(i).is_some_and(|last| last as usize != at as usize)
+            at == p.reading.book_at() && r.lib.resume_book_at(i).is_some_and(|last| last as usize != at as usize)
         });
         let page = p
             .reading
@@ -541,11 +519,11 @@ fn kept(r: &Rosier, pages: bool) -> Option<Kept> {
             .map(|_| p.reading.page);
         // Near its end a column of pictures starts at the one its last screen
         // begins with. A folder that was made one in another pane is one here too then.
-        let folder = file.parent().and_then(|dir| r.base.lib.layouts().get(dir));
+        let folder = file.parent().and_then(|dir| r.lib.layouts().get(dir));
         let column =
             p.reading.book.is_none() && [p.reading.layout.as_ref(), folder].into_iter().flatten().any(|l| l.vertical);
         let list = listed(r, p);
-        let plays = !p.play.paused && p.order != PlayOrder::RepeatOne && r.base.lib.entries()[i].kind == Kind::Video;
+        let plays = !p.play.paused && p.order != PlayOrder::RepeatOne && r.lib.entries()[i].kind == Kind::Video;
         let next = plays.then(|| list.iter().skip_while(|f| **f != file).nth(1).or(list.first()).cloned()).flatten();
         (comes && !column).then_some(Shown { file, page, list, next })
     };
@@ -562,8 +540,8 @@ fn kept(r: &Rosier, pages: bool) -> Option<Kept> {
 /// Whether pane `ix` is on a book with another one of its folder in the list.
 fn in_a_series(r: &Rosier, ix: usize) -> bool {
     let p = &r.viewer.panes[ix];
-    let folder = |i: EntryIx| r.base.lib.path(i).and_then(Path::parent);
-    let book = |i: &EntryIx| r.base.lib.entries()[*i].kind == Kind::Book;
+    let folder = |i: EntryIx| r.lib.path(i).and_then(Path::parent);
+    let book = |i: &EntryIx| r.lib.entries()[*i].kind == Kind::Book;
     p.current()
         .filter(book)
         .is_some_and(|on| p.items.iter().any(|&i| i != on && book(&i) && folder(nr(i.row())) == folder(nr(on.row()))))
@@ -590,21 +568,20 @@ fn restart(mut h: Harness, cx: &mut TestAppContext, pages: bool) -> Harness {
         // Closed while pictures of the board have the panes, it starts with what Back
         // brings.
         r.back_from_board(cx);
-        (r.viewer.panes.iter().any(|p| r.base.ingest.looking_at(&r.base.lib, p)), kept(r, pages))
+        (r.viewer.panes.iter().any(|p| r.ingest.looking_at(&r.lib, p)), kept(r, pages))
     });
     let mut h = h.restart(cx);
     probe::hold_glides(true);
     // Nothing is saved before the library is read.
-    h.wait_for(|r| (!r.is_reading() && r.base.ingest.is_loaded()).then_some(()));
+    h.wait_for(|r| (!r.is_reading() && r.ingest.is_loaded()).then_some(()));
     let Some(before) = before else { return h };
-    let browse = h.read(|r| r.base.nav.in_library());
+    let browse = h.read(|r| r.nav.in_library());
     // A book opens with its pane, which waits in the library.
     if browse && before.shown.iter().flatten().any(|s| s.page.is_some()) {
         h.update(|r, cx| r.go_split(cx));
     }
     let same = |r: &Rosier| {
-        let file =
-            |ix: usize| r.viewer.panes.get(ix).and_then(|p| r.base.lib.path(p.current()?)).map(Path::to_path_buf);
+        let file = |ix: usize| r.viewer.panes.get(ix).and_then(|p| r.lib.path(p.current()?)).map(Path::to_path_buf);
         let page = |ix: usize| r.viewer.panes.get(ix).filter(|p| p.reading.book.is_some()).map(|p| p.reading.page);
         // Pictures side by side come back on the first of the two, or in the pair
         // next to that when a file new to the folder moved the pairs along.
@@ -617,17 +594,14 @@ fn restart(mut h: Harness, cx: &mut TestAppContext, pages: bool) -> Harness {
             p.is_some_and(|p| {
                 let near =
                     p.items.iter().enumerate().filter(|(at, _)| (p.pos.saturating_sub(2)..p.pos + 4).contains(at));
-                r.viewer.panes[ix]
-                    .pages(&r.base.lib)
-                    .view()
-                    .is_some_and(|(two, _)| two.iter().any(|e| e.path == s.file))
-                    || listed(r, p) != s.list && near.filter_map(|(_, &i)| r.base.lib.path(i)).any(|f| f == s.file)
+                r.viewer.panes[ix].pages(&r.lib).view().is_some_and(|(two, _)| two.iter().any(|e| e.path == s.file))
+                    || listed(r, p) != s.list && near.filter_map(|(_, &i)| r.lib.path(i)).any(|f| f == s.file)
             })
         };
         // A RAW file is under its JPEG then, if that came since it was opened.
         let its_jpeg = |ix: usize, raw: &Path| {
-            let raw = r.base.lib.find(raw).filter(|_| r.base.settings.raw_with_jpeg);
-            raw.and_then(|i| r.base.lib.jpeg_beside(i)).is_some_and(|jpeg| r.viewer.panes[ix].current() == Some(jpeg))
+            let raw = r.lib.find(raw).filter(|_| r.settings.raw_with_jpeg);
+            raw.and_then(|i| r.lib.jpeg_beside(i)).is_some_and(|jpeg| r.viewer.panes[ix].current() == Some(jpeg))
         };
         let shown = |(ix, s): (usize, &Option<Shown>)| {
             s.as_ref().is_none_or(|s| {
@@ -647,7 +621,7 @@ fn restart(mut h: Harness, cx: &mut TestAppContext, pages: bool) -> Harness {
     };
     if h.wait_for(|r| same(r).then_some(())).is_none() {
         let now = h.read(|r| kept(r, pages));
-        let session = std::fs::read_to_string(h.read(|r| r.base.home.session()));
+        let session = std::fs::read_to_string(h.read(|r| r.home.session()));
         panic!("started again it shows\n{now:#?}\nand before it was\n{before:#?}\n{session:?}");
     }
     h
@@ -660,23 +634,23 @@ fn board_step(h: &mut Harness, rng: &mut Rng) -> String {
     let what = match rng.below(14) {
         12 | 13 => {
             h.update(|r, cx| {
-                r.boards.have_board(&r.base.record, &r.base.home);
+                r.boards.have_board(&r.record, &r.home);
                 let ids: HashSet<u64> = r.boards.board().items().iter().map(|i| i.id).filter(|i| i % 3 == 0).collect();
                 let by = [1, 3, rosier_media::turn::MIRROR, 0][pick];
                 r.boards.change(
-                    &mut r.base.ingest,
-                    &r.base.record,
+                    &mut r.ingest,
+                    &r.record,
                     |b| if by > 0 { b.board_mut().turn(&ids, by) } else { b.board_mut().toggle_gray(&ids) },
                     cx,
                 );
-                r.boards.look_after_board(&r.base.record, &r.base.home, cx);
+                r.boards.look_after_board(&r.record, &r.home, cx);
             });
             format!("part of the board turned ({pick})")
         }
         0 | 1 => {
             h.update(|r, cx| {
-                if !r.base.nav.onboarding() && !r.base.lib.entries().is_empty() {
-                    r.tile_to_board(On::test(), nr(n % r.base.lib.entries().len()), cx);
+                if !r.nav.onboarding() && !r.lib.entries().is_empty() {
+                    r.tile_to_board(On::test(), nr(n % r.lib.entries().len()), cx);
                 }
             });
             format!("tile {n} to the board")
@@ -687,7 +661,7 @@ fn board_step(h: &mut Harness, rng: &mut Rng) -> String {
         }
         3..=5 => {
             h.update(|r, cx| {
-                r.boards.have_board(&r.base.record, &r.base.home);
+                r.boards.have_board(&r.record, &r.home);
                 let all = r.boards.board().as_added();
                 r.boards.pick(all.iter().skip(n % all.len().max(1)).take(pick + 1).copied().collect());
                 r.board_to_panes(cx)
@@ -699,14 +673,14 @@ fn board_step(h: &mut Harness, rng: &mut Rng) -> String {
             "back from the board".into()
         }
         8 => {
-            h.update(|r, cx| r.boards.new_board(&mut r.base.ingest, &r.base.record, &r.base.home, cx));
+            h.update(|r, cx| r.boards.new_board(&mut r.ingest, &r.record, &r.home, cx));
             "new board".into()
         }
         9 => {
             h.update(|r, cx| {
                 let other = r.boards.list().last().map(|b| b.id);
                 other.into_iter().for_each(|id| {
-                    r.boards.open_board(On::test(), &mut r.base.ingest, &r.base.record, &r.base.home, id, cx);
+                    r.boards.open_board(On::test(), &mut r.ingest, &r.record, &r.home, id, cx);
                 });
             });
             "last board".into()
@@ -714,9 +688,9 @@ fn board_step(h: &mut Harness, rng: &mut Rng) -> String {
         10 => {
             h.update(|r, cx| {
                 if pick == 0 {
-                    r.boards.delete_board(&mut r.base.ingest, &r.base.record, &r.base.home, &mut r.base.undo, cx);
+                    r.boards.delete_board(&mut r.ingest, &r.record, &r.home, &mut r.undo, cx);
                 } else {
-                    r.boards.bring_board_back(&mut r.base.ingest, &r.base.record, &mut r.base.undo, cx);
+                    r.boards.bring_board_back(&mut r.ingest, &r.record, &mut r.undo, cx);
                 }
             });
             format!("board deleted or brought back ({pick})")
@@ -724,12 +698,12 @@ fn board_step(h: &mut Harness, rng: &mut Rng) -> String {
         _ => {
             h.update(|r, cx| {
                 r.boards.change(
-                    &mut r.base.ingest,
-                    &r.base.record,
+                    &mut r.ingest,
+                    &r.record,
                     |b| if pick < 2 { b.board_mut().undo() } else { b.board_mut().tidy(None) },
                     cx,
                 );
-                r.boards.look_after_board(&r.base.record, &r.base.home, cx);
+                r.boards.look_after_board(&r.record, &r.home, cx);
             });
             format!("board undone or tidied ({pick})")
         }
@@ -741,7 +715,7 @@ fn board_step(h: &mut Harness, rng: &mut Rng) -> String {
         let ids: HashSet<u64> = r.boards.board().items().iter().map(|i| i.id).collect();
         assert_eq!(ids.len(), r.boards.board().items().len());
         assert!(
-            r.boards.private() == r.base.record.private().on() || !r.boards.shelf.is_loaded(),
+            r.boards.private() == r.record.private().on() || !r.boards.shelf.is_loaded(),
             "the board of another mode"
         );
     });
@@ -773,18 +747,18 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
         103 | 104 => {
             let folder = src.join(["trip", "pngs", "new", "books", "trip/day2"][rng.below(5)]);
             let hidden = rng.below(3) == 0;
-            h.update(|r, cx| r.browser.set_hidden(&mut r.base, folder.clone(), hidden, cx));
+            h.update(|r, cx| r.marker().set_hidden(folder.clone(), hidden, cx));
             format!("{} hidden: {hidden}", folder.display())
         }
         98 => {
             // What is written or open may be so as anything else happens.
             h.keys("t");
-            format!("t, the tags open: {}", h.read(|r| r.base.tagging.open.is_some()))
+            format!("t, the tags open: {}", h.read(|r| r.tagging.open.is_some()))
         }
         78..=95 => {
             // Presses, on what is there to be pressed or anywhere.
             use gpui::{MouseButton, MouseDownEvent, MouseUpEvent};
-            if h.read(|r| r.base.nav.onboarding()) {
+            if h.read(|r| r.nav.onboarding()) {
                 return "no presses on the first screen".into();
             }
             let window = h.cx.update(|window, _| window.viewport_size());
@@ -799,7 +773,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             };
             let ((name, at), (_, to)) = (spot(), spot());
             // Its buttons and a drag of it do what no test window can.
-            if f32::from(at.y) < h.read(|r| r.base.window.titlebar_h()) {
+            if f32::from(at.y) < h.read(|r| r.window.titlebar_h()) {
                 return "no presses on the title bar".into();
             }
             let (what, times) = (rng.below(8), 1 + rng.below(2));
@@ -826,8 +800,8 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
         0..=2 => {
             let (pane, i) = (rng.below(4), rng.below(1000));
             h.update(|r, cx| {
-                if !r.base.lib.entries().is_empty() {
-                    r.play_in_pane(pane % r.viewer.panes.len(), nr(i % r.base.lib.entries().len()), cx);
+                if !r.lib.entries().is_empty() {
+                    r.play_in_pane(pane % r.viewer.panes.len(), nr(i % r.lib.entries().len()), cx);
                 }
             });
             format!("play {i} in {pane}")
@@ -836,24 +810,24 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             *made += 1;
             let to = ["trip", "pngs", "new"][rng.below(3)];
             picture(&src.join(to).join(format!("img_{}_{made}.png", rng.below(9))), 40, 30, *made as u8);
-            h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
+            h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
             format!("a file made in {to}")
         }
         4 | 5 => {
             let i = rng.below(1000);
             let gone = h.read(|r| {
-                let files = &r.base.lib.entries();
+                let files = &r.lib.entries();
                 (files.len() > 4).then(|| files[nr(i % files.len())].path.clone())
             });
             let Some(gone) = gone else { return "nothing to delete".into() };
             if rng.below(2) == 0 {
                 let _ = std::fs::remove_file(&gone);
-                h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
+                h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
                 format!("deleted {}", gone.display())
             } else {
                 let to = gone.with_file_name(format!("moved_{i}.{}", gone.extension().unwrap().to_string_lossy()));
                 let _ = std::fs::rename(&gone, &to);
-                h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
+                h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
                 format!("renamed {} to {}", gone.display(), to.display())
             }
         }
@@ -866,13 +840,11 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                 Scope::Favorites,
                 Scope::Rated,
                 Scope::Continue,
-                Scope::Folder(
-                    h.read(|r| r.base.lib.sources().first().map(|s| s.path.join("trip"))).unwrap_or_default(),
-                ),
+                Scope::Folder(h.read(|r| r.lib.sources().first().map(|s| s.path.join("trip"))).unwrap_or_default()),
             ][rng.below(5)]
             .clone();
             h.update(|r, cx| {
-                if r.base.nav.in_library() {
+                if r.nav.in_library() {
                     r.set_scope(scope.clone(), cx);
                 }
             });
@@ -894,9 +866,9 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                 files.extend(any_file(h, own));
                 h.update(|r, cx| {
                     r.viewer.dropped(
-                        r.base.record.private(),
-                        &mut r.base.input,
-                        &mut r.base.ingest,
+                        r.record.private(),
+                        &mut r.input,
+                        &mut r.ingest,
                         &files,
                         (pane < r.viewer.panes.len()).then_some(pane),
                         cx,
@@ -906,9 +878,9 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             }
             h.update(|r, cx| {
                 r.viewer.dropped(
-                    r.base.record.private(),
-                    &mut r.base.input,
-                    &mut r.base.ingest,
+                    r.record.private(),
+                    &mut r.input,
+                    &mut r.ingest,
                     std::slice::from_ref(&path),
                     (pane < r.viewer.panes.len()).then_some(pane),
                     cx,
@@ -935,7 +907,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                     "one of the two deleted"
                 }
             };
-            h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
+            h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
             format!("{what}, {}", raw.display())
         }
         55 | 56 => {
@@ -961,9 +933,9 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             let pane = rng.below(5);
             h.update(|r, cx| {
                 r.viewer.dropped(
-                    r.base.record.private(),
-                    &mut r.base.input,
-                    &mut r.base.ingest,
+                    r.record.private(),
+                    &mut r.input,
+                    &mut r.ingest,
                     std::slice::from_ref(&path),
                     (pane < r.viewer.panes.len()).then_some(pane),
                     cx,
@@ -979,15 +951,15 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             if !file.exists() {
                 return format!("no {name}");
             }
-            if !h.read(|r| r.base.record.private().on()) {
+            if !h.read(|r| r.record.private().on()) {
                 h.update(|r, cx| r.toggle_private(cx));
             }
             let pane = rng.below(5);
             h.update(|r, cx| {
                 r.viewer.dropped(
-                    r.base.record.private(),
-                    &mut r.base.input,
-                    &mut r.base.ingest,
+                    r.record.private(),
+                    &mut r.input,
+                    &mut r.ingest,
                     std::slice::from_ref(&file),
                     (pane < r.viewer.panes.len()).then_some(pane),
                     cx,
@@ -996,7 +968,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             if rng.below(2) == 0 {
                 h.settle();
             }
-            let over = rng.below(2) == 0 && h.read(|r| r.base.record.private().on());
+            let over = rng.below(2) == 0 && h.read(|r| r.record.private().on());
             if over {
                 h.update(|r, cx| r.toggle_private(cx));
             }
@@ -1009,9 +981,9 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             let Some(file) = any_file(h, i) else { return "nothing to drop".into() };
             h.update(|r, cx| {
                 r.viewer.dropped(
-                    r.base.record.private(),
-                    &mut r.base.input,
-                    &mut r.base.ingest,
+                    r.record.private(),
+                    &mut r.input,
+                    &mut r.ingest,
                     std::slice::from_ref(&file),
                     None,
                     cx,
@@ -1023,7 +995,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             let (pane, delta) = (rng.below(4), if rng.below(2) == 0 { 1.0 } else { -1.0 });
             let at = h.read(|r| {
                 let (x, y, w, ph) = r.viewer.panes[pane % r.viewer.panes.len()].view.rect;
-                point(px(x + w / 2.0), px(y + ph / 2.0 + r.base.window.titlebar_h()))
+                point(px(x + w / 2.0), px(y + ph / 2.0 + r.window.titlebar_h()))
             });
             h.cx.simulate_mouse_move(at, None, Modifiers::none());
             h.cx.simulate_event(gpui::ScrollEvent {
@@ -1070,9 +1042,8 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
         14 => {
             // Written over with another picture, or a book with fewer pages.
             let i = rng.below(1000);
-            let file = h.read(|r| {
-                r.base.lib.entries().get(nr(i % r.base.lib.entries().len().max(1))).map(|e| (e.path.clone(), e.kind))
-            });
+            let file =
+                h.read(|r| r.lib.entries().get(nr(i % r.lib.entries().len().max(1))).map(|e| (e.path.clone(), e.kind)));
             let Some((path, kind)) = file else { return "nothing to write over".into() };
             *made += 1;
             match kind {
@@ -1082,12 +1053,12 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                 Kind::Book => comic(&path, (0..=*made % 4).map(|k| png(40, 60, (*made * 7 + k * 40) as u8))),
                 _ => return "not written over".into(),
             }
-            h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
+            h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
             format!("wrote over {}", path.display())
         }
         15 | 16 => {
             // Another rosier on the library reads the folders first.
-            let (db, sources) = h.read(|r| (r.base.home.db().to_path_buf(), r.base.lib.sources().to_vec()));
+            let (db, sources) = h.read(|r| (r.home.db().to_path_buf(), r.lib.sources().to_vec()));
             *made += 1;
             picture(&src.join(format!("trip/other_{made}.png")), 25, 25, *made as u8);
             if let Ok(mut conn) = crate::db::open(&db) {
@@ -1095,14 +1066,14 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                     let _ = crate::db::sync_source(&mut conn, s);
                 }
             }
-            h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
+            h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
             "another rosier first".into()
         }
         17 | 18 => {
             let i = rng.below(1000);
             h.update(|r, cx| {
-                if !r.base.lib.entries().is_empty() {
-                    let i = nr(i % r.base.lib.entries().len());
+                if !r.lib.entries().is_empty() {
+                    let i = nr(i % r.lib.entries().len());
                     r.marker().toggle_favorite(On::test(), i, cx);
                 }
             });
@@ -1115,21 +1086,21 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                 if one {
                     job::reader(r.viewer.panes.focused(), r).crop(cx);
                 } else {
-                    r.viewer.toggle_crop(&r.base.lib, &r.base.settings, &r.base.record, &r.base.nav, cx);
+                    r.viewer.toggle_crop(&r.lib, &r.settings, &r.record, &r.nav, cx);
                 }
             });
             format!("margins of {}", if one { "one" } else { "all" })
         }
         19 => {
             h.update(|r, cx| {
-                r.viewer.toggle_split_wide(&r.base.lib, &r.base.settings, &r.base.record, &r.base.nav, cx);
+                r.viewer.toggle_split_wide(&r.lib, &r.settings, &r.record, &r.nav, cx);
             });
             "split wide".into()
         }
         20 => {
             let page = rng.below(5);
             h.update(|r, cx| {
-                if r.base.nav.in_player() && r.viewer.panes[r.viewer.panes.focused()].reading.book.is_some() {
+                if r.nav.in_player() && r.viewer.panes[r.viewer.panes.focused()].reading.book.is_some() {
                     job::reader(r.viewer.panes.focused(), r).go_to_page(page, cx);
                 }
             });
@@ -1153,21 +1124,21 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                 let _ = std::fs::rename(&folder, src.join(format!("folder_{made}")));
                 "renamed"
             };
-            h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
+            h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
             format!("{what} {}", folder.display())
         }
         23 => {
             // Out of the library, and back in it.
-            let gone = h.read(|r| r.base.lib.sources().first().map(|s| s.id));
+            let gone = h.read(|r| r.lib.sources().first().map(|s| s.id));
             if let Some(id) = gone {
                 h.update(|r, cx| {
-                    r.browser.remove_source(&mut r.base.lib, &r.base.settings, &r.base.record, &r.base.home, id, cx);
+                    r.browser.remove_source(&mut r.lib, &r.settings, &r.record, &r.home, id, cx);
                 });
             }
             if rng.below(2) == 0 {
                 h.settle();
             }
-            h.update(|r, cx| r.folders_picked(vec![src.clone()], r.base.record.private().origin(), cx));
+            h.update(|r, cx| r.folders_picked(vec![src.clone()], r.record.private().origin(), cx));
             h.settle();
             // Taken out, it forgets the marks of the files not there.
             away.clear();
@@ -1176,9 +1147,9 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
         24 | 25 => {
             let (i, stars) = (rng.below(1000), rng.below(6) as u8);
             h.update(|r, cx| {
-                if !r.base.lib.entries().is_empty() {
-                    let i = nr(i % r.base.lib.entries().len());
-                    r.browser.set_rating(On::test(), &mut r.base, i, stars, cx);
+                if !r.lib.entries().is_empty() {
+                    let i = nr(i % r.lib.entries().len());
+                    r.marker().set_rating(On::test(), i, stars, cx);
                 }
             });
             format!("{stars} stars for {i}")
@@ -1203,7 +1174,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
         }
         29 => {
             let side = [120, 200, 320][rng.below(3)];
-            h.update(|r, _| r.base.pictures.set_side(side));
+            h.update(|r, _| r.pictures.set_side(side));
             format!("tiles of {side}")
         }
         30 | 31 => {
@@ -1211,10 +1182,10 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             let pane = rng.below(4);
             let at = |r: &Rosier, part: f32| {
                 let (x, y, w, ph) = r.viewer.panes[pane % r.viewer.panes.len()].view.rect;
-                point(px(x + w * part), px(y + ph * part + r.base.window.titlebar_h()))
+                point(px(x + w * part), px(y + ph * part + r.window.titlebar_h()))
             };
             h.update(|r, cx| {
-                if r.base.nav.in_player() {
+                if r.nav.in_player() {
                     r.loupe_at(at(r, 0.5), HeldBy::Button, cx);
                 }
             });
@@ -1224,10 +1195,10 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                     r.viewer.magnifier.moved(
                         &r.viewer.panes,
                         &r.viewer.books,
-                        &r.base.lib,
-                        &r.base.settings,
-                        &r.base.nav,
-                        &r.base.window,
+                        &r.lib,
+                        &r.settings,
+                        &r.nav,
+                        &r.window,
                         to,
                         true,
                         cx,
@@ -1263,11 +1234,11 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             // Locked, no key but the one that opens it does anything. A video
             // at its end may still go on to the next file.
             let on = |r: &Rosier| -> Vec<_> {
-                let path = |p: &crate::pane::Pane| p.current().and_then(|i| r.base.lib.path(i)).map(Path::to_path_buf);
+                let path = |p: &crate::pane::Pane| p.current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf);
                 r.viewer.panes.iter().filter(|p| p.play.video.is_none()).map(|p| (path(p), p.reading.page)).collect()
             };
             h.update(|r, cx| r.lock(cx));
-            let (before, screen) = h.read(|r| (on(r), r.base.nav.screen()));
+            let (before, screen) = h.read(|r| (on(r), r.nav.screen()));
             let films = h.read(|r| r.viewer.panes.iter().filter(|p| p.play.video.is_some()).count());
             for _ in 0..rng.below(4) {
                 h.keys(KEYS[rng.below(KEYS.len())]);
@@ -1288,8 +1259,8 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             assert!(still, "a video plays on behind the lock");
             h.read(|r| {
                 // The first screen has nothing to lock.
-                assert!(r.shell.lock.covers() || r.base.nav.onboarding(), "a key opened the lock");
-                assert_eq!(r.base.nav.screen(), screen, "a key got through the lock");
+                assert!(r.shell.lock.covers() || r.nav.onboarding(), "a key opened the lock");
+                assert_eq!(r.nav.screen(), screen, "a key got through the lock");
                 if films == 0 {
                     assert_eq!(on(r), before, "a key got through the lock");
                 }
@@ -1303,12 +1274,12 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             let (what, n) = (rng.below(12), rng.below(3));
             h.update(|r, cx| {
                 r.shell.show_settings_page(
-                    &mut r.base.window,
-                    &r.base.home,
+                    &mut r.window,
+                    &r.home,
                     crate::shell::settings::Page::ALL[rng.below(crate::shell::settings::Page::ALL.len())],
                     cx,
                 );
-                let s = &mut r.base.settings;
+                let s = &mut r.settings;
                 match what {
                     0 => s.video_tiles = [All, Never, Pointed][n],
                     1 => s.book_tiles = [All, Never, Pointed][n],
@@ -1341,18 +1312,18 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             // Taken out of its folder, to be put back later under its name.
             let i = rng.below(1000);
             let file = h.read(|r| {
-                let n = r.base.lib.entries().len();
-                let e = (n > 4).then(|| &r.base.lib.entries()[nr(i % n)]).filter(|e| crate::library::kept(e.id))?;
+                let n = r.lib.entries().len();
+                let e = (n > 4).then(|| &r.lib.entries()[nr(i % n)]).filter(|e| crate::library::kept(e.id))?;
                 (e.path.starts_with(&src) && e.path.is_file()).then(|| {
                     let at = i % n;
-                    (e.path.clone(), r.base.lib.is_favorite(nr(at)), stars_of(r, nr(at)), r.base.record.private().on())
+                    (e.path.clone(), r.lib.is_favorite(nr(at)), stars_of(r, nr(at)), r.record.private().on())
                 })
             });
             let Some((was, favorite, stars, false)) = file else { return "nothing to take away".into() };
             *made += 1;
             let kept_at = h._dir.0.join(format!("away_{made}"));
             std::fs::rename(&was, &kept_at).unwrap();
-            h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
+            h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
             let what = format!("took away {}", was.display());
             away.push(Away { was, kept_at, favorite, stars });
             what
@@ -1366,18 +1337,14 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                 return "its place is gone".into();
             }
             std::fs::rename(&a.kept_at, &a.was).unwrap();
-            h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-            if h.read(|r| r.base.lib.excluded().iter().any(|dir| a.was.starts_with(dir))) {
+            h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
+            if h.read(|r| r.lib.excluded().iter().any(|dir| a.was.starts_with(dir))) {
                 return "put back in a hidden folder".into();
             }
             let back = h.wait_for(|r| {
-                r.base
-                    .lib
-                    .find(&a.was)
-                    .filter(|_| !r.is_reading())
-                    .map(|i| (r.base.lib.is_favorite(i), stars_of(r, nr(i.row()))))
+                r.lib.find(&a.was).filter(|_| !r.is_reading()).map(|i| (r.lib.is_favorite(i), stars_of(r, nr(i.row()))))
             });
-            if h.read(|r| !r.base.lib.sources().is_empty()) {
+            if h.read(|r| !r.lib.sources().is_empty()) {
                 assert_eq!(back, Some((a.favorite, a.stars)), "{} put back", a.was.display());
             }
             format!("put back {}", a.was.display())
@@ -1398,23 +1365,23 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             // slowly, ends where it started.
             let at = |r: &Rosier| {
                 let p = &r.viewer.panes[r.viewer.panes.focused()];
-                (p.current().and_then(|i| r.base.lib.path(i)).map(Path::to_path_buf), p.reading.page)
+                (p.current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf), p.reading.page)
             };
             // Two pictures of a folder side by side are one step, and which of
             // them the pane is on changes as their shapes become known.
             let fit = |r: &Rosier| {
                 let p = &r.viewer.panes[r.viewer.panes.focused()];
-                r.base.nav.in_player()
+                r.nav.in_player()
                     && !(p.reading.book.is_none() && p.reading.layout.is_some_and(|l| l.spread))
                     && !r.shell.settings_open()
                     && p.current().is_some()
                     && p.notes.error.is_none()
                     && !p.play.slideshow
-                    && !r.viewer.panes.in_column(&r.base.lib, r.viewer.panes.focused())
+                    && !r.viewer.panes.in_column(&r.lib, r.viewer.panes.focused())
             };
             // Found gone only as it is gone back to, if the library was not read since.
             let there = |r: &Rosier| {
-                r.viewer.panes[r.viewer.panes.focused()].items.iter().all(|&i| r.base.lib.entries()[i].path.exists())
+                r.viewer.panes[r.viewer.panes.focused()].items.iter().all(|&i| r.lib.entries()[i].path.exists())
             };
             if !h.read(|r| fit(r) && there(r)) {
                 return "no file to go on from".into();
@@ -1438,12 +1405,11 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             // A key pressed while a book is still being read goes past it.
             let wait = |h: &mut Harness, fast: bool| {
                 let ix = h.read(|r| r.viewer.panes.focused());
-                let book = |r: &Rosier| {
-                    r.viewer.panes[ix].current().is_some_and(|i| r.base.lib.entries()[i].kind == Kind::Book)
-                };
+                let book =
+                    |r: &Rosier| r.viewer.panes[ix].current().is_some_and(|i| r.lib.entries()[i].kind == Kind::Book);
                 if !fast || h.read(book) {
                     h.wait_for(|r| {
-                        (r.viewer.panes[ix].on_screen() || r.viewer.panes.in_column(&r.base.lib, ix)).then_some(())
+                        (r.viewer.panes[ix].on_screen() || r.viewer.panes.in_column(&r.lib, ix)).then_some(())
                     });
                 }
             };
@@ -1504,7 +1470,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                     .book
                     .as_ref()
                     .is_some_and(|b| page < b.own_pages().len());
-                if r.base.nav.in_player() && there {
+                if r.nav.in_player() && there {
                     job::reader(r.viewer.panes.focused(), r).go_to_place(page, cx);
                 }
             });
@@ -1521,7 +1487,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
 /// The `i`th file there is, not one of the folder opened in private mode alone.
 fn any_file(h: &mut Harness, i: usize) -> Option<PathBuf> {
     let hushed = h._dir.0.join("Hushed").canonicalize().unwrap();
-    let file = h.read(|r| r.base.lib.entries().get(nr(i % r.base.lib.entries().len().max(1))).map(|e| e.path.clone()));
+    let file = h.read(|r| r.lib.entries().get(nr(i % r.lib.entries().len().max(1))).map(|e| e.path.clone()));
     file.filter(|f| !f.starts_with(hushed))
 }
 
@@ -1557,17 +1523,17 @@ fn no_trace_of(kept: &TempDir, dir: &Path) {
 /// Checks that the grid lists what it would if it was listed anew now.
 fn the_list_is_up_to_date(h: &mut Harness) {
     h.settle();
-    if h.read(|r| r.is_reading() || !r.base.nav.in_library()) {
+    if h.read(|r| r.is_reading() || !r.nav.in_library()) {
         return;
     }
     let names = |r: &Rosier| -> Vec<String> {
-        r.browser.tiles.shown().iter().filter_map(|&i| r.base.lib.path(i)).map(|p| p.display().to_string()).collect()
+        r.browser.tiles.shown().iter().filter_map(|&i| r.lib.path(i)).map(|p| p.display().to_string()).collect()
     };
     let (before, after) = h.update(|r, _| {
         // The places reached are listed as they are saved, every few seconds.
-        r.browser.save_watch(&mut r.base);
+        r.browser.save_watch(&mut r.lib, &r.settings, &mut r.record, &mut r.tagging);
         let before = names(r);
-        r.browser.recompute_shown(&r.base.lib, &r.base.settings, &mut r.base.record, &mut r.base.tagging);
+        r.browser.recompute_shown(&r.lib, &r.settings, &mut r.record, &mut r.tagging);
         (before, names(r))
     });
     let what = h.read(|r| format!("{:?} by {:?}", r.browser.listing().scope, r.browser.listing().sort));
@@ -1583,7 +1549,7 @@ fn same_by_file(h: &mut Harness, conn: &rusqlite::Connection) {
     let (bookmarks, shifts) = (crate::db::bookmarks(conn).unwrap(), crate::db::shifts(conn).unwrap());
     let mut excluded = crate::db::excluded_here(conn, &[]).unwrap();
     h.read(|r| {
-        let lib = &r.base.lib;
+        let lib = &r.lib;
         for (i, e) in lib.entries().iter().enumerate().filter(|(_, e)| crate::library::kept(e.id)) {
             let (i, path) = (nr(i), e.path.as_path());
             assert_eq!(lib.is_hidden(i), hidden.contains(&e.id), "hidden: {path:?}");
@@ -1665,7 +1631,7 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
         probe::hold_glides(true);
         r.set_split(4, cx);
         for ix in 0..4 {
-            r.play_in_pane(ix, nr(rng.below(r.base.lib.entries().len())), cx);
+            r.play_in_pane(ix, nr(rng.below(r.lib.entries().len())), cx);
         }
     });
     for n in 1..=steps {
@@ -1687,7 +1653,7 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
                     .panes
                     .iter()
                     .map(|p| {
-                        let kind = p.current().map(|i| format!("{:?}", r.base.lib.entries()[i].kind));
+                        let kind = p.current().map(|i| format!("{:?}", r.lib.entries()[i].kind));
                         let more = [
                             (p.reading.book.is_some(), "book"),
                             (p.reading.layout.is_some_and(|l| l.vertical), "column"),
@@ -1709,7 +1675,7 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
                     .collect();
                 format!(
                     "{:?} sync={} aside={} {on:?}",
-                    r.base.nav.screen(),
+                    r.nav.screen(),
                     r.viewer.panes.sync_settings(),
                     r.viewer.panes.set_aside().len()
                 )
@@ -1722,7 +1688,7 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
             right_pictures(&mut h);
         }
         the_list_is_up_to_date(&mut h);
-        if h.read(|r| r.base.nav.onboarding()) {
+        if h.read(|r| r.nav.onboarding()) {
             break;
         }
     }
@@ -1734,12 +1700,12 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
         let waits = |ix: usize, p: &crate::pane::Pane| {
             p.current().is_some()
                 && !p.on_screen()
-                && (p.reading.column.pages.is_empty() || !r.viewer.panes.in_column(&r.base.lib, ix))
+                && (p.reading.column.pages.is_empty() || !r.viewer.panes.in_column(&r.lib, ix))
         };
         let mut out = Vec::new();
         for (ix, p) in r.viewer.panes.iter().enumerate().filter(|(ix, p)| waits(*ix, p)) {
-            let file = p.current().and_then(|i| r.base.lib.path(i)).map(|p| p.display().to_string());
-            out.push(format!("pane {ix} on {file:?}, in a column: {}", r.viewer.panes.in_column(&r.base.lib, ix)));
+            let file = p.current().and_then(|i| r.lib.path(i)).map(|p| p.display().to_string());
+            out.push(format!("pane {ix} on {file:?}, in a column: {}", r.viewer.panes.in_column(&r.lib, ix)));
         }
         out
     };
@@ -1747,15 +1713,15 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
     assert!(done, "waits for its picture for good: {:?}", h.read(waiting));
     // Without a folder in the library nothing is read again, and a pane whose
     // last file is gone goes on saying so.
-    let told = |r: &Rosier, p: &crate::pane::Pane| r.base.lib.sources().is_empty() && p.notes.error.is_some();
+    let told = |r: &Rosier, p: &crate::pane::Pane| r.lib.sources().is_empty() && p.notes.error.is_some();
     let left = |r: &Rosier| r.viewer.panes.iter().position(|p| p.source.is_some() && p.items.is_empty() && !told(r, p));
     let done = h.wait_for(|r| left(r).is_none().then_some(())).is_some();
     assert!(done, "pane {:?} has a source and no files for good", h.read(left));
     // The library lists what the database has.
-    let conn = crate::db::open(&h.read(|r| r.base.home.db().to_path_buf())).unwrap();
+    let conn = crate::db::open(&h.read(|r| r.home.db().to_path_buf())).unwrap();
     let kept: HashSet<PathBuf> = crate::db::visible_items(&conn).unwrap().into_iter().map(|e| e.path).collect();
     let here = |r: &Rosier| -> HashSet<PathBuf> {
-        r.base.lib.entries().iter().filter(|e| crate::library::kept(e.id)).map(|e| e.path.clone()).collect()
+        r.lib.entries().iter().filter(|e| crate::library::kept(e.id)).map(|e| e.path.clone()).collect()
     };
     if h.wait_for(|r| (here(r) == kept).then_some(())).is_none() {
         let now = h.read(here);
@@ -1763,25 +1729,18 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
     }
     let saved: HashSet<i64> = crate::db::favorites(&conn).unwrap().into_iter().collect();
     // Files only looked at keep theirs until rosier quits.
-    let marked = |r: &Rosier| r.base.lib.favorites().iter().copied().filter(|&id| crate::library::kept(id)).collect();
-    if !h.read(|r| r.base.record.private().on()) {
+    let marked = |r: &Rosier| r.lib.favorites().iter().copied().filter(|&id| crate::library::kept(id)).collect();
+    if !h.read(|r| r.record.private().on()) {
         assert_eq!(h.read::<HashSet<i64>>(marked), saved, "favorites");
-        let mut stars = h.read(|r| r.base.lib.ratings().clone());
+        let mut stars = h.read(|r| r.lib.ratings().clone());
         stars.retain(|&id, n| crate::library::kept(id) && *n > 0);
         assert_eq!(stars, crate::db::ratings(&conn).unwrap(), "stars");
         let mut tags: std::collections::HashMap<String, HashSet<i64>> = h.read(|r| {
-            r.base
-                .lib
-                .marks
-                .tags()
-                .names()
-                .into_iter()
-                .map(|n| (n.clone(), r.base.lib.marks.tags().files(Some(&n))))
-                .collect()
+            r.lib.marks.tags().names().into_iter().map(|n| (n.clone(), r.lib.marks.tags().files(Some(&n)))).collect()
         });
         tags.values_mut().for_each(|files| files.retain(|&id| crate::library::kept(id)));
         assert_eq!(tags, crate::db::tags(&conn).unwrap(), "tags");
-        let mut loops = h.read(|r| r.base.lib.loops().clone());
+        let mut loops = h.read(|r| r.lib.loops().clone());
         loops.retain(|&id, _| crate::library::kept(id));
         assert_eq!(loops, crate::db::loops(&conn).unwrap(), "loops");
         same_by_file(&mut h, &conn);

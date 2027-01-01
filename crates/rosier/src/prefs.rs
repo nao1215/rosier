@@ -290,6 +290,14 @@ impl Chosen {
         before.changes(&self.0)
     }
 
+    /// Turns the sharp enlarging of photos, or of the pages of books, on or off.
+    pub fn toggle_sharp(&mut self, pages: bool) {
+        self.change_alone(|s| {
+            let on = if pages { &mut s.sharp_books } else { &mut s.sharp_photos };
+            *on ^= true;
+        });
+    }
+
     /// Changes one that asks for nothing else, as debug builds check.
     pub fn change_alone(&mut self, f: impl FnOnce(&mut Settings)) {
         let changes = self.change(f);

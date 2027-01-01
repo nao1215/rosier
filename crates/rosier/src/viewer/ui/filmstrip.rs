@@ -222,7 +222,7 @@ fn hears_pointer(
             // In the area's own x (it starts at origin_x).
             let x = f32::from(ev.position.x) - origin_x;
             this.viewer.strip.x = Some(x);
-            this.viewer.pointer_moved(&this.base.tagging, Some(ix), cx);
+            this.viewer.pointer_moved(&this.tagging, Some(ix), cx);
             // At the very ends of the strip: slide that way.
             // Only the outer edge, so moving over the end
             // thumbnails to compare them does not slide.
@@ -437,7 +437,7 @@ impl Viewer {
             .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _, cx| {
                 // Another book may have opened between the drawing
                 // and the click.
-                let Some(reel) = this.viewer.reel(&this.base.lib, ix) else { return };
+                let Some(reel) = this.viewer.reel(&this.lib, ix) else { return };
                 let same = reel.book.as_ref().is_some_and(|(_, now)| Arc::ptr_eq(now, &pages));
                 if same && !reel.on_screen.contains(&reel.flip(k)) {
                     drive::reader(ix, this).go_to_place(k, cx);
@@ -483,7 +483,7 @@ impl Viewer {
             .when(slot.on_screen, |d| d.border_2().border_color(theme::accent()))
             .children(thumb)
             .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _, cx| {
-                let Some(i) = this.base.lib.find(&file) else { return };
+                let Some(i) = this.lib.find(&file) else { return };
                 // `k` first: a list may hold a file twice.
                 let Some(items) = this.viewer.panes.get(ix).map(|p| &p.items) else { return };
                 let at = if items.get(k) == Some(&i) { Some(k) } else { items.iter().position(|&n| n == i) };
@@ -641,9 +641,9 @@ impl Viewer {
             // of it under the strip.
             .on_drop(cx.listener(move |this, paths: &gpui::ExternalPaths, _, cx| {
                 this.viewer.dropped(
-                    this.base.record.private(),
-                    &mut this.base.input,
-                    &mut this.base.ingest,
+                    this.record.private(),
+                    &mut this.input,
+                    &mut this.ingest,
                     paths.paths(),
                     Some(ix),
                     cx,

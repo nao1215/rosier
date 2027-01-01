@@ -58,7 +58,7 @@ impl Viewer {
             })
             .child(
                 drawn_menu_row(format!("gray-row-{ix}").into(), Icon::Gray, "fit.gray", gray)
-                    .on_click(cx.listener(move |this, _, _, cx| this.viewer.toggle_gray(&this.base.lib, ix, cx))),
+                    .on_click(cx.listener(move |this, _, _, cx| this.viewer.toggle_gray(&this.lib, ix, cx))),
             )
             .into_any_element()
     }
@@ -69,8 +69,12 @@ impl Viewer {
         self.panes.get(ix).filter(|p| p.play.video.is_none())?;
         let pages = self.panes.get(ix).is_some_and(|p| p.reading.reads_pages());
         let on = if pages { settings.sharp_books } else { settings.sharp_photos };
-        let row = drawn_menu_row(format!("sharp-{ix}").into(), Icon::FitSharp, "fit.sharp", on)
-            .on_click(cx.listener(move |this, _, _, cx| this.base.toggle_sharp(pages, cx)));
+        let row = drawn_menu_row(format!("sharp-{ix}").into(), Icon::FitSharp, "fit.sharp", on).on_click(cx.listener(
+            move |this, _, _, cx| {
+                this.settings.toggle_sharp(pages);
+                cx.notify();
+            },
+        ));
         Some(div().mt_1().pt_1().border_t_1().border_color(theme::line()).child(row).into_any_element())
     }
 }
@@ -224,7 +228,7 @@ fn menu_panel(menu: PaneMenu, ix: usize, w: f32, cx: &mut Context<Rosier>) -> gp
         d.right(px(48.0)).bottom(px(theme::PILL_H + 8.0))
     };
     d.w(px(w)).p_1().flex().flex_col().on_mouse_down_out(cx.listener(move |this, ev, _, cx| {
-        this.base.input.menu_closed_by(ev, menu.id());
+        this.input.menu_closed_by(ev, menu.id());
         this.viewer.controls.close_menu_if(|at, open| (at, open) == (ix, menu));
         cx.notify();
     }))
@@ -353,13 +357,7 @@ pub(crate) fn book_menu_el(
         drawn_menu_row(format!("book.split-{ix}").into(), Icon::PageHalves, "book.split", viewer.books.split_wide)
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.viewer.controls.close_menu();
-                this.viewer.toggle_split_wide(
-                    &this.base.lib,
-                    &this.base.settings,
-                    &this.base.record,
-                    &this.base.nav,
-                    cx,
-                );
+                this.viewer.toggle_split_wide(&this.lib, &this.settings, &this.record, &this.nav, cx);
             }))
     });
     menu_panel(PaneMenu::Book, ix, 220.0, cx)

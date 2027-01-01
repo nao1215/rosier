@@ -167,7 +167,7 @@ impl Details {
                 // The file read, where it is now: a rescan meanwhile may
                 // have moved it, or found it written over (its details are
                 // then read again).
-                let Some(i) = this.base.lib.unchanged(&read_from) else { return };
+                let Some(i) = this.lib.unchanged(&read_from) else { return };
 
                 if this.viewer.panes[ix].current() == Some(i) {
                     this.viewer.panes[ix].tell(i, info);

@@ -3,7 +3,6 @@
 
 use gpui::{Entity, Pixels, Point};
 
-use crate::app::Base;
 use crate::search::SearchInput;
 
 /// What the name that is written is for.
@@ -111,12 +110,10 @@ pub(crate) fn drop_tag_list(tagging: &mut Tagging, window: &mut crate::window::M
     tagging.close();
 }
 
-impl Base {
-    /// Closes all that is open of the tags, a name written in the sidebar too.
-    pub(crate) fn drop_tags(&mut self) {
-        drop_tag_list(&mut self.tagging, &mut self.window);
-        if self.tagging.writing.take().is_some() {
-            self.window.give_keys_back();
-        }
+/// Closes all that is open of the tags, a name written in the sidebar too.
+pub(crate) fn drop_tags(tagging: &mut Tagging, window: &mut crate::window::MainWindow) {
+    drop_tag_list(tagging, window);
+    if tagging.writing.take().is_some() {
+        window.give_keys_back();
     }
 }

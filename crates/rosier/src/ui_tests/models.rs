@@ -64,17 +64,17 @@ impl Replay {
         let db = root.join("data/rosier.db");
         let h = Harness::begin_in(cx, dir, Vec::new());
         let mut this = Self { h, folders, db, held: Held::new(), next: None, waited: (0, 0), asked: BTreeMap::new() };
-        this.db = this.h.read(|r| r.base.home.db().to_path_buf());
+        this.db = this.h.read(|r| r.home.db().to_path_buf());
         for (file, version) in numbers(&state["disk"]).into_iter().enumerate() {
             this.write(file as u64, version);
         }
-        this.h.update(|r, _| r.base.ingest.unwatch());
+        this.h.update(|r, _| r.ingest.unwatch());
         let first = this.folders[0].clone();
         this.h.update(|r, cx| {
-            r.base.nav.set(Screen::Browse);
+            r.nav.set(Screen::Browse);
             r.load_library(vec![first], cx);
         });
-        assert!(this.h.wait_for(|r| (r.base.ingest.is_loaded() && !r.is_reading()).then_some(())).is_some());
+        assert!(this.h.wait_for(|r| (r.ingest.is_loaded() && !r.is_reading()).then_some(())).is_some());
         this
     }
 
@@ -101,12 +101,12 @@ impl Replay {
 
     fn file(&mut self, file: u64) -> EntryIx {
         let path = self.path(file);
-        self.h.read(|r| r.base.lib.find(&path)).expect("the file is on screen")
+        self.h.read(|r| r.lib.find(&path)).expect("the file is on screen")
     }
 
     /// Waits until the writer tried to save everything it was given.
     fn saved(&mut self) {
-        let told = self.h.read(|r| r.base.record.saver().saved());
+        let told = self.h.read(|r| r.record.saver().saved());
         assert!(self.until(|_| told.try_recv().is_ok()));
     }
 
@@ -124,15 +124,15 @@ impl Replay {
         match op {
             "star" => {
                 let i = self.file(arg / 10);
-                self.act(|r, cx| r.browser.set_rating(On::test(), &mut r.base, i, (arg % 10) as u8, cx));
+                self.act(|r, cx| r.marker().set_rating(On::test(), i, (arg % 10) as u8, cx));
                 self.saved();
             }
             "watch" => {
                 let i = self.file(arg / 10);
                 self.act(|r, _| {
-                    let noted = r.base.lib.record(i, (arg % 10) as f64 * 30.0, 99.0, false, 1).unwrap();
-                    r.base.record.note(noted);
-                    r.browser.save_watch(&mut r.base);
+                    let noted = r.lib.record(i, (arg % 10) as f64 * 30.0, 99.0, false, 1).unwrap();
+                    r.record.note(noted);
+                    r.browser.save_watch(&mut r.lib, &r.settings, &mut r.record, &mut r.tagging);
                 });
                 self.saved();
             }
@@ -143,7 +143,7 @@ impl Replay {
             }
             "write" | "delete" => {
                 self.write(arg, numbers(&state["disk"])[arg as usize]);
-                self.act(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
+                self.act(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
             }
             "read" => self.act(|r, cx| r.load_library(Vec::new(), cx)),
             "read later" => {
@@ -162,13 +162,13 @@ impl Replay {
             }
             "add folder" => {
                 let folder = self.folders[1].clone();
-                self.act(|r, cx| r.folders_picked(vec![folder], r.base.record.private().origin(), cx));
+                self.act(|r, cx| r.folders_picked(vec![folder], r.record.private().origin(), cx));
             }
             "remove folder" => {
                 let folder = self.folders[1].clone();
                 self.act(|r, cx| {
-                    let id = r.base.lib.sources().iter().find(|s| s.path == folder).unwrap().id;
-                    r.browser.remove_source(&mut r.base.lib, &r.base.settings, &r.base.record, &r.base.home, id, cx);
+                    let id = r.lib.sources().iter().find(|s| s.path == folder).unwrap().id;
+                    r.browser.remove_source(&mut r.lib, &r.settings, &r.record, &r.home, id, cx);
                 });
             }
             "busy" => {
@@ -176,7 +176,7 @@ impl Replay {
                     return;
                 }
                 BUSY.lock().unwrap().remove(&self.db);
-                self.act(|r, _| r.base.record.again());
+                self.act(|r, _| r.record.again());
                 self.saved();
             }
             "read ends" => drop(self.held.remove(&arg).unwrap()),
@@ -194,21 +194,21 @@ impl Replay {
         let (before, wanted) = (self.waited, (reads.len() + self.asked.len(), scanning));
         let now = self.until(|r| {
             let (read, scanned) = waited();
-            (r.base.record.reads(), r.base.ingest.scanning()) == wanted
+            (r.record.reads(), r.ingest.scanning()) == wanted
                 && read == before.0 + new.len()
                 && scanned == before.1 + usize::from(scans)
         });
-        let is = self.h.read(|r| ((r.base.record.reads(), r.base.ingest.scanning()), waited()));
+        let is = self.h.read(|r| ((r.record.reads(), r.ingest.scanning()), waited()));
         assert!(now, "{at}: under way {is:?}, wanted {wanted:?} after {before:?}");
         if let Some((read, scan)) = self.next.take() {
             new.first().map(|at| self.held.insert(*at, read));
             scans.then(|| self.held.insert(0, scan));
         }
-        assert_eq!(self.h.read(|r| r.base.ingest.rescans_again()), state["again"].as_bool().unwrap(), "{at}: again");
+        assert_eq!(self.h.read(|r| r.ingest.rescans_again()), state["again"].as_bool().unwrap(), "{at}: again");
         let paths = [0, 1, 2].map(|file| self.path(file));
         let number = |path: &Path| self.folders.iter().position(|f| f == path).unwrap() as u64;
         let screen = self.h.read(|r| {
-            let lib = &r.base.lib;
+            let lib = &r.lib;
             let of = |path: &PathBuf| {
                 let Some(i) = lib.find(path) else { return (0, 0, 0) };
                 (lib.entries()[i].size, u64::from(lib.rating(i)), place(lib.resume_at(i)))

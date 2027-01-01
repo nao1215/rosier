@@ -6,13 +6,13 @@ use rosier_media::book::Layout;
 
 /// Opens a comic with a page of each of `widths`, all as tall, in pane 0, laid out as `layout`.
 fn comic_of(h: &mut Harness, widths: &[u32], layout: Layout, halves: bool) {
-    let path = h.read(|r| r.base.lib.sources()[0].path.join("comics/vol.cbz"));
+    let path = h.read(|r| r.lib.sources()[0].path.join("comics/vol.cbz"));
     comic(&path, widths.iter().map(|&w| png(w, 90, 90)));
     h.update(|r, cx| {
         r.viewer.books.set_split_wide(halves);
-        r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx);
+        r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx);
     });
-    let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
@@ -29,11 +29,8 @@ fn spread() -> Layout {
 fn pages_shown(r: &Rosier) -> Vec<f64> {
     let p = &r.viewer.panes[0];
     let book = p.reading.book.as_ref().unwrap();
-    let shown = p.reading.layout.unwrap().shown_pages(
-        p.reading.page,
-        book.len(),
-        &r.viewer.panes[0].pages(&r.base.lib).alone(),
-    );
+    let shown =
+        p.reading.layout.unwrap().shown_pages(p.reading.page, book.len(), &r.viewer.panes[0].pages(&r.lib).alone());
     let half = |k: usize| k > 0 && book.own_page(k - 1) == book.own_page(k);
     shown.into_iter().map(|k| book.own_page(k) as f64 + if half(k) { 0.5 } else { 0.0 }).collect()
 }
@@ -74,10 +71,10 @@ fn the_half_that_is_read_stays_in_another_view(cx: &mut TestAppContext) {
 fn a_row_of_a_column_is_all_that_goes_on_the_board(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     // Pictures as tall as the pane, so that the column can stand at any row.
-    let long = h.read(|r| r.base.lib.sources()[0].path.join("long"));
+    let long = h.read(|r| r.lib.sources()[0].path.join("long"));
     (0..8).for_each(|k| picture(&long.join(format!("{k}.jpg")), 40, 400, k));
-    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    assert!(h.wait_for(|r| r.base.lib.find(&long.join("7.jpg"))).is_some());
+    h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
+    assert!(h.wait_for(|r| r.lib.find(&long.join("7.jpg"))).is_some());
     h.update(|r, cx| r.set_scope(crate::library::Scope::Folder(long.clone()), cx));
     open_named(&mut h, "2.jpg");
     h.update(|r, cx| {
@@ -86,11 +83,10 @@ fn a_row_of_a_column_is_all_that_goes_on_the_board(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| (!r.viewer.panes[0].reading.column.pages.is_empty()).then_some(())).is_some());
     h.read(|r| {
         let p = &r.viewer.panes[0];
-        let row =
-            p.reading.layout.unwrap().shown_pages(p.pos, p.items.len(), &r.viewer.panes[0].pages(&r.base.lib).alone());
-        let paths: Vec<_> = row.iter().map(|&k| r.base.lib.path(p.items[k]).unwrap()).collect();
+        let row = p.reading.layout.unwrap().shown_pages(p.pos, p.items.len(), &r.viewer.panes[0].pages(&r.lib).alone());
+        let paths: Vec<_> = row.iter().map(|&k| r.lib.path(p.items[k]).unwrap()).collect();
         assert_eq!(row.len(), 2);
-        let sources = r.viewer.sources_of_pane(&r.base.lib, 0);
+        let sources = r.viewer.sources_of_pane(&r.lib, 0);
         assert_eq!(sources.iter().map(|s| s.path.as_path()).collect::<Vec<_>>(), paths);
     });
 }
@@ -100,14 +96,14 @@ fn a_row_of_a_column_is_all_that_goes_on_the_board(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_renamed_picture_has_its_new_place_as_the_folder_is_opened_again(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let trip = h.read(|r| r.base.lib.sources()[0].path.join("trip"));
+    let trip = h.read(|r| r.lib.sources()[0].path.join("trip"));
     h.update(|r, cx| r.set_scope(crate::library::Scope::Folder(trip.clone()), cx));
     open_named(&mut h, "img_1.jpg");
     std::fs::rename(trip.join("img_2.jpg"), trip.join("z.jpg")).unwrap();
-    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    assert!(h.wait_for(|r| r.base.lib.find(&trip.join("z.jpg"))).is_some());
+    h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
+    assert!(h.wait_for(|r| r.lib.find(&trip.join("z.jpg"))).is_some());
     h.update(|r, cx| r.screens().browse(None, cx));
-    let i = h.read(|r| r.base.lib.find(&trip.join("img_1.jpg"))).unwrap();
+    let i = h.read(|r| r.lib.find(&trip.join("img_1.jpg"))).unwrap();
     h.update(|r, cx| r.open(i, cx));
     h.update(|r, cx| {
         job::stepper(0, r).advance(Step::by_hand(1), cx);
@@ -123,11 +119,11 @@ fn a_video_sought_to_its_start_is_not_resumed(cx: &mut TestAppContext) {
     h.update(|r, _| {
         job::film(1, r).seek_by(4.0);
     });
-    let resume = |r: &Rosier| r.base.lib.resume_at(r.base.lib.find(&film).unwrap());
+    let resume = |r: &Rosier| r.lib.resume_at(r.lib.find(&film).unwrap());
     assert!(ticked(&mut h, |r| resume(r).is_some_and(|at| at > 12.0)));
     h.update(|r, _| r.viewer.panes[1].seek(0.0));
     assert!(ticked(&mut h, |r| at(r).is_some_and(|at| at < 0.5)));
-    h.update(|r, _| r.viewer.panes.note_video_places(&mut r.base.lib, &mut r.base.record));
+    h.update(|r, _| r.viewer.panes.note_video_places(&mut r.lib, &mut r.record));
     assert_eq!(h.read(resume), None);
 }
 
@@ -137,8 +133,8 @@ fn a_video_written_over_shows_no_frame_of_the_other(cx: &mut TestAppContext) {
     let Some((mut h, film)) = beside_a_film(cx) else { return };
     write_over(&film);
     let size = std::fs::metadata(&film).unwrap().len();
-    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    assert!(h.wait_for(|r| r.base.lib.find(&film).filter(|&i| r.base.lib.entries()[i].size == size)).is_some());
+    h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
+    assert!(h.wait_for(|r| r.lib.find(&film).filter(|&i| r.lib.entries()[i].size == size)).is_some());
     let asked = probe::counted(Count::SeekRequests);
     h.update(|r, cx| {
         job::film(1, r).hover_seek(Some(0.8), cx);
@@ -154,18 +150,16 @@ fn a_video_written_over_shows_no_frame_of_the_other(cx: &mut TestAppContext) {
 fn undoing_a_hide_tells_no_private_place(cx: &mut TestAppContext) {
     let Some((mut h, film)) = beside_a_film(cx) else { return };
     picture(&film.with_file_name("next.jpg"), 40, 40, 5);
-    h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-    assert!(h.wait_for(|r| r.base.lib.find(&film.with_file_name("next.jpg"))).is_some());
+    h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
+    assert!(h.wait_for(|r| r.lib.find(&film.with_file_name("next.jpg"))).is_some());
     h.update(|r, _| {
         job::film(1, r).seek_by(2.0);
     });
-    let resume = |r: &Rosier| {
-        r.base.lib.watch().get(&r.base.lib.entries()[r.base.lib.find(&film).unwrap()].id).map(|w| w.position)
-    };
+    let resume = |r: &Rosier| r.lib.watch().get(&r.lib.entries()[r.lib.find(&film).unwrap()].id).map(|w| w.position);
     assert!(ticked(&mut h, |r| resume(r).is_some_and(|at| (11.0..14.0).contains(&at))));
     let public = h.read(resume);
     h.update(|r, cx| {
-        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, 1);
+        r.viewer.set_focus(&mut r.tagging, &mut r.window, 1);
         r.toggle_private(cx);
         job::film(1, r).seek_by(5.0);
     });
@@ -174,7 +168,7 @@ fn undoing_a_hide_tells_no_private_place(cx: &mut TestAppContext) {
     h.update(|r, cx| r.toggle_private(cx));
     h.keys("secondary-z");
     assert!(ticked(&mut h, |r| at(r).is_some_and(|at| at > 15.0)), "{:?}", h.read(at));
-    h.update(|r, _| r.viewer.panes.note_video_places(&mut r.base.lib, &mut r.base.record));
+    h.update(|r, _| r.viewer.panes.note_video_places(&mut r.lib, &mut r.record));
     assert_eq!(h.read(resume), public);
 }
 

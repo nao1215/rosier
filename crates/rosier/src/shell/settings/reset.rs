@@ -65,26 +65,28 @@ impl Viewer {
 
 impl Rosier {
     fn put_back(&mut self, to: Kept, cx: &mut Context<Self>) {
-        let now = self.viewer.kept(&self.base.window, &self.base.settings);
+        let now = self.viewer.kept(&self.window, &self.settings);
         if now.language != to.language {
             match to.language {
-                Some(language) => self.base.window.set_language(language, &self.base.home, cx),
-                None => self.base.window.follow_system_language(&self.base.home, cx),
+                Some(language) => self.window.set_language(language, &self.home, cx),
+                None => self.window.follow_system_language(&self.home, cx),
             }
         }
-        self.base.window.choose_scheme(to.light);
+        self.window.choose_scheme(to.light);
         // A picture for the lock screen that is still read is not to come after this.
         self.shell.lock.pick_anew();
         if now.crop_margins != to.crop_margins {
-            self.viewer.toggle_crop(&self.base.lib, &self.base.settings, &self.base.record, &self.base.nav, cx);
+            self.viewer.toggle_crop(&self.lib, &self.settings, &self.record, &self.nav, cx);
         }
         if now.split_wide != to.split_wide {
-            self.viewer.toggle_split_wide(&self.base.lib, &self.base.settings, &self.base.record, &self.base.nav, cx);
+            self.viewer.toggle_split_wide(&self.lib, &self.settings, &self.record, &self.nav, cx);
         }
         self.set_settings(|s| *s = to.settings, cx);
-        self.browser
-            .tile_player(&self.base.lib, &self.base.settings, &self.base.nav, &self.base.window, &self.base.pictures)
-            .hover(None, (0, 0), cx);
+        self.browser.tile_player(&self.lib, &self.settings, &self.nav, &self.window, &self.pictures).hover(
+            None,
+            (0, 0),
+            cx,
+        );
         cx.notify();
     }
 }

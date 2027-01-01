@@ -81,7 +81,7 @@ fn a_copied_picture_is_pasted_under_the_pointer(cx: &mut TestAppContext) {
     let shown = |r: &Rosier| r.boards.pictures().values().filter(|p| p.image.is_some()).count() == 2;
     assert!(b.h.wait_for(|r| shown(r).then_some(())).is_some(), "both show after a restart");
     // None of it is in the library.
-    assert!(b.h.read(|r| !r.base.lib.entries().iter().any(|e| e.path.starts_with(&dir))));
+    assert!(b.h.read(|r| !r.lib.entries().iter().any(|e| e.path.starts_with(&dir))));
 }
 
 /// Files and folders from a file manager are copied to the board's folder, and those of the
@@ -111,7 +111,7 @@ fn files_are_dropped_on_the_board(cx: &mut TestAppContext) {
     // The downloads are cleaned up, and the board has all of it.
     std::fs::remove_dir_all(&away).unwrap();
     let mut b = b.restart(cx);
-    b.h.update(|r, cx| r.boards.look_after_board(&r.base.record, &r.base.home, cx));
+    b.h.update(|r, cx| r.boards.look_after_board(&r.record, &r.home, cx));
     let all = |r: &Rosier| r.boards.pictures().values().filter(|p| p.image.is_some()).count() == 5;
     assert!(b.h.wait_for(|r| all(r).then_some(())).is_some());
     // What is no picture says so.
@@ -119,7 +119,7 @@ fn files_are_dropped_on_the_board(cx: &mut TestAppContext) {
     std::fs::write(&text, "text").unwrap();
     drop_files(&mut b, &[text], at);
     wait_items(&mut b, 5);
-    assert!(b.h.read(|r| r.base.ingest.note().is_some()));
+    assert!(b.h.read(|r| r.ingest.note().is_some()));
 }
 
 /// Files copied in a file manager are text on Linux, and are pasted as files. Other text is
@@ -156,29 +156,20 @@ fn each_board_has_a_folder(cx: &mut TestAppContext) {
     b.keys("ctrl-v");
     wait_items(&mut b, 1);
     let (id, first) = (b.h.read(|r| r.boards.desk.id().unwrap()), folder(&mut b));
-    b.h.update(|r, cx| r.boards.new_board(&mut r.base.ingest, &r.base.record, &r.base.home, cx));
+    b.h.update(|r, cx| r.boards.new_board(&mut r.ingest, &r.record, &r.home, cx));
     let second = folder(&mut b);
     assert_ne!(first, second);
     let source = Source { path: first.join("pasted.png"), page: None };
     b.h.update(|r, cx| {
-        r.boards.put(
-            On::test(),
-            &r.base.lib,
-            &r.base.nav,
-            &mut r.base.ingest,
-            &r.base.record,
-            &r.base.home,
-            vec![source],
-            cx,
-        );
+        r.boards.put(On::test(), &r.lib, &r.nav, &mut r.ingest, &r.record, &r.home, vec![source], cx);
     });
     wait_items(&mut b, 1);
     assert_eq!(b.items()[0].source.as_ref().unwrap().path, second.join("pasted.png"));
-    b.h.update(|r, cx| r.boards.open_board(On::test(), &mut r.base.ingest, &r.base.record, &r.base.home, id, cx));
+    b.h.update(|r, cx| r.boards.open_board(On::test(), &mut r.ingest, &r.record, &r.home, id, cx));
     b.h.update(|r, cx| {
-        r.boards.rename_board(&r.base.record, "Owls", cx);
-        r.boards.delete_board(&mut r.base.ingest, &r.base.record, &r.base.home, &mut r.base.undo, cx);
-        r.boards.bring_board_back(&mut r.base.ingest, &r.base.record, &mut r.base.undo, cx);
+        r.boards.rename_board(&r.record, "Owls", cx);
+        r.boards.delete_board(&mut r.ingest, &r.record, &r.home, &mut r.undo, cx);
+        r.boards.bring_board_back(&mut r.ingest, &r.record, &mut r.undo, cx);
     });
     assert_eq!(b.h.read(|r| (r.boards.desk.id(), r.boards.name().to_owned())), (Some(id), "Owls".into()));
     assert_eq!((b.items().len(), folder(&mut b)), (1, first.clone()));
@@ -186,7 +177,7 @@ fn each_board_has_a_folder(cx: &mut TestAppContext) {
     assert_eq!(b.h.read(|r| (r.boards.desk.id(), r.boards.name().to_owned())), (Some(id), "Owls".into()));
     assert_eq!(b.items().len(), 1);
     // Deleted for good its files are left where they are.
-    b.h.update(|r, cx| r.boards.delete_board(&mut r.base.ingest, &r.base.record, &r.base.home, &mut r.base.undo, cx));
+    b.h.update(|r, cx| r.boards.delete_board(&mut r.ingest, &r.record, &r.home, &mut r.undo, cx));
     b.settle();
     assert_eq!(files_of(&first), ["pasted.png"]);
 }
@@ -208,7 +199,7 @@ fn private_mode_keeps_no_picture(cx: &mut TestAppContext) {
     drop_files(&mut b, std::slice::from_ref(&file), point(px(300.0), px(300.0)));
     wait_items(&mut b, 1);
     assert_eq!(b.items()[0].source.as_ref().unwrap().path, file);
-    let home = b.h.read(|r| r.base.home.db().parent().unwrap().join("boards"));
+    let home = b.h.read(|r| r.home.db().parent().unwrap().join("boards"));
     assert!(files_of(&home).is_empty(), "{:?}", files_of(&home));
     b.h.keys("ctrl-shift-n");
     b.settle();
@@ -231,15 +222,15 @@ fn pasted_pictures_are_compared(cx: &mut TestAppContext) {
     b.keys("ctrl-a p");
     let names = |r: &Rosier| {
         let of = |p: &crate::pane::Pane| {
-            p.screen.frame.as_ref().and(p.current()).and_then(|i| r.base.lib.path(i)).map(Path::to_path_buf)
+            p.screen.frame.as_ref().and(p.current()).and_then(|i| r.lib.path(i)).map(Path::to_path_buf)
         };
         r.viewer.panes.iter().filter_map(of).collect::<Vec<_>>()
     };
     assert!(b.h.wait_for(|r| (names(r).len() == 2).then_some(())).is_some(), "{:?}", b.h.read(names));
     let dir = folder(&mut b);
     b.h.update(|r, cx| r.back_from_board(cx));
-    assert!(b.h.read(|r| !r.base.lib.sources().iter().any(|s| s.path.starts_with(&dir))));
-    let conn = crate::db::open(&b.h.read(|r| r.base.home.db().to_path_buf())).unwrap();
+    assert!(b.h.read(|r| !r.lib.sources().iter().any(|s| s.path.starts_with(&dir))));
+    let conn = crate::db::open(&b.h.read(|r| r.home.db().to_path_buf())).unwrap();
     let recent: i64 = conn
         .query_row("SELECT COUNT(*) FROM recent WHERE CAST(path AS TEXT) LIKE '%boards%'", [], |r| r.get(0))
         .unwrap();
@@ -261,7 +252,7 @@ fn the_library_pastes_on_the_board_that_is_seen(cx: &mut TestAppContext) {
     h.cx.write_to_clipboard(copied(200));
     let items = |h: &mut Harness| h.read(|r| (r.boards.board().items().len(), r.boards.busy()));
     h.keys("enter");
-    assert!(h.read(|r| r.base.nav.in_player()));
+    assert!(h.read(|r| r.nav.in_player()));
     h.keys("ctrl-v");
     h.settle();
     assert_eq!(items(&mut h), (1, false));
@@ -281,12 +272,12 @@ fn a_board_without_a_library_comes_back(cx: &mut TestAppContext) {
     b.keys("ctrl-v");
     wait_items(&mut b, 1);
     b.h.update(|r, cx| {
-        let id = r.base.lib.sources()[0].id;
-        r.browser.remove_source(&mut r.base.lib, &r.base.settings, &r.base.record, &r.base.home, id, cx);
+        let id = r.lib.sources()[0].id;
+        r.browser.remove_source(&mut r.lib, &r.settings, &r.record, &r.home, id, cx);
     });
-    assert!(b.h.wait_for(|r| (r.base.lib.sources().is_empty() && !r.is_reading()).then_some(())).is_some());
+    assert!(b.h.wait_for(|r| (r.lib.sources().is_empty() && !r.is_reading()).then_some(())).is_some());
     let mut b = b.restart(cx);
-    assert!(b.h.read(|r| r.base.nav.onboarding()));
+    assert!(b.h.read(|r| r.nav.onboarding()));
     let shown = |r: &Rosier| r.boards.pictures().values().filter(|p| p.image.is_some()).count() == 1;
     assert!(b.h.wait_for(|r| shown(r).then_some(())).is_some());
     copy_picture(&mut b, 200);
@@ -300,9 +291,9 @@ fn a_board_without_a_library_comes_back(cx: &mut TestAppContext) {
 fn a_dropped_folder_is_sorted_first(cx: &mut TestAppContext) {
     let mut b = open(cx);
     let trip = b.root().join("Pictures/trip");
-    let gone = b.h.read(|r| r.base.lib.find(&trip.join("img_1.jpg")).unwrap());
+    let gone = b.h.read(|r| r.lib.find(&trip.join("img_1.jpg")).unwrap());
     b.h.update(|r, cx| r.marker().toggle_hidden(gone, cx));
-    let shown = b.h.read(|r| r.base.lib.entries().iter().filter(|e| e.path.starts_with(&trip)).count()) - 1;
+    let shown = b.h.read(|r| r.lib.entries().iter().filter(|e| e.path.starts_with(&trip)).count()) - 1;
     b.draw();
     let at = point(px(400.0), px(300.0));
     drop_files(&mut b, std::slice::from_ref(&trip), at);
@@ -316,16 +307,9 @@ fn a_dropped_folder_is_sorted_first(cx: &mut TestAppContext) {
     let secret = secret.canonicalize().unwrap();
     b.h.keys("ctrl-shift-n");
     b.h.update(|r, cx| {
-        r.viewer.dropped(
-            r.base.record.private(),
-            &mut r.base.input,
-            &mut r.base.ingest,
-            std::slice::from_ref(&secret),
-            None,
-            cx,
-        );
+        r.viewer.dropped(r.record.private(), &mut r.input, &mut r.ingest, std::slice::from_ref(&secret), None, cx);
     });
-    assert!(b.h.wait_for(|r| (r.base.lib.sources().len() == 2 && !r.is_reading()).then_some(())).is_some());
+    assert!(b.h.wait_for(|r| (r.lib.sources().len() == 2 && !r.is_reading()).then_some(())).is_some());
     b.h.keys("ctrl-shift-n");
     b.settle();
     for what in [secret.clone(), secret.join("a.png")] {
@@ -357,7 +341,7 @@ fn only_what_is_shown_is_copied(cx: &mut TestAppContext) {
     }
     drop_files(&mut b, &[many], at);
     wait_items(&mut b, 301);
-    let note = b.h.read(|r| r.base.ingest.note().cloned());
+    let note = b.h.read(|r| r.ingest.note().cloned());
     assert_eq!(note.as_deref(), Some(crate::i18n::t("board.many").to_string().as_str()));
 }
 
@@ -374,7 +358,7 @@ fn undo_after_a_paste_is_the_boards(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| (r.boards.board().items().len() == 1).then_some(())).is_some());
     h.keys("ctrl-z");
     h.settle();
-    assert_eq!(h.read(|r| (r.boards.board().items().len(), r.base.lib.is_hidden(nr(0)))), (0, true));
+    assert_eq!(h.read(|r| (r.boards.board().items().len(), r.lib.is_hidden(nr(0)))), (0, true));
 }
 
 /// A board that is brought back while the database is busy counts as not saved, and is there
@@ -386,11 +370,11 @@ fn a_board_brought_back_is_saved_in_the_end(cx: &mut TestAppContext) {
     b.keys("ctrl-v");
     wait_items(&mut b, 1);
     let id = b.h.read(|r| r.boards.desk.id());
-    b.h.update(|r, cx| r.boards.delete_board(&mut r.base.ingest, &r.base.record, &r.base.home, &mut r.base.undo, cx));
+    b.h.update(|r, cx| r.boards.delete_board(&mut r.ingest, &r.record, &r.home, &mut r.undo, cx));
     assert!(b.h.wait_for(|r| (!r.boards.shelf.owes()).then_some(())).is_some());
-    let busy = crate::db::open(&b.h.read(|r| r.base.home.db().to_path_buf())).unwrap();
+    let busy = crate::db::open(&b.h.read(|r| r.home.db().to_path_buf())).unwrap();
     busy.execute_batch("BEGIN IMMEDIATE").unwrap();
-    b.h.update(|r, cx| r.boards.bring_board_back(&mut r.base.ingest, &r.base.record, &mut r.base.undo, cx));
+    b.h.update(|r, cx| r.boards.bring_board_back(&mut r.ingest, &r.record, &mut r.undo, cx));
     assert!(b.h.read(|r| r.boards.shelf.owes()), "it is still to be saved");
     busy.execute_batch("COMMIT").unwrap();
     // It is tried again after a while.
@@ -409,12 +393,12 @@ fn a_board_closed_over_the_first_screen_stays_closed(cx: &mut TestAppContext) {
     b.keys("ctrl-v");
     wait_items(&mut b, 1);
     b.h.update(|r, cx| {
-        let id = r.base.lib.sources()[0].id;
-        r.browser.remove_source(&mut r.base.lib, &r.base.settings, &r.base.record, &r.base.home, id, cx);
+        let id = r.lib.sources()[0].id;
+        r.browser.remove_source(&mut r.lib, &r.settings, &r.record, &r.home, id, cx);
     });
-    assert!(b.h.wait_for(|r| (r.base.lib.sources().is_empty() && !r.is_reading()).then_some(())).is_some());
+    assert!(b.h.wait_for(|r| (r.lib.sources().is_empty() && !r.is_reading()).then_some(())).is_some());
     let mut b = b.restart(cx);
-    assert!(b.h.read(|r| r.base.nav.onboarding() && r.boards.window().is_some()));
+    assert!(b.h.read(|r| r.nav.onboarding() && r.boards.window().is_some()));
     b.board.update(|window, _| window.remove_window());
     b.settle();
     let Open { mut h, view, board } = b;
@@ -423,5 +407,5 @@ fn a_board_closed_over_the_first_screen_stays_closed(cx: &mut TestAppContext) {
     assert!(h.read(|r| !r.boards.stand.is_open()));
     let mut h = h.restart(cx);
     h.settle();
-    assert!(h.read(|r| r.base.nav.onboarding() && !r.boards.stand.is_open()));
+    assert!(h.read(|r| r.nav.onboarding() && !r.boards.stand.is_open()));
 }

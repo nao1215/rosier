@@ -43,14 +43,14 @@ impl crate::tagging::Tagging {
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(crate::ui::star(n <= lit, crate::ui::STAR, crate::ui::Backdrop::Panel))
                 .on_hover(cx.listener(move |this, over: &bool, _, cx| {
-                    this.base.input.stars_mut().hover(Row::Chosen, n, *over);
+                    this.input.stars_mut().hover(Row::Chosen, n, *over);
                     cx.notify();
                 }))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.base.input.stars_mut().leave();
+                    this.input.stars_mut().leave();
                     let stars = after_click(same, n);
-                    let tiles = this.browser.tiles.tiles_to_mark(&this.base.lib);
-                    this.browser.set_ratings(rate, &mut this.base, &tiles, stars, cx);
+                    let tiles = this.browser.tiles.tiles_to_mark(&this.lib);
+                    this.marker().set_ratings(rate, &tiles, stars, cx);
                 }))
         }))
     }
@@ -101,8 +101,8 @@ impl crate::tagging::Tagging {
             .child(row("tag-rename", TagMenu::RENAME, "board.rename"))
             .child(row("tag-delete", TagMenu::DELETE, delete).when(menu.sure, |d| d.text_color(theme::danger())))
             .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
-                this.base.input.menu_closed_by(ev, "tag-menu");
-                this.base.tagging.menu = None;
+                this.input.menu_closed_by(ev, "tag-menu");
+                this.tagging.menu = None;
                 crate::app::keep_from_tiles(ev, cx);
                 cx.notify();
             }));
@@ -140,7 +140,7 @@ fn unsure_when_left(
     move |over, _, app| {
         if !*over {
             let _ = view.update(app, |this, cx| {
-                if this.base.tagging.sure.take_if(|sure| *sure == name).is_some() {
+                if this.tagging.sure.take_if(|sure| *sure == name).is_some() {
                     cx.notify();
                 }
             });
@@ -257,7 +257,7 @@ pub(crate) fn chosen_row(
                         action("chosen-tags", Icon::Tag, "side.tags", open)
                             .when(open, |d| d.bg(theme::raised_active()))
                             .on_click(cx.listener(move |this, ev, window, cx| {
-                                if !this.base.input.click_closed(ev, "tag-list") {
+                                if !this.input.click_closed(ev, "tag-list") {
                                     this.open_tags(on, window, cx);
                                 }
                             })),
@@ -273,7 +273,7 @@ pub(crate) fn chosen_row(
                 hidden,
             )
             .on_click(cx.listener(move |this, _, _, cx| {
-                let tiles = this.browser.tiles.tiles_to_mark(&this.base.lib);
+                let tiles = this.browser.tiles.tiles_to_mark(&this.lib);
                 this.marker().set_tiles_hidden(&tiles, hide, cx);
             })),
         );
@@ -316,10 +316,10 @@ pub(crate) fn tag_list(
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.browser.pick_tag(
                         tags,
-                        &mut this.base.lib,
-                        &this.base.settings,
-                        &mut this.base.record,
-                        &mut this.base.tagging,
+                        &mut this.lib,
+                        &this.settings,
+                        &mut this.record,
+                        &mut this.tagging,
                         &picked,
                         cx,
                     );
@@ -346,10 +346,10 @@ pub(crate) fn tag_list(
         .text_sm()
         .keeps_presses()
         .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
-            this.base.input.menu_closed_by(ev, "tag-list");
+            this.input.menu_closed_by(ev, "tag-list");
             // A name half written is made a tag, as one in the sidebar is.
             this.marker().finish_tag(true, cx);
-            this.base.tagging.close_list();
+            this.tagging.close_list();
             cx.notify();
             crate::app::keep_from_tiles(ev, cx);
         }))
@@ -398,9 +398,9 @@ pub(crate) fn side_tags(
                 row.on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
-                        this.close_menus();
+                        this.overlays().close_menus();
                         let menu = TagMenu { name: asked.clone(), at: ev.position, cursor: None, sure: false };
-                        this.base.tagging.menu = Some(menu);
+                        this.tagging.menu = Some(menu);
                         cx.notify();
                     }),
                 )

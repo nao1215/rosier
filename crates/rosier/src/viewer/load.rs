@@ -1,7 +1,7 @@
 //! What a pane shows, which is decoding the picture (or the pages of a book view) and keeping
 //! the next one ready.
 
-use crate::both::Marker;
+use crate::app::Marker;
 use crate::library::Library;
 use crate::viewer::Viewer;
 use crate::viewer::drive;
@@ -264,7 +264,7 @@ impl Opener<'_> {
                 // Written over, it has other pages now. Under its old name it may not have been
                 // read.
                 let Some(res) = res else {
-                    let entry = this.base.lib.entries()[entry_ix].clone();
+                    let entry = this.lib.entries()[entry_ix].clone();
                     return drive::opener(ix, this).read_book(entry_ix, entry, cx);
                 };
                 let p = &mut this.viewer.panes[ix];
@@ -278,7 +278,7 @@ impl Opener<'_> {
                         if comic.is_some() {
                             p.tell(entry_ix, rosier_media::camera::Info { comic, ..Default::default() });
                         }
-                        super::pages::split_pages(&mut this.viewer, &this.base.lib, &this.base.settings, ix);
+                        super::pages::split_pages(&mut this.viewer, &this.lib, &this.settings, ix);
                         // Same item: keep the generation, show it now.
                         drive::opener(ix, this).list_pages(entry_ix);
                         drive::opener(ix, this).show_pages(cx);
@@ -335,18 +335,10 @@ impl Opener<'_> {
                         // The early picture can be smaller than a
                         // large screen needs: shown now, sharpened.
                         let short = r.long < long;
-                        show_ready(
-                            &mut this.viewer,
-                            &this.base.lib,
-                            &this.base.settings,
-                            this.base.record.private(),
-                            ix,
-                            r,
-                            cx,
-                        );
+                        show_ready(&mut this.viewer, &this.lib, &this.settings, this.record.private(), ix, r, cx);
                         if short && this.viewer.panes[ix].screen.decoded_long < long {
                             this.viewer.panes[ix].screen_mut().expect_long(long);
-                            this.viewer.sharpen(&this.base.lib, ix, long, cx);
+                            this.viewer.sharpen(&this.lib, ix, long, cx);
                         }
                     }
                     Err(failure) => {
@@ -355,7 +347,7 @@ impl Opener<'_> {
                         }
                     }
                 }
-                prefetch_picture(&mut this.viewer, &this.base.lib, &this.base.settings, ix, cx);
+                prefetch_picture(&mut this.viewer, &this.lib, &this.settings, ix, cx);
                 cx.notify();
             });
         }
@@ -510,17 +502,17 @@ impl Marker<'_> {
     /// The turn is kept in the library database and the file is left as it is.
     /// Its thumbnail is made again turned.
     pub(crate) fn turn(&mut self, ix: usize, by: u8, cx: &mut Context<Rosier>) {
-        let target = self.viewer.panes.pages(&self.base.lib, ix).and_then(|p| p.turn_target());
-        let Some((i, entry)) = target.and_then(|i| Some((i, self.base.lib.entries().get(i)?.clone()))) else { return };
+        let target = self.viewer.panes.pages(self.lib, ix).and_then(|p| p.turn_target());
+        let Some((i, entry)) = target.and_then(|i| Some((i, self.lib.entries().get(i)?.clone()))) else { return };
         self.viewer.panes[ix].turned(entry.path);
-        let marked = self.base.lib.turn(i, by);
-        self.base.record.keep(&self.base.lib, marked);
+        let marked = self.lib.turn(i, by);
+        self.record.keep(self.lib, marked);
         self.show_turned(i, cx);
     }
 
     /// Shows the picture at `i` with the turn it has now, in the grid and in the panes.
     pub(crate) fn show_turned(&mut self, i: EntryIx, cx: &mut Context<Rosier>) {
-        let Some(entry) = self.base.lib.entries().get(i).cloned() else { return };
+        let Some(entry) = self.lib.entries().get(i).cloned() else { return };
         // Read ahead as its tile was pressed, it has the turn before.
         self.viewer.early.take_if(|e| e.is_of(&entry));
         // Each turn has thumbnails of its own in the cache, so none is deleted.
@@ -528,9 +520,9 @@ impl Marker<'_> {
         // orientation filter makes of it.
         self.browser.grid.pack_again();
         if self.browser.listing().sifts_shapes() {
-            self.browser.reshow(&self.base.lib, &self.base.settings, &mut self.base.record, &mut self.base.tagging);
+            self.browser.reshow(self.lib, self.settings, self.record, self.tagging);
         }
-        self.base.pictures.make_again(i);
+        self.pictures.make_again(i);
         // What every pane decoded ahead (another may hold it), and every
         // pane showing it.
         for j in 0..self.viewer.panes.len() {
@@ -540,9 +532,9 @@ impl Marker<'_> {
             p.reading_mut().column_mut().aspects.remove(&entry.path);
             p.reading_mut().column_mut().loading.retain(|path| *path != entry.path);
             p.reading_mut().column_mut().pages.retain(|s| s.path != entry.path);
-            let beside = !self.viewer.panes.in_column(&self.base.lib, j)
+            let beside = !self.viewer.panes.in_column(self.lib, j)
                 && self.viewer.panes[j]
-                    .pages(&self.base.lib)
+                    .pages(self.lib)
                     .pair_versions()
                     .is_some_and(|pair| pair.iter().any(|e| e.path == entry.path));
             // Shown again as it was opened, in private mode or not.
@@ -551,11 +543,9 @@ impl Marker<'_> {
                 if self.viewer.panes[j].current() == Some(i) {
                     self.viewer.panes[j].turned(entry.path.clone());
                 }
-                self.viewer
-                    .opener_of(&self.base.lib, &self.base.settings, &self.base.record, &self.base.nav, j)
-                    .reload(cx);
-            } else if self.viewer.panes.in_column(&self.base.lib, j) {
-                fill_column(self.viewer, &self.base.lib, &self.base.settings, j, cx);
+                self.viewer.opener_of(self.lib, self.settings, self.record, self.nav, j).reload(cx);
+            } else if self.viewer.panes.in_column(self.lib, j) {
+                fill_column(self.viewer, self.lib, self.settings, j, cx);
             }
         }
         cx.notify();

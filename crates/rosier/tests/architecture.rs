@@ -21,11 +21,10 @@ use std::sync::LazyLock;
 use archunit::{FileInfo, assert_passes, files_in, layers_in, pattern};
 
 /// The files that draw with gpui or answer its events.
-const SCREEN: [&str; 29] = [
+const SCREEN: [&str; 28] = [
     "src/app.rs",
     "src/assets.rs",
     "src/boards.rs",
-    "src/both.rs",
     "src/browser.rs",
     "src/color_scheme.rs",
     "src/flows.rs",
@@ -259,10 +258,21 @@ fn the_screen_shown_is_a_small_value() {
     assert!(nav.methods().len() + nav.associated_functions().len() <= 6, "{}", nav.methods().len());
 }
 
-/// What a function borrows in place of the base where three or more owners always go together,
-/// with how many references each has at most. None grows into a new base. One that is not needed
-/// yet is not there, and its rule holds once it is.
-const BORROWED: [(&str, f64); 4] = [("Drawn", 4.0), ("Keeping", 2.0), ("Surface", 3.0), ("Intake", 4.0)];
+/// What lends several owners together for one kind of work, with how many references each has at
+/// most. None grows into a new base that lends them all, and the numbers only go down. One that is
+/// not needed yet is not there, and its rule holds once it is.
+const BORROWED: [(&str, f64); 10] = [
+    ("BoardPlace", 9.0),
+    ("Drawn", 4.0),
+    ("Intake", 4.0),
+    ("Keeping", 2.0),
+    ("Marker", 13.0),
+    ("Offers", 7.0),
+    ("Overlays", 7.0),
+    ("Queues", 10.0),
+    ("Screens", 10.0),
+    ("Surface", 3.0),
+];
 
 #[test]
 fn what_is_borrowed_together_stays_small() {
@@ -456,7 +466,7 @@ const JOB_ENTRIES: [&str; 5] = ["src/keys.rs", "src/pip.rs", "src/shell/**", "sr
 /// from the background and what takes more than one job goes to `viewer/drive.rs`, so the list
 /// only shrinks.
 const JOBS_BUILT_ELSEWHERE: [(&str, usize); 14] = [
-    ("src/app.rs", 1),
+    ("src/app/screens.rs", 1),
     ("src/viewer/clock.rs", 1),
     ("src/viewer/follow.rs", 8),
     ("src/viewer/growing.rs", 1),
@@ -661,8 +671,8 @@ fn the_features_know_only_the_settings_and_the_lists() {
 /// The owners of the window's state. Every new field goes into one of them.
 const OWNERS: [&str; 8] = ["browser", "viewer", "pictures", "shell", "input", "window", "ingest", "record"];
 
-/// `Rosier` holds a base and the parts that stand on it, and no state of its own. A method that is
-/// given the base does not get at the other parts through it.
+/// `Rosier` holds the owners and no state of its own. There is no base that lends all of them at
+/// once: a function borrows each owner it uses, so what it may change is in its arguments.
 #[test]
 fn the_main_object_holds_only_the_owners() {
     let app = std::fs::read_to_string(SHIPPED.join("src/app.rs")).unwrap();
@@ -672,14 +682,13 @@ fn the_main_object_holds_only_the_owners() {
             |l: &str| Some(l.trim().rsplit_once(") ").map_or(l.trim(), |(_, f)| f).split_once(": ")?.0.to_string());
         body.lines().filter(|l| !l.trim_start().starts_with("//")).filter_map(field).collect()
     };
-    assert_eq!(held("Rosier"), ["base", "boards", "browser", "viewer", "shell"]);
-    let base = [
-        "nav", "lib", "settings", "pictures", "input", "window", "ingest", "record",
-        // Until the base goes, and each owner that writes a file has its own.
-        "home", "tagging", // What both the viewer and the boards undo.
-        "undo",
+    let owners = [
+        "nav", "lib", "settings", "pictures", "input", "window", "ingest", "record", "home", "tagging", "undo",
+        "boards", "browser", "viewer", "shell",
     ];
-    assert_eq!(held("Base"), base);
+    assert_eq!(held("Rosier"), owners);
+    let project = archunit::metrics_in(SHIPPED.as_path()).analyze().unwrap();
+    assert!(!project.types().iter().any(|t| t.simple_name() == "Base"), "a base lends every owner at once");
 }
 
 /// What keeps a part of the state, each with its file. A pane shows its `State` to all and lets
@@ -734,7 +743,8 @@ fn nobody_outside_reaches_into_a_part() {
         let text: String = without_tests(&std::fs::read_to_string(&path).unwrap()).lines().map(str::trim).collect();
         let shown = PARTS_SHOWN.iter().flat_map(|(owner, parts)| parts.iter().map(move |part| (*owner, *owner, *part)));
         // The list of tags is drawn in the sidebar and in the bar for the chosen tiles.
-        for (folder, owner, part) in shown.chain([("browser", "base", "tagging")]) {
+        let tagging = [("browser", "self", "tagging"), ("browser", "this", "tagging")];
+        for (folder, owner, part) in shown.chain(tagging) {
             if path.strip_prefix(&src).unwrap().with_extension("").starts_with(folder) {
                 continue;
             }
@@ -934,10 +944,7 @@ const RULES: [&str; 4] = ["lists.rs", "undo.rs", "viewer/hidden.rs", "viewer/rou
 /// change the rest too, and with a context it could wait for something halfway.
 #[test]
 fn a_flow_borrows_only_what_it_changes() {
-    stays_off(
-        "src/flows.rs",
-        &["src/app.rs", "src/both.rs", "src/keys.rs", "src/shell.rs", "src/ui.rs", "src/ui_*.rs"],
-    );
+    stays_off("src/flows.rs", &["src/app.rs", "src/keys.rs", "src/shell.rs", "src/ui.rs", "src/ui_*.rs"]);
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let rules = ["flows.rs"].into_iter().chain(RULES).map(|file| src.join(file));
     let files = files_under(src.join("flows")).into_iter().chain(rules);

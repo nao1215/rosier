@@ -1,7 +1,8 @@
 //! Where the board is: beside the library, in a window of its own, or away.
 
 use super::*;
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
+use crate::home::Home;
 use crate::ingest::Ingest;
 use crate::navigation::Navigation;
 use crate::record::Record;
@@ -134,29 +135,29 @@ impl Rosier {
     /// in the title bar). From the viewer it goes to the library, which has it.
     pub(crate) fn toggle_board(&mut self, cx: &mut Context<Self>) {
         // With the boards turned off, there is none to show.
-        let Some(on) = self.base.settings.features().boards() else { return };
+        let Some(on) = self.settings.features().boards() else { return };
         if self.boards.stand.apart || self.boards.stand.dock.is_none() {
             self.board_place().bring(on, cx);
-        } else if self.base.nav.in_library() {
-            return self.boards.close_dock(&mut self.base.window, &mut self.base.ingest, &self.base.record, cx);
+        } else if self.nav.in_library() {
+            return self.boards.close_dock(&mut self.window, &mut self.ingest, &self.record, cx);
         }
-        if self.boards.stand.dock.is_some() && self.base.nav.in_player() {
+        if self.boards.stand.dock.is_some() && self.nav.in_player() {
             self.screens().browse(None, cx);
         }
     }
 
     /// Makes the board a window of its own, or has it beside the library again.
     pub(crate) fn set_board_apart(&mut self, apart: bool, cx: &mut Context<Self>) {
-        self.boards.put_away(&mut self.base.window, &mut self.base.ingest, &self.base.record, cx);
+        self.boards.put_away(&mut self.window, &mut self.ingest, &self.record, cx);
         (self.boards.stand.apart, self.boards.stand.homing, self.boards.stand.to_front) = (apart, false, apart);
-        if let Some(on) = self.base.settings.features().boards() {
+        if let Some(on) = self.settings.features().boards() {
             self.board_place().open(on, cx);
         }
         if !apart {
-            if self.base.nav.in_player() {
+            if self.nav.in_player() {
                 self.screens().browse(None, cx);
             }
-            self.base.window.to_front(cx);
+            self.window.to_front(cx);
         }
     }
 
@@ -263,14 +264,30 @@ impl Stand {
 
 /// Puts the board in its place and takes it away. A lock keeps it from showing.
 pub(crate) struct BoardPlace<'a> {
-    base: &'a mut Base,
+    lib: &'a Library,
+    nav: &'a Navigation,
+    record: &'a Record,
+    home: &'a Home,
+    undo: &'a Undo,
+    ingest: &'a mut Ingest,
+    window: &'a mut MainWindow,
     boards: &'a mut Boards,
     lock: &'a mut Lock,
 }
 
 impl Rosier {
     pub(crate) fn board_place(&mut self) -> BoardPlace<'_> {
-        BoardPlace { base: &mut self.base, boards: &mut self.boards, lock: &mut self.shell.lock }
+        BoardPlace {
+            lib: &self.lib,
+            nav: &self.nav,
+            record: &self.record,
+            home: &self.home,
+            undo: &self.undo,
+            ingest: &mut self.ingest,
+            window: &mut self.window,
+            boards: &mut self.boards,
+            lock: &mut self.shell.lock,
+        }
     }
 }
 
@@ -286,13 +303,13 @@ impl BoardPlace<'_> {
         }
         // On the first screen there is nothing to put on one, unless it was open
         // before.
-        let no_library = self.base.lib.sources().is_empty() && self.base.nav.onboarding();
+        let no_library = self.lib.sources().is_empty() && self.nav.onboarding();
         if no_library && self.boards.stand.place.is_none() {
             return;
         }
-        self.boards.have_board(&self.base.record, &self.base.home);
+        self.boards.have_board(self.record, self.home);
         if self.boards.shelf.unread == Some(ELSEWHERE) {
-            return self.boards.say(&mut self.base.ingest, ELSEWHERE, cx);
+            return self.boards.say(self.ingest, ELSEWHERE, cx);
         }
         (self.boards.stand.opened, self.boards.stand.waits) = (self.boards.stand.opened + 1, None);
         if !self.boards.stand.apart {
@@ -305,7 +322,7 @@ impl BoardPlace<'_> {
         }
         self.boards.stand.opening = true;
         let (me, at, above) = (cx.entity(), self.boards.stand.place, !self.boards.stand.unpinned);
-        let main = self.base.window.main();
+        let main = self.window.main();
         cx.defer(move |app| {
             let beside = main.and_then(|main| main.update(app, |_, window, _| window.bounds()).ok());
             let opening = ui::open(me.clone(), at, beside, above, unlocked, app);
@@ -323,8 +340,8 @@ impl BoardPlace<'_> {
                         this.board_place().hide(cx);
                     }
                     // Turned off while it opened.
-                    if this.base.settings.features().boards().is_none() {
-                        this.boards.put_away(&mut this.base.window, &mut this.base.ingest, &this.base.record, cx);
+                    if this.settings.features().boards().is_none() {
+                        this.boards.put_away(&mut this.window, &mut this.ingest, &this.record, cx);
                     }
                     cx.notify();
                 });
@@ -367,12 +384,12 @@ impl BoardPlace<'_> {
     /// unlocking.
     pub(crate) fn hide(&mut self, cx: &mut Context<Rosier>) {
         if self.boards.stand.dock.is_some() {
-            self.boards.close_dock(&mut self.base.window, &mut self.base.ingest, &self.base.record, cx);
+            self.boards.close_dock(self.window, self.ingest, self.record, cx);
             self.lock.board_comes_back();
         }
         let Some(window) = self.boards.stand.window.take() else { return };
         self.lock.board_comes_back();
-        self.boards.leave_the_screen(&mut self.base.ingest, &self.base.record, cx);
+        self.boards.leave_the_screen(self.ingest, self.record, cx);
         // It is black from the next frame on. Closed right away, it would hold up the
         // lock's own picture in the main window for as long as closing takes.
         jobs::steps(cx, async move |_, cx| {
@@ -392,12 +409,7 @@ impl BoardPlace<'_> {
             || b.shelf.aside.is_some()
             || b.shelf.saving.owes();
         let locked = self.lock.board_is_behind();
-        if b.shelf.held.is_none()
-            || busy
-            || locked
-            || b.desk.view_unsaved
-            || self.base.undo.board().is_some()
-            || b.private()
+        if b.shelf.held.is_none() || busy || locked || b.desk.view_unsaved || self.undo.board().is_some() || b.private()
         {
             return;
         }

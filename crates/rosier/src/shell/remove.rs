@@ -56,16 +56,9 @@ impl Rosier {
     /// Removes the folder the dialog asked about.
     pub(crate) fn confirm_remove_source(&mut self, cx: &mut Context<Self>) {
         if let Some(of) = self.shell.confirm_remove.take()
-            && self.base.lib.source(of.id).is_some()
+            && self.lib.source(of.id).is_some()
         {
-            self.browser.remove_source(
-                &mut self.base.lib,
-                &self.base.settings,
-                &self.base.record,
-                &self.base.home,
-                of.id,
-                cx,
-            );
+            self.browser.remove_source(&mut self.lib, &self.settings, &self.record, &self.home, of.id, cx);
         }
         cx.notify();
     }

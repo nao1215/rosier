@@ -7,7 +7,6 @@ mod bench;
 mod board;
 mod board_files;
 mod boards;
-mod both;
 mod browser;
 mod cli;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -315,7 +314,7 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
                 let handle = window.window_handle();
                 let view = cx.new(|cx| {
                     let mut r = Rosier::new(db_path.clone(), initial.clone(), early.take(), cx);
-                    r.base.window.opened_as(handle);
+                    r.window.opened_as(handle);
                     r.follow_window(window, cx);
                     // On Linux and FreeBSD, color_scheme reports the desktop's changes.
                     #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
@@ -327,13 +326,7 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
                     while let Ok(files) = given.recv().await {
                         if opens
                             .update(cx, |r, cx| {
-                                r.viewer.open_given(
-                                    r.base.record.private(),
-                                    &mut r.base.input,
-                                    &mut r.base.ingest,
-                                    &files,
-                                    cx,
-                                );
+                                r.viewer.open_given(r.record.private(), &mut r.input, &mut r.ingest, &files, cx);
                             })
                             .is_err()
                         {
@@ -343,7 +336,7 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
                 })
                 .detach();
                 pip::closes_with(&view, window, cx);
-                let focus = view.read(cx).base.window.focus().clone();
+                let focus = view.read(cx).window.focus().clone();
                 window.focus(&focus, cx);
                 #[cfg(feature = "devtools")]
                 app::report_busy(&view, cx);

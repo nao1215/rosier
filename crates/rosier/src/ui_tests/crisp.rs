@@ -6,7 +6,7 @@ use crate::entries::nr;
 /// The size of the sharp picture drawn in pane 0, if there is one.
 fn drawn(r: &Rosier) -> Option<(i32, i32)> {
     let frame = r.viewer.panes[0].screen.frame.as_ref()?;
-    let image = r.viewer.crisp(&r.base.settings, 0, frame);
+    let image = r.viewer.crisp(&r.settings, 0, frame);
     (image.id != frame.id).then(|| (i32::from(image.size(0).width), i32::from(image.size(0).height)))
 }
 
@@ -27,7 +27,10 @@ fn a_small_photo_is_sharp_only_while_it_is_set(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     h.settle();
     assert_eq!(h.read(drawn), None, "off as rosier comes");
-    h.update(|r, cx| r.base.toggle_sharp(false, cx));
+    h.update(|r, cx| {
+        r.settings.toggle_sharp(false);
+        cx.notify();
+    });
     let size = h.wait_for(drawn).expect("made sharp");
     let long = h.read(long_side);
     assert!(size.0.max(size.1) <= long && size.0.max(size.1) > long * 3 / 4, "{size:?} in {long}");
@@ -49,7 +52,10 @@ fn a_small_photo_is_sharp_only_while_it_is_set(cx: &mut TestAppContext) {
     assert_eq!(h.read(drawn), None);
     h.keys("left");
     assert!(h.wait_for(drawn).is_some());
-    h.update(|r, cx| r.base.toggle_sharp(false, cx));
+    h.update(|r, cx| {
+        r.settings.toggle_sharp(false);
+        cx.notify();
+    });
     h.settle();
     assert_eq!(h.read(|r| (drawn(r), r.viewer.panes[0].crisps.len())), (None, 0), "as before, and let go");
 }
@@ -63,10 +69,16 @@ fn the_pages_of_a_book_are_sharp_before_they_are_turned_to(cx: &mut TestAppConte
     h.keys("enter");
     assert!(h.wait_frame(0));
     // The switch for photos is another one.
-    h.update(|r, cx| r.base.toggle_sharp(false, cx));
+    h.update(|r, cx| {
+        r.settings.toggle_sharp(false);
+        cx.notify();
+    });
     h.settle();
     assert_eq!(h.read(drawn), None);
-    h.update(|r, cx| r.base.toggle_sharp(true, cx));
+    h.update(|r, cx| {
+        r.settings.toggle_sharp(true);
+        cx.notify();
+    });
     assert!(h.wait_for(drawn).is_some());
     let vertical = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| {
@@ -74,7 +86,7 @@ fn the_pages_of_a_book_are_sharp_before_they_are_turned_to(cx: &mut TestAppConte
     });
     let sharp = |r: &Rosier| {
         let strip = &r.viewer.panes[0].reading.column.pages;
-        (strip.len() > 1 && strip.iter().all(|s| r.viewer.crisp(&r.base.settings, 0, &s.image).id != s.image.id))
+        (strip.len() > 1 && strip.iter().all(|s| r.viewer.crisp(&r.settings, 0, &s.image).id != s.image.id))
             .then_some(())
     };
     assert!(h.wait_for(sharp).is_some(), "in the column those further down too");
@@ -91,11 +103,17 @@ fn a_picture_left_is_not_made_sharp(cx: &mut TestAppContext) {
     let (open, gate) = async_channel::unbounded();
     h.update(|r, cx| {
         probe::close_gate("crisp", gate);
-        r.base.toggle_sharp(false, cx);
+        {
+            r.settings.toggle_sharp(false);
+            cx.notify();
+        };
     });
     h.settle();
     assert!(h.read(|r| r.viewer.crisping().is_some()));
-    h.update(|r, cx| r.base.toggle_sharp(false, cx));
+    h.update(|r, cx| {
+        r.settings.toggle_sharp(false);
+        cx.notify();
+    });
     h.settle();
     open.try_send(()).unwrap();
     assert!(h.wait_for(|r| r.viewer.crisping().is_none().then_some(())).is_some());
@@ -115,11 +133,14 @@ fn a_column_made_wider_is_made_sharp_again(cx: &mut TestAppContext) {
     let vertical = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| {
         job::reader(0, r).set_layout(Some(vertical), cx);
-        r.base.toggle_sharp(true, cx);
+        {
+            r.settings.toggle_sharp(true);
+            cx.notify();
+        };
     });
     let width = |r: &Rosier| {
         let page = r.viewer.panes[0].reading.column.pages.first()?;
-        let sharp = r.viewer.crisp(&r.base.settings, 0, &page.image);
+        let sharp = r.viewer.crisp(&r.settings, 0, &page.image);
         (sharp.id != page.image.id).then(|| i32::from(sharp.size(0).width))
     };
     let before = h.wait_for(width).expect("made sharp");
@@ -141,7 +162,10 @@ fn a_page_turned_to_keeps_what_is_being_made(cx: &mut TestAppContext) {
     let mut h = Harness::open_in(cx, dir, vec![src]);
     h.keys("enter");
     assert!(h.wait_frame(0));
-    h.update(|r, cx| r.base.toggle_sharp(false, cx));
+    h.update(|r, cx| {
+        r.settings.toggle_sharp(false);
+        cx.notify();
+    });
     assert!(h.wait_for(drawn).is_some());
     let (open, gate) = async_channel::unbounded();
     probe::close_gate("crisp", gate);
@@ -168,7 +192,10 @@ fn a_picture_too_large_for_the_gpu_is_left(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
         job::sight(0, r).set_fit(crate::pane::Fit::Cover, cx);
-        r.base.toggle_sharp(false, cx);
+        {
+            r.settings.toggle_sharp(false);
+            cx.notify();
+        };
     });
     h.settle();
     assert_eq!(h.read(|r| (drawn(r), r.viewer.panes[0].crisps.len())), (None, 0));
@@ -191,7 +218,10 @@ fn sharp_pictures_stay_within_their_memory(cx: &mut TestAppContext) {
             // As on a screen of 8K.
             job::sight(ix, r).set_fit(crate::pane::Fit::Cover, cx);
         }
-        r.base.toggle_sharp(false, cx);
+        {
+            r.settings.toggle_sharp(false);
+            cx.notify();
+        };
     });
     for ix in [0, 1, 0] {
         h.update(|r, cx| {
@@ -200,7 +230,7 @@ fn sharp_pictures_stay_within_their_memory(cx: &mut TestAppContext) {
                 p.state_mut().view.px_size =
                     ((p.view.rect.2 / long * 6400.0) as u32, (p.view.rect.3 / long * 6400.0) as u32);
             }
-            r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, ix);
+            r.viewer.set_focus(&mut r.tagging, &mut r.window, ix);
             cx.notify();
         });
         h.settle();
@@ -221,7 +251,10 @@ fn at_its_own_size_a_picture_is_itself(cx: &mut TestAppContext) {
     let mut h = Harness::open_in(cx, dir, vec![src]);
     h.keys("enter");
     assert!(h.wait_frame(0));
-    h.update(|r, cx| r.base.toggle_sharp(false, cx));
+    h.update(|r, cx| {
+        r.settings.toggle_sharp(false);
+        cx.notify();
+    });
     assert!(h.wait_for(drawn).is_some());
     let fit = |h: &mut Harness, fit| {
         h.update(|r, cx| {
@@ -247,7 +280,10 @@ fn a_very_small_picture_is_made_sharp_ahead(cx: &mut TestAppContext) {
     let mut h = Harness::open_in(cx, dir, vec![src]);
     h.keys("enter");
     assert!(h.wait_frame(0));
-    h.update(|r, cx| r.base.toggle_sharp(false, cx));
+    h.update(|r, cx| {
+        r.settings.toggle_sharp(false);
+        cx.notify();
+    });
     let ahead = |r: &Rosier| {
         let p = &r.viewer.panes[0];
         p.ahead

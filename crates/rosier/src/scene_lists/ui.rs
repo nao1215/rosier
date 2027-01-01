@@ -3,13 +3,17 @@
 
 use gpui::{AnyElement, Context, div, img, prelude::*, px};
 
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::browser::Browser;
 use crate::i18n::{clock, t, tn};
+use crate::library::Library;
 use crate::names::Names;
 use crate::pictures::Pictures;
+use crate::prefs::Settings;
+use crate::record::Record;
 use crate::scene_lists::Listed;
+use crate::tagging::Tagging;
 use crate::theme;
 use crate::ui::{icon, identified};
 use crate::viewer::Viewer;
@@ -90,16 +94,18 @@ fn scene_tile(
 }
 
 impl Browser {
-    pub(crate) fn render_scene_list(&mut self, base: &mut Base, cx: &mut Context<Rosier>) -> AnyElement {
+    pub(crate) fn render_scene_list(
+        &mut self,
+        lib: &Library,
+        settings: &Settings,
+        record: &Record,
+        tagging: &mut Tagging,
+        pictures: &mut Pictures,
+        cx: &mut Context<Rosier>,
+    ) -> AnyElement {
         // The sidebar, which does it otherwise, may be hidden.
-        if self.counts_are_old(base.record.revisions()) {
-            self.count_narrowed(
-                &base.lib,
-                &base.settings,
-                base.record.private(),
-                base.record.revisions(),
-                &mut base.tagging,
-            );
+        if self.counts_are_old(record.revisions()) {
+            self.count_narrowed(lib, settings, record.private(), record.revisions(), tagging);
         }
         if self.scenes.lists().is_empty() {
             return div()
@@ -137,16 +143,16 @@ impl Browser {
                 rows.push(line);
                 continue;
             }
-            for i in row.iter().filter_map(|l| base.lib.find_id(l.face)) {
-                base.pictures.saw(i);
+            for i in row.iter().filter_map(|l| lib.find_id(l.face)) {
+                pictures.saw(i);
             }
             let tile = |(k, l)| {
                 let k = r * cols + k;
-                scene_tile(base.names(), &base.pictures, k, l, scenes.at() == Some(k), w, cx)
+                scene_tile(Names { lib, settings }, pictures, k, l, scenes.at() == Some(k), w, cx)
             };
             rows.push(line.children(row.iter().enumerate().map(tile)));
         }
-        base.pictures.flush_wanted(&base.lib, base.record.private());
+        pictures.flush_wanted(lib, record.private());
         div()
             .id("scene-list")
             .flex_grow_1()

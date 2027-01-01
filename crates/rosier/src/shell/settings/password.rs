@@ -170,8 +170,8 @@ impl LockPage {
             .enumerate()
             .map(|(k, input)| {
                 cx.subscribe(input, move |this, _, ev, cx| match ev {
-                    SecretEvent::Enter => this.shell.password_entered(k, &this.base.home, cx),
-                    SecretEvent::Leave => this.shell.close_password_dialog(&mut this.base.window, cx),
+                    SecretEvent::Enter => this.shell.password_entered(k, &this.home, cx),
+                    SecretEvent::Leave => this.shell.close_password_dialog(&mut this.window, cx),
                     SecretEvent::Next(back) => {
                         if let Some(d) = this.shell.password_dialog() {
                             d.go_on(k, *back, cx);
@@ -253,13 +253,13 @@ impl LockPage {
                                 .gap_2()
                                 .child(small_button("password-cancel", t("remove.cancel")).on_click(cx.listener(
                                     |this, _: &ClickEvent, _, cx| {
-                                        this.shell.close_password_dialog(&mut this.base.window, cx);
+                                        this.shell.close_password_dialog(&mut this.window, cx);
                                     },
                                 )))
                                 .child(accent(small_button("password-ok", t(d.change.button()))).on_click(
                                     cx.listener(|this, _, _, cx| {
                                         if let Some(d) = this.shell.password_dialog() {
-                                            d.go(&this.base.home, cx);
+                                            d.go(&this.home, cx);
                                         }
                                     }),
                                 )),
@@ -295,7 +295,7 @@ impl LockPage {
                     ),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.shell.set_background(&mut this.base.settings, &this.base.home, pick, cx);
+                    this.shell.set_background(&mut this.settings, &this.home, pick, cx);
                 }))
                 .children(pick.is_none().then(|| {
                     round_button("lock-screen-remove", 18.0)
@@ -308,7 +308,7 @@ impl LockPage {
                         .on_click(cx.listener(|this, _, _, cx| {
                             cx.stop_propagation();
                             this.shell.lock.pick_anew();
-                            this.shell.remove_lock_picture(&mut this.base.settings, &this.base.home, cx);
+                            this.shell.remove_lock_picture(&mut this.settings, &this.home, cx);
                         }))
                 }))
         });
@@ -435,9 +435,9 @@ fn keep_new_password(new: Option<String>, asked: gpui::EntityId, cx: &mut Contex
         if this.shell.password_dialog().is_none_or(|d| d.id() != asked) {
             return;
         }
-        let home = &this.base.home;
+        let home = &this.home;
         match made.and_then(|password| this.shell.lock.set_password(home, password)) {
-            Ok(()) => this.shell.close_password_dialog(&mut this.base.window, cx),
+            Ok(()) => this.shell.close_password_dialog(&mut this.window, cx),
             Err(e) => {
                 if let Some(d) = this.shell.password_dialog() {
                     d.busy = false;
@@ -472,7 +472,7 @@ impl super::SettingsWindow {
             div().children([0, 1, 5, 10, 15, 30].map(|n| {
                 menu_row(format!("lock-after-{n}").into(), name(n).to_string(), n == now).on_click(cx.listener(
                     move |this, _, _, cx| {
-                        this.base.settings.change_alone(|s| s.lock_after = n);
+                        this.settings.change_alone(|s| s.lock_after = n);
                         this.shell.close_list(cx);
                     },
                 ))
@@ -494,10 +494,10 @@ impl Lock {
             // A look for the file of the one before, still going on, is not
             // about this one.
             let pick = this.shell.lock.pick_anew();
-            let home = &this.base.home;
+            let home = &this.home;
             let kept = picture.and_then(|jpeg| lock::keep_picture(home, &jpeg, &path));
             match &kept {
-                Ok(()) => this.base.settings.change_alone(|s| s.own_background = true),
+                Ok(()) => this.settings.change_alone(|s| s.own_background = true),
                 Err(e) => log::info!("a picture for the lock screen: {e:#}"),
             }
             if let Some(page) = this.shell.lock_page_mut() {

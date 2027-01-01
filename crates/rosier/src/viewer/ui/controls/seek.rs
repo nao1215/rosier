@@ -199,7 +199,7 @@ fn ab_marks(ix: usize, a: f32, b: f32, cx: &mut Context<Rosier>) -> AnyElement {
                         },
                         move |this, cx| {
                             this.viewer.controls.let_go_of_slider();
-                            this.viewer.settle_scenes(&mut this.base.lib, &this.base.settings, &mut this.base.record, &this.base.nav, cx);
+                            this.viewer.settle_scenes(&mut this.lib, &this.settings, &mut this.record, &this.nav, cx);
                             drive::film(ix, this).ab_dropped(cx);
                         },
                     );
@@ -296,7 +296,7 @@ pub(super) fn seek_bar(
         // Wheel over the seek bar: 5 s forward (up) or back (down).
         .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| {
             cx.stop_propagation();
-            let n = this.base.input.notches(WheelOver::SeekBar(ix), &ev.delta);
+            let n = this.input.notches(WheelOver::SeekBar(ix), &ev.delta);
             if n != 0 {
                 drive::film(ix, this).seek_by(5.0 * f64::from(n));
                 cx.notify();
@@ -332,7 +332,7 @@ pub(super) fn frame_bar(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) ->
         ))
         .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| {
             cx.stop_propagation();
-            let n = this.base.input.notches(WheelOver::SeekBar(ix), &ev.delta);
+            let n = this.input.notches(WheelOver::SeekBar(ix), &ev.delta);
             if n != 0
                 && let Some(p) = this.viewer.panes.get_mut(ix)
             {

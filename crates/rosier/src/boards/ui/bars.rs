@@ -146,7 +146,7 @@ impl BoardView {
                     this.menu = !this.menu;
                     if this.menu {
                         this.rosier.update(cx, |r, cx| {
-                            r.boards.read_tiny_boards(&r.base.lib, &r.base.settings, &r.base.home, cx);
+                            r.boards.read_tiny_boards(&r.lib, &r.settings, &r.home, cx);
                         });
                     }
                     cx.notify();
@@ -289,7 +289,7 @@ impl BoardView {
                     |this, window, cx| {
                         if this.docked {
                             this.rosier.update(cx, |r, cx| {
-                                r.boards.close_dock(&mut r.base.window, &mut r.base.ingest, &r.base.record, cx);
+                                r.boards.close_dock(&mut r.window, &mut r.ingest, &r.record, cx);
                             });
                         } else {
                             window.remove_window();
@@ -325,7 +325,7 @@ impl BoardView {
                     .children(
                         t.image
                             .as_ref()
-                            .filter(|_| !r.boards.hidden_on_board(&r.base.lib, &r.base.ingest, &t.source))
+                            .filter(|_| !r.boards.hidden_on_board(&r.lib, &r.ingest, &t.source))
                             .map(|image| crate::ui::media(image, w, h, true, Some(0), t.gray)),
                     )
             });
@@ -362,8 +362,8 @@ impl BoardView {
             row.child(small(id)).child(div().truncate().child(name)).on_click(cx.listener(move |this, _, _, cx| {
                 this.menu = false;
                 this.rosier.update(cx, |r, cx| {
-                    if let Some(on) = r.base.settings.features().boards() {
-                        r.boards.open_board(on, &mut r.base.ingest, &r.base.record, &r.base.home, id, cx);
+                    if let Some(on) = r.settings.features().boards() {
+                        r.boards.open_board(on, &mut r.ingest, &r.record, &r.home, id, cx);
                     }
                 });
             }))
@@ -393,7 +393,7 @@ impl BoardView {
                     .child(div().my_1().h(px(1.0)).flex_none().bg(theme::line()))
                     .child(act("board-new", "board.new", Icon::Plus, |this, _, cx| {
                         this.rosier.update(cx, |r, cx| {
-                            r.boards.new_board(&mut r.base.ingest, &r.base.record, &r.base.home, cx);
+                            r.boards.new_board(&mut r.ingest, &r.record, &r.home, cx);
                         });
                     }))
                     .child(act("board-rename", "board.rename", Icon::Note, |this, w, cx| {
@@ -415,7 +415,7 @@ impl BoardView {
             .when(!b.private() && !b.desk.board.locked, |d| {
                 d.child(act("board-delete", "board.delete", Icon::Close, |this, _, cx| {
                     this.rosier.update(cx, |r, cx| {
-                        r.boards.delete_board(&mut r.base.ingest, &r.base.record, &r.base.home, &mut r.base.undo, cx);
+                        r.boards.delete_board(&mut r.ingest, &r.record, &r.home, &mut r.undo, cx);
                     });
                 }))
             })

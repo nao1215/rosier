@@ -180,13 +180,7 @@ impl Plays {
             if picks.len() < if alone { 1 } else { 2 } {
                 let _ = this.update(cx, |this, cx| {
                     this.browser
-                        .tile_player(
-                            &this.base.lib,
-                            &this.base.settings,
-                            &this.base.nav,
-                            &this.base.window,
-                            &this.base.pictures,
-                        )
+                        .tile_player(&this.lib, &this.settings, &this.nav, &this.window, &this.pictures)
                         .give_up_on(id, cx);
                 });
                 return;
@@ -232,13 +226,7 @@ impl Plays {
                 if unreadable.iter().all(|&u| u) {
                     let _ = this.update(cx, |this, cx| {
                         this.browser
-                            .tile_player(
-                                &this.base.lib,
-                                &this.base.settings,
-                                &this.base.nav,
-                                &this.base.window,
-                                &this.base.pictures,
-                            )
+                            .tile_player(&this.lib, &this.settings, &this.nav, &this.window, &this.pictures)
                             .give_up_on(id, cx);
                     });
                     return;
@@ -267,10 +255,7 @@ impl Plays {
                         made
                     }
                 };
-                if !this
-                    .update(cx, |this, cx| this.browser.plays.show(&this.base.window, id, page, cx))
-                    .unwrap_or(false)
-                {
+                if !this.update(cx, |this, cx| this.browser.plays.show(&this.window, id, page, cx)).unwrap_or(false) {
                     return;
                 }
                 k = (k + 1) % picks.len();
@@ -641,13 +626,7 @@ impl TilePlayer<'_> {
             let Ok((video, rx)) = started else {
                 let _ = this.update(cx, |this, cx| {
                     this.browser
-                        .tile_player(
-                            &this.base.lib,
-                            &this.base.settings,
-                            &this.base.nav,
-                            &this.base.window,
-                            &this.base.pictures,
-                        )
+                        .tile_player(&this.lib, &this.settings, &this.nav, &this.window, &this.pictures)
                         .give_up_on(id, cx);
                 });
                 return;
@@ -661,17 +640,11 @@ impl TilePlayer<'_> {
             }
             while let Ok(msg) = rx.recv().await {
                 let keep = this.update(cx, |this, cx| match msg {
-                    Msg::Frame { image, .. } => this.browser.plays.show(&this.base.window, id, image, cx),
+                    Msg::Frame { image, .. } => this.browser.plays.show(&this.window, id, image, cx),
                     Msg::Ended | Msg::Failed => {
                         if this.browser.plays.moving.plays.iter().any(|p| p.id == id) {
                             this.browser
-                                .tile_player(
-                                    &this.base.lib,
-                                    &this.base.settings,
-                                    &this.base.nav,
-                                    &this.base.window,
-                                    &this.base.pictures,
-                                )
+                                .tile_player(&this.lib, &this.settings, &this.nav, &this.window, &this.pictures)
                                 .give_up_on(id, cx);
                         }
                         false
@@ -727,37 +700,24 @@ impl TilePlayer<'_> {
         let path = self.lib.entries()[i].path.clone();
         jobs::later(cx, TILE_PLAY_DELAY, move |this, cx| {
             if this.browser.plays.pointed.seq == seq
-                && (this.base.nav.in_library() || this.viewer.recent.flips(&this.base.lib, &this.base.nav, i))
-                && this.base.pictures.viewer_thumbs().visible.contains(&i)
-                && this.base.lib.path(i) == Some(path.as_path())
+                && (this.nav.in_library() || this.viewer.recent.flips(&this.lib, &this.nav, i))
+                && this.pictures.viewer_thumbs().visible.contains(&i)
+                && this.lib.path(i) == Some(path.as_path())
             {
-                if by_itself(&this.base.lib, &this.base.settings, &this.base.nav, i) {
+                if by_itself(&this.lib, &this.settings, &this.nav, i) {
                     this.browser.plays.moving.pointed = Some(i);
-                    let on = this.shell.tiles_move(&this.base.settings, &this.base.nav, &this.base.window);
+                    let on = this.shell.tiles_move(&this.settings, &this.nav, &this.window);
                     this.browser
-                        .tile_player(
-                            &this.base.lib,
-                            &this.base.settings,
-                            &this.base.nav,
-                            &this.base.window,
-                            &this.base.pictures,
-                        )
+                        .tile_player(&this.lib, &this.settings, &this.nav, &this.window, &this.pictures)
                         .turn(on, cx);
                 } else {
                     // The tiles may have been resized since.
-                    let px = if this.base.nav.in_library() { this.browser.grid.tile_size_of(i).1 } else { px };
-                    let play =
-                        this.browser.plays.new_play(&this.base.settings, &this.base.nav, &this.base.window, i, px);
+                    let px = if this.nav.in_library() { this.browser.grid.tile_size_of(i).1 } else { px };
+                    let play = this.browser.plays.new_play(&this.settings, &this.nav, &this.window, i, px);
                     let id = play.id;
                     this.browser.plays.pointed.play = Some(play);
                     this.browser
-                        .tile_player(
-                            &this.base.lib,
-                            &this.base.settings,
-                            &this.base.nav,
-                            &this.base.window,
-                            &this.base.pictures,
-                        )
+                        .tile_player(&this.lib, &this.settings, &this.nav, &this.window, &this.pictures)
                         .start(id, cx);
                 }
             }
@@ -899,10 +859,10 @@ impl Rosier {
     }
 
     pub(crate) fn window_seen(&mut self, visible: bool, cx: &mut Context<Self>) {
-        self.base.window.seen(visible);
-        let on = self.shell.tiles_move(&self.base.settings, &self.base.nav, &self.base.window);
+        self.window.seen(visible);
+        let on = self.shell.tiles_move(&self.settings, &self.nav, &self.window);
         self.browser
-            .tile_player(&self.base.lib, &self.base.settings, &self.base.nav, &self.base.window, &self.base.pictures)
+            .tile_player(&self.lib, &self.settings, &self.nav, &self.window, &self.pictures)
             .stop_unwanted(on, cx);
     }
 }

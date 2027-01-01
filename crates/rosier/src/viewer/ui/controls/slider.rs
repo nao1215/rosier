@@ -66,7 +66,7 @@ pub(crate) fn slider(
 ) -> AnyElement {
     let on_wheel = on_set.clone();
     let wheel = cx.listener(move |this: &mut Rosier, ev: &gpui::ScrollEvent, _, cx| {
-        let n = this.base.input.notches(crate::app::WheelOver::Slider(slider), &ev.delta);
+        let n = this.input.notches(crate::app::WheelOver::Slider(slider), &ev.delta);
         if n != 0 {
             on_wheel(this, (value + f64::from(n) * WHEEL_STEP).clamp(0.0, 1.0));
             cx.stop_propagation();
@@ -155,13 +155,7 @@ pub(super) fn slider_along(
                         move |this, at, _| on_set(this, frac(&bounds, at)),
                         |this, cx| {
                             this.viewer.controls.let_go_of_slider();
-                            this.viewer.settle_scenes(
-                                &mut this.base.lib,
-                                &this.base.settings,
-                                &mut this.base.record,
-                                &this.base.nav,
-                                cx,
-                            );
+                            this.viewer.settle_scenes(&mut this.lib, &this.settings, &mut this.record, &this.nav, cx);
                         },
                     );
                 },

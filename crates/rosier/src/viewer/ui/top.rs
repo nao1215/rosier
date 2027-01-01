@@ -64,7 +64,7 @@ impl Rosier {
                     if self.viewer.panes.sync_view { theme::accent() } else { theme::text_dim() },
                 ))
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.viewer.toggle_sync_view(&this.base.lib, &this.base.settings, cx);
+                    this.viewer.toggle_sync_view(&this.lib, &this.settings, cx);
                 }))
                 .into_any_element()
         };
@@ -100,7 +100,7 @@ impl Rosier {
                     if self.viewer.controls.more { theme::accent() } else { theme::text_dim() },
                 ))
                 .on_click(cx.listener(|this, ev: &gpui::ClickEvent, _, cx| {
-                    let closed = this.base.input.click_closed(ev, "top-more");
+                    let closed = this.input.click_closed(ev, "top-more");
                     this.viewer.controls.toggle_more(closed);
                     cx.notify();
                 }))
@@ -119,7 +119,7 @@ impl Rosier {
                 .gap_1()
                 .children(more)
                 .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
-                    this.base.input.menu_closed_by(ev, "top-more");
+                    this.input.menu_closed_by(ev, "top-more");
                     this.viewer.controls.more = false;
                     cx.notify();
                 }))
@@ -134,7 +134,7 @@ impl Rosier {
             .h(px(theme::TOOLBAR_H - 8.0))
             .px_2()
             .child(layout_button(&self.viewer, cx))
-            .children(self.base.settings.features().boards().map(|on| self.board_buttons(on, cx)))
+            .children(self.settings.features().boards().map(|on| self.board_buttons(on, cx)))
             .when(!narrow, |d| d.child(div().w(px(1.0)).h(px(20.0)).bg(theme::line())))
             .children(view_settings)
             .when(self.viewer.panes.len() > 1 && !narrow, |d| d.child(sync_btn(cx)))
@@ -172,23 +172,16 @@ impl Rosier {
                     )
                     .child(toolbar)
                     .children(match self.viewer.controls.menu() {
-                        Some((ix, PaneMenu::Fit)) => {
-                            Some(fit_menu_el(&self.viewer, &self.base.lib, &self.base.settings, ix, cx))
+                        Some((ix, PaneMenu::Fit)) => Some(fit_menu_el(&self.viewer, &self.lib, &self.settings, ix, cx)),
+                        Some((ix, PaneMenu::Book)) => {
+                            Some(book_menu_el(&self.viewer, &self.lib, &self.settings, &self.pictures, ix, cx))
                         }
-                        Some((ix, PaneMenu::Book)) => Some(book_menu_el(
-                            &self.viewer,
-                            &self.base.lib,
-                            &self.base.settings,
-                            &self.base.pictures,
-                            ix,
-                            cx,
-                        )),
                         _ => None,
                     })
                     .children(more_menu),
             )
             .children(self.boards.board_bar(cx))
-            .children(details_bar(&self.viewer, &self.base.record, tix, cx))
+            .children(details_bar(&self.viewer, &self.record, tix, cx))
             .child(library_bar(&self.viewer, narrow, cx))
     }
 
@@ -257,7 +250,7 @@ fn details_bar(
                                 if viewer.details.show_info { theme::accent() } else { theme::text_dim() },
                             ))
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.viewer.details.toggle_info(&this.viewer.panes, &this.base.lib, cx);
+                                this.viewer.details.toggle_info(&this.viewer.panes, &this.lib, cx);
                             })),
                     )
                 }),
@@ -310,13 +303,7 @@ fn layout_button(viewer: &Viewer, cx: &mut Context<Rosier>) -> AnyElement {
                 )
                 .child(crate::ui::keycap("E"))
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.viewer.toggle_sync_settings(
-                        &mut this.base.lib,
-                        &this.base.settings,
-                        &mut this.base.record,
-                        &this.base.nav,
-                        cx,
-                    );
+                    this.viewer.toggle_sync_settings(&mut this.lib, &this.settings, &mut this.record, &this.nav, cx);
                 })),
             )
             .into_any_element()

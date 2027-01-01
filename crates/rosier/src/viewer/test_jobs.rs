@@ -16,11 +16,10 @@ pub(crate) fn on_video(generation: u64, msg: Msg, r: &mut Rosier, cx: &mut gpui:
 /// Puts the decoded picture `ready` on screen in pane `ix`, as a file opened or a view of a book
 /// does.
 pub(crate) fn show_ready(ix: usize, r: &mut Rosier, ready: Ready, cx: &mut gpui::Context<Rosier>) {
-    let b = &mut r.base;
-    crate::viewer::present::show_ready(&mut r.viewer, &b.lib, &b.settings, b.record.private(), ix, ready, cx);
+    crate::viewer::present::show_ready(&mut r.viewer, &r.lib, &r.settings, r.record.private(), ix, ready, cx);
 }
 
 /// Fills in the column of pane `ix`, as a change of its size or its pages does.
 pub(crate) fn fill(ix: usize, r: &mut Rosier, cx: &mut gpui::Context<Rosier>) {
-    crate::viewer::fill_column(&mut r.viewer, &r.base.lib, &r.base.settings, ix, cx);
+    crate::viewer::fill_column(&mut r.viewer, &r.lib, &r.settings, ix, cx);
 }

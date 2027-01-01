@@ -98,7 +98,7 @@ impl crate::viewer::details::Details {
                     this.viewer.panes[ix].view_mut().reset();
                     drive::sight(ix, this).update_detail(cx);
                     drive::sight(ix, this).mirror_view(cx);
-                    start_motion(&this.viewer.panes[ix], &this.base.lib, this.base.record.private(), cx);
+                    start_motion(&this.viewer.panes[ix], &this.lib, this.record.private(), cx);
                 }
             }));
         Some(chip.into_any_element())
@@ -132,7 +132,7 @@ impl crate::viewer::controls::Controls {
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 if *hovered && this.viewer.controls.stars != Some(ix) {
                     this.viewer.controls.open_stars(ix);
-                    this.base.input.stars_mut().leave_row(Row::Pane(ix));
+                    this.input.stars_mut().leave_row(Row::Pane(ix));
                     cx.notify();
                 }
             }));
@@ -156,13 +156,13 @@ impl crate::viewer::controls::Controls {
                 .child(star(n <= upto, STAR, Backdrop::Picture))
                 .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
                 .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                    this.base.input.stars_mut().hover(Row::Pane(ix), n, *hovered);
+                    this.input.stars_mut().hover(Row::Pane(ix), n, *hovered);
                     cx.notify();
                 }))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    if let Some(i) = this.viewer.panes.pages(&this.base.lib, ix).and_then(|p| p.mark_target()) {
-                        let now = this.base.lib.rating(i);
-                        this.browser.set_rating(on, &mut this.base, i, after_click(now, n), cx);
+                    if let Some(i) = this.viewer.panes.pages(&this.lib, ix).and_then(|p| p.mark_target()) {
+                        let now = this.lib.rating(i);
+                        this.marker().set_rating(on, i, after_click(now, n), cx);
                     }
                 }))
         }));
@@ -310,7 +310,7 @@ pub(crate) fn glass_controls(
         row_items.push(
             bar_toggle(format!("more-{ix}").into(), Icon::More, more_open, Some("tip.more"))
                 .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                    let closed = this.base.input.click_closed(ev, PaneMenu::More.id());
+                    let closed = this.input.click_closed(ev, PaneMenu::More.id());
                     this.viewer.controls.toggle_menu(ix, PaneMenu::More, closed);
                     cx.notify();
                 }))
@@ -458,7 +458,7 @@ fn speed_button(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) -> AnyElem
         .text_color(if pane.play.speed != 1.0 { theme::accent_hover() } else { gpui::rgba(0xffffffd0) })
         .child(i18n::times(pane.play.speed))
         .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-            let closed = this.base.input.click_closed(ev, PaneMenu::Speed.id());
+            let closed = this.input.click_closed(ev, PaneMenu::Speed.id());
             this.viewer.controls.toggle_menu(ix, PaneMenu::Speed, closed);
             cx.notify();
         }))
@@ -480,11 +480,11 @@ fn page_number(viewer: &Viewer, lib: &crate::library::Library, ix: usize, cx: &m
             .child(icon(Icon::Contents, 14.0, gpui::rgba(0xffffffd0)))
             .child(viewer.panes[ix].pages(lib).counter())
             .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                let closed = this.base.input.click_closed(ev, PaneMenu::Contents.id());
+                let closed = this.input.click_closed(ev, PaneMenu::Contents.id());
                 this.viewer.controls.toggle_menu(ix, PaneMenu::Contents, closed);
                 cx.notify();
                 if this.viewer.controls.menu_of(ix, PaneMenu::Contents) {
-                    this.viewer.books.open_contents(&this.viewer.panes, &this.base.lib, ix, cx);
+                    this.viewer.books.open_contents(&this.viewer.panes, &this.lib, ix, cx);
                 }
             }))
             .into_any_element();
@@ -572,7 +572,7 @@ fn mark_buttons(
     let heart = features.favorites().map(|on| {
         bar_toggle(format!("fav-{ix}").into(), Icon::Heart, fav, Some("help.fav"))
             .on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(i) = this.viewer.panes.pages(&this.base.lib, ix).and_then(|p| p.mark_target()) {
+                if let Some(i) = this.viewer.panes.pages(&this.lib, ix).and_then(|p| p.mark_target()) {
                     this.marker().toggle_favorite(on, i, cx);
                 }
             }))
@@ -597,7 +597,7 @@ fn mark_buttons(
                     .relative()
                     .child(bar_toggle(format!("tags-{ix}").into(), Icon::Tag, open || on, Some("side.tags")).on_click(
                         cx.listener(move |this, ev, window, cx| {
-                            if !this.base.input.click_closed(ev, "tag-list") {
+                            if !this.input.click_closed(ev, "tag-list") {
                                 this.open_pane_tags(tags, ix, window, cx);
                             }
                         }),
@@ -644,7 +644,7 @@ fn tracks_button(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) -> AnyEle
     let open = viewer.controls.menu_of(ix, PaneMenu::Tracks);
     bar_toggle(format!("tracks-{ix}").into(), Icon::Captions, open, Some("tip.tracks"))
         .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-            let closed = this.base.input.click_closed(ev, PaneMenu::Tracks.id());
+            let closed = this.input.click_closed(ev, PaneMenu::Tracks.id());
             this.viewer.controls.toggle_menu(ix, PaneMenu::Tracks, closed);
             cx.notify();
         }))
@@ -667,7 +667,7 @@ pub(crate) fn view_settings(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>
     v.push(
         tb("top-fit".into(), Icon::Fit, viewer.controls.menu_of(ix, PaneMenu::Fit), "tip.fit")
             .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                let closed = this.base.input.click_closed(ev, PaneMenu::Fit.id());
+                let closed = this.input.click_closed(ev, PaneMenu::Fit.id());
                 this.viewer.controls.toggle_menu(ix, PaneMenu::Fit, closed);
                 cx.notify();
             }))
@@ -688,15 +688,15 @@ pub(crate) fn view_settings(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>
         v.push(
             tb("top-book".into(), Icon::Book, on, "tip.book")
                 .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                    let closed = this.base.input.click_closed(ev, PaneMenu::Book.id());
+                    let closed = this.input.click_closed(ev, PaneMenu::Book.id());
                     this.viewer.controls.toggle_menu(ix, PaneMenu::Book, closed);
                     cx.notify();
                     if this.viewer.controls.menu_of(ix, PaneMenu::Book) {
                         crate::viewer::books::Books::make_bookmark_thumbs(
                             &this.viewer.panes,
-                            &this.base.lib,
-                            &mut this.base.pictures,
-                            &this.base.record,
+                            &this.lib,
+                            &mut this.pictures,
+                            &this.record,
                             ix,
                             cx,
                         );

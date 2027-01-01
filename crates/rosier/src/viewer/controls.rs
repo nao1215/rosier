@@ -285,7 +285,7 @@ impl Controls {
         self.interval_repeated = false;
         jobs::repeat(cx, std::time::Duration::from_millis(400), move |this: &mut Rosier, cx| {
             // Its button is gone with the viewer, and hears no button let go.
-            this.viewer.controls.interval.take_if(|_| this.base.nav.screen() != crate::navigation::Screen::Split);
+            this.viewer.controls.interval.take_if(|_| this.nav.screen() != crate::navigation::Screen::Split);
             if this.viewer.controls.interval != Some(press) {
                 return None;
             }
@@ -546,7 +546,7 @@ impl Film<'_> {
                 // When there is none, that of another moment goes too.
                 // Only the frame of where the pointer is now, with the frames on.
                 let now = p.play.seek_preview.at.map(|f| p.play.preview_at(f).0);
-                let wanted = this.base.settings.features().seek_frames().is_some() && now == Some(key);
+                let wanted = this.settings.features().seek_frames().is_some() && now == Some(key);
                 p.play_mut().seek_preview_mut().image =
                     grabbed.ok().filter(|_| wanted).and_then(to_render_image).map(|image| (key, image));
                 // A paused video draws nothing new by itself.

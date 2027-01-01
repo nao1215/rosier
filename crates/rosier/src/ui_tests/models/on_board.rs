@@ -19,9 +19,9 @@ struct Replay {
 impl Replay {
     fn begin(cx: &mut TestAppContext) -> Self {
         let mut b = open(cx);
-        let dir = b.h.read(|r| r.base.lib.sources()[0].path.join("trip"));
+        let dir = b.h.read(|r| r.lib.sources()[0].path.join("trip"));
         let names = [dir.join("img_0.jpg"), dir.join("renamed.jpg")];
-        let db = b.h.read(|r| r.base.home.db().to_path_buf());
+        let db = b.h.read(|r| r.home.db().to_path_buf());
         let mut replay = Self { b: Some(b), names, db, coming: None, notes: 0 };
         replay.unwatch();
         replay
@@ -30,8 +30,8 @@ impl Replay {
     /// Only the steps of the trace scan. The watch began as the library was read, and a rename
     /// would be scanned once the folder was quiet for a while, on a slow machine amid the trace.
     fn unwatch(&mut self) {
-        self.b().h.update(|r, _| r.base.ingest.unwatch());
-        assert!(self.b().h.read(|r| !r.base.ingest.watches()), "the folders are watched still");
+        self.b().h.update(|r, _| r.ingest.unwatch());
+        assert!(self.b().h.read(|r| !r.ingest.watches()), "the folders are watched still");
     }
 
     fn b(&mut self) -> &mut Open {
@@ -40,7 +40,7 @@ impl Replay {
 
     /// Changes the board as the user would.
     fn change(&mut self, f: impl FnOnce(&mut crate::board::Board) -> bool + 'static) {
-        self.b().h.update(|r, cx| r.boards.change(&mut r.base.ingest, &r.base.record, |b| f(b.board_mut()), cx));
+        self.b().h.update(|r, cx| r.boards.change(&mut r.ingest, &r.record, |b| f(b.board_mut()), cx));
     }
 
     fn step(&mut self, cx: &mut TestAppContext, state: &Value, was: &Value) {
@@ -53,11 +53,11 @@ impl Replay {
                     probe::close_gate("board", gate);
                     r.boards.put(
                         On::test(),
-                        &r.base.lib,
-                        &r.base.nav,
-                        &mut r.base.ingest,
-                        &r.base.record,
-                        &r.base.home,
+                        &r.lib,
+                        &r.nav,
+                        &mut r.ingest,
+                        &r.record,
+                        &r.home,
                         vec![Source { path, page: None }],
                         cx,
                     );
@@ -92,7 +92,7 @@ impl Replay {
                     return;
                 }
                 BUSY.lock().unwrap().remove(&self.db);
-                self.b().h.update(|r, _| r.base.record.again());
+                self.b().h.update(|r, _| r.record.again());
             }
             "restart" => {
                 let b = self.b.take().unwrap();
@@ -106,8 +106,8 @@ impl Replay {
     /// Scans the library, which finds the picture by the name `name`.
     fn scan(&mut self, name: usize) {
         let to = self.names[name].clone();
-        self.b().h.update(|r, cx| r.base.ingest.rescan(&r.base.lib, &mut r.base.record, &r.base.home, cx));
-        assert!(self.b().h.wait_for(|r| r.base.lib.find(&to)).is_some(), "the library has {to:?}");
+        self.b().h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
+        assert!(self.b().h.wait_for(|r| r.lib.find(&to)).is_some(), "the library has {to:?}");
     }
 
     /// What lies on a board as the model has it, in order.

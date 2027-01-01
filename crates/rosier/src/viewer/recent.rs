@@ -7,8 +7,8 @@ use std::time::Instant;
 
 use gpui::Context;
 
+use crate::app::Offers;
 use crate::app::Rosier;
-use crate::both::Offers;
 use crate::entries::EntryIx;
 use crate::render_images::Drawable;
 use crate::viewer::Viewer;
@@ -138,11 +138,11 @@ impl Rosier {
     /// book where it was left. The next empty pane becomes the chosen one.
     pub(crate) fn open_recent(&mut self, path: &Path, cx: &mut Context<Self>) {
         let ix = self.viewer.recent.row.as_ref().map_or(self.viewer.panes.focused, |row| row.ix);
-        let Some(i) = self.base.lib.stand_for(path).next() else { return };
+        let Some(i) = self.lib.stand_for(path).next() else { return };
         self.offers().close(cx);
         self.play_with_folder(ix, i, cx);
         if let Some(next) = self.viewer.panes.iter().position(|p| p.source.is_none()) {
-            self.viewer.set_focus(&mut self.base.tagging, &mut self.base.window, next);
+            self.viewer.set_focus(&mut self.tagging, &mut self.window, next);
         }
     }
 }
@@ -194,7 +194,7 @@ impl Offers<'_> {
     /// there is nothing to show.
     pub(crate) fn ready(&mut self, ix: usize, w: f32, cx: &mut Context<Rosier>) -> bool {
         // It goes with the filmstrip, and an empty pane stays empty without it.
-        if !self.base.settings.filmstrip {
+        if !self.settings.filmstrip {
             self.close(cx);
             return false;
         }
@@ -205,7 +205,7 @@ impl Offers<'_> {
             let now = Instant::now();
             RecentRow {
                 ix,
-                opened: self.base.lib.kept.recent().map(Path::to_path_buf).collect(),
+                opened: self.lib.kept.recent().map(Path::to_path_buf).collect(),
                 items: Vec::new(),
                 track: Track::default(),
                 scroll: 0.0,
@@ -216,7 +216,7 @@ impl Offers<'_> {
                 fans: HashMap::new(),
             }
         });
-        let there = |p: &&PathBuf| self.base.lib.stand_for(p).next().is_some();
+        let there = |p: &&PathBuf| self.lib.stand_for(p).next().is_some();
         let chosen = row.chosen.map(|k| row.items.swap_remove(k));
         row.items = row.opened.iter().filter(there).take(crate::recent::SHOWN).cloned().collect();
         if row.items.is_empty() {
@@ -241,15 +241,11 @@ impl Offers<'_> {
         self.viewer.recent.menu = None;
         let Some(row) = self.viewer.recent.row.take() else { return };
         if row.flips.is_some() {
-            self.browser
-                .tile_player(
-                    &self.base.lib,
-                    &self.base.settings,
-                    &self.base.nav,
-                    &self.base.window,
-                    &self.base.pictures,
-                )
-                .hover(None, (0, 0), cx);
+            self.browser.tile_player(self.lib, self.settings, self.nav, self.window, self.pictures).hover(
+                None,
+                (0, 0),
+                cx,
+            );
         }
     }
 
@@ -275,8 +271,8 @@ impl Offers<'_> {
     /// Flips the pages of the book under the pointer, and of no other.
     fn flip(&mut self, scale: f32, cx: &mut Context<Rosier>) {
         let Some(row) = &self.viewer.recent.row else { return };
-        let book = row.pointed().map(|k| &row.items[k]).and_then(|p| Some((self.base.lib.find(p)?, p.clone())));
-        let book = book.filter(|&(i, _)| self.base.lib.entries()[i].kind == Kind::Book);
+        let book = row.pointed().map(|k| &row.items[k]).and_then(|p| Some((self.lib.find(p)?, p.clone())));
+        let book = book.filter(|&(i, _)| self.lib.entries()[i].kind == Kind::Book);
         if book.as_ref().map(|(_, p)| p) == row.flips.as_ref() {
             return;
         }
@@ -284,9 +280,11 @@ impl Offers<'_> {
         if let Some(row) = &mut self.viewer.recent.row {
             row.flips = book.map(|(_, p)| p);
         }
-        self.browser
-            .tile_player(&self.base.lib, &self.base.settings, &self.base.nav, &self.base.window, &self.base.pictures)
-            .hover(i, ((COVER_W * scale) as u32, (SIDE * scale) as u32), cx);
+        self.browser.tile_player(self.lib, self.settings, self.nav, self.window, self.pictures).hover(
+            i,
+            ((COVER_W * scale) as u32, (SIDE * scale) as u32),
+            cx,
+        );
     }
 
     /// Slides the row while the pointer rests on one of its ends, as the

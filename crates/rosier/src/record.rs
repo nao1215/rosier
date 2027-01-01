@@ -36,6 +36,11 @@ impl Record {
         &mut self.private
     }
 
+    /// What tells that a save failed, while it is not taken back.
+    pub(crate) fn save_error(&self) -> Option<&String> {
+        self.saver.save_error()
+    }
+
     /// What was saved and what waits, to read.
     pub(crate) fn saver(&self) -> &Saver {
         &self.saver

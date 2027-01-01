@@ -32,7 +32,7 @@ struct Under {
 
 fn under(h: &mut Harness) -> Under {
     h.read(|r| Under {
-        screen: r.base.nav.screen(),
+        screen: r.nav.screen(),
         focused: r.viewer.panes.focused(),
         held: r.viewer.panes.iter().map(|p| p.view.drag.is_some()).collect(),
         shown: r.viewer.panes.iter().map(|p| p.current()).collect(),
@@ -113,7 +113,7 @@ type Open = fn(&mut Rosier, EntryIx);
 const OPEN: [(&str, Open); 7] = [
     ("the bars", |_, _| {}),
     ("the details", |r, _| r.viewer.details.set_show_info(true)),
-    ("private mode", |r, _| r.base.record.private_mut().go_private(&Scope::All)),
+    ("private mode", |r, _| r.record.private_mut().go_private(&Scope::All)),
     ("the layouts", |r, _| r.viewer.controls.layouts = true),
     ("the fit menu", |r, ix| r.viewer.controls.open_menu(ix.row(), PaneMenu::Fit)),
     ("the book menu", |r, ix| r.viewer.controls.open_menu(ix.row(), PaneMenu::Book)),
@@ -132,10 +132,10 @@ fn a_press_on_what_floats_over_the_panes_stays_there(cx: &mut TestAppContext) {
             for (what, open) in OPEN {
                 pressed.extend(press_all_that_floats(&mut h, &format!("{what}, pane {ix} of {n}"), |h| {
                     h.update(|r, cx| {
-                        r.close_menus();
+                        r.overlays().close_menus();
                         r.viewer.details.set_show_info(false);
-                        r.base.record.private_mut().leave_private();
-                        r.viewer.set_focus(&mut r.base.tagging, &mut r.base.window, ix);
+                        r.record.private_mut().leave_private();
+                        r.viewer.set_focus(&mut r.tagging, &mut r.window, ix);
                         cx.notify();
                     });
                     over_pane(h, ix);
@@ -168,9 +168,9 @@ fn a_press_on_what_floats_over_a_book_or_a_video_stays_there(cx: &mut TestAppCon
     }
     let mut h = Harness::open_in(cx, dir, vec![src]);
     // As the library has it: macOS and Windows write temporary paths another way.
-    let src = h.read(|r| r.base.lib.sources()[0].path.clone());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     let open = |h: &mut Harness, name: &str| {
-        let i = h.wait_for(|r| r.base.lib.find(&src.join(name))).expect("in the library");
+        let i = h.wait_for(|r| r.lib.find(&src.join(name))).expect("in the library");
         h.update(|r, cx| r.play_in_pane(0, i, cx));
         assert!(h.wait_frame(0));
         over_pane(h, 0);
@@ -191,7 +191,7 @@ fn a_press_on_what_floats_over_a_book_or_a_video_stays_there(cx: &mut TestAppCon
     for open in menus {
         pressed.extend(press_all_that_floats(&mut h, "a video", |h| {
             h.update(|r, _| {
-                r.close_menus();
+                r.overlays().close_menus();
                 r.viewer.controls.set_volume(None);
             });
             over_pane(h, 0);
@@ -208,7 +208,7 @@ fn a_press_on_what_floats_over_a_book_or_a_video_stays_there(cx: &mut TestAppCon
 
     // The wheel beside the seek bar went on to the next file.
     h.update(|r, cx| {
-        r.close_menus();
+        r.overlays().close_menus();
         r.viewer.controls.set_volume(None);
         cx.notify();
     });
@@ -231,7 +231,7 @@ fn a_press_on_or_beside_a_menu_of_the_library_leaves_the_tiles(cx: &mut TestAppC
     press_all_that_floats(&mut h, "the library", |h| h.settle());
     assert!(h.read(|r| r.menu_open()), "a press on it keeps it open");
     let before = under(&mut h);
-    let tile = h.read(|r| point(px(r.browser.sidebar().shown_width + 90.0), px(r.base.window.titlebar_h() + 150.0)));
+    let tile = h.read(|r| point(px(r.browser.sidebar().shown_width + 90.0), px(r.window.titlebar_h() + 150.0)));
     press(&mut h, tile, 1);
     assert_eq!((under(&mut h), h.read(|r| r.menu_open())), (before, false));
     // Nor does the wheel with Ctrl over a menu resize them.
@@ -245,9 +245,9 @@ fn a_press_on_or_beside_a_menu_of_the_library_leaves_the_tiles(cx: &mut TestAppC
     assert_eq!(h.read(|r| r.browser.grid.tile_size()), size.0);
     h.keys("escape");
     // With no menu the same press opens a file.
-    let tile = h.read(|r| point(px(r.browser.sidebar().shown_width + 90.0), px(r.base.window.titlebar_h() + 150.0)));
+    let tile = h.read(|r| point(px(r.browser.sidebar().shown_width + 90.0), px(r.window.titlebar_h() + 150.0)));
     press(&mut h, tile, 1);
-    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Split);
+    assert_eq!(h.read(|r| r.nav.screen()), Screen::Split);
 }
 
 /// The second press of a double click does not fall on what the first one
@@ -261,9 +261,9 @@ fn the_second_press_of_a_double_click_is_not_for_what_came_up(cx: &mut TestAppCo
         press(h, at, 2);
     };
     // A tile: it opens, and the pane that came up is not made full screen.
-    let tile = h.read(|r| point(px(r.browser.sidebar().shown_width + 300.0), px(r.base.window.titlebar_h() + 150.0)));
+    let tile = h.read(|r| point(px(r.browser.sidebar().shown_width + 300.0), px(r.window.titlebar_h() + 150.0)));
     twice(&mut h, tile);
-    assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Split);
+    assert_eq!(h.read(|r| r.nav.screen()), Screen::Split);
     assert!(!full(&mut h), "the tile's double click");
     assert!(h.wait_frame(0));
 
@@ -276,7 +276,7 @@ fn the_second_press_of_a_double_click_is_not_for_what_came_up(cx: &mut TestAppCo
     let empty = h.read(|r| r.viewer.panes.iter().position(|p| p.source.is_none())).expect("an empty pane");
     if let Some(pick) = drawn_bounds(&format!("pane-pick-{empty}")) {
         twice(&mut h, pick.center());
-        assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Browse);
+        assert_eq!(h.read(|r| r.nav.screen()), Screen::Browse);
         assert!(h.read(|r| r.viewer.panes[empty].source.is_none()), "no tile was opened");
         h.keys("escape");
     }
@@ -311,7 +311,7 @@ fn the_second_press_of_a_double_click_is_not_for_what_came_up(cx: &mut TestAppCo
 
     // A double click on a picture still does.
     h.settle();
-    let (rect, top) = h.read(|r| (r.viewer.panes[0].view.rect, r.base.window.titlebar_h()));
+    let (rect, top) = h.read(|r| (r.viewer.panes[0].view.rect, r.window.titlebar_h()));
     twice(&mut h, point(px(rect.0 + 60.0), px(top + rect.1 + rect.3 / 2.0)));
     assert!(full(&mut h), "a picture's double click");
 }
@@ -329,7 +329,7 @@ fn a_press_anywhere_takes_the_keys_from_the_search_box(cx: &mut TestAppContext) 
     h.cx.simulate_mouse_move(drawn_bounds(&format!("tile-{i}")).unwrap().center(), None, Modifiers::none());
     h.settle();
     let heart = floating().into_iter().find(|(name, _)| name.starts_with("tile-fav")).expect("a heart").1;
-    let bar = h.read(|r| point(px(r.browser.sidebar().shown_width + 90.0), px(r.base.window.titlebar_h() + 150.0)));
+    let bar = h.read(|r| point(px(r.browser.sidebar().shown_width + 90.0), px(r.window.titlebar_h() + 150.0)));
     for at in [heart.center(), bar] {
         h.keys("ctrl-f");
         assert!(has_keys(&mut h));
@@ -368,9 +368,9 @@ fn the_layouts_leave_the_keys_alone(cx: &mut TestAppContext) {
     });
     let zoom = h.read(|r| r.viewer.panes[0].view.zoom);
     let i = h.read(|r| r.viewer.panes[0].current()).unwrap();
-    h.update(|r, cx| r.browser.set_rating(On::test(), &mut r.base, i, 3, cx));
+    h.update(|r, cx| r.marker().set_rating(On::test(), i, 3, cx));
     h.keys("ctrl-0");
-    assert_eq!(h.read(|r| (r.base.lib.rating(i), r.viewer.panes[0].view.zoom)), (3, zoom), "only 0 itself");
+    assert_eq!(h.read(|r| (r.lib.rating(i), r.viewer.panes[0].view.zoom)), (3, zoom), "only 0 itself");
     h.keys("0");
     assert_ne!(h.read(|r| r.viewer.panes[0].view.zoom), zoom, "0 is in the menu");
 }

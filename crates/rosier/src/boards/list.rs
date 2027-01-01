@@ -166,8 +166,8 @@ impl crate::boards::Boards {
         jobs::run(cx, read, move |this: &mut Rosier, read, cx| match read {
             // A board was opened meanwhile, which has the list of them. Turned off, they are
             // read again once they are on.
-            _ if known(&this.boards) || this.base.record.private().on() => {}
-            _ if this.base.settings.features().boards().is_none() => {}
+            _ if known(&this.boards) || this.record.private().on() => {}
+            _ if this.settings.features().boards().is_none() => {}
             Ok(list) => {
                 (this.boards.shelf.list, this.boards.shelf.counted) = (list, true);
                 cx.notify();
@@ -239,29 +239,29 @@ impl crate::boards::Boards {
 impl Rosier {
     /// Opens board `id` of the list, where the board is.
     pub(crate) fn open_listed(&mut self, id: i64, cx: &mut Context<Self>) {
-        let Some(on) = self.base.settings.features().boards() else { return };
+        let Some(on) = self.settings.features().boards() else { return };
         // One clicked takes the keys from the sidebar.
         self.browser.sidebar.give_keys_back();
-        self.boards.have_board(&self.base.record, &self.base.home);
+        self.boards.have_board(&self.record, &self.home);
         if let Some(why) = self.boards.shelf.unread {
-            return self.boards.say(&mut self.base.ingest, why, cx);
+            return self.boards.say(&mut self.ingest, why, cx);
         }
         self.boards.gallery.at = Some(At::Board(id));
-        self.boards.open_board(on, &mut self.base.ingest, &self.base.record, &self.base.home, id, cx);
+        self.boards.open_board(on, &mut self.ingest, &self.record, &self.home, id, cx);
         self.board_place().bring(on, cx);
         cx.notify();
     }
 
     /// Makes a board from the list, and opens it.
     pub(crate) fn new_listed(&mut self, cx: &mut Context<Self>) {
-        let Some(on) = self.base.settings.features().boards() else { return };
+        let Some(on) = self.settings.features().boards() else { return };
         self.browser.sidebar.give_keys_back();
-        let made = self.boards.have_board(&self.base.record, &self.base.home);
+        let made = self.boards.have_board(&self.record, &self.home);
         if let Some(why) = self.boards.shelf.unread {
-            return self.boards.say(&mut self.base.ingest, why, cx);
+            return self.boards.say(&mut self.ingest, why, cx);
         }
         if !made {
-            self.boards.new_board(&mut self.base.ingest, &self.base.record, &self.base.home, cx);
+            self.boards.new_board(&mut self.ingest, &self.record, &self.home, cx);
         }
         self.boards.gallery.at = self.boards.desk.id.map(At::Board);
         self.board_place().bring(on, cx);

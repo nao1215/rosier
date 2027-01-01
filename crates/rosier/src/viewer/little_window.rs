@@ -49,17 +49,11 @@ impl Pip {
                             let _ = handle.update(app, |_, window, _| window.remove_window());
                         });
                     } else if let Some(handle) = opened {
-                        this.viewer.count_slides_anew(&mut this.base);
+                        this.viewer.count_slides_anew(&this.nav);
                         this.viewer.pip.window = Some(handle);
                         // Panes restored from the session and not shown yet
                         // load now, for picture in picture to show.
-                        this.viewer.load_waiting_panes(
-                            &this.base.lib,
-                            &this.base.settings,
-                            &this.base.record,
-                            &this.base.nav,
-                            cx,
-                        );
+                        this.viewer.load_waiting_panes(&this.lib, &this.settings, &this.record, &this.nav, cx);
                         this.viewer.resume_videos(this.shell.lock.unlocked());
                         cx.notify();
                     }
@@ -101,18 +95,18 @@ impl Rosier {
         self.viewer.pip.open(&self.viewer.panes, None, unlocked, cx);
         // Nothing opens with nothing to show, and the pane that waits goes on waiting.
         if self.viewer.pip.opening {
-            self.viewer.aim_pip_at_waiting(&mut self.base.tagging, &mut self.base.window, cx);
+            self.viewer.aim_pip_at_waiting(&mut self.tagging, &mut self.window, cx);
         }
     }
 }
 
-impl crate::both::Screens<'_> {
+impl crate::app::Screens<'_> {
     /// Brings the main window forward on the library, ready to send a file to
     /// the focused PiP pane.
     pub(crate) fn show_library_for_pip(&mut self, cx: &mut Context<Rosier>) {
         self.go(crate::navigation::To::BesidePip, cx);
         self.viewer.stop_picking();
-        self.base.window.to_front(cx);
+        self.window.to_front(cx);
         cx.notify();
     }
 }

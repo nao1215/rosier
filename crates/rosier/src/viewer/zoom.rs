@@ -128,7 +128,7 @@ impl Sight<'_> {
                         gate.hold(async move { rosier_media::picture::decode_image(&e, long).map(|d| d.image) }),
                         move |this, ix, res, cx| {
                             // A rescan may have moved the file in the list.
-                            let Some(entry) = this.base.lib.same_file(&read_from) else { return };
+                            let Some(entry) = this.lib.same_file(&read_from) else { return };
                             let p = &mut this.viewer.panes[ix];
                             if p.sharp.loading == Some(entry) {
                                 p.sharp_mut().loading = None;
@@ -182,7 +182,7 @@ impl Sight<'_> {
         let cut = gate.hold(async move { rosier_media::resize::cut(&full, n, size, nearest) });
         run_for(&self.viewer.panes[self.ix], cx, cut, move |this, ix, res, cx| {
             let image = res.ok().and_then(to_render_image);
-            let entry = this.base.lib.unchanged(&read_from);
+            let entry = this.lib.unchanged(&read_from);
             let p = &mut this.viewer.panes[ix];
             p.sharp_mut().making.end();
             if entry.is_none() || p.screen.shown != entry {
