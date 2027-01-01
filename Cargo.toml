@@ -1,8 +1,7 @@
 [workspace]
 members = ["crates/*"]
-# Match rosier and rosier-media. In architecture.rs's copy rosier is at the
-# root, so a literal "crates/rosier" would name a missing workspace member.
-default-members = ["crates/ros*[id]??"]
+# architecture.rs writes its own line in its copy, where rosier is at the root.
+default-members = ["crates/rosier", "crates/rosier-media"]
 resolver = "3"
 # With compilers and a lock file of its own.
 exclude = ["fuzz"]

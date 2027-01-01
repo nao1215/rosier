@@ -80,7 +80,12 @@ static SHIPPED: LazyLock<PathBuf> = LazyLock::new(|| {
     // folder. Cargo asks for the other crate too, which has no part in them.
     let root = from.join("../..");
     let read = |file: &str| std::fs::read_to_string(root.join(file)).unwrap();
-    std::fs::write(to.join("Cargo.toml"), read("Cargo.toml") + "\n" + &read("crates/rosier/Cargo.toml")).unwrap();
+    let workspace = read("Cargo.toml").replace(
+        r#"default-members = ["crates/rosier", "crates/rosier-media"]"#,
+        r#"default-members = [".", "crates/rosier-media"]"#,
+    );
+    assert!(workspace.contains(r#"default-members = [".""#), "the default members in Cargo.toml moved");
+    std::fs::write(to.join("Cargo.toml"), workspace + "\n" + &read("crates/rosier/Cargo.toml")).unwrap();
     std::fs::write(to.join("Cargo.lock"), read("Cargo.lock")).unwrap();
     let media = "crates/rosier-media";
     std::fs::create_dir_all(to.join(media).join("src")).unwrap();
