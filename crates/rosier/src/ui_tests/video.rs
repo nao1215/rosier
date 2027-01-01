@@ -371,7 +371,7 @@ fn picture_in_picture_opens_and_closes(cx: &mut TestAppContext) {
     h.keys("p");
     assert!(h.read(|r| r.viewer.pip.window().is_some()));
     // With PiP open, the library stays up and picks go to the PiP panes.
-    h.update(|r, cx| r.viewer.show_library_for_pip(&mut r.base, cx));
+    h.update(|r, cx| r.screens().show_library_for_pip(cx));
     assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Browse);
     h.keys("right enter");
     assert_eq!(h.read(|r| r.base.nav.screen()), Screen::Browse);
@@ -407,7 +407,7 @@ fn pip_draws_frames_of_a_pane_never_laid_out(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     h.keys("p");
     let pip = h.read(|r| r.viewer.pip.window().unwrap());
-    h.update(|r, cx| r.viewer.show_library_for_pip(&mut r.base, cx));
+    h.update(|r, cx| r.screens().show_library_for_pip(cx));
     h.settle();
     h.update(|r, cx| {
         r.viewer.panes[0].state_mut().view.rect = (0.0, 0.0, 1.0, 1.0);
@@ -436,7 +436,7 @@ fn regression_frame_waiting_while_only_pip_draws_goes_up(cx: &mut TestAppContext
     assert!(h.wait_frame(0));
     h.keys("p");
     let pip = h.read(|r| r.viewer.pip.window().unwrap());
-    h.update(|r, cx| r.viewer.show_library_for_pip(&mut r.base, cx));
+    h.update(|r, cx| r.screens().show_library_for_pip(cx));
     h.settle();
     h.update(|r, cx| {
         let generation = r.viewer.panes[0].generation;
@@ -1406,7 +1406,7 @@ fn regression_closing_pip_in_library_pauses_video(cx: &mut TestAppContext) {
     h.update(|r, cx| r.play_in_pane(0, nr(0), cx));
     assert!(h.wait_frame(0));
     h.keys("p");
-    h.update(|r, cx| r.viewer.show_library_for_pip(&mut r.base, cx));
+    h.update(|r, cx| r.screens().show_library_for_pip(cx));
     let pip = h.read(|r| r.viewer.pip.window().unwrap());
     h.cx.update(|_, cx| pip.update(cx, |_, window, _| window.remove_window()).unwrap());
     h.settle();

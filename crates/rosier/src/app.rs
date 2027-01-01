@@ -41,7 +41,7 @@ use crate::boards::Boards;
 use crate::both::Screens;
 use crate::jobs;
 use crate::library::{Library, Revisions};
-use crate::navigation::Screen;
+use crate::navigation::{Enter, Screen, To};
 use crate::note::Note;
 use crate::viewer::loupe::HeldBy;
 use crate::{i18n, theme, thumbpool, ui};
@@ -228,7 +228,7 @@ impl Viewer {
     /// Starts the slideshow count anew as the panes are about to show again.
     /// The time they were out of sight in the library does not count.
     pub(crate) fn count_slides_anew(&mut self, base: &mut Base) {
-        if !base.nav.in_player() && !self.pip.is_open() {
+        if !self.panes_show(&base.nav) {
             self.panes.iter_mut().for_each(|p| p.play_mut().count_slide_anew());
         }
     }
@@ -365,7 +365,7 @@ impl Rosier {
             self.boards.gallery.drop_faces();
         }
         // Picture in picture shows the panes over the library.
-        if self.base.nav.in_player() || self.viewer.pip.is_open() {
+        if self.viewer.panes_show(&self.base.nav) {
             self.viewer.refresh_crisps(&mut self.base, cx);
         }
     }
@@ -377,12 +377,8 @@ impl Rosier {
 
     /// Brings the player up, with every pane going on where it was.
     pub(crate) fn show_panes(&mut self, cx: &mut Context<Self>) {
-        self.viewer.count_slides_anew(&mut self.base);
-        self.base.nav.set(Screen::Split);
-        self.viewer.load_waiting_panes(&mut self.base, cx);
-        // One zoomed in may have let go of its full size.
-        (0..self.viewer.panes.len()).for_each(|ix| self.viewer.sight_of(&mut self.base, ix).update_detail(cx));
-        self.viewer.resume_videos(self.shell.lock.is_locked());
+        let locked = self.shell.lock.is_locked();
+        self.screens().go(To::Player(Enter::Back { locked }), cx);
         cx.notify();
     }
 }
@@ -591,17 +587,21 @@ impl Screens<'_> {
     ///
     /// The timer that saves places runs only while the videos show. With
     /// picture in picture open they play on.
-    pub(crate) fn leave_player(&mut self) {
-        self.viewer.panes.note_video_places(self.base);
-        self.browser.save_watch(self.base);
-        self.viewer.pause_videos();
-    }
-
-    pub(crate) fn browse(&mut self, picking_for: Option<usize>, cx: &mut Context<Rosier>) {
-        // Leaving a split with empty panes: the next pick fills the first one.
-        let waits = picking_for.or_else(|| self.viewer.panes.first_empty());
-        self.viewer.pick_for(waits, picking_for.is_some());
-        if self.base.nav.in_player() {
+    /// Changes the screen. The one place that does, with what leaving and coming
+    /// each way needs.
+    pub(crate) fn go(&mut self, to: To, cx: &mut Context<Rosier>) {
+        let screen = match to {
+            To::Back | To::BesidePip => self.base.library_screen(),
+            To::Browse => Screen::Browse,
+            To::FirstRun => Screen::Onboarding,
+            To::Player(_) => Screen::Split,
+        };
+        if matches!(to, To::Player(Enter::Back { .. } | Enter::Opening)) {
+            self.viewer.count_slides_anew(self.base);
+        }
+        let went = self.base.nav.go(screen);
+        // Picture in picture plays the panes on, so they are not left.
+        if went.left_player && to != To::BesidePip {
             self.leave_player();
             self.base.pictures.forget_page_thumbs();
             // The selection moves to what the viewer showed last, when the
@@ -615,13 +615,35 @@ impl Screens<'_> {
                 self.browser.come_back_to(self.base.lib.entries()[i].id);
             }
         }
+        match to {
+            To::Back | To::Browse | To::BesidePip => self.viewer.controls.leave_bar(),
+            To::FirstRun | To::Player(Enter::Opening) => {}
+            To::Player(Enter::Restored) => self.viewer.load_waiting_panes(self.base, cx),
+            To::Player(Enter::Back { locked }) => {
+                self.viewer.load_waiting_panes(self.base, cx);
+                // One zoomed in may have let go of its full size.
+                (0..self.viewer.panes.len()).for_each(|ix| self.viewer.sight_of(self.base, ix).update_detail(cx));
+                self.viewer.resume_videos(locked);
+            }
+        }
+    }
+
+    pub(crate) fn leave_player(&mut self) {
+        self.viewer.panes.note_video_places(self.base);
+        self.browser.save_watch(self.base);
+        self.viewer.pause_videos();
+    }
+
+    pub(crate) fn browse(&mut self, picking_for: Option<usize>, cx: &mut Context<Rosier>) {
+        // Leaving a split with empty panes: the next pick fills the first one.
+        let waits = picking_for.or_else(|| self.viewer.panes.first_empty());
+        self.viewer.pick_for(waits, picking_for.is_some());
         // Back from a file looked at with nothing in the library yet, the
         // first screen shows, to add folders.
-        self.base.nav.set(self.base.library_screen());
+        self.go(To::Back, cx);
         if self.viewer.pip.is_open() {
             self.viewer.aim_pip_at_waiting(self.base, cx);
         }
-        self.viewer.controls.leave_bar();
         cx.notify();
     }
 }

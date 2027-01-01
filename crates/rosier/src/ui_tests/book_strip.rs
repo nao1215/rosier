@@ -215,7 +215,7 @@ fn a_column_glides_in_picture_in_picture(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| (!r.viewer.panes[0].reading.column.aspects.is_empty()).then_some(())).is_some());
     h.keys("p");
     let pip = h.read(|r| r.viewer.pip.window().unwrap());
-    h.update(|r, cx| r.viewer.show_library_for_pip(&mut r.base, cx));
+    h.update(|r, cx| r.screens().show_library_for_pip(cx));
     h.update(|r, cx| {
         probe::hold_glides(true);
         r.viewer.panes[0].state_mut().play.slideshow = true;

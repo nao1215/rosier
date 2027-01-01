@@ -517,7 +517,7 @@ impl Opener<'_> {
         // A pane behind the library (its file went in a rescan) gets its
         // next video paused, as going to the library paused the one before;
         // going back to the player resumes it.
-        let hidden = !self.base.nav.in_player() && self.viewer.pip.window.is_none();
+        let hidden = !self.viewer.panes_show(&self.base.nav);
         let pane = &mut self.viewer.panes[self.ix];
         let (generation, muted) = (pane.generation, pane.play.muted);
         let looping = pane.repeats_video();
