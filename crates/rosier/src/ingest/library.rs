@@ -207,7 +207,7 @@ impl crate::ingest::Ingest {
             true
         });
         jobs::listen(cx, attributes, move |this, changed, cx| {
-            this.browser.colors.attributes_changed(&mut this.base, changed, cx);
+            this.browser.colors.attributes_changed(&this.base.settings, &this.base.lib, &this.base.home, changed, cx);
             true
         });
     }

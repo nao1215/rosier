@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use gpui::Context;
 
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::browser::Browser;
 use crate::library::{Library, Scope, SideFolder};
@@ -240,11 +240,9 @@ impl Browser {
     }
 }
 
-impl Base {
-    /// Whether the library folder `si` has folders in it to list.
-    pub(crate) fn source_has_folders(&self, si: usize) -> bool {
-        self.lib.side_folders().get(si).is_some_and(|folders| !folders.is_empty())
-    }
+/// Whether the library folder `si` has folders in it to list.
+pub(crate) fn source_has_folders(lib: &Library, si: usize) -> bool {
+    lib.side_folders().get(si).is_some_and(|folders| !folders.is_empty())
 }
 
 impl Rosier {
@@ -294,7 +292,7 @@ impl Rosier {
             rows.push(SideRow {
                 scope: Scope::Folder(src.path.clone()),
                 depth: 0,
-                has_subfolders: self.base.source_has_folders(si),
+                has_subfolders: source_has_folders(&self.base.lib, si),
                 open: self.browser.sidebar.source_open(&src.path),
             });
             rows.extend(folders.into_iter().map(|(_, f)| SideRow {

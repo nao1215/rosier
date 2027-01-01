@@ -3,12 +3,13 @@
 
 use gpui::{AnyElement, Context, Div, Window, div, img, list, prelude::*, px};
 
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::entries::EntryIx;
 use crate::i18n::{t, tf};
 use crate::jobs;
 use crate::library::{Library, ListOf, Scope, SortBy};
+use crate::pictures::Pictures;
 use crate::ui::{DrawnAs, button, icon, segment, segmented};
 use crate::ui_scrollbar::Bar;
 use crate::viewer::Viewer;
@@ -158,14 +159,14 @@ impl crate::browser::tiles::Grid {
     ///
     /// The list draws its overdraw rows only on its first frame after a
     /// rebuild, so they cannot be relied on to ask for them.
-    pub(crate) fn want_rows_ahead(&mut self, base: &mut Base) {
+    pub(crate) fn want_rows_ahead(&mut self, pictures: &mut Pictures) {
         let h = self.cell_w.max(1.0);
         let n = self.rows.rows.len();
         let top = self.scroll_top();
         let moving = self.motion.at(top);
         // Tiles on screen still waiting come first: made alongside them,
         // the rows ahead slowed a folder's first screen by a tenth.
-        if n == 0 || moving.is_none() && !base.pictures.grid().wanted.is_empty() {
+        if n == 0 || moving.is_none() && !pictures.grid().wanted.is_empty() {
             return;
         }
         let page = self.page_rows();
@@ -184,7 +185,7 @@ impl crate::browser::tiles::Grid {
         let above = first.saturating_sub(up)..first;
         for row in screen.chain(below).chain(above.rev()) {
             for &i in &self.rows.rows[row] {
-                if !base.pictures.want_ahead(i) {
+                if !pictures.want_ahead(i) {
                     return;
                 }
             }
@@ -241,7 +242,16 @@ impl Rosier {
                 )
             })
             .child(grid)
-            .child(self.browser.render_status(&mut self.base, cx));
+            .child(self.browser.render_status(
+                &self.base.lib,
+                &self.base.settings,
+                self.base.record.private(),
+                &self.base.tagging,
+                &self.base.ingest,
+                &self.base.input,
+                &self.base.pictures,
+                cx,
+            ));
 
         let library = div().relative().flex_1().min_w_0().h_full().child(
             div()
@@ -370,11 +380,27 @@ impl Rosier {
             let off = |i: Option<EntryIx>| i.is_some_and(|i| !this.base.pictures.grid().visible.contains(&i));
             if off(this.browser.plays.pointed.tile) || off(this.browser.plays.pointed.play.as_ref().map(|tp| tp.entry))
             {
-                this.browser.tile_player(&mut this.base).hover(None, (0, 0), cx);
+                this.browser
+                    .tile_player(
+                        &this.base.lib,
+                        &this.base.settings,
+                        &this.base.nav,
+                        &this.base.window,
+                        &this.base.pictures,
+                    )
+                    .hover(None, (0, 0), cx);
             }
-            this.browser.tile_player(&mut this.base).drawn(cx);
-            this.browser.grid.want_rows_ahead(&mut this.base);
-            this.base.flush_wanted();
+            this.browser
+                .tile_player(
+                    &this.base.lib,
+                    &this.base.settings,
+                    &this.base.nav,
+                    &this.base.window,
+                    &this.base.pictures,
+                )
+                .drawn(cx);
+            this.browser.grid.want_rows_ahead(&mut this.base.pictures);
+            this.base.pictures.flush_wanted(&this.base.lib, this.base.record.private());
             this.base.count_pages(cx);
             this.browser.update_backdrop(&mut this.base, backdrop_size, cx);
         });

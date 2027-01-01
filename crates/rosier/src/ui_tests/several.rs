@@ -172,7 +172,9 @@ fn tags_are_made_and_put_on_the_tiles_chosen(cx: &mut TestAppContext) {
     h.keys("escape");
     click(&mut h, 1, shortcut_mods());
     h.keys("t");
-    let some = h.read(|r| r.base.tag_on_chosen(&r.browser.tiles.tiles_to_mark(&r.base.lib), "fig 1"));
+    let some = h.read(|r| {
+        crate::browser::tags::tag_on_chosen(&r.base.lib, &r.browser.tiles.tiles_to_mark(&r.base.lib), "fig 1")
+    });
     assert_eq!(some, None);
     h.keys("down down enter escape escape");
     assert_eq!(tags(&mut h), of(&[("*", 2), ("Bear", 0), ("fig 1", 2)]));
@@ -607,9 +609,21 @@ fn a_file_just_hidden_is_not_counted(cx: &mut TestAppContext) {
             r.base.keep(marked);
         }
         r.marker().set_favorites(On::test(), &[i], true, cx);
-        r.browser.count_narrowed(&mut r.base);
+        r.browser.count_narrowed(
+            &r.base.lib,
+            &r.base.settings,
+            r.base.record.private(),
+            r.base.record.revisions(),
+            &mut r.base.tagging,
+        );
         r.marker().toggle_tile_hidden(i, cx);
-        r.browser.count_narrowed(&mut r.base);
+        r.browser.count_narrowed(
+            &r.base.lib,
+            &r.base.settings,
+            r.base.record.private(),
+            r.base.record.revisions(),
+            &mut r.base.tagging,
+        );
         assert!(r.browser.tiles.shown().contains(&i), "it is in the grid still");
         let n = r.base.lib.list_counts(r.browser.listing().kind);
         assert_eq!((n.favorites, r.base.tagging.counts.iter().map(|c| c.1).collect::<Vec<_>>()), (0, vec![0, 0]));

@@ -131,7 +131,7 @@ impl crate::browser::saved::SearchBox {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, _, window, cx| {
-                    this.browser.search.write_name(&mut this.base, Some(rename.clone()), window, cx);
+                    this.browser.search.write_name(&this.base.window, Some(rename.clone()), window, cx);
                 }),
             )
             .on_click(cx.listener(move |this, _, window, cx| this.run_search(&run, window, cx)))

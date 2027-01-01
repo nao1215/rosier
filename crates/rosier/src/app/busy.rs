@@ -106,7 +106,7 @@ impl Rosier {
         let flip_pending = self.browser.plays.pointed_tile().is_some_and(|i| {
             (self.base.nav.in_library() || self.viewer.recent.flips(&self.base, i)) && {
                 self.base.lib.entries().get(i).is_some_and(|e| e.kind == Kind::Book)
-                    && self.browser.plays.frame(&self.base, i).is_none()
+                    && self.browser.plays.frame(&self.base.settings, &self.base.nav, i).is_none()
             }
         });
         let rest = [

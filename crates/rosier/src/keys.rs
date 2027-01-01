@@ -73,7 +73,7 @@ impl Rosier {
             }
         }
         // So are those of a tag's name.
-        self.browser.name_has_keys(&self.base, window, cx)
+        self.browser.name_has_keys(&self.base.tagging, window, cx)
     }
 
     pub(crate) fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {

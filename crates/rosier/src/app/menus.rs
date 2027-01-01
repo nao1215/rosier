@@ -40,7 +40,7 @@ impl Rosier {
         let open = self.menu_open() || self.viewer.controls.lists_layouts();
         self.shell.menus.close_all();
         self.viewer.close_menus();
-        self.browser.close_lists(&mut self.base);
+        self.browser.close_lists(&mut self.base.tagging);
         open
     }
 

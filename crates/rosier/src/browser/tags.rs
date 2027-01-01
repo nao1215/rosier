@@ -8,35 +8,33 @@ use crate::browser::Browser;
 use crate::entries::EntryIx;
 use crate::features::{On, Tags};
 use crate::i18n;
-use crate::library::Scope;
+use crate::library::{Library, Scope};
 use crate::search::{SearchEvent, SearchInput};
-use crate::tagging::{TagMenu, TagsOf, Writes};
+use crate::tagging::{TagMenu, Tagging, TagsOf, Writes};
 use crate::tags::{Change, named};
 
 impl Browser {
     /// The files the open list of tags is for.
-    fn files_to_tag(&self, base: &Base) -> Vec<EntryIx> {
-        match &base.tagging.open {
-            Some(TagsOf::Pane(_, path)) => base.lib.find(path).into_iter().collect(),
-            _ => self.tiles.tiles_to_mark(&base.lib),
+    fn files_to_tag(&self, lib: &Library, tagging: &Tagging) -> Vec<EntryIx> {
+        match &tagging.open {
+            Some(TagsOf::Pane(_, path)) => lib.find(path).into_iter().collect(),
+            _ => self.tiles.tiles_to_mark(lib),
         }
     }
 }
 
 impl Browser {
     /// Counts the files of every tag anew, under the filters.
-    pub(crate) fn count_tags(&self, base: &mut Base) {
-        base.tagging.counts = base.lib.count_tags(self.listing.kind, self.listing.orientation);
+    pub(crate) fn count_tags(&self, lib: &Library, tagging: &mut Tagging) {
+        tagging.counts = lib.count_tags(self.listing.kind, self.listing.orientation);
     }
 }
 
-impl Base {
-    /// How many of the tiles chosen have the tag `name`, as all, some or none.
-    pub(crate) fn tag_on_chosen(&self, chosen: &[EntryIx], name: &str) -> Option<bool> {
-        let on = |i: &EntryIx| self.lib.entries().get(*i).is_some_and(|e| self.lib.marks.tags().is_on(e.id, name));
-        let n = chosen.iter().filter(|i| on(i)).count();
-        if n == 0 { Some(false) } else { (n == chosen.len()).then_some(true) }
-    }
+/// How many of the tiles chosen have the tag `name`, as all, some or none.
+pub(crate) fn tag_on_chosen(lib: &Library, chosen: &[EntryIx], name: &str) -> Option<bool> {
+    let on = |i: &EntryIx| lib.entries().get(*i).is_some_and(|e| lib.marks.tags().is_on(e.id, name));
+    let n = chosen.iter().filter(|i| on(i)).count();
+    if n == 0 { Some(false) } else { (n == chosen.len()).then_some(true) }
 }
 
 impl Rosier {
@@ -157,7 +155,7 @@ impl Browser {
 
     /// Puts the tag `name` on all files the list is for, or takes it off them.
     pub(crate) fn tag_chosen(&mut self, _: On<Tags>, base: &mut Base, name: &str, on: bool, cx: &mut Context<Rosier>) {
-        let mut files = self.files_to_tag(base);
+        let mut files = self.files_to_tag(&base.lib, &base.tagging);
         let raws: Vec<EntryIx> = files.iter().flat_map(|&i| self.raws_with(&base.lib, &base.settings, i)).collect();
         files.extend(raws);
         for i in files {
@@ -179,7 +177,7 @@ impl Browser {
     pub(crate) fn pick_tag(&mut self, tags: On<Tags>, base: &mut Base, name: &str, cx: &mut Context<Rosier>) {
         // Another rosier may have deleted it since the list was drawn.
         if base.lib.marks.tags().has(name) {
-            let on = base.tag_on_chosen(&self.files_to_tag(base), name) != Some(true);
+            let on = tag_on_chosen(&base.lib, &self.files_to_tag(&base.lib, &base.tagging), name) != Some(true);
             self.tag_chosen(tags, base, name, on, cx);
         }
     }
@@ -219,7 +217,7 @@ impl Marker<'_> {
                 self.rename_tag(from, name);
             }
         }
-        self.browser.count_tags(self.base);
+        self.browser.count_tags(&self.base.lib, &mut self.base.tagging);
     }
 
     /// Gives the tag `from` the name `to`, which no other has. Its list stays open.
@@ -254,7 +252,7 @@ impl Marker<'_> {
         let marked = self.base.lib.change_tags(Change::Delete(name.into()));
         self.base.keep(marked);
         self.leave_gone_tag(cx);
-        self.browser.count_tags(self.base);
+        self.browser.count_tags(&self.base.lib, &mut self.base.tagging);
         self.browser.tags_changed(self.base, cx);
     }
 

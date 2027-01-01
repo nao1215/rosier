@@ -205,7 +205,7 @@ impl Browser {
             let on = marked == Some(k);
             let book = files.first().copied().filter(|&i| base.lib.path(i) == Some(path));
             let picture = match book {
-                Some(i) if self.plays.frame(base, i).is_some() => self.recent_flipping(base, i),
+                Some(i) if self.plays.frame(&base.settings, &base.nav, i).is_some() => self.recent_flipping(base, i),
                 // A cover is a fan of one, as high as the row.
                 Some(_) => base.pictures.recent_fan((path, &files), SIDE, on, scale, &mut row.fans),
                 None => base.pictures.recent_fan((path, &files), CARD_H, on, scale, &mut row.fans),
@@ -245,7 +245,7 @@ impl Browser {
                     ),
             );
         }
-        base.flush_wanted();
+        base.pictures.flush_wanted(&base.lib, base.record.private());
         items
     }
 
@@ -263,7 +263,7 @@ impl Browser {
             .flex()
             .items_center()
             .justify_center()
-            .children(self.plays.frame(base, i).map(|page| {
+            .children(self.plays.frame(&base.settings, &base.nav, i).map(|page| {
                 let (w, h) = crate::render_images::size_of(page);
                 let k = ((COVER_W - 4.0) / w).min((SIDE - 4.0) / h);
                 img(page.clone()).w(px(w * k)).h(px(h * k)).flex_none()

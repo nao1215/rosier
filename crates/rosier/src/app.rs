@@ -316,7 +316,7 @@ impl Rosier {
         self.boards.rest_board_plays(&self.base.nav);
         self.base.window.measure(window, cx);
         self.viewer.panes.foresee(&mut self.base, window);
-        self.base.settle_viewer_thumbs(self.base.window.scale());
+        self.base.pictures.settle_viewer_thumbs(&self.base.settings, &self.base.nav, self.base.window.scale());
         if !self.base.nav.in_player() {
             self.offers().close(cx);
             self.viewer.strip.let_go();
@@ -325,8 +325,10 @@ impl Rosier {
         if self.base.window.take_keys_back() {
             window.focus(self.base.window.focus(), cx);
         }
-        let on = self.shell.tiles_move(&self.base);
-        self.browser.tile_player(&mut self.base).stop_unwanted(on, cx);
+        let on = self.shell.tiles_move(&self.base.settings, &self.base.nav, &self.base.window);
+        self.browser
+            .tile_player(&self.base.lib, &self.base.settings, &self.base.nav, &self.base.window, &self.base.pictures)
+            .stop_unwanted(on, cx);
         if self.shell.lock.covers() {
             return self.name_window(window);
         }
@@ -497,7 +499,15 @@ impl Render for Rosier {
                 this.viewer.dropped(&mut this.base, paths.paths(), None, cx);
             }))
             .on_mouse_move(cx.listener(|this, ev: &gpui::MouseMoveEvent, _, cx| {
-                this.browser.tile_player(&mut this.base).pointer_seen(cx);
+                this.browser
+                    .tile_player(
+                        &this.base.lib,
+                        &this.base.settings,
+                        &this.base.nav,
+                        &this.base.window,
+                        &this.base.pictures,
+                    )
+                    .pointer_seen(cx);
                 // A slider or a button no longer drawn does not hear the
                 // button let go.
                 if ev.pressed_button != Some(MouseButton::Left)

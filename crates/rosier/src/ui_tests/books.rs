@@ -1220,9 +1220,14 @@ fn a_flipping_book_follows_the_size_of_its_tile(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.browser.pointed_mut().moved = true;
         let px = r.browser.grid.tile_size_of(i).1;
-        r.browser.tile_player(&mut r.base).hover(Some(i), px, cx);
+        r.browser.tile_player(&r.base.lib, &r.base.settings, &r.base.nav, &r.base.window, &r.base.pictures).hover(
+            Some(i),
+            px,
+            cx,
+        );
     });
-    let wide = |r: &Rosier| r.browser.plays.frame(&r.base, i).map(|f| i32::from(f.size(0).width) as u32);
+    let wide =
+        |r: &Rosier| r.browser.plays.frame(&r.base.settings, &r.base.nav, i).map(|f| i32::from(f.size(0).width) as u32);
     let flips = |h: &mut Harness| {
         h.cx.executor().advance_clock(Duration::from_secs(1));
         h.wait_for(wide)
@@ -2160,7 +2165,13 @@ fn book_tiles_flip_through_their_pages_while_the_pointer_rests_on_them(cx: &mut 
     rosier_media::book::tests::zip_of(&book, &files);
     h.update(|r, cx| r.base.rescan(cx));
     let i = h.wait_for(|r| r.base.lib.find(&book)).unwrap();
-    h.update(|r, cx| r.browser.tile_player(&mut r.base).hover(Some(i), (96, 96), cx));
+    h.update(|r, cx| {
+        r.browser.tile_player(&r.base.lib, &r.base.settings, &r.base.nav, &r.base.window, &r.base.pictures).hover(
+            Some(i),
+            (96, 96),
+            cx,
+        );
+    });
     assert!(h.read(|r| r.browser.pointed().play.is_none()), "not at once");
     h.cx.executor().advance_clock(crate::browser::tile_play::TILE_PLAY_DELAY * 2);
     // The middle pixel of the page on show, as B, G, R.
@@ -2196,7 +2207,13 @@ fn book_tiles_flip_through_their_pages_while_the_pointer_rests_on_them(cx: &mut 
         image.as_bytes(0).map(|b| b[3])
     });
     assert_eq!(corner, Some(0), "clear beside the page");
-    h.update(|r, cx| r.browser.tile_player(&mut r.base).hover(None, (0, 0), cx));
+    h.update(|r, cx| {
+        r.browser.tile_player(&r.base.lib, &r.base.settings, &r.base.nav, &r.base.window, &r.base.pictures).hover(
+            None,
+            (0, 0),
+            cx,
+        );
+    });
     assert!(h.read(|r| r.browser.pointed().play.is_none()), "stops when the pointer leaves");
 }
 
@@ -2223,7 +2240,13 @@ fn a_flipping_book_scrolled_out_of_sight_stops(cx: &mut TestAppContext) {
     let i = h.wait_for(|r| r.base.lib.find(&root.join("0-book.cbz"))).unwrap();
     h.settle();
     assert!(h.read(|r| r.base.pictures.grid().visible.contains(&i)), "the book is on screen");
-    h.update(|r, cx| r.browser.tile_player(&mut r.base).hover(Some(i), (96, 96), cx));
+    h.update(|r, cx| {
+        r.browser.tile_player(&r.base.lib, &r.base.settings, &r.base.nav, &r.base.window, &r.base.pictures).hover(
+            Some(i),
+            (96, 96),
+            cx,
+        );
+    });
     h.cx.executor().advance_clock(crate::browser::tile_play::TILE_PLAY_DELAY * 2);
     let mut flipping = false;
     for _ in 0..200 {
@@ -2251,7 +2274,13 @@ fn a_book_with_no_readable_page_stops_flipping(cx: &mut TestAppContext) {
     rosier_media::book::tests::zip_of(&book, &[("0.jpg", b"not a picture"), ("1.jpg", b"nor this")]);
     h.update(|r, cx| r.base.rescan(cx));
     let i = h.wait_for(|r| r.base.lib.find(&book)).unwrap();
-    h.update(|r, cx| r.browser.tile_player(&mut r.base).hover(Some(i), (96, 96), cx));
+    h.update(|r, cx| {
+        r.browser.tile_player(&r.base.lib, &r.base.settings, &r.base.nav, &r.base.window, &r.base.pictures).hover(
+            Some(i),
+            (96, 96),
+            cx,
+        );
+    });
     h.cx.executor().advance_clock(crate::browser::tile_play::TILE_PLAY_DELAY * 2);
     let mut stopped = false;
     for _ in 0..200 {

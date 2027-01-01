@@ -330,7 +330,10 @@ fn a_book_flips_under_the_pointer(cx: &mut TestAppContext) {
     h.update(|r, cx| r.tick(cx));
     assert!(h.read(|r| r.browser.pointed().play.is_some()), "the clock leaves it on");
     let page = h.read(|r| {
-        r.browser.plays.frame(&r.base, r.browser.pointed().play.as_ref().unwrap().entry).map(|p| p.size(0).height.0)
+        r.browser
+            .plays
+            .frame(&r.base.settings, &r.base.nav, r.browser.pointed().play.as_ref().unwrap().entry)
+            .map(|p| p.size(0).height.0)
     });
     assert!(page.is_some_and(|p| p >= 78), "{page:?} pixels high");
     hover(&mut h, item(1));

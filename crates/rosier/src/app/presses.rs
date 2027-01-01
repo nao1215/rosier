@@ -33,7 +33,7 @@ impl Rosier {
             open: self.shell.open_now(),
             over_panes: (self.viewer.controls.open_now(), self.viewer.recent.menu_open()),
             details: self.viewer.details.info_open(),
-            lists: self.browser.open_now(&self.base),
+            lists: self.browser.open_now(&self.base.tagging),
             recent: self.viewer.recent.len(),
         }
     }

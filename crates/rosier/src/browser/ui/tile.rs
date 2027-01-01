@@ -5,14 +5,17 @@ use std::path::Path;
 use gpui::prelude::*;
 use gpui::{AnyElement, ClickEvent, Context, Div, HoverListenerMode, Window, div, img, px};
 
-use crate::app::{Base, Rosier};
+use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::boards::{TileDrag, TileGhost};
 use crate::browser::Browser;
 use crate::entries::EntryIx;
 use crate::features::{Favorites, On, Stars};
 use crate::i18n::{clock, human_size, t};
-use crate::library::Scope;
+use crate::library::{Library, Scope};
+use crate::navigation::Navigation;
+use crate::pictures::Pictures;
+use crate::prefs::Settings;
 use crate::theme;
 use crate::ui::STAR;
 use crate::ui::{DrawnAs as _, icon};
@@ -291,79 +294,87 @@ impl crate::pictures::Pictures {
     }
 }
 
-impl Base {
-    /// The check in the badge of tile `i`, the file at `file`, once it was
-    /// watched or read to its end. A click takes it off.
-    fn finished_check(
-        &self,
-        i: EntryIx,
-        file: &std::rc::Rc<Path>,
-        tip: &'static str,
-        cx: &mut Context<Rosier>,
-    ) -> Option<gpui::Stateful<gpui::Div>> {
-        let file = file.clone();
-        self.lib.is_finished(i).then(|| {
-            div()
-                .id(("tile-finished", i.row()))
-                .cursor_pointer()
-                .tooltip(crate::ui::tip(t(tip)))
-                .child(icon(Icon::Check, 12.0, gpui::white()))
-                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    if let Some(i) = this.base.lib.find(&file) {
-                        this.marker().unfinish(i, cx);
-                    }
-                }))
-        })
-    }
+/// The check in the badge of tile `i`, the file at `file`, once it was
+/// watched or read to its end. A click takes it off.
+fn finished_check(
+    lib: &Library,
+    i: EntryIx,
+    file: &std::rc::Rc<Path>,
+    tip: &'static str,
+    cx: &mut Context<Rosier>,
+) -> Option<gpui::Stateful<gpui::Div>> {
+    let file = file.clone();
+    lib.is_finished(i).then(|| {
+        div()
+            .id(("tile-finished", i.row()))
+            .cursor_pointer()
+            .tooltip(crate::ui::tip(t(tip)))
+            .child(icon(Icon::Check, 12.0, gpui::white()))
+            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                if let Some(i) = this.base.lib.find(&file) {
+                    this.marker().unfinish(i, cx);
+                }
+            }))
+    })
+}
 
-    /// How far the video or book of tile `i` was watched or read, along the bottom.
-    fn tile_progress(&self, i: EntryIx, tile_w: f32) -> Option<gpui::Div> {
-        self.lib.progress(i).map(|f| {
-            div()
-                .absolute()
-                .bottom_0()
-                .left_0()
-                .w_full()
-                .h(px(3.0))
-                .bg(gpui::rgba(0xffffff40))
-                .child(div().h_full().w(px(tile_w * f)).bg(theme::media_accent()))
-        })
-    }
+/// How far the video or book of tile `i` was watched or read, along the bottom.
+fn tile_progress(lib: &Library, i: EntryIx, tile_w: f32) -> Option<gpui::Div> {
+    lib.progress(i).map(|f| {
+        div()
+            .absolute()
+            .bottom_0()
+            .left_0()
+            .w_full()
+            .h(px(3.0))
+            .bg(gpui::rgba(0xffffff40))
+            .child(div().h_full().w(px(tile_w * f)).bg(theme::media_accent()))
+    })
+}
 
-    /// The stars of a rated file on tile `i`, `tile_w` wide. They are where the pointer has the
-    /// five to click, so that they stay put. A small tile has them at its bottom right, with no five to click.
-    fn tile_stars(&self, i: EntryIx, tile_w: f32) -> Option<gpui::Div> {
-        let stars = self.lib.rating(i);
-        if stars > 0 && tile_w >= STARS_FROM {
-            return Some(star_row().children((1..=5).map(|n| star_box(n, stars).when(n > stars, |d| d.opacity(0.0)))));
-        }
-        // Where the five are on a larger tile.
-        (stars > 0).then(|| {
-            div()
-                .absolute()
-                .bottom(px(BUTTON_BOTTOM))
-                .left(px(EYE_RIGHT))
-                .px_1()
-                .py_0p5()
-                .flex()
-                .flex_row()
-                .gap_0p5()
-                .rounded(px(theme::R_BADGE))
-                .bg(theme::scrim_light())
-                .children((0..stars).map(|_| crate::ui::star(true, 10.0, crate::ui::Backdrop::Picture)))
-        })
+/// The stars of a rated file on tile `i`, `tile_w` wide. They are where the pointer has the
+/// five to click, so that they stay put. A small tile has them at its bottom right, with no five to click.
+fn tile_stars(lib: &Library, i: EntryIx, tile_w: f32) -> Option<gpui::Div> {
+    let stars = lib.rating(i);
+    if stars > 0 && tile_w >= STARS_FROM {
+        return Some(star_row().children((1..=5).map(|n| star_box(n, stars).when(n > stars, |d| d.opacity(0.0)))));
     }
+    // Where the five are on a larger tile.
+    (stars > 0).then(|| {
+        div()
+            .absolute()
+            .bottom(px(BUTTON_BOTTOM))
+            .left(px(EYE_RIGHT))
+            .px_1()
+            .py_0p5()
+            .flex()
+            .flex_row()
+            .gap_0p5()
+            .rounded(px(theme::R_BADGE))
+            .bg(theme::scrim_light())
+            .children((0..stars).map(|_| crate::ui::star(true, 10.0, crate::ui::Backdrop::Picture)))
+    })
 }
 
 impl Browser {
     /// What tile `i` shows, which is its thumbnail, or the video or book that moves in
     /// its place.
-    fn tile_picture(&self, base: &Base, i: EntryIx, tile_w: f32, side: f32) -> AnyElement {
-        let entry = &base.lib.entries()[i];
-        let playing = self.plays.frame(base, i);
-        match playing.or(base.pictures.grid().get(i)) {
+    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
+    fn tile_picture(
+        &self,
+        lib: &Library,
+        settings: &Settings,
+        nav: &Navigation,
+        pictures: &Pictures,
+        i: EntryIx,
+        tile_w: f32,
+        side: f32,
+    ) -> AnyElement {
+        let entry = &lib.entries()[i];
+        let playing = self.plays.frame(settings, nav, i);
+        match playing.or(pictures.grid().get(i)) {
             Some(image) => {
                 // Cover: the shorter side fills the tile and the tile clips
                 // the rest. Sized by hand; object_fit did not constrain.
@@ -390,7 +401,7 @@ impl Browser {
                     pic.into_any_element()
                 }
             }
-            None if base.pictures.grid().failed(i) => {
+            None if pictures.grid().failed(i) => {
                 div().text_xs().text_color(theme::text_faint()).child(t("grid.unreadable")).into_any_element()
             }
             None => div().into_any_element(),
@@ -403,23 +414,22 @@ impl crate::browser::picks::Tiles {
     /// count, once known.
     fn tile_mark(
         &self,
-        base: &Base,
+        lib: &Library,
         i: EntryIx,
         file: &std::rc::Rc<Path>,
         tile_w: f32,
         cx: &mut Context<Rosier>,
     ) -> Option<gpui::Div> {
-        let entry = &base.lib.entries()[i];
+        let entry = &lib.entries()[i];
         match entry.kind {
             // A check after it when it was watched to its end.
-            Kind::Video => {
-                Some(tile_badge(Icon::Play, 10.0, base.lib.duration(i).map(clock)).children(base.finished_check(
-                    i,
-                    file,
-                    "tip.watched",
-                    cx,
-                )))
-            }
+            Kind::Video => Some(tile_badge(Icon::Play, 10.0, lib.duration(i).map(clock)).children(finished_check(
+                lib,
+                i,
+                file,
+                "tip.watched",
+                cx,
+            ))),
             // Books: a book mark with the page count once it is known.
             // A small bookmark in the accent after it when a page is bookmarked, and a
             // check when it was read to its end.
@@ -427,12 +437,12 @@ impl crate::browser::picks::Tiles {
                 tile_badge(
                     Icon::Book,
                     12.0,
-                    base.lib.duration(i).filter(|&n| n > 0.0).map(|n| crate::i18n::thousands(n as usize)),
+                    lib.duration(i).filter(|&n| n > 0.0).map(|n| crate::i18n::thousands(n as usize)),
                 )
-                .when(base.lib.kept.has_bookmarks(&entry.path), |d| {
+                .when(lib.kept.has_bookmarks(&entry.path), |d| {
                     d.child(icon(Icon::Ribbon, 12.0, theme::media_accent()).w(px(7.5)).h(px(12.0)))
                 })
-                .children(base.finished_check(i, file, "tip.finished", cx)),
+                .children(finished_check(lib, i, file, "tip.finished", cx)),
             ),
             // How many photos of a burst the tile stands for, or that it is
             // also for a photo's RAW file.
@@ -514,12 +524,20 @@ impl Rosier {
             .rounded(px(theme::R_TILE))
             .bg(theme::raised())
             .cursor_pointer()
-            .child(self.browser.tile_picture(&self.base, i, tile_w, side))
+            .child(self.browser.tile_picture(
+                &self.base.lib,
+                &self.base.settings,
+                &self.base.nav,
+                &self.base.pictures,
+                i,
+                tile_w,
+                side,
+            ))
             .children(veil)
-            .children(self.browser.tiles.tile_mark(&self.base, i, &file, tile_w, cx))
-            .children(self.base.tile_progress(i, tile_w))
+            .children(self.browser.tiles.tile_mark(&self.base.lib, i, &file, tile_w, cx))
+            .children(tile_progress(&self.base.lib, i, tile_w))
             .child(info)
-            .children(features.stars().and_then(|_| self.base.tile_stars(i, tile_w)))
+            .children(features.stars().and_then(|_| tile_stars(&self.base.lib, i, tile_w)))
             .children(always.into_iter().flatten())
             .children((board == Some(true)).then(|| board_mark(i)))
             .children(picked.then(|| {
@@ -554,9 +572,25 @@ impl Rosier {
                 d.hover_listener_mode(HoverListenerMode::InputModalityIndependent).on_hover(cx.listener(
                     move |this, hovered: &bool, _, cx| {
                         if *hovered {
-                            this.browser.tile_player(&mut this.base).hover(Some(i), px_size, cx);
+                            this.browser
+                                .tile_player(
+                                    &this.base.lib,
+                                    &this.base.settings,
+                                    &this.base.nav,
+                                    &this.base.window,
+                                    &this.base.pictures,
+                                )
+                                .hover(Some(i), px_size, cx);
                         } else if this.browser.plays.pointed.tile == Some(i) {
-                            this.browser.tile_player(&mut this.base).hover(None, (0, 0), cx);
+                            this.browser
+                                .tile_player(
+                                    &this.base.lib,
+                                    &this.base.settings,
+                                    &this.base.nav,
+                                    &this.base.window,
+                                    &this.base.pictures,
+                                )
+                                .hover(None, (0, 0), cx);
                         }
                     },
                 ))
