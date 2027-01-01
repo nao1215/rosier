@@ -44,11 +44,10 @@ on:
   # the archives are built only when the version changes (a release pull
   # request), see the config job.
   pull_request:
-    branches: [main]
 
 concurrency:
-  group: release-smoke-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -158,8 +157,6 @@ jobs:
           unzip -l "rosier-${TAG}-x86_64-pc-windows-msvc.zip"
           unzip -l "rosier-${TAG}-aarch64-apple-darwin.zip" | grep -E 'Contents/(MacOS/rosier|Info.plist|Frameworks/libmpv)'
 
-  # The check the branch rule requires (see rust.yml): passes when every job
-  # before it passed or was skipped (not a release pull request).
   release-ok:
     name: release ok
     needs: [config, build, checksums]
@@ -169,9 +166,14 @@ jobs:
     steps:
       - name: Check the results
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          CONFIG: ${{ needs.config.result }}
+          SELECTED: ${{ needs.config.outputs.build }}
+          BUILD: ${{ needs.build.result }}
+          CHECKSUMS: ${{ needs.checksums.result }}
         run: |
-          echo "${RESULTS}"
-          for r in ${RESULTS}; do
-            case "${r}" in success|skipped) ;; *) exit 1 ;; esac
-          done
+          results="${CONFIG} ${SELECTED} ${BUILD} ${CHECKSUMS}"
+          echo "${results}"
+          case "${results}" in
+            "success true success success"|"success false skipped skipped") ;;
+            *) exit 1 ;;
+          esac

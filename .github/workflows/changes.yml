@@ -1,0 +1,82 @@
+name: Select checks
+
+on:
+  workflow_call:
+    outputs:
+      rust:
+        value: ${{ jobs.select.outputs.rust }}
+      screens:
+        value: ${{ jobs.select.outputs.screens }}
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  select:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.diff.outputs.rust }}
+      screens: ${{ steps.diff.outputs.screens }}
+    env:
+      # Use the runner's Cargo offline. The build jobs install the pinned compiler.
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            crates
+            scripts
+
+      - name: Test the classifier
+        run: python3 -m unittest discover -s scripts -p test_ci_changes.py
+
+      # Compare the exact merge tree the jobs will test with its base.
+      # Only ask GitHub whether the PR is still current, never for patches.
+      # An empty base selects everything, including on tags, schedules and dispatch.
+      - name: Find the base revision
+        id: base
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = pull_request ]; then
+            current=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR}" --jq 'select(.changed_files > 0 and .changed_files < 3000) | .head.sha') || exit 0
+            if [ -n "${PR_HEAD}" ] && [ "${current}" = "${PR_HEAD}" ]; then
+              echo "sha=${PR_BASE}" >> "${GITHUB_OUTPUT}"
+            fi
+          elif [ "${GITHUB_EVENT_NAME}" = push ] && [ "${GITHUB_REF_TYPE}" = branch ] && [[ "${BEFORE}" =~ [1-9a-f] ]]; then
+            echo "sha=${BEFORE}" >> "${GITHUB_OUTPUT}"
+          fi
+
+      # Two shallow, sparse checkouts avoid downloading the screenshot history.
+      # A force push can make the old revision unavailable.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.base.outputs.sha != ''
+        id: before
+        continue-on-error: true
+        with:
+          persist-credentials: false
+          ref: ${{ steps.base.outputs.sha }}
+          path: .base
+          sparse-checkout: crates
+
+      - name: Select checks
+        id: diff
+        shell: bash
+        env:
+          BASE: ${{ steps.before.outcome == 'success' && steps.base.outputs.sha || '' }}
+          GIT_NO_LAZY_FETCH: "1"
+        run: |
+          args=()
+          if [ -n "${BASE}" ]; then
+            export GIT_ALTERNATE_OBJECT_DIRECTORIES="${GITHUB_WORKSPACE}/.base/.git/objects"
+            args=("${BASE}" "${GITHUB_SHA}")
+            if [ "${GITHUB_EVENT_NAME}" = push ]; then args+=(--push); fi
+          fi
+          python3 scripts/ci_changes.py "${args[@]}" | tee -a "${GITHUB_OUTPUT}"

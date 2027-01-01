@@ -39,6 +39,19 @@ cargo clippy --workspace --locked --all-features --all-targets -- -D warnings
 
 A test that writes files takes a folder from `test_dir::TempDir`, which removes it when the test ends, also when it fails.
 
+## Which checks run
+
+From the repository root, compare two commits and run the selection tests with Python 3.11 or later.
+
+```sh
+python3 scripts/ci_changes.py HEAD^ HEAD
+python3 -m unittest discover -s scripts -p test_ci_changes.py
+```
+
+The Rust and Screenshots workflows compare a pull request's merge commit with its base. Cargo identifies the packages that own the changed files and the packages that depend on them. For changes to workspace dependencies or the lockfile, the classifier compares the resolved inputs offline. If Cargo lacks a package or a path has no known owner, all checks run. A pull request that changes only the shared release version leaves the builds to Release Smoke. Pass `--push` to see the checks on main after the merge.
+
+Only the desktop jobs exist today. The server, Web and Android flags follow [the dependency rules](decisions/0001-client-server-boundaries.md) for future jobs. Add fixtures in `scripts/test_ci_changes.py` when adding a package or sharing an input outside Cargo.
+
 ## Models
 
 The files in `tests/models` say in [Quint](https://quint-lang.org) what rosier has to show and save, in whatever order the work under way ends. They describe what is right for the user. Where rosier does otherwise, one of the two has a bug. There are three models.
@@ -75,7 +88,7 @@ python3 scripts/proofs.py check
 
 ## Screenshot tests
 
-The specs in `tests/screens` drive rosier with real keyboard and mouse input and compare each shot with the approved image in `tests/screens/__screens__`. They run with [kago](https://github.com/nao1215/kago). The **Screenshots** workflow runs them on every pull request in four places, each with its own images. X11 and Wayland run on a headless Linux compositor with software rendering (`linux-x11-*`, `linux-wayland-*`), and Windows and macOS on the desktop of a runner (`windows-*`, `macos-*`). `tests/screens/displays.kago-vars.yaml` holds the one coordinate that differs between them, where rosier's content starts below its title bar. `titlebar.kago.yaml` clicks the buttons rosier draws in its title bar, which only X11 has, and runs there only.
+The specs in `tests/screens` drive rosier with real keyboard and mouse input and compare each shot with the approved image in `tests/screens/__screens__`. They run with [kago](https://github.com/nao1215/kago). When selected, the **Screenshots** workflow runs them on X11, Wayland and Windows. Outside pull requests it also runs them on macOS. X11 and Wayland run on a headless Linux compositor with software rendering (`linux-x11-*`, `linux-wayland-*`), and Windows and macOS on the desktop of a runner (`windows-*`, `macos-*`). `tests/screens/displays.kago-vars.yaml` holds the one coordinate that differs between them, where rosier's content starts below its title bar. `titlebar.kago.yaml` clicks the buttons rosier draws in its title bar, which only X11 has, and runs there only.
 
 To run them locally, install kago and its compositor:
 
@@ -99,7 +112,7 @@ ROSIER_BIN=$PWD/target/release/rosier ROSIER_APPEARANCE=dark kago run tests/scre
 
 Each scenario indexes `tests/screens/library` into its own database and starts from an empty or a written session. A failing shot leaves its actual, approved and diff images under `.kago/`.
 
-On the CI, when kago fails, `scripts/screens/kago-retry.sh` reads its report. When every scenario that went wrong stopped on a runner fault (KGO4005, the window never took its size, or KGO4002 with Windows' "assumed buffer larger than it is" error), it runs their specs once more, with the traces under `screens/retry/`. Any other error, or a shot that differs, fails the run. On macOS it only warns and uploads the images, and the required **screens ok** check does not wait for the macOS jobs, until gpui has the fix for #284.
+On the CI, when kago fails, `scripts/screens/kago-retry.sh` reads its report. When every scenario that went wrong stopped on a runner fault (KGO4005, the window never took its size, or KGO4002 with Windows' "assumed buffer larger than it is" error), it runs their specs once more, with the traces under `screens/retry/`. Any other error, or a shot that differs, fails the run. Until gpui has the fix for #284, screenshot differences on macOS only warn and upload the images. The required **screens ok** check still waits for every selected job to finish successfully.
 
 The scenarios that show the library, the first screen or a dialog also run in the light scheme. `tests/screens/light.txt` names them, and `scripts/screens/light-specs.sh` writes a `<spec>.light.kago.yaml` copy of each spec with only those scenarios, renamed `<scenario>-light`, and `ROSIER_APPEARANCE=light`. The CI runs the copies with the specs. To run one locally:
 
