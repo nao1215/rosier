@@ -56,8 +56,9 @@ jobs:
 
       # Two shallow, sparse checkouts avoid downloading the screenshot history.
       # A force push can make the old revision unavailable.
+      # Only for a pull request or a push, whose base is main's own history. A manual run has none.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.base.outputs.sha != ''
+        if: steps.base.outputs.sha != '' && (github.event_name == 'pull_request' || github.event_name == 'push')
         id: before
         continue-on-error: true
         with:
