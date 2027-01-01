@@ -60,7 +60,7 @@ scenarios:
       - key: r
       - key: r
       - key: r
-      - click: [855, 759]
+      - click: [819, 759]
       - move: [640, 400]
       - wait: {delay: 600ms}
       - shot: shuffled-muted
@@ -94,7 +94,7 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - move: [640, 400]
       - wait: {delay: 600ms}
-      - click: [815, 760]
+      - click: [779, 760]
       - move: [640, 400]
       - wait: {delay: 600ms}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
@@ -105,7 +105,7 @@ scenarios:
       - wait: {delay: 600ms}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: ab-dragged
-      - click: [815, 760]
+      - click: [779, 760]
       - move: [640, 400]
       - wait: {delay: 600ms}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}

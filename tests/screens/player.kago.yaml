@@ -143,13 +143,13 @@ scenarios:
       - key: enter
       - move: [640, 400]
       - wait: {delay: 400ms}
-      - click: [691, 759]
-      - click: [777, 759]
-      - click: [814, 759]
-      - click: [814, 759]
-      - click: [814, 759]
-      - click: [849, 759]
-      - click: [849, 759]
+      - click: [709, 759]
+      - click: [796, 759]
+      - click: [831, 759]
+      - click: [831, 759]
+      - click: [831, 759]
+      - click: [867, 759]
+      - click: [867, 759]
       # Over pictures the shortcut sheet lists the player's keys, not a video's.
       # The pointer leaves the bar first, so no tooltip shows behind the sheet.
       - move: [640, 400]
