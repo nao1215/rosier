@@ -832,15 +832,17 @@ fn a_tag_two_private_rosiers_made_goes_with_both() {
     for on_the_library in [false, true] {
         let (d, mut c) = tmpdb();
         let other = open(&d.0.join("t.db")).unwrap();
-        let mut ids = Vec::new();
+        let (mut ids, mut stored) = (Vec::new(), Vec::new());
         for (name, private) in [("library", false), ("first", true), ("second", true)] {
             let folder = d.0.join(name);
             std::fs::create_dir_all(&folder).unwrap();
             std::fs::write(folder.join("a.png"), "a").unwrap();
             add_source_in(&c, &folder, private).unwrap();
-            let src = sources(&c).unwrap().into_iter().find(|s| s.path == folder).unwrap();
+            // As stored: macOS and Windows give the temporary folder another spelling.
+            let src = sources(&c).unwrap().into_iter().find(|s| s.path.ends_with(name)).unwrap();
             sync_source(&mut c, &src).unwrap();
-            ids.push(present_items(&c).unwrap().into_iter().find(|i| i.path.starts_with(&folder)).unwrap().id);
+            ids.push(present_items(&c).unwrap().into_iter().find(|i| i.path.starts_with(&src.path)).unwrap().id);
+            stored.push(src.path);
         }
         for (conn, id) in [(&c, ids[1]), (&other, ids[2])] {
             change_tags(conn, &Change::New { name: "secret".into(), private: true }).unwrap();
@@ -849,8 +851,8 @@ fn a_tag_two_private_rosiers_made_goes_with_both() {
         if on_the_library {
             change_tags(&c, &Change::Put { id: ids[0], name: "secret".into(), on: true }).unwrap();
         }
-        for (conn, folder) in [(&c, "first"), (&other, "second")] {
-            forget_private_source(conn, &d.0.join(folder)).unwrap();
+        for (conn, folder) in [(&c, &stored[1]), (&other, &stored[2])] {
+            forget_private_source(conn, folder).unwrap();
             forget_private_tag(conn, "secret").unwrap();
         }
         let left: Vec<String> = tags(&c).unwrap().into_keys().collect();
