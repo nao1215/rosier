@@ -21,7 +21,7 @@ use std::sync::LazyLock;
 use archunit::{FileInfo, assert_passes, files_in, layers_in, pattern};
 
 /// The files that draw with gpui or answer its events.
-const SCREEN: [&str; 28] = [
+const SCREEN: [&str; 29] = [
     "src/app.rs",
     "src/assets.rs",
     "src/boards.rs",
@@ -48,6 +48,7 @@ const SCREEN: [&str; 28] = [
     "src/theme.rs",
     "src/ui.rs",
     "src/ui_*.rs",
+    "src/undo.rs",
     "src/viewer.rs",
     "src/window.rs",
 ];
@@ -192,6 +193,13 @@ fn a_pane_does_not_depend_on_what_drives_it() {
 #[test]
 fn the_viewer_does_not_depend_on_how_it_is_drawn() {
     stays_off("src/viewer.rs", &["src/ui_*.rs"]);
+}
+
+/// The last step to undo is kept in one place for the viewer and the boards, which each undo their
+/// own. It knows neither of them.
+#[test]
+fn the_undo_does_not_know_who_undoes() {
+    stays_off("src/undo.rs", &["src/viewer.rs", "src/boards.rs"]);
 }
 
 /// The small pictures of the grid, the filmstrip, the pages and the bookmarks are made in `Pictures`.
@@ -372,7 +380,8 @@ fn the_main_object_holds_only_the_owners() {
     let base = [
         "nav", "lib", "settings", "scenes", "pictures", "input", "window", "ingest", "record",
         // Until the base goes, and each owner that writes a file has its own.
-        "home", "tagging",
+        "home", "tagging", // What both the viewer and the boards undo.
+        "undo",
     ];
     assert_eq!(held("Base"), base);
 }
@@ -595,7 +604,7 @@ fn the_main_object_only_gets_smaller() {
 }
 
 /// The rules of a part that need no window. They are in a file of their own.
-const RULES: [&str; 3] = ["lists.rs", "viewer/hidden.rs", "viewer/routes.rs"];
+const RULES: [&str; 4] = ["lists.rs", "undo.rs", "viewer/hidden.rs", "viewer/routes.rs"];
 
 /// A flow says in its arguments what it changes. With all of rosier or its base in hand it could
 /// change the rest too, and with a context it could wait for something halfway.

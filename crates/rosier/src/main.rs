@@ -89,6 +89,7 @@ mod ui_scrollbar;
 mod ui_secret;
 #[cfg(test)]
 mod ui_tests;
+mod undo;
 mod viewer;
 mod watch;
 mod window;
