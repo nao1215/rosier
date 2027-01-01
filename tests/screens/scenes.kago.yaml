@@ -41,14 +41,14 @@ scenarios:
       - key: space
       - move: [640, 400]
       - wait: {delay: 600ms}
-      - click: [815, 760]
+      - click: [779, 760]
       - drag: [397, 756, 445, 756]
       - drag: [732, 756, 535, 756]
       - key: right
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - move: [645, 405]
       - wait: {delay: 600ms}
-      - click: [815, 760]
+      - click: [779, 760]
       - drag: [397, 756, 580, 756]
       - drag: [732, 756, 625, 756]
       - key: esc
