@@ -99,7 +99,7 @@ fn a_board_made_before_the_list_is_read_is_one_more(cx: &mut TestAppContext) {
     // Another is opened and one is made in one go, before anything is saved.
     let last = h.update(|r, cx| {
         let other = r.boards.shelf.listed()[0].id;
-        r.boards.open_board(&mut r.base, other, cx);
+        r.boards.open_board(On::test(), &mut r.base, other, cx);
         r.boards.new_board(&mut r.base, cx);
         r.boards.desk.id()
     });

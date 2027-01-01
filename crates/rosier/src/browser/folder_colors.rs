@@ -7,6 +7,7 @@ use gpui::Context;
 
 use crate::app::{Base, Rosier};
 use crate::browser::Browser;
+use crate::features::{FolderColors, On};
 use crate::folder_colors::{self, Change};
 use crate::i18n;
 use crate::jobs;
@@ -44,7 +45,7 @@ impl Colors {
     pub(crate) fn read_new(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
         // Not for the one picture shown before the library is loaded: its
         // folders are not watched yet.
-        if !base.ingest.is_loaded() || !base.settings.folder_colors {
+        if !base.ingest.is_loaded() || base.settings.features().folder_colors().is_none() {
             return;
         }
         let listed: HashSet<PathBuf> = base.sidebar_folders().cloned().collect();
@@ -75,7 +76,7 @@ impl Colors {
     /// watcher cannot say where.
     pub(crate) fn attributes_changed(&mut self, base: &mut Base, changed: Changed, cx: &mut Context<Rosier>) {
         // Turned off, they are read once they are on again (see `read_new`).
-        if !base.settings.folder_colors {
+        if base.settings.features().folder_colors().is_none() {
             return;
         }
         match changed {
@@ -108,7 +109,10 @@ impl Colors {
             let _ = this.update(cx, |this, cx| {
                 // Without the folders that left the sidebar meanwhile.
                 let still_listed = this.browser.colors.reading.take().unwrap_or_default();
+                // Turned off meanwhile, they are read again once they are on.
+                let on = this.base.settings.features().folder_colors().is_some();
                 match read {
+                    Ok(_) if !on => {}
                     Ok(colors) => {
                         let listed = colors.into_iter().filter(|(folder, _)| still_listed.contains(folder));
                         this.base.lib.learned.learn_colors(listed);
@@ -125,7 +129,14 @@ impl Colors {
     /// Makes `change` to the colors of the folder `dir`, after the changes
     /// asked for before it. When it cannot be saved, the status bar says so and
     /// the folder keeps the colors it had.
-    pub(crate) fn change(&mut self, base: &mut Base, dir: PathBuf, change: Change, cx: &mut Context<Rosier>) {
+    pub(crate) fn change(
+        &mut self,
+        _: On<FolderColors>,
+        base: &mut Base,
+        dir: PathBuf,
+        change: Change,
+        cx: &mut Context<Rosier>,
+    ) {
         let save = folder_colors::change(base.saver.db_path(), &dir, change);
         if self.writer.try_send((dir, Box::new(save))).is_ok() {
             self.saving += 1;

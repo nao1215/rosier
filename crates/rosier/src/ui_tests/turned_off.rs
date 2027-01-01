@@ -54,8 +54,8 @@ fn features_turned_off_leave_the_screen_and_the_keys(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let i = h.read(|r| r.browser.tiles.shown()[2]);
     h.update(|r, cx| {
-        r.marker().toggle_favorite(i, cx);
-        r.browser.set_rating(&mut r.base, i, 3, cx);
+        r.marker().toggle_favorite(On::test(), i, cx);
+        r.browser.set_rating(On::test(), &mut r.base, i, 3, cx);
         r.set_scope(Scope::Rated, cx);
     });
     h.update(|r, cx| r.set_settings(|s| (s.favorites, s.stars, s.tags, s.boards) = (false, false, false, false), cx));
@@ -133,8 +133,9 @@ fn the_boards_turned_off_open_from_nowhere(cx: &mut TestAppContext) {
     assert!(crate::ui::drawn_bounds("board-open").is_none(), "no button");
     h.update(|r, cx| {
         r.toggle_board(cx);
-        r.board_place().bring(cx);
+        r.new_listed(cx);
     });
+    h.keys("g shift-g");
     h.settle();
     assert!(!h.read(|r| r.boards.stand.is_open()));
     let file = h.read(|r| r.base.lib.entries().iter().next().unwrap().path.clone());
@@ -191,7 +192,7 @@ fn a_pane_of_the_stars_turned_off_starts_on_its_folder(cx: &mut TestAppContext) 
     let (a, b) = h.read(|r| (r.browser.tiles.shown()[0], r.browser.tiles.shown()[1]));
     h.update(|r, cx| {
         for i in [a, b] {
-            r.browser.set_rating(&mut r.base, i, 5, cx);
+            r.browser.set_rating(On::test(), &mut r.base, i, 5, cx);
         }
         r.set_scope(Scope::Rated, cx);
         r.open(a, cx);

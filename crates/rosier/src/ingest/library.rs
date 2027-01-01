@@ -416,14 +416,13 @@ impl Rosier {
                 self.base.private.files_mut().retain_kept(|k| self.base.lib.source_of(k).is_some());
                 self.marker().mark_again(early, cx);
                 // The boards turned off leave the board of the last session where it is.
-                let (board, boards) = (board.filter(|_| self.base.settings.boards), self.base.settings.boards);
-                match board {
-                    Some((Some(at), _)) => self.board_place().restore(at, cx),
-                    Some((None, side)) if side.open && !side.apart => self.board_place().open_after_lock(cx),
-                    _ if boards && first && self.boards.stand.takes_place_now() => {
-                        self.board_place().open_after_lock(cx);
+                if let Some(on) = self.base.settings.features().boards() {
+                    match board {
+                        Some((Some(at), _)) => self.board_place().restore(on, at, cx),
+                        Some((None, side)) if side.open && !side.apart => self.board_place().open_after_lock(on, cx),
+                        _ if first && self.boards.stand.takes_place_now() => self.board_place().open_after_lock(on, cx),
+                        _ => {}
                     }
-                    _ => {}
                 }
                 self.restore_panes(just, cx);
                 // The lists of the panes may need more of the files than that of the grid.
@@ -469,10 +468,10 @@ impl Marker<'_> {
                 }
             }
             if stars > 0 {
-                self.browser.set_rating(self.base, i, stars, cx);
+                self.browser.rate_again(self.base, &[i], stars, cx);
             }
             if favorite && !self.base.lib.is_favorite(i) {
-                self.toggle_favorite(i, cx);
+                self.favor_again(&[i], true, cx);
             }
             let id = self.base.lib.entries()[i].id;
             for name in tags {

@@ -128,8 +128,10 @@ impl Rosier {
     /// Shows the board, or puts it away where it is beside the library (G and the button
     /// in the title bar). From the viewer it goes to the library, which has it.
     pub(crate) fn toggle_board(&mut self, cx: &mut Context<Self>) {
+        // With the boards turned off, there is none to show.
+        let Some(on) = self.base.settings.features().boards() else { return };
         if self.boards.stand.apart || self.boards.stand.dock.is_none() {
-            self.board_place().bring(cx);
+            self.board_place().bring(on, cx);
         } else if self.base.screen == Screen::Browse {
             return self.boards.close_dock(&mut self.base, cx);
         }
@@ -142,7 +144,9 @@ impl Rosier {
     pub(crate) fn set_board_apart(&mut self, apart: bool, cx: &mut Context<Self>) {
         self.boards.put_away(&mut self.base, cx);
         (self.boards.stand.apart, self.boards.stand.homing, self.boards.stand.to_front) = (apart, false, apart);
-        self.board_place().open(cx);
+        if let Some(on) = self.base.settings.features().boards() {
+            self.board_place().open(on, cx);
+        }
         if !apart {
             if self.base.screen == Screen::Split {
                 self.screens().browse(None, cx);
@@ -253,9 +257,8 @@ impl Rosier {
 
 impl BoardPlace<'_> {
     /// Opens the board's window, or brings it to the front (G).
-    pub(crate) fn open(&mut self, cx: &mut Context<Rosier>) {
-        // With the boards turned off, there is none to open.
-        if self.lock.is_locked() || self.boards.stand.opening || !self.base.settings.boards {
+    pub(crate) fn open(&mut self, _: On<features::Boards>, cx: &mut Context<Rosier>) {
+        if self.lock.is_locked() || self.boards.stand.opening {
             return;
         }
         if let Some(window) = self.boards.stand.window {
@@ -303,7 +306,7 @@ impl BoardPlace<'_> {
                         this.board_place().hide(cx);
                     }
                     // Turned off while it opened.
-                    if !this.base.settings.boards {
+                    if this.base.settings.features().boards().is_none() {
                         this.boards.put_away(&mut this.base, cx);
                     }
                     cx.notify();
@@ -316,21 +319,21 @@ impl BoardPlace<'_> {
     /// Shows the board as someone asks for it. It begins beside the library, also when it
     /// was last closed in a window of its own. That window comes back with a start of
     /// rosier and the end of the lock alone.
-    pub(crate) fn bring(&mut self, cx: &mut Context<Rosier>) {
+    pub(crate) fn bring(&mut self, on: On<features::Boards>, cx: &mut Context<Rosier>) {
         if self.boards.stand.window.is_none() && !self.boards.stand.opening && !self.lock.is_locked() {
             self.boards.stand.apart = false;
         }
-        self.open(cx);
+        self.open(on, cx);
     }
 
-    pub(crate) fn open_after_lock(&mut self, cx: &mut Context<Rosier>) {
+    pub(crate) fn open_after_lock(&mut self, on: On<features::Boards>, cx: &mut Context<Rosier>) {
         if !self.lock.board_comes_back() {
-            self.open(cx);
+            self.open(on, cx);
         }
     }
 
     /// Opens the board's window where the last session had it.
-    pub(crate) fn restore(&mut self, [x, y, w, h]: [i32; 4], cx: &mut Context<Rosier>) {
+    pub(crate) fn restore(&mut self, on: On<features::Boards>, [x, y, w, h]: [i32; 4], cx: &mut Context<Rosier>) {
         self.boards.stand.apart = true;
         let at = |n: i32| gpui::px(n as f32);
         self.boards.stand.place =
@@ -339,7 +342,7 @@ impl BoardPlace<'_> {
             // Asked for before the library was read, it stays where it is.
             self.boards.stand.apart = self.boards.stand.window.is_some();
         } else if !self.lock.board_comes_back() {
-            self.open(cx);
+            self.open(on, cx);
         }
     }
 

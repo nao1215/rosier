@@ -965,7 +965,7 @@ fn held_read(h: &mut Harness, gate: &'static str) -> async_channel::Sender<()> {
 
 /// Gives the first file three stars, which are in the database after.
 fn star_the_first(h: &mut Harness) {
-    h.update(|r, cx| r.browser.set_rating(&mut r.base, nr(0), 3, cx));
+    h.update(|r, cx| r.browser.set_rating(On::test(), &mut r.base, nr(0), 3, cx));
     let saved = h.read(|r| r.base.saver.saved());
     assert!(h.wait_for(|_| saved.try_recv().ok()).unwrap());
 }
@@ -1064,8 +1064,8 @@ fn a_renamed_folder_keeps_its_marks(cx: &mut TestAppContext) {
     let [shown, hidden, book] =
         ["shown.png", "hidden.png", "book.cbz"].map(|name| find(&mut h, old.join(name)).unwrap());
     h.update(|r, cx| {
-        r.browser.set_rating(&mut r.base, shown, 5, cx);
-        r.marker().toggle_favorite(shown, cx);
+        r.browser.set_rating(On::test(), &mut r.base, shown, 5, cx);
+        r.marker().toggle_favorite(On::test(), shown, cx);
         r.marker().toggle_hidden(hidden, cx);
         r.browser.set_hidden(&mut r.base, old.join("extra"), true, cx);
         r.play_in_pane(0, book, cx);
@@ -1118,7 +1118,7 @@ fn a_file_of_a_renamed_folder_opened_first_keeps_its_stars(cx: &mut TestAppConte
     let root = h.read(|r| r.base.lib.sources()[0].path.clone());
     let names = ["img_1.jpg", "img_2.jpg"];
     let old = names.map(|name| h.read(|r| r.base.lib.find(&root.join("trip").join(name)).unwrap()));
-    h.update(|r, cx| old.iter().for_each(|&i| r.browser.set_rating(&mut r.base, i, 4, cx)));
+    h.update(|r, cx| old.iter().for_each(|&i| r.browser.set_rating(On::test(), &mut r.base, i, 4, cx)));
     h.update(|r, cx| r.browser.set_hidden(&mut r.base, root.join("trip/day2"), true, cx));
     h.settle();
     h.update(|r, _| r.base.hold_rescans = true);
@@ -1151,7 +1151,7 @@ fn a_moved_picture_keeps_its_stars(cx: &mut TestAppContext) {
         h.wait_for(|r| r.base.lib.find(file).filter(|_| !r.base.ingest.is_reading())).unwrap()
     };
     let i = find(&mut h, &a);
-    h.update(|r, cx| r.browser.set_rating(&mut r.base, i, 4, cx));
+    h.update(|r, cx| r.browser.set_rating(On::test(), &mut r.base, i, 4, cx));
     h.settle();
     std::fs::create_dir_all(moved.parent().unwrap()).unwrap();
     for (from, to) in [(&a, &moved), (&moved, &renamed)] {
@@ -1204,7 +1204,7 @@ fn a_folder_another_rosier_added_comes_in(cx: &mut TestAppContext) {
         .wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.base.ingest.is_reading()))
         .expect("the folder is not known here");
     assert_eq!(h.read(|r| r.base.lib.sources().len()), 2);
-    h.update(|r, cx| r.browser.set_rating(&mut r.base, i, 4, cx));
+    h.update(|r, cx| r.browser.set_rating(On::test(), &mut r.base, i, 4, cx));
     h.settle();
     assert_eq!(crate::db::ratings(&conn).unwrap().len(), 1);
 }
@@ -1614,7 +1614,7 @@ fn a_new_file_leaves_a_list_of_favorites_alone(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         let all: Vec<_> = r.base.lib.entries().numbers().collect();
         for i in all {
-            r.marker().toggle_favorite(i, cx);
+            r.marker().toggle_favorite(On::test(), i, cx);
         }
         r.screens().browse(None, cx);
         r.set_scope(Scope::Favorites, cx);

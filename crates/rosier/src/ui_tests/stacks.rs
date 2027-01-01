@@ -70,8 +70,8 @@ fn what_is_marked_on_a_photo_goes_to_its_raw_file(cx: &mut TestAppContext) {
     let marks = |r: &Rosier, i: EntryIx| (r.base.lib.is_favorite(i), r.base.lib.rating(i), r.base.lib.is_hidden(i));
     let (raw, jpeg) = (0, 1);
     h.update(|r, cx| {
-        r.marker().toggle_favorite(nr(jpeg), cx);
-        r.browser.set_rating(&mut r.base, nr(jpeg), 4, cx);
+        r.marker().toggle_favorite(On::test(), nr(jpeg), cx);
+        r.browser.set_rating(On::test(), &mut r.base, nr(jpeg), 4, cx);
         r.marker().toggle_hidden(nr(jpeg), cx);
     });
     assert_eq!(h.read(|r| (marks(r, nr(raw)), marks(r, nr(jpeg)))), ((true, 4, true), (true, 4, true)));
@@ -86,7 +86,7 @@ fn what_is_marked_on_a_photo_goes_to_its_raw_file(cx: &mut TestAppContext) {
         r.base.settings.raw_with_jpeg = false;
         r.browser.reshow(&mut r.base);
     });
-    h.update(|r, cx| r.marker().toggle_favorite(nr(jpeg), cx));
+    h.update(|r, cx| r.marker().toggle_favorite(On::test(), nr(jpeg), cx));
     assert_eq!(h.read(|r| (marks(r, nr(raw)).0, marks(r, nr(jpeg)).0)), (true, false));
 }
 
@@ -179,13 +179,13 @@ fn a_jpeg_found_without_its_raw_file_is_marked_alone(cx: &mut TestAppContext) {
     let stars = |h: &mut Harness| h.read(|r| (r.base.lib.rating(nr(0)), r.base.lib.rating(nr(1))));
     look_for(&mut h, ".cr2");
     assert_eq!(names(&mut h, |r| r.browser.tiles.shown().to_vec()), ["a.CR2"]);
-    h.update(|r, cx| r.browser.set_rating(&mut r.base, nr(0), 5, cx));
+    h.update(|r, cx| r.browser.set_rating(On::test(), &mut r.base, nr(0), 5, cx));
     look_for(&mut h, ".jpg");
     assert_eq!(names(&mut h, |r| r.browser.tiles.shown().to_vec()), ["a.JPG"]);
-    h.update(|r, cx| r.browser.set_rating(&mut r.base, nr(1), 1, cx));
+    h.update(|r, cx| r.browser.set_rating(On::test(), &mut r.base, nr(1), 1, cx));
     assert_eq!(stars(&mut h), (5, 1));
     look_for(&mut h, "");
-    h.update(|r, cx| r.browser.set_rating(&mut r.base, nr(1), 3, cx));
+    h.update(|r, cx| r.browser.set_rating(On::test(), &mut r.base, nr(1), 3, cx));
     assert_eq!(stars(&mut h), (3, 3));
 }
 
@@ -202,6 +202,6 @@ fn a_jpeg_of_a_burst_found_without_its_raw_file_is_marked_alone(cx: &mut TestApp
     h.cx.update(|_, cx| search.update(cx, |s, cx| s.set_text(".jpg", cx)));
     h.settle();
     assert_eq!(names(&mut h, |r| r.browser.tiles.shown().to_vec()), ["DSC_1.JPG"]);
-    h.update(|r, cx| r.browser.set_rating(&mut r.base, nr(jpeg), 1, cx));
+    h.update(|r, cx| r.browser.set_rating(On::test(), &mut r.base, nr(jpeg), 1, cx));
     assert_eq!(h.read(|r| (r.base.lib.rating(nr(raw)), r.base.lib.rating(nr(jpeg)))), (0, 1));
 }

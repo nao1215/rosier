@@ -52,14 +52,14 @@ fn the_new_order_of_the_stars_is_gone_through(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let [a, b, c] = trip(&mut h, [1, 2, 3]);
     h.update(|r, cx| {
-        [a, b, c].into_iter().for_each(|i| r.browser.set_rating(&mut r.base, i, 5, cx));
+        [a, b, c].into_iter().for_each(|i| r.browser.set_rating(On::test(), &mut r.base, i, 5, cx));
         r.set_scope(Scope::Rated, cx);
     });
     let first = h.read(|r| r.browser.tiles.shown().to_vec());
     h.update(|r, cx| r.open(first[0], cx));
     assert!(h.wait_frame(0));
     h.keys("escape");
-    h.update(|r, cx| r.browser.set_rating(&mut r.base, first[1], 4, cx));
+    h.update(|r, cx| r.browser.set_rating(On::test(), &mut r.base, first[1], 4, cx));
     assert_eq!(h.read(|r| r.browser.tiles.shown().to_vec()), [first[0], first[2], first[1]]);
     h.update(|r, cx| r.open(first[0], cx));
     h.update(|r, cx| r.viewer.stepper_of(&mut r.base, 0).advance(Step::by_hand(1), cx));
@@ -263,7 +263,7 @@ fn a_favorite_put_back_is_last_in_a_pane_that_was_away(cx: &mut TestAppContext) 
     let mut h = Harness::open(cx, true);
     let [a, b, c] = trip(&mut h, [1, 2, 3]);
     h.update(|r, cx| {
-        [a, b, c].into_iter().for_each(|i| r.marker().toggle_favorite(i, cx));
+        [a, b, c].into_iter().for_each(|i| r.marker().toggle_favorite(On::test(), i, cx));
         r.set_scope(Scope::Favorites, cx);
         r.set_split(2, cx);
         r.screens().browse(Some(1), cx);
@@ -273,8 +273,8 @@ fn a_favorite_put_back_is_last_in_a_pane_that_was_away(cx: &mut TestAppContext) 
     h.update(|r, cx| {
         r.viewer.set_focus(&mut r.base, 0);
         r.set_split(1, cx);
-        r.marker().toggle_favorite(b, cx);
-        r.marker().toggle_favorite(b, cx);
+        r.marker().toggle_favorite(On::test(), b, cx);
+        r.marker().toggle_favorite(On::test(), b, cx);
         r.set_split(2, cx);
     });
     assert_eq!(h.read(|r| r.viewer.panes[1].items.clone()), [a, c, b]);
@@ -309,7 +309,7 @@ fn the_new_order_of_the_stars_is_in_every_pane(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let all = trip(&mut h, [1, 2, 3]);
     h.update(|r, cx| {
-        all.into_iter().for_each(|i| r.browser.set_rating(&mut r.base, i, 5, cx));
+        all.into_iter().for_each(|i| r.browser.set_rating(On::test(), &mut r.base, i, 5, cx));
         r.set_scope(Scope::Rated, cx);
         r.set_split(2, cx);
     });
@@ -322,7 +322,7 @@ fn the_new_order_of_the_stars_is_in_every_pane(cx: &mut TestAppContext) {
         assert!(h.wait_frame(ix));
     }
     h.keys("escape");
-    h.update(|r, cx| r.browser.set_rating(&mut r.base, first[1], 4, cx));
+    h.update(|r, cx| r.browser.set_rating(On::test(), &mut r.base, first[1], 4, cx));
     h.update(|r, cx| r.open(first[0], cx));
     let now = [first[0], first[2], first[1]];
     assert_eq!(h.read(|r| r.viewer.panes.iter().map(|p| p.items.clone()).collect::<Vec<_>>()), [now, now]);
@@ -339,7 +339,12 @@ fn a_pane_of_rated_files_takes_in_no_other(cx: &mut TestAppContext) {
     let src = h.read(|r| r.base.lib.sources()[0].path.clone());
     assert!(h.wait_for(|r| (r.browser.tiles.shown().len() == 2).then_some(())).is_some());
     h.update(|r, cx| {
-        r.browser.tiles.shown().to_vec().into_iter().for_each(|i| r.browser.set_rating(&mut r.base, i, 5, cx));
+        r.browser
+            .tiles
+            .shown()
+            .to_vec()
+            .into_iter()
+            .for_each(|i| r.browser.set_rating(On::test(), &mut r.base, i, 5, cx));
         r.set_scope(Scope::Rated, cx);
         let first = r.browser.tiles.shown()[0];
         r.open(first, cx);
@@ -437,7 +442,7 @@ fn a_favorite_put_back_keeps_to_the_sort(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let all = trip(&mut h, [1, 2, 3]);
     h.update(|r, cx| {
-        all.into_iter().for_each(|i| r.marker().toggle_favorite(i, cx));
+        all.into_iter().for_each(|i| r.marker().toggle_favorite(On::test(), i, cx));
         r.set_scope(Scope::Favorites, cx);
         r.browser.set_sort(SortBy::Size);
         r.browser.recompute_shown(&mut r.base);
@@ -453,8 +458,8 @@ fn a_favorite_put_back_keeps_to_the_sort(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.viewer.set_focus(&mut r.base, 0);
         r.set_split(1, cx);
-        r.marker().toggle_favorite(list[1], cx);
-        r.marker().toggle_favorite(list[1], cx);
+        r.marker().toggle_favorite(On::test(), list[1], cx);
+        r.marker().toggle_favorite(On::test(), list[1], cx);
         r.set_split(2, cx);
     });
     assert_eq!(h.read(|r| r.browser.tiles.shown().to_vec()), list);

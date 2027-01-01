@@ -5,6 +5,7 @@ use gpui::{Context, KeyDownEvent, Modifiers, Window};
 use crate::app::{Over, Rosier, Screen};
 use crate::both::Marker;
 use crate::command::{self, Command, Press};
+use crate::features::{On, Stars};
 use crate::i18n;
 use crate::viewer::loupe::HeldBy;
 use rosier_media::mpv::TrackKind;
@@ -256,8 +257,9 @@ impl Rosier {
 
     /// Does what a key asked for. In the viewer it is for the chosen pane.
     fn run(&mut self, asked: Command, window: &mut Window, cx: &mut Context<Self>) {
-        // A feature turned off has no keys.
-        if asked.feature().is_some_and(|feature| !self.base.settings.features().has(feature)) {
+        // A feature turned off has no keys. Those of one on have its proof.
+        let features = self.base.settings.features();
+        if asked.feature().is_some_and(|feature| !features.has(feature)) {
             return;
         }
         let f = self.viewer.panes.focused();
@@ -273,7 +275,11 @@ impl Rosier {
             Command::Settings => self.open_settings(cx),
             Command::Search => self.browser.focus_search(window, cx),
             Command::Close => _ = self.close_menus(),
-            Command::Stars(stars) => self.marker().rate(stars, cx),
+            Command::Stars(stars) => {
+                if let Some(on) = features.stars() {
+                    self.marker().rate(on, stars, cx);
+                }
+            }
             // What was copied elsewhere goes on the board that is seen, whichever has the keys.
             Command::PasteOnBoard => {
                 self.boards.paste(&mut self.base, None, cx);
@@ -294,21 +300,28 @@ impl Rosier {
                 self.set_split(n, cx);
             }
             Command::LittleWindow => self.toggle_pip(cx),
-            Command::AddToBoard if viewing => self.pane_to_board(f, cx),
-            Command::AddToBoard if self.browser.tiles.picked_any() => {
-                self.drop_tiles(&self.browser.tiles.picked_tiles(&self.base.lib), None, cx);
-                if !self.boards.stand.is_open() {
-                    self.board_place().bring(cx);
-                }
-            }
             Command::AddToBoard => {
-                if let Some(i) = self.browser.tiles.selected() {
-                    self.tile_to_board(i, cx);
+                let Some(on) = features.boards() else { return };
+                if viewing {
+                    self.pane_to_board(on, f, cx);
+                } else if self.browser.tiles.picked_any() {
+                    self.drop_tiles(on, &self.browser.tiles.picked_tiles(&self.base.lib), None, cx);
+                    if !self.boards.stand.is_open() {
+                        self.board_place().bring(on, cx);
+                    }
+                } else if let Some(i) = self.browser.tiles.selected() {
+                    self.tile_to_board(on, i, cx);
                 }
             }
             Command::Board => self.toggle_board(cx),
-            Command::Tags if viewing => self.open_pane_tags(f, window, cx),
-            Command::Tags => self.open_tags(window, cx),
+            Command::Tags => {
+                if let Some(on) = features.tags() {
+                    match viewing {
+                        true => self.open_pane_tags(on, f, window, cx),
+                        false => self.open_tags(on, window, cx),
+                    }
+                }
+            }
             Command::Move(by) => self.browser.step_selection(&self.base.lib, by),
             Command::MoveRow(by) => self.browser.vertical_selection(&self.base.lib, by),
             Command::MovePage(by) => {
@@ -320,7 +333,11 @@ impl Rosier {
                     self.open(i, cx);
                 }
             }
-            Command::FavoritePicked => self.marker().toggle_favorites_picked(cx),
+            Command::FavoritePicked => {
+                if let Some(on) = features.favorites() {
+                    self.marker().toggle_favorites_picked(on, cx);
+                }
+            }
             Command::PickNone => self.browser.tiles.pick_no_tiles(),
             Command::Info => self.viewer.details.toggle_info(&self.viewer.panes, &self.base.lib, cx),
             Command::Clipping => self.viewer.details.toggle_clipping(&mut self.viewer.panes, cx),
@@ -358,8 +375,9 @@ impl Rosier {
                 }
             }
             Command::Favorite => {
-                if let Some(i) = self.viewer.panes.pages(&self.base.lib, f).and_then(|p| p.mark_target()) {
-                    self.marker().toggle_favorite(i, cx);
+                let target = self.viewer.panes.pages(&self.base.lib, f).and_then(|p| p.mark_target());
+                if let Some((on, i)) = features.favorites().zip(target) {
+                    self.marker().toggle_favorite(on, i, cx);
                 }
             }
             Command::Scroll { down } => self.viewer.hand_of(&mut self.base, f).scroll(down, cx),
@@ -443,10 +461,10 @@ pub(crate) fn loupe_follower(cx: &mut Context<Rosier>) -> impl gpui::IntoElement
 
 impl Marker<'_> {
     /// Gives the file the keys are for `stars`. 0 takes them away.
-    fn rate(&mut self, stars: u8, cx: &mut Context<Rosier>) {
+    fn rate(&mut self, on: On<Stars>, stars: u8, cx: &mut Context<Rosier>) {
         if self.base.screen != Screen::Split && self.browser.tiles.picked_any() {
             let tiles = self.browser.tiles.tiles_to_mark(&self.base.lib);
-            return self.browser.set_ratings(self.base, &tiles, stars, cx);
+            return self.browser.set_ratings(on, self.base, &tiles, stars, cx);
         }
         let target = match self.base.screen {
             Screen::Split => {
@@ -456,7 +474,7 @@ impl Marker<'_> {
         };
         if let Some(i) = target {
             let had = self.base.lib.rating(i);
-            self.browser.set_rating(self.base, i, stars, cx);
+            self.browser.set_rating(on, self.base, i, stars, cx);
             // Ctrl+0 is also "actual size" elsewhere: say what it did.
             if stars == 0 && had > 0 {
                 let text = match self.base.lib.path(i).and_then(|p| self.base.names().file_name_of(p)) {

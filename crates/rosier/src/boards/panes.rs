@@ -100,8 +100,8 @@ impl Rosier {
             self.viewer.resume_videos(self.shell.lock.is_locked());
         }
         // To the board as well, which the main window may cover. It has the keys again.
-        if self.boards.stand.is_open() {
-            self.board_place().open(cx);
+        if let Some(on) = self.base.settings.features().boards().filter(|_| self.boards.stand.is_open()) {
+            self.board_place().open(on, cx);
         }
         if let Some(dock) = self.boards.stand.dock.clone().filter(|_| self.base.screen == Screen::Browse) {
             cx.defer(move |app| dock.update(app, |board, cx| board.wants_keys(cx)));

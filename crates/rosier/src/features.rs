@@ -6,6 +6,8 @@
 //! nothing to call. The lists and the panes of one turned off go through `list` and `pane`. What
 //! a feature left on files stays.
 
+use std::marker::PhantomData;
+
 use crate::library::Scope;
 
 /// What can be turned off as a whole, and is gone from the screen and the keys then. What it
@@ -62,11 +64,77 @@ impl Features {
         Feature::ALL.into_iter().filter(move |&f| self.has(f))
     }
 
+    /// The proof that `F` is on, for an action of it.
+    pub fn on<F: Switch>(self) -> Option<On<F>> {
+        self.has(F::FEATURE).then_some(On(PhantomData))
+    }
+
+    pub fn favorites(self) -> Option<On<Favorites>> {
+        self.on()
+    }
+
+    pub fn stars(self) -> Option<On<Stars>> {
+        self.on()
+    }
+
+    pub fn tags(self) -> Option<On<Tags>> {
+        self.on()
+    }
+
+    pub fn folder_colors(self) -> Option<On<FolderColors>> {
+        self.on()
+    }
+
+    pub fn boards(self) -> Option<On<Boards>> {
+        self.on()
+    }
+
+    pub fn seek_frames(self) -> Option<On<SeekFrames>> {
+        self.on()
+    }
+
     /// `scope`, or all files where it is the list of a feature turned off.
     pub fn list(self, scope: Scope) -> Scope {
         if scope.feature().is_some_and(|f| !self.has(f)) { Scope::All } else { scope }
     }
 }
+
+/// A feature that an action asks to be on.
+pub trait Switch {
+    const FEATURE: Feature;
+}
+
+/// That feature `F` is on. Only `Features` makes one, where it is.
+pub struct On<F>(PhantomData<F>);
+
+impl<F> Clone for On<F> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<F> Copy for On<F> {}
+
+/// A test that calls an action itself, as the keys and buttons would that have the feature on.
+#[cfg(test)]
+impl<F> On<F> {
+    pub fn test() -> Self {
+        On(PhantomData)
+    }
+}
+
+macro_rules! switches {
+    ($($name:ident),*) => {$(
+        /// The feature of that name, for `On`.
+        pub enum $name {}
+
+        impl Switch for $name {
+            const FEATURE: Feature = Feature::$name;
+        }
+    )*};
+}
+
+switches!(Favorites, Stars, Tags, FolderColors, Boards, SeekFrames);
 
 #[cfg(test)]
 mod tests {
@@ -83,7 +151,8 @@ mod tests {
             assert_eq!(one.iter().collect::<Vec<_>>(), [f]);
             assert!(Feature::ALL.iter().all(|&g| one.has(g) == (g == f)));
         }
-        assert!(with(&[]).is_empty() && !with(&[Feature::Tags]).is_empty());
+        assert!(with(&[]).is_empty() && with(&[]).stars().is_none());
+        assert!(with(&[Feature::Stars]).stars().is_some() && with(&[Feature::Stars]).tags().is_none());
     }
 
     #[test]

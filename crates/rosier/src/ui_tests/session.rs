@@ -144,10 +144,10 @@ fn quick_changes_are_saved_in_order(cx: &mut TestAppContext) {
     // All in one go, before anything runs in the background.
     h.update(|r, cx| {
         for stars in [3, 5, 1, 4, 2, 5] {
-            r.browser.set_rating(&mut r.base, i, stars, cx);
+            r.browser.set_rating(On::test(), &mut r.base, i, stars, cx);
         }
         for _ in 0..3 {
-            r.marker().toggle_favorite(i, cx);
+            r.marker().toggle_favorite(On::test(), i, cx);
         }
         for _ in 0..3 {
             r.marker().toggle_hidden(i, cx);
@@ -165,7 +165,7 @@ fn quick_changes_are_saved_in_order(cx: &mut TestAppContext) {
     // A save that fails says so, in the library and over the viewer.
     let conn = crate::db::open(&db).unwrap();
     conn.execute_batch("CREATE TRIGGER no BEFORE UPDATE ON rating BEGIN SELECT RAISE(ABORT, 'no'); END;").unwrap();
-    h.update(|r, cx| r.browser.set_rating(&mut r.base, i, 3, cx));
+    h.update(|r, cx| r.browser.set_rating(On::test(), &mut r.base, i, 3, cx));
     assert!(h.wait_for(|r| r.base.saver.save_error().cloned()).is_some());
     assert!(h.read(|r| r.base.ingest.note().is_some()));
 }
@@ -660,7 +660,7 @@ fn stars_of_a_file_that_is_out_go_to_no_other(cx: &mut TestAppContext) {
     let other = crate::db::sources(&conn).unwrap().remove(0);
     crate::db::sync_source(&mut conn, &other).unwrap();
     assert_ne!(crate::db::present_items(&conn).unwrap()[0].id, id);
-    h.update(|r, cx| r.browser.set_rating(&mut r.base, nr(0), 5, cx));
+    h.update(|r, cx| r.browser.set_rating(On::test(), &mut r.base, nr(0), 5, cx));
     h.settle();
     let saved = h.update(|r, _| r.base.saver.saved());
     h.settle();

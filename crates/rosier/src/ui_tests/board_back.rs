@@ -60,7 +60,7 @@ fn comic_on_board(b: &mut Open, name: &str, sizes: &[(u32, u32)], manga: Option<
     rosier_media::book::tests::zip_of(&path, &files);
     b.h.update(|r, cx| r.base.rescan(cx));
     assert!(b.h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).is_some());
-    b.h.update(|r, cx| r.boards.put(&mut r.base, vec![Source { path, page: Some(0) }], cx));
+    b.h.update(|r, cx| r.boards.put(On::test(), &mut r.base, vec![Source { path, page: Some(0) }], cx));
     assert!(b.h.wait_for(|r| r.boards.board_book(&r.base.lib, &r.base.settings, 1)).is_some());
     b.settle();
 }

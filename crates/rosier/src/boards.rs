@@ -29,7 +29,7 @@ impl Boards {
     }
 
     /// Shows board `id`.
-    pub(crate) fn open_board(&mut self, base: &mut Base, id: i64, cx: &mut Context<Rosier>) {
+    pub(crate) fn open_board(&mut self, _: On<features::Boards>, base: &mut Base, id: i64, cx: &mut Context<Rosier>) {
         if self.desk.id == Some(id) || self.private() {
             return;
         }
@@ -177,6 +177,7 @@ use gpui::{AppContext as _, Bounds, Context, Entity, Pixels, WindowHandle};
 use crate::app::{Base, Rosier, Screen, now_ms};
 use crate::board::{Board, New, Source, Stamp};
 use crate::db::boards::{self, Listed};
+use crate::features::{self, On};
 use crate::jobs;
 use crate::library::Scope;
 use crate::pane::Compared;

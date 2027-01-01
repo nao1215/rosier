@@ -224,6 +224,7 @@ impl crate::boards::Boards {
 impl Rosier {
     /// Opens board `id` of the list, where the board is.
     pub(crate) fn open_listed(&mut self, id: i64, cx: &mut Context<Self>) {
+        let Some(on) = self.base.settings.features().boards() else { return };
         // One clicked takes the keys from the sidebar.
         self.browser.sidebar.give_keys_back();
         self.boards.have_board(&mut self.base);
@@ -231,13 +232,14 @@ impl Rosier {
             return self.boards.say(&mut self.base, why, cx);
         }
         self.boards.gallery.at = Some(At::Board(id));
-        self.boards.open_board(&mut self.base, id, cx);
-        self.board_place().bring(cx);
+        self.boards.open_board(on, &mut self.base, id, cx);
+        self.board_place().bring(on, cx);
         cx.notify();
     }
 
     /// Makes a board from the list, and opens it.
     pub(crate) fn new_listed(&mut self, cx: &mut Context<Self>) {
+        let Some(on) = self.base.settings.features().boards() else { return };
         self.browser.sidebar.give_keys_back();
         let made = self.boards.have_board(&mut self.base);
         if let Some(why) = self.boards.shelf.unread {
@@ -247,7 +249,7 @@ impl Rosier {
             self.boards.new_board(&mut self.base, cx);
         }
         self.boards.gallery.at = self.boards.desk.id.map(At::Board);
-        self.board_place().bring(cx);
+        self.board_place().bring(on, cx);
         cx.notify();
     }
 

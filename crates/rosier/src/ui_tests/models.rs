@@ -127,7 +127,7 @@ impl Replay {
         match op {
             "star" => {
                 let i = self.file(arg / 10);
-                self.act(|r, cx| r.browser.set_rating(&mut r.base, i, (arg % 10) as u8, cx));
+                self.act(|r, cx| r.browser.set_rating(On::test(), &mut r.base, i, (arg % 10) as u8, cx));
                 self.saved();
             }
             "watch" => {

@@ -197,9 +197,9 @@ fn the_sidebar_lists_the_files_of_one_tag(cx: &mut TestAppContext) {
     assert_eq!(tags(&mut h), of(&[("*", 0), ("bear", 0), ("owl", 0)]));
     click(&mut h, 0, shortcut_mods());
     click(&mut h, 2, shortcut_mods());
-    h.update(|r, cx| r.browser.tag_chosen(&mut r.base, "owl", true, cx));
+    h.update(|r, cx| r.browser.tag_chosen(On::test(), &mut r.base, "owl", true, cx));
     click(&mut h, 2, shortcut_mods());
-    h.update(|r, cx| r.browser.tag_chosen(&mut r.base, "bear", true, cx));
+    h.update(|r, cx| r.browser.tag_chosen(On::test(), &mut r.base, "bear", true, cx));
     assert_eq!(tags(&mut h), of(&[("*", 2), ("bear", 1), ("owl", 2)]));
     press(&mut h, "side-tag-2", left);
     assert_eq!(
@@ -227,7 +227,7 @@ fn the_sidebar_lists_the_files_of_one_tag(cx: &mut TestAppContext) {
     );
     // Taken off here, the file leaves the list.
     click(&mut h, 0, shortcut_mods());
-    h.update(|r, cx| r.browser.tag_chosen(&mut r.base, "a snowy owl", false, cx));
+    h.update(|r, cx| r.browser.tag_chosen(On::test(), &mut r.base, "a snowy owl", false, cx));
     assert_eq!(h.read(|r| (r.browser.tiles.shown().len(), r.browser.picks().files.len())), (1, 0));
     // Deleting asks once more, and its list goes on to all with a tag.
     press(&mut h, "side-tag-1", right);
@@ -538,7 +538,7 @@ fn a_tag_of_private_mode_is_gone_after_a_quit(cx: &mut TestAppContext) {
     }
     click(&mut h, 0, shortcut_mods());
     h.update(|r, cx| {
-        r.browser.tag_chosen(&mut r.base, "used", true, cx);
+        r.browser.tag_chosen(On::test(), &mut r.base, "used", true, cx);
         r.toggle_private(cx);
         r.base.forget_private_sources();
     });
@@ -606,7 +606,7 @@ fn a_file_just_hidden_is_not_counted(cx: &mut TestAppContext) {
             let marked = r.base.lib.change_tags(crate::tags::Change::Put { id, name: "print".into(), on: true });
             r.base.keep(marked);
         }
-        r.marker().set_favorites(&[i], true, cx);
+        r.marker().set_favorites(On::test(), &[i], true, cx);
         r.browser.count_narrowed(&mut r.base);
         r.marker().toggle_tile_hidden(i, cx);
         r.browser.count_narrowed(&mut r.base);

@@ -445,8 +445,8 @@ fn undo_keeps_the_favorites_to_favorites(cx: &mut TestAppContext) {
     let mut h = mixed(cx, &["a.jpg", "b.jpg", "c.jpg"], &[]);
     let of = h.read(|r| r.browser.tiles.shown().to_vec());
     h.update(|r, cx| {
-        r.marker().toggle_favorite(of[0], cx);
-        r.marker().toggle_favorite(of[1], cx);
+        r.marker().toggle_favorite(On::test(), of[0], cx);
+        r.marker().toggle_favorite(On::test(), of[1], cx);
         r.set_scope(Scope::Favorites, cx);
         r.open(of[0], cx);
     });

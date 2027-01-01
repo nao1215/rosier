@@ -2394,7 +2394,7 @@ fn regression_removed_book_reloads_without_a_shown_photo(cx: &mut TestAppContext
             assert!(r.viewer.panes[0].screen.shown.is_none());
             let i = r.viewer.panes[0].current().unwrap();
             if favorites {
-                r.marker().toggle_favorite(i, cx);
+                r.marker().toggle_favorite(On::test(), i, cx);
             } else {
                 let path = r.base.lib.path(i).unwrap().to_path_buf();
                 remove_from_library(r, &path, cx);
@@ -3120,7 +3120,7 @@ fn favorites_in_a_random_order_keep_it_when_one_is_added(cx: &mut TestAppContext
             .collect()
     });
     h.update(|r, cx| {
-        pictures[..3].iter().for_each(|&i| r.marker().toggle_favorite(i, cx));
+        pictures[..3].iter().for_each(|&i| r.marker().toggle_favorite(On::test(), i, cx));
         r.set_scope(Scope::Favorites, cx);
         r.set_split(2, cx);
         r.play_in_pane(0, pictures[0], cx);
@@ -3135,7 +3135,7 @@ fn favorites_in_a_random_order_keep_it_when_one_is_added(cx: &mut TestAppContext
     h.settle();
     let before = h.read(|r| (r.viewer.panes[0].items.clone(), r.viewer.panes[0].unshuffled.clone()));
     assert!(before.1.is_some() && h.read(|r| r.viewer.panes.in_column(&r.base.lib, 0)));
-    h.update(|r, cx| r.marker().toggle_favorite(pictures[3], cx));
+    h.update(|r, cx| r.marker().toggle_favorite(On::test(), pictures[3], cx));
     h.settle();
     let and = |mut v: Vec<EntryIx>| {
         v.push(pictures[3]);

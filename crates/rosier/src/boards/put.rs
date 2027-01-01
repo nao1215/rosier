@@ -170,7 +170,13 @@ impl Rosier {
 
     /// Puts the pictures of the tiles that were dragged on the board, the first at `at` of
     /// its plane and the others around it, or all where there is room.
-    pub(crate) fn drop_tiles(&mut self, paths: &[PathBuf], at: Option<(f32, f32)>, cx: &mut Context<Self>) {
+    pub(crate) fn drop_tiles(
+        &mut self,
+        on: On<features::Boards>,
+        paths: &[PathBuf],
+        at: Option<(f32, f32)>,
+        cx: &mut Context<Self>,
+    ) {
         let tiles: Vec<EntryIx> = paths.iter().filter_map(|p| self.base.lib.find(p)).collect();
         if tiles.len() < paths.len() {
             // Renamed or deleted while they were dragged.
@@ -182,7 +188,7 @@ impl Rosier {
             .map(Incoming::There)
             .collect();
         self.browser.tiles.unpick();
-        self.boards.put_there(&mut self.base, sources, at, cx);
+        self.boards.put_there(on, &mut self.base, sources, at, cx);
     }
 
     /// The tile dragged was let go of at `at` of the main window, which lies at `main`.
@@ -197,6 +203,7 @@ impl Rosier {
     ) -> bool {
         (self.boards.carried.over, self.boards.carried.above) = (None, false);
         let Some((paths, _)) = self.boards.carried.dragged.clone() else { return false };
+        let Some(on) = self.base.settings.features().boards() else { return false };
         let outside = !Bounds { origin: Default::default(), size: main.size }.contains(&at);
         let place = if cx.compositor_name() == "Wayland" {
             (outside && self.boards.stand.window.is_some()).then_some(None)
@@ -206,40 +213,40 @@ impl Rosier {
         };
         let Some(place) = place else { return false };
         self.boards.carried.dragged = None;
-        self.drop_tiles(&paths, place, cx);
+        self.drop_tiles(on, &paths, place, cx);
         true
     }
 
     /// Puts tile `i` on the board (Shift+G), and opens the window.
-    pub(crate) fn tile_to_board(&mut self, i: EntryIx, cx: &mut Context<Self>) {
+    pub(crate) fn tile_to_board(&mut self, on: On<features::Boards>, i: EntryIx, cx: &mut Context<Self>) {
         let sources = self.browser.tiles.sources_of(&self.base.lib, i);
-        self.boards.put(&mut self.base, sources, cx);
+        self.boards.put(on, &mut self.base, sources, cx);
         if !self.boards.stand.is_open() {
-            self.board_place().bring(cx);
+            self.board_place().bring(on, cx);
         }
     }
 
     /// Puts what pane `ix` shows on the board (Shift+G), a spread as both its pages.
-    pub(crate) fn pane_to_board(&mut self, ix: usize, cx: &mut Context<Self>) {
+    pub(crate) fn pane_to_board(&mut self, on: On<features::Boards>, ix: usize, cx: &mut Context<Self>) {
         let sources = self.viewer.sources_of_pane(&self.base.lib, ix);
         if sources.is_empty() {
             return;
         }
-        self.boards.put(&mut self.base, sources, cx);
+        self.boards.put(on, &mut self.base, sources, cx);
         if !self.boards.stand.is_open() {
-            self.board_place().bring(cx);
+            self.board_place().bring(on, cx);
         }
     }
 
     /// Puts what every pane shows on the board.
-    pub(crate) fn panes_to_board(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn panes_to_board(&mut self, on: On<features::Boards>, cx: &mut Context<Self>) {
         let all: Vec<Source> =
             (0..self.viewer.panes.len()).flat_map(|ix| self.viewer.sources_of_pane(&self.base.lib, ix)).collect();
         if !all.is_empty() {
-            self.boards.put(&mut self.base, all, cx);
+            self.boards.put(on, &mut self.base, all, cx);
         }
         if !self.boards.stand.is_open() {
-            self.board_place().bring(cx);
+            self.board_place().bring(on, cx);
         }
     }
 }
@@ -249,8 +256,14 @@ impl crate::boards::Boards {
     ///
     /// Only pictures of the library go there. Outside private mode a file that only
     /// that mode knows is left out, as the board is kept.
-    pub(crate) fn put(&mut self, base: &mut crate::app::Base, sources: Vec<Source>, cx: &mut Context<Rosier>) {
-        self.put_there(base, sources.into_iter().map(Incoming::There).collect(), None, cx);
+    pub(crate) fn put(
+        &mut self,
+        on: On<features::Boards>,
+        base: &mut crate::app::Base,
+        sources: Vec<Source>,
+        cx: &mut Context<Rosier>,
+    ) {
+        self.put_there(on, base, sources.into_iter().map(Incoming::There).collect(), None, cx);
         // The viewer does not show the board that is beside the library.
         if base.screen == Screen::Split && !self.stand.apart && self.shelf.unread.is_none() {
             self.say(base, "board.put", cx);
@@ -259,6 +272,7 @@ impl crate::boards::Boards {
 
     pub(crate) fn put_there(
         &mut self,
+        _: On<features::Boards>,
         base: &mut crate::app::Base,
         all: Vec<Incoming>,
         at: Option<(f32, f32)>,
@@ -320,6 +334,10 @@ impl crate::boards::Boards {
             move |this, (all, private, left_out, unread), cx| {
                 this.boards.work.measuring -= 1;
                 this.boards.work.coming.retain(|c| !Arc::ptr_eq(c, &coming));
+                // The boards turned off meanwhile take nothing.
+                if this.base.settings.features().boards().is_none() {
+                    return cx.notify();
+                }
                 let came = this.boards.came(&mut this.base, &coming, cx);
                 let why = if coming.lost.load(std::sync::atomic::Ordering::Relaxed) {
                     Some("board.not-kept")

@@ -11,6 +11,7 @@ use gpui::Context;
 
 use crate::app::Rosier;
 use crate::entries::EntryIx;
+use crate::features::{Favorites, On};
 
 /// The tiles picked, by their files. They are dragged to the board together.
 #[derive(Default)]
@@ -247,9 +248,9 @@ impl Tiles {
 
 impl Marker<'_> {
     /// Makes the tiles picked favorites, or takes them out once all are.
-    pub(crate) fn toggle_favorites_picked(&mut self, cx: &mut Context<Rosier>) {
+    pub(crate) fn toggle_favorites_picked(&mut self, on: On<Favorites>, cx: &mut Context<Rosier>) {
         let tiles = self.browser.tiles.tiles_to_mark(&self.base.lib);
-        let on = !tiles.iter().all(|&i| self.base.lib.is_favorite(i));
-        self.set_favorites(&tiles, on, cx);
+        let all = !tiles.iter().all(|&i| self.base.lib.is_favorite(i));
+        self.set_favorites(on, &tiles, all, cx);
     }
 }

@@ -3,6 +3,7 @@
 
 use crate::browser::Browser;
 use crate::entries::EntryIx;
+use crate::features::{On, Stars, Tags};
 use crate::library::Library;
 use gpui::{AnyElement, Context, Div, MouseButton, SharedString, Stateful, div, prelude::*, px};
 
@@ -24,7 +25,7 @@ const SIDE_TAG: &str = "side-tag";
 impl crate::tagging::Tagging {
     /// Five stars, lit as those chosen have them in common. A click gives all of them so many,
     /// or takes them away.
-    fn chosen_stars(&self, lib: &Library, chosen: &[EntryIx], cx: &mut Context<Rosier>) -> Div {
+    fn chosen_stars(&self, rate: On<Stars>, lib: &Library, chosen: &[EntryIx], cx: &mut Context<Rosier>) -> Div {
         let first = chosen.first().map_or(0, |&i| lib.rating(i));
         let same = if chosen.iter().all(|&i| lib.rating(i) == first) { first } else { 0 };
         let lit = self.star_over.unwrap_or(same);
@@ -45,7 +46,7 @@ impl crate::tagging::Tagging {
                     this.base.tagging.star_over = None;
                     let stars = if same == n { 0 } else { n };
                     let tiles = this.browser.tiles.tiles_to_mark(&this.base.lib);
-                    this.browser.set_ratings(&mut this.base, &tiles, stars, cx);
+                    this.browser.set_ratings(rate, &mut this.base, &tiles, stars, cx);
                 }))
         }))
     }
@@ -158,6 +159,7 @@ pub(crate) fn chosen_row(browser: &Browser, base: &Base, w: f32, cx: &mut Contex
         return None;
     }
     let (names, stars) = (w >= WITH_NAMES, w >= WITH_STARS);
+    let features = base.settings.features();
     let n = chosen.len();
     let count = if names { tn("chosen.count", n, &[("n", thousands(n))]) } else { thousands(n) };
     let all = |is: &dyn Fn(EntryIx) -> bool| chosen.iter().all(|&i| is(i));
@@ -216,29 +218,29 @@ pub(crate) fn chosen_row(browser: &Browser, base: &Base, w: f32, cx: &mut Contex
                 })),
         )
         .child(line())
-        .when(stars && base.settings.stars, |d| {
-            d.child(base.tagging.chosen_stars(&base.lib, &chosen, cx)).child(line())
+        .when_some(features.stars().filter(|_| stars), |d, on| {
+            d.child(base.tagging.chosen_stars(on, &base.lib, &chosen, cx)).child(line())
         })
-        .when(base.settings.favorites, |d| {
+        .when_some(features.favorites(), |d, on| {
             d.child(
                 action("chosen-favorite", if loved { Icon::HeartFill } else { Icon::Heart }, "help.fav", loved)
-                    .on_click(cx.listener(|this, _, _, cx| this.marker().toggle_favorites_picked(cx))),
+                    .on_click(cx.listener(move |this, _, _, cx| this.marker().toggle_favorites_picked(on, cx))),
             )
         })
-        .when(base.settings.tags, |d| {
+        .when_some(features.tags(), |d, on| {
             d.child(
                 div()
                     .relative()
                     .child(
                         action("chosen-tags", Icon::Tag, "side.tags", open)
                             .when(open, |d| d.bg(theme::raised_active()))
-                            .on_click(cx.listener(|this, ev, window, cx| {
+                            .on_click(cx.listener(move |this, ev, window, cx| {
                                 if !this.base.input.click_closed(ev, "tag-list") {
-                                    this.open_tags(window, cx);
+                                    this.open_tags(on, window, cx);
                                 }
                             })),
                     )
-                    .children(open.then(|| tag_list(base, &chosen, cx))),
+                    .children(open.then(|| tag_list(on, base, &chosen, cx))),
             )
         })
         .child(
@@ -258,7 +260,7 @@ pub(crate) fn chosen_row(browser: &Browser, base: &Base, w: f32, cx: &mut Contex
 
 /// The tags to put on the files `chosen`, each with a box that is checked when all have it
 /// and has a line when some do.
-pub(crate) fn tag_list(base: &Base, chosen: &[EntryIx], cx: &mut Context<Rosier>) -> AnyElement {
+pub(crate) fn tag_list(tags: On<Tags>, base: &Base, chosen: &[EntryIx], cx: &mut Context<Rosier>) -> AnyElement {
     let names = base.lib.marks.tags().names();
     let last = names.len();
     let keyed = |k: usize| base.tagging.cursor == Some(k);
@@ -283,7 +285,7 @@ pub(crate) fn tag_list(base: &Base, chosen: &[EntryIx], cx: &mut Context<Rosier>
                         .child(name),
                 )
                 .child(delete)
-                .on_click(cx.listener(move |this, _, _, cx| this.browser.pick_tag(&mut this.base, &picked, cx)))
+                .on_click(cx.listener(move |this, _, _, cx| this.browser.pick_tag(tags, &mut this.base, &picked, cx)))
         })
         .collect();
     let new = match base.tagging.writing.as_ref().filter(|(what, _)| *what == Writes::ForChosen) {
@@ -292,7 +294,7 @@ pub(crate) fn tag_list(base: &Base, chosen: &[EntryIx], cx: &mut Context<Rosier>
             .when(keyed(last), |d| d.bg(theme::raised_hover()))
             .child(icon(Icon::Plus, 16.0, theme::text_dim()))
             .child(div().text_color(theme::text()).child(t("tag.new")))
-            .on_click(cx.listener(|this, _, window, cx| this.write_tag(Writes::ForChosen, window, cx)))
+            .on_click(cx.listener(move |this, _, window, cx| this.write_tag(tags, Writes::ForChosen, window, cx)))
             .into_any_element(),
     };
     let panel = crate::ui::menu_surface()
@@ -326,7 +328,12 @@ pub(crate) fn tag_list(base: &Base, chosen: &[EntryIx], cx: &mut Context<Rosier>
 
 /// The tags in the sidebar, under "Tags", with whether the keys are on each. The last row is
 /// for a new one.
-pub(crate) fn side_tags(browser: &Browser, base: &Base, cx: &mut Context<Rosier>) -> Vec<(Stateful<Div>, bool)> {
+pub(crate) fn side_tags(
+    on: On<Tags>,
+    browser: &Browser,
+    base: &Base,
+    cx: &mut Context<Rosier>,
+) -> Vec<(Stateful<Div>, bool)> {
     use crate::library::Scope;
     let mut rows = Vec::new();
     for (k, (name, count)) in base.tagging.counts.iter().enumerate() {
@@ -392,7 +399,7 @@ pub(crate) fn side_tags(browser: &Browser, base: &Base, cx: &mut Context<Rosier>
             .hover(|s| s.bg(theme::raised()).text_color(theme::text()))
             .child(icon(Icon::Plus, 16.0, theme::text_faint()))
             .child(div().min_w_0().truncate().child(t("tag.new")))
-            .on_click(cx.listener(|this, _, window, cx| this.write_tag(Writes::New, window, cx))),
+            .on_click(cx.listener(move |this, _, window, cx| this.write_tag(on, Writes::New, window, cx))),
     };
     rows.push((new, false));
     rows

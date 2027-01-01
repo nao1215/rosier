@@ -688,8 +688,9 @@ impl Render for BoardView {
                         this.finish_writing(true, cx);
                         window.focus(&this.focus, cx);
                         this.rosier.update(cx, |r, cx| {
-                            if let Some((paths, _)) = r.boards.carried.dragged.take() {
-                                r.drop_tiles(&paths, Some(at), cx);
+                            let dragged = r.boards.carried.dragged.take();
+                            if let Some((on, (paths, _))) = r.base.settings.features().boards().zip(dragged) {
+                                r.drop_tiles(on, &paths, Some(at), cx);
                             }
                         });
                     }))

@@ -357,7 +357,11 @@ impl BoardView {
             let row = row(format!("board-of-{id}").into(), "".into(), None, b.desk.id() == Some(id)).py_1();
             row.child(small(id)).child(div().truncate().child(name)).on_click(cx.listener(move |this, _, _, cx| {
                 this.menu = false;
-                this.rosier.update(cx, |r, cx| r.boards.open_board(&mut r.base, id, cx));
+                this.rosier.update(cx, |r, cx| {
+                    if let Some(on) = r.base.settings.features().boards() {
+                        r.boards.open_board(on, &mut r.base, id, cx);
+                    }
+                });
             }))
         });
         let act = |id: &'static str, label: &'static str, ic: Icon, act: Act| {

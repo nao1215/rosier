@@ -459,7 +459,7 @@ fn only_the_tile_under_the_pointer_has_its_buttons(cx: &mut TestAppContext) {
     };
     on(&mut h, nr(a.row()));
     assert_eq!(hearts(), [format!("tile-fav-{a}")]);
-    h.update(|r, cx| r.marker().toggle_favorite(a, cx));
+    h.update(|r, cx| r.marker().toggle_favorite(On::test(), a, cx));
     on(&mut h, nr(b.row()));
     let mut both = hearts();
     both.sort();
@@ -477,7 +477,7 @@ fn stars_taken_away_with_a_held_key_are_one_pictures(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.update(|r, cx| {
         let all: Vec<_> = r.base.lib.entries().numbers().collect();
-        r.browser.set_ratings(&mut r.base, &all, 4, cx);
+        r.browser.set_ratings(On::test(), &mut r.base, &all, 4, cx);
         r.set_scope(Scope::Rated, cx);
         r.browser.tiles.start_on(r.browser.tiles.shown().first().copied());
     });
