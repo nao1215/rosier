@@ -355,3 +355,25 @@ fn what_is_open_of_a_feature_closes_as_it_is_turned_off(cx: &mut TestAppContext)
     h.update(|r, cx| r.set_settings(|s| s.stars = false, cx));
     assert_eq!(h.read(|r| r.viewer.controls.stars()), None);
 }
+
+/// The stars of a tile light up to the one under the pointer, as those of the bar of chosen files
+/// and of the player do, and a click gives that many.
+#[gpui::test]
+fn the_stars_of_a_tile_light_up_under_the_pointer(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let i = h.read(|r| r.browser.tiles.shown()[1]);
+    let tile = drawn_bounds(&format!("tile-{i}")).expect("the tile is drawn");
+    h.cx.simulate_mouse_move(tile.center(), None, Modifiers::none());
+    h.settle();
+    let star = |n: u8| {
+        let name = format!("tile-star-{i}-{n}");
+        floating().into_iter().find(|(at, _)| *at == name).map_or_else(|| panic!("{name} is drawn"), |(_, b)| b)
+    };
+    let third = star(3).center();
+    h.cx.simulate_mouse_move(third, None, Modifiers::none());
+    h.settle();
+    assert_eq!(h.read(|r| r.base.input.stars().at(crate::stars::Row::Tile(i))), Some(3));
+    h.cx.simulate_click(third, Modifiers::none());
+    h.settle();
+    assert_eq!(h.read(|r| r.base.lib.rating(i)), 3);
+}

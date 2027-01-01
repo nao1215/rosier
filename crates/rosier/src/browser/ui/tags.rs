@@ -25,26 +25,28 @@ const SIDE_TAG: &str = "side-tag";
 impl crate::tagging::Tagging {
     /// Five stars, lit as those chosen have them in common. A click gives all of them so many,
     /// or takes them away.
-    fn chosen_stars(&self, rate: On<Stars>, lib: &Library, chosen: &[EntryIx], cx: &mut Context<Rosier>) -> Div {
+    fn chosen_stars(
+        rate: On<Stars>,
+        lib: &Library,
+        chosen: &[EntryIx],
+        over: Option<u8>,
+        cx: &mut Context<Rosier>,
+    ) -> Div {
+        use crate::stars::{Row, after_click, lit};
         let first = chosen.first().map_or(0, |&i| lib.rating(i));
         let same = if chosen.iter().all(|&i| lib.rating(i) == first) { first } else { 0 };
-        let lit = self.star_over.unwrap_or(same);
+        let lit = lit(same, over);
         div().flex_none().flex().flex_row().children((1..=5u8).map(|n| {
-            let on = n <= lit;
             crate::ui::round_button(SharedString::from(format!("chosen-star-{n}")), 21.0)
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(icon(
-                    if on { Icon::StarFill } else { Icon::Star },
-                    15.0,
-                    if on { theme::star() } else { theme::text_dim() },
-                ))
+                .child(crate::ui::star(n <= lit, crate::ui::STAR, crate::ui::Backdrop::Panel))
                 .on_hover(cx.listener(move |this, over: &bool, _, cx| {
-                    this.base.tagging.over_star(n, *over);
+                    this.base.input.stars_mut().hover(Row::Chosen, n, *over);
                     cx.notify();
                 }))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.base.tagging.star_over = None;
-                    let stars = if same == n { 0 } else { n };
+                    this.base.input.stars_mut().leave();
+                    let stars = after_click(same, n);
                     let tiles = this.browser.tiles.tiles_to_mark(&this.base.lib);
                     this.browser.set_ratings(rate, &mut this.base, &tiles, stars, cx);
                 }))
@@ -219,7 +221,14 @@ pub(crate) fn chosen_row(browser: &Browser, base: &Base, w: f32, cx: &mut Contex
         )
         .child(line())
         .when_some(features.stars().filter(|_| stars), |d, on| {
-            d.child(base.tagging.chosen_stars(on, &base.lib, &chosen, cx)).child(line())
+            d.child(crate::tagging::Tagging::chosen_stars(
+                on,
+                &base.lib,
+                &chosen,
+                base.input.stars().at(crate::stars::Row::Chosen),
+                cx,
+            ))
+            .child(line())
         })
         .when_some(features.favorites(), |d, on| {
             d.child(

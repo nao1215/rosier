@@ -111,7 +111,15 @@ impl crate::viewer::details::Details {
 impl crate::viewer::controls::Controls {
     /// Five stars on the control bar of pane `ix`. Clicking the nth gives the
     /// shown file n stars, clicking its own rating again takes it away.
-    fn star_row(&self, on: On<Stars>, ix: usize, stars: u8, cx: &mut Context<Rosier>) -> AnyElement {
+    fn star_row(
+        &self,
+        on: On<Stars>,
+        ix: usize,
+        (stars, over): (u8, Option<u8>),
+        cx: &mut Context<Rosier>,
+    ) -> AnyElement {
+        use crate::stars::{Row, after_click, lit};
+        use crate::ui::{Backdrop, STAR, star};
         let open = self.stars == Some(ix);
         let row = crate::ui::identified(SharedString::from(format!("stars-{ix}")))
             .occlude()
@@ -127,6 +135,7 @@ impl crate::viewer::controls::Controls {
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 if *hovered && this.viewer.controls.stars != Some(ix) {
                     this.viewer.controls.open_stars(ix);
+                    this.base.input.stars_mut().leave_row(Row::Pane(ix));
                     cx.notify();
                 }
             }));
@@ -135,11 +144,7 @@ impl crate::viewer::controls::Controls {
             // has one.
             return row
                 .gap_0p5()
-                .child(icon(
-                    if stars > 0 { Icon::StarFill } else { Icon::Star },
-                    15.0,
-                    if stars > 0 { theme::star() } else { gpui::rgba(0xffffffa0) },
-                ))
+                .child(star(stars > 0, STAR, Backdrop::Picture))
                 .children(
                     (stars > 0).then(|| div().text_xs().text_color(gpui::rgba(0xffffffd0)).child(stars.to_string())),
                 )
@@ -148,24 +153,19 @@ impl crate::viewer::controls::Controls {
         // Open: the bar grows to both sides to hold all five (it is centred),
         // which leaves the pointer over the middle one. Lit up to the star
         // under the pointer: what a click would give.
-        let upto = self.star.unwrap_or(stars);
+        let upto = lit(stars, over);
         let five = div().flex().flex_row().items_center().overflow_hidden().children((1..=5u8).map(|n| {
-            let lit = n <= upto;
             crate::ui::round_button(SharedString::from(format!("star-{ix}-{n}")), 22.0)
-                .child(icon(
-                    if lit { Icon::StarFill } else { Icon::Star },
-                    15.0,
-                    if lit { theme::star() } else { gpui::rgba(0xffffffa0) },
-                ))
+                .child(star(n <= upto, STAR, Backdrop::Picture))
                 .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
                 .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                    this.viewer.controls.over_star(n, *hovered);
+                    this.base.input.stars_mut().hover(Row::Pane(ix), n, *hovered);
                     cx.notify();
                 }))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(i) = this.viewer.panes.pages(&this.base.lib, ix).and_then(|p| p.mark_target()) {
                         let now = this.base.lib.rating(i);
-                        this.browser.set_rating(on, &mut this.base, i, if now == n { 0 } else { n }, cx);
+                        this.browser.set_rating(on, &mut this.base, i, after_click(now, n), cx);
                     }
                 }))
         }));
@@ -558,7 +558,12 @@ fn mark_buttons(viewer: &Viewer, base: &Base, ix: usize, with_list: bool, cx: &m
     let mut marks: Vec<AnyElement> = heart.into_iter().collect();
     if let Some(i) = pane.current() {
         if let Some(on) = features.stars() {
-            marks.push(viewer.controls.star_row(on, ix, base.lib.rating(i), cx));
+            marks.push(viewer.controls.star_row(
+                on,
+                ix,
+                (base.lib.rating(i), base.input.stars().at(crate::stars::Row::Pane(ix))),
+                cx,
+            ));
         }
         let kept = |e: &&rosier_media::media::Entry| crate::library::kept(e.id);
         if let Some((tags, e)) = features.tags().zip(base.lib.entries().get(i).filter(kept)) {

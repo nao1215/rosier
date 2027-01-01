@@ -424,12 +424,26 @@ impl SettingsWindow {
             |this, of, cx| this.set_settings(|s| s.scenes = of, cx),
         );
         let together = ["settings.together", "settings.apart"];
-        let pairs = on_off("settings-raw-jpeg", settings.raw_with_jpeg, together, cx, |on| self.samples.group_drawing(on, 2), |this, on, cx| {
-            this.set_settings(|s| s.raw_with_jpeg = on, cx);
-        });
-        let bursts = on_off("settings-bursts", settings.stack_bursts, together, cx, |on| self.samples.group_drawing(on, 3), |this, on, cx| {
-            this.set_settings(|s| s.stack_bursts = on, cx);
-        });
+        let pairs = on_off(
+            "settings-raw-jpeg",
+            settings.raw_with_jpeg,
+            together,
+            cx,
+            |on| self.samples.group_drawing(on, 2),
+            |this, on, cx| {
+                this.set_settings(|s| s.raw_with_jpeg = on, cx);
+            },
+        );
+        let bursts = on_off(
+            "settings-bursts",
+            settings.stack_bursts,
+            together,
+            cx,
+            |on| self.samples.group_drawing(on, 3),
+            |this, on, cx| {
+                this.set_settings(|s| s.stack_bursts = on, cx);
+            },
+        );
         div()
             .child(heading(t("settings.video-tiles")).pt_0())
             .child(videos)
@@ -447,9 +461,16 @@ impl SettingsWindow {
     pub(super) fn privacy_page(&self, base: &Base, lock: &Lock, cx: &mut Context<Rosier>) -> Div {
         let settings = &base.settings;
         let private = switch("settings-private", base.private.on(), cx, Rosier::toggle_private);
-        let blur = on_off("settings-blur", settings.blur_thumbs, USE, cx, |on| self.samples.blur_drawing(on), |this, on, cx| {
-            this.set_settings(|s| s.blur_thumbs = on, cx);
-        });
+        let blur = on_off(
+            "settings-blur",
+            settings.blur_thumbs,
+            USE,
+            cx,
+            |on| self.samples.blur_drawing(on),
+            |this, on, cx| {
+                this.set_settings(|s| s.blur_thumbs = on, cx);
+            },
+        );
         let strength = settings.blur_thumbs.then(|| {
             group(vec![row("settings-row-blur-strength", t("settings.strength"), None, blur_slider(settings, cx))])
         });
@@ -546,7 +567,8 @@ impl Samples {
     fn sharp_cards(&self, id: &'static str, on: bool, books: bool, cx: &mut Context<Rosier>) -> Div {
         let drawing = move |on: bool| {
             let soft = (!on).then(|| self.soft.clone()).flatten();
-            let soft = soft.map(|p| img(p).absolute().top_0().left_0().w(px(SAMPLE.0)).h(px(SAMPLE.1)).rounded(px(5.0)));
+            let soft =
+                soft.map(|p| img(p).absolute().top_0().left_0().w(px(SAMPLE.0)).h(px(SAMPLE.1)).rounded(px(5.0)));
             self.sample(div().absolute().size_full().children(soft))
         };
         on_off(id, on, USE, cx, drawing, move |this, _, cx| this.base.toggle_sharp(books, cx))
@@ -577,7 +599,8 @@ impl Samples {
         let picture = if on { self.blurred.as_ref().map(|(_, p)| p.clone()) } else { self.pictures.first().cloned() };
         let picture = picture.map(|p| img(p).size_full().object_fit(gpui::ObjectFit::Cover));
         let (w, h) = moving::DRAWING;
-        div().drawn_as(move || if on { "blur-drawing".into() } else { "clear-drawing".into() })
+        div()
+            .drawn_as(move || if on { "blur-drawing".into() } else { "clear-drawing".into() })
             .flex_none()
             .w(px(w))
             .h(px(h))
@@ -593,7 +616,7 @@ impl Samples {
         let white = gpui::rgba(0xffffffe0);
         let star = move |n: u8| {
             let lit = stars.is_some_and(|s| n <= s);
-            icon(if lit { Icon::StarFill } else { Icon::Star }, 8.0, if lit { theme::star() } else { white })
+            crate::ui::star(lit, 8.0, crate::ui::Backdrop::Picture)
         };
         let marks = div().absolute().top(px(4.0)).right(px(4.0)).flex().flex_row().items_center().gap(px(2.0));
         let marks = marks
@@ -630,7 +653,12 @@ impl Samples {
                 place.overflow_hidden().children(self.over_all(k))
             };
             let panel = div().absolute().top(px(3.0)).right(px(3.0)).w(px(34.0)).h(px(h - 6.0)).rounded(px(3.0));
-            panel.bg(side).border_1().border_color(theme::line()).child(put(0, (3.0, 4.0, 22.0, 15.0))).child(put(1, (9.0, 22.0, 20.0, 14.0)))
+            panel
+                .bg(side)
+                .border_1()
+                .border_color(theme::line())
+                .child(put(0, (3.0, 4.0, 22.0, 15.0)))
+                .child(put(1, (9.0, 22.0, 20.0, 14.0)))
         });
         div().relative().flex_none().w(px(w)).h(px(h)).child(self.library_drawing(theme::is_light())).children(board)
     }
@@ -641,7 +669,14 @@ impl Samples {
         let (pw, ph) = (30.0, h);
         let badge = |text: String| {
             let words = div().text_size(px(7.0)).line_height(px(9.0)).text_color(gpui::white()).child(text);
-            div().absolute().top(px(3.0)).left(px(3.0)).px(px(2.0)).rounded(px(2.0)).bg(gpui::rgba(0x000000a0)).child(words)
+            div()
+                .absolute()
+                .top(px(3.0))
+                .left(px(3.0))
+                .px(px(2.0))
+                .rounded(px(2.0))
+                .bg(gpui::rgba(0x000000a0))
+                .child(words)
         };
         let name = |k: usize| if n == 2 { ["RAW", "JPG"][k].to_string() } else { format!("{}", k + 1) };
         let tile = |text: String| {
@@ -674,10 +709,29 @@ impl Samples {
         let page = (28.0, 40.0);
         let (left, right) = if rtl { (2, 1) } else { (1, 2) };
         let pages = div().flex().flex_row().gap(px(2.0));
-        let pages = pages.child(self.page_drawing(0, Some(left), page, 0.0)).child(self.page_drawing(1, Some(right), page, 0.0));
-        let arrow = div().text_size(px(11.0)).line_height(px(12.0)).text_color(theme::text_dim()).child(if rtl { "←" } else { "→" });
+        let pages = pages.child(self.page_drawing(0, Some(left), page, 0.0)).child(self.page_drawing(
+            1,
+            Some(right),
+            page,
+            0.0,
+        ));
+        let arrow = div().text_size(px(11.0)).line_height(px(12.0)).text_color(theme::text_dim()).child(if rtl {
+            "←"
+        } else {
+            "→"
+        });
         let (w, h) = moving::DRAWING;
-        div().flex_none().w(px(w)).h(px(h)).flex().flex_col().items_center().justify_center().gap(px(2.0)).child(pages).child(arrow)
+        div()
+            .flex_none()
+            .w(px(w))
+            .h(px(h))
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(2.0))
+            .child(pages)
+            .child(arrow)
     }
 
     /// A book one page at a time, two at a time, or pages one under another.
@@ -686,9 +740,18 @@ impl Samples {
         let frame = div().flex_none().w(px(w)).h(px(h)).flex().items_center().justify_center().gap(px(2.0));
         match view {
             FirstView::Single => frame.child(self.page_drawing(0, None, (36.0, 52.0), 0.0)),
-            FirstView::Spread => frame.child(self.page_drawing(0, None, (36.0, 52.0), 0.0)).child(self.page_drawing(1, None, (36.0, 52.0), 0.0)),
+            FirstView::Spread => frame.child(self.page_drawing(0, None, (36.0, 52.0), 0.0)).child(self.page_drawing(
+                1,
+                None,
+                (36.0, 52.0),
+                0.0,
+            )),
             FirstView::Vertical => {
-                let strips = div().flex().flex_col().gap(px(2.0)).children((0..3).map(|k| self.page_drawing(k % 2, None, (44.0, 16.0), 0.0)));
+                let strips = div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .children((0..3).map(|k| self.page_drawing(k % 2, None, (44.0, 16.0), 0.0)));
                 let arrow = div().text_size(px(12.0)).text_color(theme::text_dim()).child("↓");
                 frame.child(strips).child(arrow)
             }
@@ -703,7 +766,14 @@ impl Samples {
             return frame.child(self.page_drawing(0, None, (72.0, 48.0), 0.0));
         }
         let half = |left: bool| {
-            let whole = div().absolute().top_0().left(px(if left { 0.0 } else { -34.0 })).w(px(68.0)).h(px(48.0)).overflow_hidden().children(self.over_all(0));
+            let whole = div()
+                .absolute()
+                .top_0()
+                .left(px(if left { 0.0 } else { -34.0 }))
+                .w(px(68.0))
+                .h(px(48.0))
+                .overflow_hidden()
+                .children(self.over_all(0));
             div().relative().flex_none().w(px(34.0)).h(px(48.0)).rounded(px(2.0)).overflow_hidden().child(whole)
         };
         frame.child(half(true)).child(half(false))
@@ -714,12 +784,19 @@ impl Samples {
         let (w, h) = moving::DRAWING;
         let words = div().text_size(px(8.0)).line_height(px(10.0)).text_color(theme::text()).child("fox");
         let field = div().flex().flex_row().items_center().gap(px(3.0)).h(px(14.0)).px(px(4.0)).rounded(px(7.0));
-        let field = field.border_1().border_color(theme::line()).bg(theme::raised()).child(icon(Icon::Search, 8.0, theme::text_faint())).child(words);
+        let field = field
+            .border_1()
+            .border_color(theme::line())
+            .bg(theme::raised())
+            .child(icon(Icon::Search, 8.0, theme::text_faint()))
+            .child(words);
         let found = div().flex_1().flex().items_center().justify_center();
         let found = if on {
-            let tile = div().relative().w(px(44.0)).h(px(30.0)).rounded(px(3.0)).overflow_hidden().children(self.over_all(0));
+            let tile =
+                div().relative().w(px(44.0)).h(px(30.0)).rounded(px(3.0)).overflow_hidden().children(self.over_all(0));
             let prompt = div().absolute().left_0().bottom_0().w_full().px(px(2.0)).bg(gpui::rgba(0x000000a0));
-            let prompt = prompt.text_size(px(6.0)).line_height(px(8.0)).text_color(gpui::white()).child("a fox in the snow");
+            let prompt =
+                prompt.text_size(px(6.0)).line_height(px(8.0)).text_color(gpui::white()).child("a fox in the snow");
             found.child(tile.child(prompt))
         } else {
             found.child(div().text_size(px(10.0)).text_color(theme::text_faint()).child("0"))
@@ -757,18 +834,30 @@ impl SettingsWindow {
             move |this, view, cx| this.set_settings(|s| s.first_book = FirstBook { view, ..first }, cx),
         );
         let page = (38.0, 54.0);
-        let crop = on_off("settings-crop", look.crop_margins, USE, cx, |on| {
-            self.samples.page_drawing(0, None, page, if on { 0.0 } else { 5.0 })
-        }, |this, on, cx| {
-            if this.viewer.look().crop_margins != on {
-                this.viewer.toggle_crop(&mut this.base, cx);
-            }
-        });
-        let split = on_off("settings-split", look.split_wide, USE, cx, |on| self.samples.split_drawing(on), |this, on, cx| {
-            if this.viewer.look().split_wide != on {
-                this.viewer.toggle_split_wide(&mut this.base, cx);
-            }
-        });
+        let crop = on_off(
+            "settings-crop",
+            look.crop_margins,
+            USE,
+            cx,
+            |on| self.samples.page_drawing(0, None, page, if on { 0.0 } else { 5.0 }),
+            |this, on, cx| {
+                if this.viewer.look().crop_margins != on {
+                    this.viewer.toggle_crop(&mut this.base, cx);
+                }
+            },
+        );
+        let split = on_off(
+            "settings-split",
+            look.split_wide,
+            USE,
+            cx,
+            |on| self.samples.split_drawing(on),
+            |this, on, cx| {
+                if this.viewer.look().split_wide != on {
+                    this.viewer.toggle_split_wide(&mut this.base, cx);
+                }
+            },
+        );
         let sharp = self.samples.sharp_cards("settings-sharp-books", settings.sharp_books, true, cx);
         div()
             .child(heading(t("settings.direction")).pt_0())
@@ -784,9 +873,16 @@ impl SettingsWindow {
     }
 
     pub(super) fn search_page(&self, settings: &Settings, cx: &mut Context<Rosier>) -> Div {
-        let prompts = on_off("settings-prompts", settings.search_prompts, USE, cx, |on| self.samples.prompt_drawing(on), |this, on, cx| {
-            this.set_settings(|s| s.search_prompts = on, cx);
-        });
+        let prompts = on_off(
+            "settings-prompts",
+            settings.search_prompts,
+            USE,
+            cx,
+            |on| self.samples.prompt_drawing(on),
+            |this, on, cx| {
+                this.set_settings(|s| s.search_prompts = on, cx);
+            },
+        );
         div().child(heading(t("settings.search-prompts")).pt_0()).child(prompts)
     }
 
@@ -812,13 +908,64 @@ impl SettingsWindow {
             }
             rows
         };
-        let pair = |name: &'static str, cards: Div| div().child(heading(of_group("settings.organize", name))).child(cards);
+        let pair =
+            |name: &'static str, cards: Div| div().child(heading(of_group("settings.organize", name))).child(cards);
         vec![
-            pair("side.favorites", on_off("settings-favorites", settings.favorites, USE, cx, |on| samples.tile_drawing(None, on), |this, on, cx| this.set_settings(|s| s.favorites = on, cx))),
-            pair("settings.stars", on_off("settings-stars", settings.stars, USE, cx, |on| samples.tile_drawing(on.then_some(3), true), |this, on, cx| this.set_settings(|s| s.stars = on, cx))),
-            pair("side.tags", on_off("settings-tags", settings.tags, USE, cx, |on| samples.side_drawing(&tags(on)), |this, on, cx| this.set_settings(|s| s.tags = on, cx))),
-            pair("settings.folder-colors", on_off("settings-folder-colors", settings.folder_colors, USE, cx, |on| samples.side_drawing(&folders(on)), |this, on, cx| this.set_settings(|s| s.folder_colors = on, cx))),
-            pair("side.boards", on_off("settings-boards", settings.boards, USE, cx, |on| samples.board_drawing(on), |this, on, cx| this.set_settings(|s| s.boards = on, cx))),
+            pair(
+                "side.favorites",
+                on_off(
+                    "settings-favorites",
+                    settings.favorites,
+                    USE,
+                    cx,
+                    |on| samples.tile_drawing(None, on),
+                    |this, on, cx| this.set_settings(|s| s.favorites = on, cx),
+                ),
+            ),
+            pair(
+                "settings.stars",
+                on_off(
+                    "settings-stars",
+                    settings.stars,
+                    USE,
+                    cx,
+                    |on| samples.tile_drawing(on.then_some(3), true),
+                    |this, on, cx| this.set_settings(|s| s.stars = on, cx),
+                ),
+            ),
+            pair(
+                "side.tags",
+                on_off(
+                    "settings-tags",
+                    settings.tags,
+                    USE,
+                    cx,
+                    |on| samples.side_drawing(&tags(on)),
+                    |this, on, cx| this.set_settings(|s| s.tags = on, cx),
+                ),
+            ),
+            pair(
+                "settings.folder-colors",
+                on_off(
+                    "settings-folder-colors",
+                    settings.folder_colors,
+                    USE,
+                    cx,
+                    |on| samples.side_drawing(&folders(on)),
+                    |this, on, cx| this.set_settings(|s| s.folder_colors = on, cx),
+                ),
+            ),
+            pair(
+                "side.boards",
+                on_off(
+                    "settings-boards",
+                    settings.boards,
+                    USE,
+                    cx,
+                    |on| samples.board_drawing(on),
+                    |this, on, cx| this.set_settings(|s| s.boards = on, cx),
+                ),
+            ),
         ]
     }
 }

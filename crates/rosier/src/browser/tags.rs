@@ -288,7 +288,7 @@ impl Marker<'_> {
             self.base.screen == Screen::Browse && !matches!(self.browser.listing.scope, Scope::Boards | Scope::Scenes);
         let chosen = browse && !self.browser.tiles.picks.files.is_empty();
         if !chosen {
-            self.base.tagging.star_over = None;
+            self.base.input.stars_mut().leave_row(crate::stars::Row::Chosen);
         }
         let there = match &self.base.tagging.open {
             Some(TagsOf::Tiles) => chosen,

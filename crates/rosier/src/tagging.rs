@@ -55,22 +55,11 @@ pub(crate) struct Tagging {
     /// The video that came to its end while its tags were open, by its generation. It goes
     /// on to the next once they close, unless it plays again.
     pub ended: Option<u64>,
-    /// The star under the pointer among those for the tiles chosen.
-    pub star_over: Option<u8>,
 }
 
 impl Tagging {
     pub(crate) fn close_list(&mut self) {
         (self.open, self.cursor) = (None, None);
-    }
-
-    /// Takes note that the pointer came on star `n` or left it.
-    pub(crate) fn over_star(&mut self, n: u8, on: bool) {
-        if on {
-            self.star_over = Some(n);
-        } else {
-            self.star_over.take_if(|at| *at == n);
-        }
     }
 
     /// Closes the menus. A name that is written in the sidebar is none.

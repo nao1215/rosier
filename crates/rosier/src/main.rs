@@ -67,6 +67,7 @@ mod search;
 mod session;
 mod shell;
 mod stacks;
+mod stars;
 mod strip;
 mod tagging;
 mod tags;

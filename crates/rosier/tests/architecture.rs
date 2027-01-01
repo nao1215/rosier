@@ -738,7 +738,10 @@ fn no_more_files_ask_about_private_mode() {
     let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let here = |file: &str| format!("crates/rosier/{file}");
     let others = pattern(here("src/**")).except_all(
-        ASK_ABOUT_PRIVATE_MODE.into_iter().chain(["src/private_mode.rs", "src/ui_tests/**", "src/**/tests.rs"]).map(here),
+        ASK_ABOUT_PRIVATE_MODE
+            .into_iter()
+            .chain(["src/private_mode.rs", "src/ui_tests/**", "src/**/tests.rs"])
+            .map(here),
     );
     let asks = |text: &str| text.contains("private.on()") || text.contains("private.spell()");
     let rule = files_in(crate_dir)
@@ -751,4 +754,21 @@ fn no_more_files_ask_about_private_mode() {
         .filter(|f| !std::fs::read_to_string(crate_dir.join(f)).is_ok_and(|text| asks(&text)))
         .collect();
     assert!(gone.is_empty(), "{gone:?} no longer ask: take them off the list");
+}
+
+/// A row of stars to rate with is drawn by `ui::star` alone, so the tiles, the bar of the files
+/// chosen and the player's bar look alike. The others are the icon of the list of stars in the
+/// sidebar and of the star on GitHub.
+#[test]
+fn stars_are_drawn_in_one_place() {
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let here = |file: &str| format!("crates/rosier/{file}");
+    let others = pattern(here("src/**")).except_all(
+        ["src/ui.rs", "src/browser/sidebar.rs", "src/shell/settings/support.rs", "src/ui_tests/**"].map(here),
+    );
+    let rule = files_in(crate_dir).in_path(others).should().adhere_to(
+        |file: &FileInfo| !file.content.contains("Icon::StarFill") && !file.content.contains("Icon::Star,"),
+        "draw stars with ui::star",
+    );
+    assert_passes!(rule);
 }
