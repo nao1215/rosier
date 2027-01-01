@@ -13,7 +13,7 @@ use crate::pane::Step;
 use crate::render_images::to_render_image;
 use crate::saver::noted_for;
 use crate::viewer::Viewer;
-use crate::viewer::jobs_on_a_pane::Film;
+use crate::viewer::jobs_on_a_pane::{Film, Sight};
 use rosier_media::pixels::Bgra;
 use rosier_media::video::Msg;
 
@@ -52,107 +52,20 @@ impl Viewer {
     }
 }
 
-impl Viewer {
-    /// Handles a message from the video of the pane that plays `generation`'s item. Returns whether to keep
-    /// listening.
-    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
-    pub(crate) fn on_video(
-        &mut self,
-        lib: &mut crate::library::Library,
-        settings: &crate::prefs::Settings,
-        record: &mut crate::record::Record,
-        nav: &crate::navigation::Navigation,
-        ingest: &crate::ingest::Ingest,
-        tagging: &mut crate::tagging::Tagging,
-        input: &mut crate::input::Input,
-        generation: u64,
-        msg: Msg,
-        cx: &mut Context<Rosier>,
-    ) -> bool {
-        self.panes
-            .pane_of(generation)
-            .is_some_and(|ix| self.film_of(lib, settings, record, nav, ingest, tagging, input, ix).hear(msg, cx))
-    }
-
-    /// Has the video that ended under its tags go on, now that they are closed.
-    #[expect(clippy::too_many_arguments, reason = "it borrows each owner it uses on its own")]
-    pub(crate) fn go_on_after_tags(
-        &mut self,
-        lib: &mut crate::library::Library,
-        settings: &crate::prefs::Settings,
-        record: &mut crate::record::Record,
-        nav: &crate::navigation::Navigation,
-        ingest: &crate::ingest::Ingest,
-        tagging: &mut crate::tagging::Tagging,
-        input: &mut crate::input::Input,
-        cx: &mut Context<Rosier>,
-    ) {
-        let ended = tagging.take_ended().and_then(|generation| self.panes.pane_of(generation));
-        if let Some(ix) = ended {
-            // They may have been opened since.
-            self.film_of(lib, settings, record, nav, ingest, tagging, input, ix).close_its_controls();
-            self.film_of(lib, settings, record, nav, ingest, tagging, input, ix).go_on_after_end(cx);
-        }
-    }
-}
-
 impl Film<'_> {
-    fn hear(&mut self, msg: Msg, cx: &mut Context<Rosier>) -> bool {
+    /// Hears that the video came to its end or could not play. A frame is shown by the pane's sight
+    /// (see `drive::on_video`). Returns whether to keep listening.
+    pub(super) fn hear(&mut self, msg: Msg, cx: &mut Context<Rosier>) -> bool {
         // A scene that is over before anything of it showed is not there.
         let nothing_shown = self.pane().play.reel.is_some() && !self.pane().on_screen();
         match msg {
-            Msg::Frame {
-                image,
-                strip,
-                #[cfg(feature = "devtools")]
-                epoch,
-            } => {
-                self.show(
-                    image,
-                    strip,
-                    #[cfg(feature = "devtools")]
-                    epoch,
-                    cx,
-                );
-                true
-            }
+            Msg::Frame { .. } => true,
             Msg::Ended if !nothing_shown => self.ended(cx),
             Msg::Ended | Msg::Failed => {
                 self.failed(nothing_shown, cx);
                 false
             }
         }
-    }
-
-    /// Shows a frame that came, or has it wait for the one before.
-    fn show(
-        &mut self,
-        image: Bgra,
-        strip: Option<Bgra>,
-        #[cfg(feature = "devtools")] epoch: u64,
-        cx: &mut Context<Rosier>,
-    ) {
-        let pane = &mut self.viewer.panes[self.ix];
-        self.tagging.plays_on(pane.generation);
-        // Named like a VR video, and in the shape of one: this frame
-        // is flat still, and the next comes looked around in.
-        if pane.look_around_as_named() {
-            self.viewer.sight_of(self.lib, self.settings, self.ix).apply_sphere(cx);
-            return;
-        }
-        let Some(image) = to_render_image(image) else { return };
-        let shows = pane.take_frame(image);
-        let strip = strip.map(|strip| pane.screen_mut().take_strip(strip));
-        // One that waits brings its strip along when it goes up.
-        if !shows {
-            return;
-        }
-        #[cfg(feature = "devtools")]
-        crate::optrace::video_received(pane, epoch);
-        if strip.is_some() {
-            self.viewer.refresh_glass(self.settings, self.ix, cx);
-        }
-        cx.notify();
     }
 
     /// Takes note that the video came to its end, and goes on. Returns whether to keep listening.
@@ -186,7 +99,7 @@ impl Film<'_> {
 
     /// Goes on to the next item. A video that was paused, by the lock or as the library came up too,
     /// stays at its end.
-    fn go_on_after_end(&mut self, cx: &mut Context<Rosier>) {
+    pub(super) fn go_on_after_end(&mut self, cx: &mut Context<Rosier>) {
         let away = !self.viewer.panes_show(self.nav);
         let paused = away || self.viewer.panes[self.ix].play.paused;
         let mut stepper = self.viewer.stepper_of(self.lib, self.settings, self.record, self.nav, self.ingest, self.ix);
@@ -227,7 +140,7 @@ impl Film<'_> {
 
     /// Lets go of its sliders and closes its menus. A button let go of is never heard over a bar
     /// that is gone.
-    fn close_its_controls(&mut self) {
+    pub(super) fn close_its_controls(&mut self) {
         let (ix, controls) = (self.ix, &mut self.viewer.controls);
         controls.let_go_of_seek_bar(ix);
         controls.slider.take_if(|held| *held == Slider::Volume(ix));
@@ -245,4 +158,36 @@ pub(crate) fn show_waiting_frame_later(rosier: gpui::WeakEntity<Rosier>, generat
     cx.defer(move |cx| {
         let _ = rosier.update(cx, |this, cx| this.viewer.panes.show_waiting_frame(generation, cx));
     });
+}
+
+impl Sight<'_> {
+    /// Shows a frame of the pane's video that came, or has it wait for the one before.
+    pub(crate) fn show_frame(
+        &mut self,
+        image: Bgra,
+        strip: Option<Bgra>,
+        #[cfg(feature = "devtools")] epoch: u64,
+        cx: &mut Context<Rosier>,
+    ) {
+        let pane = &mut self.viewer.panes[self.ix];
+        // Named like a VR video, and in the shape of one: this frame
+        // is flat still, and the next comes looked around in.
+        if pane.look_around_as_named() {
+            self.apply_sphere(cx);
+            return;
+        }
+        let Some(image) = to_render_image(image) else { return };
+        let shows = pane.take_frame(image);
+        let strip = strip.map(|strip| pane.screen_mut().take_strip(strip));
+        // One that waits brings its strip along when it goes up.
+        if !shows {
+            return;
+        }
+        #[cfg(feature = "devtools")]
+        crate::optrace::video_received(pane, epoch);
+        if strip.is_some() {
+            self.viewer.refresh_glass(self.settings, self.ix, cx);
+        }
+        cx.notify();
+    }
 }

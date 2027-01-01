@@ -440,20 +440,7 @@ impl Opener<'_> {
                 let of = entry.clone();
                 pane.start_video(video, entry, hidden, self.lib.loop_of(entry_ix));
                 pane.play_mut().seek_preview_mut().image = None;
-                jobs::listen(cx, rx, move |this, msg, cx| {
-                    this.viewer.on_video(
-                        &mut this.base.lib,
-                        &this.base.settings,
-                        &mut this.base.record,
-                        &this.base.nav,
-                        &this.base.ingest,
-                        &mut this.base.tagging,
-                        &mut this.base.input,
-                        generation,
-                        msg,
-                        cx,
-                    )
-                });
+                jobs::listen(cx, rx, move |this, msg, cx| drive::on_video(generation, this, msg, cx));
                 know_a_growing_file(&self.viewer.panes[self.ix], of, cx);
             }
             Err(_) => {

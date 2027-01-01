@@ -90,7 +90,6 @@ impl Viewer {
         nav: &crate::navigation::Navigation,
         ingest: &crate::ingest::Ingest,
         tagging: &mut crate::tagging::Tagging,
-        input: &mut crate::input::Input,
         cx: &mut Context<Rosier>,
     ) {
         for ix in 0..self.panes.len() {
@@ -102,7 +101,7 @@ impl Viewer {
                 && pane.play.seek_preview.at.is_some()
             {
                 let f = pane.play.seek_preview.at;
-                self.film_of(lib, settings, record, nav, ingest, tagging, input, ix).hover_seek(f, cx);
+                self.film_of(lib, settings, record, nav, ingest, tagging, ix).hover_seek(f, cx);
             }
         }
     }

@@ -72,7 +72,6 @@ impl Rosier {
             &self.base.nav,
             &self.base.ingest,
             &mut self.base.tagging,
-            &mut self.base.input,
             cx,
         );
         self.viewer.settle_scenes(
@@ -118,16 +117,7 @@ impl Rosier {
                 p.play_mut().count_slide_anew();
             }
         }
-        self.viewer.go_on_after_tags(
-            &mut self.base.lib,
-            &self.base.settings,
-            &mut self.base.record,
-            &self.base.nav,
-            &self.base.ingest,
-            &mut self.base.tagging,
-            &mut self.base.input,
-            cx,
-        );
+        crate::viewer::drive::go_on_after_tags(self, cx);
         self.viewer.move_slides_on(
             &mut self.base.lib,
             &self.base.settings,

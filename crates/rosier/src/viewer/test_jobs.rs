@@ -9,19 +9,7 @@ use rosier_media::video::Msg;
 /// Hands `msg` to the video of the pane that plays `generation`'s item, as a message from mpv comes
 /// back. Returns whether to keep listening.
 pub(crate) fn on_video(generation: u64, msg: Msg, r: &mut Rosier, cx: &mut gpui::Context<Rosier>) -> bool {
-    let b = &mut r.base;
-    r.viewer.on_video(
-        &mut b.lib,
-        &b.settings,
-        &mut b.record,
-        &b.nav,
-        &b.ingest,
-        &mut b.tagging,
-        &mut b.input,
-        generation,
-        msg,
-        cx,
-    )
+    crate::viewer::drive::on_video(generation, r, msg, cx)
 }
 
 /// Puts the decoded picture `ready` on screen in pane `ix`, as a file opened or a view of a book
