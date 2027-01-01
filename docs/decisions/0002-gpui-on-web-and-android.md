@@ -5,9 +5,9 @@
 Keep desktop on crates.io GPUI 0.3.0. Share the Rust model, item IDs,
 assets and interaction contract. Keep desktop screens in desktop.
 Both new hosts can run the same GPUI fixture, so Web and Android share
-the client views in `rosier-ui`. On Web, a DOM layer over the canvas
-carries the names of the search field and buttons, as the canvas alone
-hides them.
+the client views in `rosier-ui`. On Web, we will add a DOM layer over the
+canvas to expose the names of the search field and buttons to assistive
+technology.
 
 | Target | Support for #562 | Choice for client screens |
 |:--|:--|:--|
@@ -106,8 +106,8 @@ glyphs from the browser. The test machine had Noto Sans CJK JP.
   to this headless setup.
 * Inspect the default page with `Accessibility.getFullAXTree`. Chrome
   exposed a canvas and an unnamed textbox. The GPUI search label and
-  photo buttons were absent. That is why Web adds a DOM layer of names
-  over the canvas.
+  photo buttons were absent. We will add a DOM layer over the canvas
+  to provide those names.
 * Chrome DevTools Protocol composed `ゆうひ` with `Input.imeSetComposition`
   and committed `夕日` with `Input.insertText`. Focus left the field on
   preview and returned on click. Pasting ` 0001` after `夕日`

@@ -20,6 +20,12 @@ fn openapi() -> Value {
     serde_json::from_slice(&fs::read(format!("{DOCS}/openapi.json")).unwrap()).unwrap()
 }
 
+fn path_operations(item: &Value) -> impl Iterator<Item = (&'static str, &Value)> {
+    ["get", "put", "post", "delete", "options", "head", "patch", "trace"]
+        .into_iter()
+        .filter_map(|method| item.get(method).map(|op| (method, op)))
+}
+
 #[test]
 fn openapi_matches_the_wire_types() {
     // OpenAPI 3.1 uses JSON Schema 2020-12. Describe what each peer sends,
@@ -233,8 +239,11 @@ fn check_exchange(doc: &Value, operation: &Value, mut example: Exchange) {
     if let Some(headers) = response["headers"].as_object() {
         for (name, reference) in headers {
             let header = resolve(doc, reference);
-            assert_eq!(header["required"], true);
-            check_scalar(doc, &header["schema"], &example.headers.remove(name).unwrap(), name);
+            if let Some(value) = example.headers.remove(name) {
+                check_scalar(doc, &header["schema"], &value, name);
+            } else {
+                assert_ne!(header["required"], true, "missing {name}");
+            }
         }
     }
     assert!(example.headers.is_empty(), "unexpected headers {:?}", example.headers);
@@ -269,8 +278,8 @@ fn every_example_round_trips_and_covers_the_contract() {
         .iter()
         .map(|variant| variant["const"].as_str().unwrap())
         .collect();
-    for (path, methods) in doc["paths"].as_object().unwrap() {
-        for (method, operation) in methods.as_object().unwrap() {
+    for (path, item) in doc["paths"].as_object().unwrap() {
+        for (method, operation) in path_operations(item) {
             let name = format!("{} {path}", method.to_uppercase());
             assert_eq!(operation.get("security"), (name == "POST /sessions").then_some(&json!([])));
             for (status, reference) in operation["responses"].as_object().unwrap() {
@@ -361,6 +370,16 @@ fn versioned_media_is_immutable_only_on_success() {
 }
 
 #[test]
+#[should_panic(expected = "Set-Cookie must match")]
+fn login_rejects_a_cookie_without_secure() {
+    let doc = openapi();
+    let mut login = examples("sessions.json").remove(0);
+    let cookie = login.headers["Set-Cookie"].as_str().unwrap().replace("; Secure", "");
+    login.headers.insert("Set-Cookie".into(), json!(cookie));
+    check_exchange(&doc, &doc["paths"]["/sessions"]["post"], login);
+}
+
+#[test]
 fn login_advertises_the_documented_operations_and_limits() {
     let doc = openapi();
     let session: Session = serde_json::from_value(examples("sessions.json").remove(0).response).unwrap();
@@ -368,9 +387,9 @@ fn login_advertises_the_documented_operations_and_limits() {
         .as_object()
         .unwrap()
         .values()
-        .flat_map(|methods| methods.as_object().unwrap().values())
-        .filter(|op| op.get("security").is_none())
-        .map(|op| op["operationId"].as_str().unwrap().to_owned())
+        .flat_map(path_operations)
+        .filter(|(_, op)| op.get("security").is_none())
+        .map(|(_, op)| op["operationId"].as_str().unwrap().to_owned())
         .collect();
     assert_eq!(session.allowed_operations.into_iter().collect::<BTreeSet<_>>(), operations);
     let parameters = &doc["components"]["parameters"];

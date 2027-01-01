@@ -299,7 +299,7 @@
         "tags": ["Media"],
         "operationId": "video",
         "summary": "Read a whole video or seek to a byte range.",
-        "description": "Omit Range for the whole video. A single satisfiable range returns 206 and an out-of-bounds range returns 416 with the current length.",
+        "description": "Omit Range for the whole video. Send Range only when the session's media.byte_ranges is true. A single satisfiable range returns 206 and an out-of-bounds range returns 416 with the current length.",
         "parameters": [
           {"$ref": "#/components/parameters/Item"},
           {"$ref": "#/components/parameters/Version"},
@@ -513,7 +513,16 @@
       "Set-Cookie": {
         "description": "Session cookie scoped to /api/v1.",
         "required": true,
-        "schema": {"type": "string", "maxLength": 4096, "pattern": "^rosier_session=[^;\\r\\n]*;[^\\r\\n]+$"}
+        "schema": {
+          "type": "string",
+          "maxLength": 4096,
+          "pattern": "^rosier_session=[^;\\r\\n]+; Path=/api/v1; Secure; HttpOnly; SameSite=Strict$"
+        }
+      },
+      "ClearSessionCookie": {
+        "description": "Expire the session cookie on logout.",
+        "required": true,
+        "schema": {"type": "string", "const": "rosier_session=; Max-Age=0; Path=/api/v1; Secure; HttpOnly; SameSite=Strict"}
       },
       "Retry-After": {
         "description": "Minimum delay in seconds.",
@@ -533,6 +542,11 @@
       "Accept-Ranges": {
         "description": "Byte seeks are supported.",
         "required": true,
+        "schema": {"type": "string", "const": "bytes"}
+      },
+      "OptionalAcceptRanges": {
+        "description": "Omit this header when the session's media.byte_ranges is false.",
+        "required": false,
         "schema": {"type": "string", "const": "bytes"}
       },
       "Content-Range": {
@@ -622,7 +636,7 @@
       },
       "LoggedOut": {
         "description": "Invalidate and expire the session cookie.",
-        "headers": {"Set-Cookie": {"$ref": "#/components/headers/Set-Cookie"}}
+        "headers": {"Set-Cookie": {"$ref": "#/components/headers/ClearSessionCookie"}}
       },
       "Revoked": {"description": "Device session invalidated immediately."},
       "Sources": {
@@ -660,7 +674,7 @@
         "headers": {
           "Content-Length": {"$ref": "#/components/headers/Content-Length"},
           "Cache-Control": {"$ref": "#/components/headers/Cache-Control"},
-          "Accept-Ranges": {"$ref": "#/components/headers/Accept-Ranges"},
+          "Accept-Ranges": {"$ref": "#/components/headers/OptionalAcceptRanges"},
           "Vary": {"$ref": "#/components/headers/Vary"}
         },
         "content": {"video/mp4": {"schema": {"type": "string", "format": "binary"}}}

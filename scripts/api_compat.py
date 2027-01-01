@@ -9,11 +9,17 @@ import json
 import sys
 
 
+def path_operations(item):
+    for method in ("get", "put", "post", "delete", "options", "head", "patch", "trace"):
+        if method in item:
+            yield method, item[method]
+
+
 def operations(doc):
     return {
         (method, path): op["operationId"]
-        for path, methods in doc["paths"].items()
-        for method, op in methods.items()
+        for path, item in doc["paths"].items()
+        for method, op in path_operations(item)
     }
 
 
@@ -42,6 +48,9 @@ def self_test():
 
     base = doc("setStars", ["api_version"])
     assert problems(base, base) == []
+    summarized = doc("setStars", ["api_version"])
+    summarized["paths"]["/items/{item_id}/stars"]["summary"] = "Item rating"
+    assert problems(base, summarized) == []
     assert len(problems(base, doc("setFavorite", ["api_version"]))) == 1
     assert len(problems(base, doc("setStars", ["api_version", "extra"]))) == 1
     assert problems(doc("setStars", ["api_version", "old"]), base) == []
