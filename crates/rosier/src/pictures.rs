@@ -10,6 +10,7 @@ use crate::thumb;
 use crate::thumbcache::{self, ThumbCache};
 use crate::thumbpool;
 
+mod menu_pages;
 mod page_thumbs;
 
 type Thumbs = ThumbCache<Drawable>;
@@ -28,6 +29,8 @@ pub(crate) struct Pictures {
     viewer_side: u32,
     /// The pages in the filmstrip of the book on screen.
     page_thumbs: page_thumbs::PageThumbs,
+    /// The pages in the bookmarks and the table of contents.
+    menu_pages: menu_pages::MenuPages,
     /// What the workers were last asked for, so the log says each change once
     /// and an unchanged frame hands them nothing.
     thumbs_asked: [thumbcache::Ask; 2],
@@ -46,6 +49,7 @@ impl Pictures {
             viewer_apart: false,
             viewer_side: crate::thumb::SQUARE_PX,
             page_thumbs: Default::default(),
+            menu_pages: Default::default(),
             thumbs_asked: Default::default(),
             pool,
             thumbs_made,
@@ -54,12 +58,13 @@ impl Pictures {
     }
 
     /// Moves the thumbnails to where their files are after the library was replaced. A file
-    /// written over gets a new one.
+    /// written over gets a new one, and a book written over lets go of its pages'.
     pub(crate) fn follow(&mut self, to: &Replaced) {
         let Self {
             thumbs,
             strip_thumbs,
             thumbs_asked,
+            menu_pages,
             // These hold no number of a file.
             viewer_apart: _,
             viewer_side: _,
@@ -70,6 +75,7 @@ impl Pictures {
         } = self;
         // What is asked for next has another epoch, and is no longer the same.
         let _ = thumbs_asked;
+        menu_pages.follow(to);
         strip_thumbs.remap(|i| to.unchanged(i));
         let gone = thumbs.remap(|i| to.unchanged(i));
         log::info!("thumbnails: rescan let {gone} go");

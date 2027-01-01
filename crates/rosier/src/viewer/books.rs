@@ -1,20 +1,16 @@
 //! How books are read in all the panes, and the small pictures of their pages.
 
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use gpui::Context;
 
 use crate::app::{Base, PaneMenu, Rosier};
 use crate::jobs;
-use crate::library::{Library, Replaced};
+use crate::library::Library;
 use crate::pane::Pane;
+use crate::pictures::Pictures;
 use crate::render_images::Drawable;
-use rosier_media::media::Entry;
-
-/// How many small pictures of pages are kept before those of closed books go.
-const PAGE_PICTURES: usize = 300;
 
 /// How the panes show books that have nothing said for them, and what the lists of pages over a
 /// book draw.
@@ -29,8 +25,6 @@ pub(crate) struct Books {
     pub(super) menu_page: (usize, f32),
     /// How far the open table of contents is scrolled.
     pub(super) contents_scroll: gpui::ScrollHandle,
-    /// Small pictures of pages for the bookmarks and the table of contents, by page path.
-    pub(super) thumbs: HashMap<PathBuf, Option<Drawable>>,
 }
 
 impl Books {
@@ -43,80 +37,43 @@ impl Books {
 
     /// The small picture of the book's own page `page` in `pane`, once
     /// made.
-    pub(crate) fn thumb(&self, lib: &Library, pane: &Pane, page: usize) -> Option<Drawable> {
+    pub(crate) fn thumb(pictures: &Pictures, lib: &Library, pane: &Pane, page: usize) -> Option<Drawable> {
         let book = pane.reading.book.as_ref()?;
-        let path = lib.path(book.entry)?.join(book.own_pages().get(page)?);
-        self.thumbs.get(&path).cloned().flatten()
+        pictures.menu_page(&lib.path(book.entry)?.join(book.own_pages().get(page)?))
     }
 
     /// Whether the small picture of the page at `path` is still to be made, which it is
     /// from now on. With many, those of the books that no pane has open go.
-    fn wants_picture(&mut self, panes: &[Pane], lib: &Library, path: &Path) -> bool {
-        if self.thumbs.contains_key(path) {
-            return false;
-        }
-        if self.thumbs.len() >= PAGE_PICTURES {
+    fn wants_picture(pictures: &mut Pictures, panes: &[Pane], lib: &Library, path: &Path) -> bool {
+        pictures.want_menu_page(path, || {
             let books = panes.iter().filter_map(|p| p.reading.book.as_ref());
-            let open: Vec<PathBuf> = books.filter_map(|b| lib.path(b.entry)).map(Path::to_path_buf).collect();
-            self.thumbs.retain(|page, _| open.iter().any(|b| page.starts_with(b)));
-        }
-        self.thumbs.insert(path.to_path_buf(), None);
-        true
-    }
-
-    /// Lets go of the small pictures of the books written over as the library was replaced.
-    pub(super) fn follow(&mut self, to: &Replaced) {
-        // These hold no number of a file.
-        let Self { thumbs, crop_margins: _, split_wide: _, menu_page: _, contents_scroll: _ } = self;
-        // The small pictures of a book's pages go with the book.
-        let written_over = |page: &Path| {
-            let book = page.ancestors().skip(1).find_map(|book| to.old.find(book));
-            book.is_some_and(|i| to.unchanged(i).is_none())
-        };
-        thumbs.retain(|page, _| !written_over(page));
+            books.filter_map(|b| lib.path(b.entry)).map(Path::to_path_buf).collect()
+        })
     }
 }
 
 impl Books {
     /// Makes the small pictures of pane `ix`'s bookmarked pages for the book
     /// menu, off the UI thread.
-    pub(crate) fn make_bookmark_thumbs(&mut self, panes: &[Pane], base: &Base, ix: usize, cx: &mut Context<Rosier>) {
+    pub(crate) fn make_bookmark_thumbs(panes: &[Pane], base: &mut Base, ix: usize, cx: &mut Context<Rosier>) {
         let marks: Vec<usize> =
             panes.get(ix).and_then(|p| p.pages(&base.lib).bookmarks()).map_or_default(|m| m.iter().copied().collect());
         for page in marks {
-            self.make_bookmark_thumb(panes, base, ix, page, cx);
+            Self::make_bookmark_thumb(panes, base, ix, page, cx);
         }
     }
 
-    fn make_bookmark_thumb(&mut self, panes: &[Pane], base: &Base, ix: usize, page: usize, cx: &mut Context<Rosier>) {
+    fn make_bookmark_thumb(panes: &[Pane], base: &mut Base, ix: usize, page: usize, cx: &mut Context<Rosier>) {
         let Some(book) = panes.get(ix).and_then(|p| p.reading.book.as_ref()) else { return };
         let Some(name) = book.own_pages().get(page) else { return };
         let entry = rosier_media::book::page_entry(&base.lib.entries()[book.entry], name);
-        if !self.wants_picture(panes, &base.lib, &entry.path) {
+        if !Self::wants_picture(&mut base.pictures, panes, &base.lib, &entry.path) {
             return;
         }
         // In private mode the picture stays in memory.
         let keep =
             !base.private.on() && !panes[ix].opened_private && !base.private.in_private_source(&base.lib, &entry.path);
-        jobs::steps(cx, async move |this, cx| Self::make_page_picture(&this, entry, keep, cx).await);
-    }
-
-    async fn make_page_picture(this: &gpui::WeakEntity<Rosier>, page: Entry, keep: bool, cx: &mut gpui::AsyncApp) {
-        let work = page.clone();
-        let made = async move { crate::thumb::make_kept(&work, 96, keep).ok() };
-        let image = cx.background_executor().spawn(made).await.and_then(crate::render_images::to_render_image);
-        if let Ok(gate) = this.update(cx, |_, _| crate::probe::gate("page picture")) {
-            gate.pass().await;
-        }
-        let _ = this.update(cx, |this, cx| {
-            // Let go of meanwhile, it is made again when it is asked for. That of a book
-            // written over since is not the page's.
-            let old = this.base.lib.rewritten(&page);
-            if let Some(place) = this.viewer.books.thumbs.get_mut(&page.path).filter(|p| p.is_none() && !old) {
-                *place = image;
-            }
-            cx.notify();
-        });
+        jobs::steps(cx, async move |this, cx| Pictures::make_menu_page(&this, entry, keep, cx).await);
     }
 
     /// Has the table of contents of pane `ix`, just opened, show the chapter
@@ -139,9 +96,9 @@ impl Books {
                     }
                     let name = book.own_pages().get(contents[k].page)?;
                     let page = rosier_media::book::page_entry(this.base.lib.entries().get(book.entry)?, name);
-                    Some(
-                        this.viewer.books.wants_picture(&this.viewer.panes, &this.base.lib, &page.path).then_some(page),
-                    )
+                    let wants =
+                        Self::wants_picture(&mut this.base.pictures, &this.viewer.panes, &this.base.lib, &page.path);
+                    Some(wants.then_some(page))
                 });
                 let page = match next {
                     Ok(Some(Some(page))) => page,
@@ -149,7 +106,7 @@ impl Books {
                     _ => return,
                 };
                 // Not kept on disk: there can be hundreds.
-                Self::make_page_picture(&this, page, false, cx).await;
+                Pictures::make_menu_page(&this, page, false, cx).await;
             }
         });
     }

@@ -288,9 +288,12 @@ fn d_bookmarks_a_page_and_the_list_goes_back_to_it(cx: &mut TestAppContext) {
     // Back at the cover, the list goes to it.
     h.keys("home");
     assert_eq!(h.read(|r| r.viewer.panes[0].reading.page), 0);
-    h.update(|r, cx| r.viewer.books.make_bookmark_thumbs(&r.viewer.panes, &r.base, 0, cx));
+    h.update(|r, cx| crate::viewer::books::Books::make_bookmark_thumbs(&r.viewer.panes, &mut r.base, 0, cx));
     assert!(
-        h.wait_for(|r| r.viewer.books.thumb(&r.base.lib, &r.viewer.panes[0], 3).map(|_| ())).is_some(),
+        h.wait_for(
+            |r| crate::viewer::books::Books::thumb(&r.base.pictures, &r.base.lib, &r.viewer.panes[0], 3).map(|_| ())
+        )
+        .is_some(),
         "the page's picture in the list"
     );
     h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).go_to_page(3, cx));
@@ -2870,8 +2873,11 @@ fn a_bookmarks_picture_follows_the_book(cx: &mut TestAppContext) {
             .is_some()
     );
     let gray = |h: &mut Harness| {
-        h.update(|r, cx| r.viewer.books.make_bookmark_thumbs(&r.viewer.panes, &r.base, 0, cx));
-        h.wait_for(|r| r.viewer.books.thumb(&r.base.lib, &r.viewer.panes[0], 0)).unwrap().as_bytes(0).unwrap()[0]
+        h.update(|r, cx| crate::viewer::books::Books::make_bookmark_thumbs(&r.viewer.panes, &mut r.base, 0, cx));
+        h.wait_for(|r| crate::viewer::books::Books::thumb(&r.base.pictures, &r.base.lib, &r.viewer.panes[0], 0))
+            .unwrap()
+            .as_bytes(0)
+            .unwrap()[0]
     };
     h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).toggle_bookmark(cx));
     assert!(gray(&mut h).abs_diff(20) < 5);
@@ -2903,7 +2909,7 @@ fn a_bookmarks_picture_of_the_old_book_comes_too_late(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         probe::close_gate("page picture", gate);
         r.viewer.reader_of(&mut r.base, 0).toggle_bookmark(cx);
-        r.viewer.books.make_bookmark_thumbs(&r.viewer.panes, &r.base, 0, cx);
+        crate::viewer::books::Books::make_bookmark_thumbs(&r.viewer.panes, &mut r.base, 0, cx);
     });
     assert!(h.wait_for(|_| (!probe::is_closed("page picture")).then_some(())).is_some());
     comic(&path, (1..=4).map(|_| png(60, 90, 200)));
@@ -2915,15 +2921,18 @@ fn a_bookmarks_picture_of_the_old_book_comes_too_late(cx: &mut TestAppContext) {
     let (last, gate) = async_channel::bounded::<()>(1);
     h.update(|r, cx| {
         probe::close_gate("page picture", gate);
-        r.viewer.books.make_bookmark_thumbs(&r.viewer.panes, &r.base, 0, cx);
+        crate::viewer::books::Books::make_bookmark_thumbs(&r.viewer.panes, &mut r.base, 0, cx);
     });
     drop(open);
     h.settle();
     std::thread::sleep(Duration::from_millis(50));
     h.settle();
     drop(last);
-    let gray =
-        h.wait_for(|r| r.viewer.books.thumb(&r.base.lib, &r.viewer.panes[0], 0)).unwrap().as_bytes(0).unwrap()[0];
+    let gray = h
+        .wait_for(|r| crate::viewer::books::Books::thumb(&r.base.pictures, &r.base.lib, &r.viewer.panes[0], 0))
+        .unwrap()
+        .as_bytes(0)
+        .unwrap()[0];
     assert!(gray.abs_diff(200) < 5, "of the old book: {gray}");
 }
 

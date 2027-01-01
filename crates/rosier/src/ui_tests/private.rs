@@ -610,10 +610,10 @@ fn bookmarks_made_in_private_mode_leave_no_thumbnail(cx: &mut TestAppContext) {
     let marks = std::collections::BTreeSet::from([0]);
     h.update(|r, cx| {
         r.base.lib.bookmarks_mut().set(&path, Some(marks.into_iter().collect()));
-        r.viewer.books.make_bookmark_thumbs(&r.viewer.panes, &r.base, 0, cx);
+        crate::viewer::books::Books::make_bookmark_thumbs(&r.viewer.panes, &mut r.base, 0, cx);
     });
     assert!(
-        h.wait_for(|r| r.viewer.books.thumbs().values().any(Option::is_some).then_some(())).is_some(),
+        h.wait_for(|r| r.base.pictures.menu_pages().values().any(Option::is_some).then_some(())).is_some(),
         "it is drawn"
     );
     let entry =

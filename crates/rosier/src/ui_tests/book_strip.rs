@@ -346,7 +346,11 @@ fn the_table_of_contents_goes_to_a_chapter(cx: &mut TestAppContext) {
         h.read(|r| (r.viewer.controls.menu(), r.viewer.panes.pages(&r.base.lib, 0).and_then(|p| p.chapter_shown()))),
         (Some((0, PaneMenu::Contents)), Some(0))
     );
-    assert!(h.wait_for(|r| r.viewer.books.thumb(&r.base.lib, &r.viewer.panes[0], 8)).is_some(), "the pages' pictures");
+    assert!(
+        h.wait_for(|r| crate::viewer::books::Books::thumb(&r.base.pictures, &r.base.lib, &r.viewer.panes[0], 8))
+            .is_some(),
+        "the pages' pictures"
+    );
     h.cx.simulate_click(at("chapter-1"), Modifiers::none());
     h.settle();
     assert_eq!(
