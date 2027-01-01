@@ -29,8 +29,8 @@ pub(crate) use password::Change;
 pub(crate) use support::STORE_REVIEW_URL;
 
 /// The window's size, less where rosier's own window is smaller.
-const WIDTH: f32 = 760.0;
-const HEIGHT: f32 = 600.0;
+const WIDTH: f32 = 960.0;
+const HEIGHT: f32 = 780.0;
 /// The width of the column of pages with their names, and of the icons alone.
 const NAV_W: f32 = 190.0;
 const NAV_ICONS_W: f32 = 56.0;
@@ -360,9 +360,9 @@ impl Rosier {
                 let body = match page {
                     Page::General => settings.general_page(base, cx),
                     Page::Viewer => settings.viewer_page(&base.settings, cx),
-                    Page::Books => pages::books_page(&base.settings, self.viewer.look(), cx),
+                    Page::Books => settings.books_page(&base.settings, self.viewer.look(), cx),
                     Page::Library => settings.library_page(&base.settings, content_w - 2.0 * PAD, cx),
-                    Page::Search => pages::search_page(&base.settings, cx),
+                    Page::Search => settings.search_page(&base.settings, cx),
                     Page::Privacy => settings.privacy_page(base, &self.shell.lock, cx),
                     _ => about::about_page(cx),
                 };
@@ -629,50 +629,6 @@ fn row(
         .gap_y(px(6.0))
         .child(name_and_about(name, about).flex_basis(px(170.0)))
         .child(control)
-}
-
-/// A row with a drawing of what its switch does.
-fn drawn_row(id: &'static str, ic: Icon, name: impl Into<SharedString>, control: impl IntoElement) -> Stateful<Div> {
-    identified(id)
-        .min_h(px(56.0))
-        .px(px(14.0))
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(px(16.0))
-        .child(drawing(ic, (88.0, 42.0), theme::text_dim()))
-        .child(name_and_about(name, None))
-        .child(control)
-}
-
-/// A row like `drawn_row` whose drawing has parts of their own colors over the gray, the heart
-/// or the stars, which show only while it is `on`.
-fn layered_row(
-    id: &'static str,
-    (ic, colored): (Icon, &[(Icon, gpui::Rgba)]),
-    name: impl Into<SharedString>,
-    on: bool,
-    control: impl IntoElement,
-) -> Stateful<Div> {
-    let (w, h) = (88.0, 42.0);
-    let parts =
-        colored.iter().filter(|_| on).map(|&(ic, color)| drawing(ic, (w, h), color).absolute().top_0().left_0());
-    let picture = div().relative().flex_none().w(px(w)).h(px(h)).child(drawing(ic, (w, h), theme::text_dim()));
-    identified(id)
-        .min_h(px(56.0))
-        .px(px(14.0))
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(px(16.0))
-        .child(picture.children(parts))
-        .child(name_and_about(name, None))
-        .child(control)
-}
-
-/// One of the wide drawings among the icons.
-fn drawing(ic: Icon, (w, h): (f32, f32), color: gpui::Rgba) -> gpui::Svg {
-    gpui::svg().path(ic.path()).w(px(w)).h(px(h)).flex_none().text_color(color)
 }
 
 /// A row that opens something, wherever on it the click lands.

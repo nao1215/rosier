@@ -450,8 +450,8 @@ fn books_open_as_set_unless_something_else_decides(cx: &mut TestAppContext) {
     assert_eq!(layout(&mut h), Some((false, false, true)));
     h.click("settings-first-view-1");
     assert_eq!(layout(&mut h), Some((true, false, false)));
-    h.click("settings-crop");
-    h.click("settings-split");
+    h.click("settings-crop-0");
+    h.click("settings-split-0");
     assert!(h.read(|r| r.viewer.books.crop_margins() && r.viewer.books.split_wide()));
     h.keys("escape");
     assert_eq!(h.read(|r| r.base.lib.layouts().len()), 1, "it is chosen for no book");
@@ -673,26 +673,27 @@ fn the_settings_fit_a_small_window_in_every_language(cx: &mut TestAppContext) {
             ),
             (
                 Page::Viewer,
-                &["settings-ctrl-wheel-1", "settings-filmstrip", "settings-magnifier", "settings-seek-frames"],
+                &["settings-ctrl-wheel-1", "settings-filmstrip-1", "settings-magnifier", "settings-seek-frames-1"],
             ),
-            (Page::Books, &["settings-direction-1", "settings-first-view-2", "settings-crop", "settings-split"]),
+            (Page::Books, &["settings-direction-1", "settings-first-view-2", "settings-crop-1", "settings-split-1", "settings-sharp-books-1"]),
             (
                 Page::Library,
                 &[
                     "settings-video-tiles-0",
                     "settings-book-tiles-2",
-                    "settings-favorites",
-                    "settings-folder-colors",
-                    "settings-boards",
+                    "settings-raw-jpeg-1",
+                    "settings-favorites-1",
+                    "settings-folder-colors-1",
+                    "settings-boards-1",
                 ],
             ),
-            (Page::Search, &["settings-prompts"]),
+            (Page::Search, &["settings-prompts-1"]),
             (Page::Privacy, &["settings-private"]),
             (Page::Support, &["support-sponsor", "support-star"]),
             (Page::About, &["about-source", "about-licenses"]),
         ] {
             h.click(&format!("settings-{at:?}"));
-            if matches!(at, Page::Privacy | Page::Viewer | Page::Library | Page::General) {
+            if matches!(at, Page::Privacy | Page::Viewer | Page::Library | Page::General | Page::Books) {
                 // The last row can be under what fits, so the page scrolls.
                 h.keys("end");
             }
