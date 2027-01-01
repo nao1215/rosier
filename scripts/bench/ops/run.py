@@ -222,7 +222,9 @@ def run_flow(binary, flow, library, output, timeout, shaders):
         for key in ("WAYLAND_DISPLAY", "ROSIER_SERIAL_THUMBS", "ROSIER_NO_BACKDROP", "ROSIER_OPTRACE_NO_PREFETCH"):
             env.pop(key, None)
         if settings.get("prefetch") == "off": env["ROSIER_OPTRACE_NO_PREFETCH"] = "1"
-        subprocess.run([binary, "init"], env=env, stdout=subprocess.DEVNULL, check=True)
+        # A release before `rosier init` creates its library itself, and would take the word for a file to open.
+        if b"rosier init" in subprocess.run([binary, "--help"], env=env, capture_output=True).stdout:
+            subprocess.run([binary, "init"], env=env, stdout=subprocess.DEVNULL, check=True)
         argv = [str(binary)]
         if not any(row[0] == "onboarding" for row in steps): argv.append(settings.get("launch", source))
         # Timestamp is in the same monotonic clock used by optrace on Linux.
