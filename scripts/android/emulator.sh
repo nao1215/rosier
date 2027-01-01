@@ -3,11 +3,6 @@
 set -euo pipefail
 export ANDROID_AVD_HOME="$PWD/avd" ANDROID_USER_HOME="$HOME/.android"
 mkdir -p "$ANDROID_AVD_HOME" "$ANDROID_USER_HOME"
-# On a nested KVM, as on GitHub's runners, the emulator would cover the app
-# with a dialog about it. kago gives the app a config folder of its own.
-conf="${XDG_CONFIG_HOME:-$HOME/.config}/Android Open Source Project"
-mkdir -p "$conf"
-printf '[set]\nshowNestedWarning=false\n' > "$conf/Emulator.conf"
 image='system-images;android-36;google_apis;x86_64'
 avdmanager create avd -n "$ROSIER_AVD" -k "$image" -d pixel_2 <<< no >/dev/null
 conf="$ANDROID_AVD_HOME/$ROSIER_AVD.avd/config.ini"
@@ -20,9 +15,11 @@ skin.name=540x900
 skin.path=540x900
 showDeviceFrame=no
 CFG
+# On a nested KVM, as on GitHub's runners, the emulator would otherwise cover
+# the app with a dialog about it.
 emulator -avd "$ROSIER_AVD" -port "${ANDROID_SERIAL#emulator-}" -accel on \
     -fixed-scale -skin 540x900 -no-snapshot -no-audio -no-boot-anim \
-    -gpu swiftshader -cores 2 -memory 3072 -no-metrics >emu.log 2>&1 &
+    -gpu swiftshader -cores 2 -memory 3072 -no-metrics -no-nested-warnings >emu.log 2>&1 &
 pid=$!
 while kill -0 "$pid" 2>/dev/null; do
     if [[ -f quit ]]; then
