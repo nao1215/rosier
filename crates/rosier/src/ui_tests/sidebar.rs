@@ -470,8 +470,7 @@ fn a_color_picked_twice_quickly_ends_where_it_started(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         for _ in 0..2 {
             r.overlays().open_color_menu(src.clone(), cx);
-            let home = r.home.clone();
-            r.overlays().pick_color_menu_row(&home, 0, cx);
+            r.overlays().pick_color_menu_row(0).expect("the menu is open").apply(r, cx);
         }
         assert!(r.browser.colors.busy(), "busy until the folder is read back");
     });

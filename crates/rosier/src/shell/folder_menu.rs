@@ -42,6 +42,24 @@ impl FolderMenu {
     }
 }
 
+/// A color row picked in the folder menu: what to do to the colors of which folder. The menu
+/// only says so; the library's colors are changed by the app (`ColorPick::apply`).
+#[must_use]
+pub(crate) struct ColorPick {
+    dir: PathBuf,
+    change: Change,
+}
+
+impl ColorPick {
+    /// Changes the folder's colors as picked, while folder colors are on.
+    pub(crate) fn apply(self, app: &mut Rosier, cx: &mut Context<Rosier>) {
+        if let Some(on) = app.settings.features().folder_colors() {
+            app.browser.colors.change(on, &app.home, self.dir, self.change, cx);
+        }
+        cx.notify();
+    }
+}
+
 impl super::Menus {
     /// The menu of a sidebar folder, while it is open.
     pub(crate) fn folder_menu(&self) -> Option<&FolderMenu> {
@@ -97,8 +115,8 @@ impl crate::app::Overlays<'_> {
     ///
     /// Up and Down move through the rows shown last, and Enter picks the one
     /// they are on. Right goes into the colors and Left back out of them.
-    pub(crate) fn folder_menu_key(&mut self, home: &crate::home::Home, key: &str, cx: &mut Context<Rosier>) {
-        let Some(menu) = &mut self.shell.menus.folder_menu else { return };
+    pub(crate) fn folder_menu_key(&mut self, key: &str, cx: &mut Context<Rosier>) -> Option<ColorPick> {
+        let menu = self.shell.menus.folder_menu.as_mut()?;
         let last = match (menu.colors, menu.with_colors) {
             (true, _) => FolderMenu::REMOVE_ALL,
             (false, true) => FolderMenu::COLOR,
@@ -116,20 +134,17 @@ impl crate::app::Overlays<'_> {
                 menu.cursor = Some(FolderMenu::COLOR);
             }
             ("enter", Some(FolderMenu::OPEN)) if !menu.colors => self.shell.menus.open_folder_in_file_manager(cx),
-            ("enter", Some(row)) => self.pick_color_menu_row(home, row, cx),
-            _ => return,
+            ("enter", Some(row)) => return self.pick_color_menu_row(row),
+            _ => return None,
         }
         cx.notify();
+        None
     }
 
-    /// Closes the folder menu and does to its folder what the color row
-    /// `row` says.
-    pub(crate) fn pick_color_menu_row(&mut self, home: &crate::home::Home, row: usize, cx: &mut Context<Rosier>) {
-        let Some(menu) = self.shell.menus.folder_menu.take() else { return };
-        let Some(on) = self.settings.features().folder_colors() else { return };
-        let change = FolderMenu::picked(row);
-        self.browser.colors.change(on, home, menu.dir, change, cx);
-        cx.notify();
+    /// Closes the folder menu, with what the color row `row` says to do to its folder.
+    pub(crate) fn pick_color_menu_row(&mut self, row: usize) -> Option<ColorPick> {
+        let menu = self.shell.menus.folder_menu.take()?;
+        Some(ColorPick { dir: menu.dir, change: FolderMenu::picked(row) })
     }
 }
 
