@@ -48,7 +48,6 @@ pub(crate) use controls::PaneMenu;
 pub(crate) use controls::Slider;
 pub(crate) use early::{Early, EarlyPage};
 pub(crate) use frames::show_waiting_frame_later;
-pub(crate) use hidden::{Again, JustHidden, Regroup};
 pub(crate) use load::{NOTE_TIME, PRESS_HELD, cannot_open, page_long, view_long};
 pub(crate) use panes::Panes;
 pub(crate) use playing::Asked;
@@ -86,8 +85,6 @@ pub(crate) struct Viewer {
     rng: Rng,
     pub(crate) recent: recent::Recent,
     pub(crate) pip: little_window::Pip,
-    /// The file hidden last from the viewer, while it can be brought back.
-    just_hidden: Option<JustHidden>,
 }
 
 impl Viewer {
@@ -147,7 +144,6 @@ impl Viewer {
             rng: Rng::seeded(),
             recent: Default::default(),
             pip: Default::default(),
-            just_hidden: None,
         }
     }
 
@@ -171,11 +167,9 @@ impl Viewer {
             rng: _,
             recent: _,
             pip: _,
-            just_hidden,
         } = self;
         // What was decoded early is known by its file.
         let _ = early;
         panes.follow(to, raw_with_jpeg);
-        just_hidden.iter_mut().for_each(|hidden| hidden.follow(to));
     }
 }

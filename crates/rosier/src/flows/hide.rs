@@ -3,7 +3,8 @@
 use crate::entries::EntryIx;
 use crate::library::{Library, Marked, kept};
 use crate::pane::plays_listed;
-use crate::viewer::{JustHidden, Panes, Regroup};
+use crate::undo::{JustHidden, Regroup};
+use crate::viewer::Panes;
 
 /// The file on screen in pane `ix` that can be hidden.
 #[derive(Clone, Copy)]
@@ -98,7 +99,7 @@ mod tests {
     use crate::entries::{nr, nrs};
     use crate::library::PaneSource;
     use crate::pane::{Opened, Pane};
-    use crate::viewer::Again;
+    use crate::undo::Again;
 
     fn library() -> Library {
         crate::library::tests::photos(&["/a.jpg", "/b.jpg", "/c.jpg", "/d.jpg", "/e.jpg"].map(|path| (path, 0)))

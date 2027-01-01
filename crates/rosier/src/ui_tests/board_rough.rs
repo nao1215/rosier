@@ -667,7 +667,7 @@ impl Rough {
         // Whatever ended the writing, the text is on the board. Another may have come there
         // with the next step.
         if let Some(text) = written.filter(|_| self.h.read(|r| r.boards.draft().is_none())) {
-            let there = self.h.read(|r| r.boards.all_notes().contains(&text));
+            let there = self.h.read(|r| r.boards.all_notes(&r.base.undo).contains(&text));
             assert!(there, "{text:?} is lost\n{}", self.done.join("\n"));
         }
         self.sound();

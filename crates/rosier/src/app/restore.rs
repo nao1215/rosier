@@ -94,6 +94,7 @@ impl Rosier {
         // What is looked at in private mode leaves no thumbnail on disk.
         self.base.pictures.keep_on_disk(!self.base.record.private().on());
         self.board_goes_private(cx);
+        self.base.undo.private_mode_changed();
         let text =
             i18n::t(if self.base.record.private().on() { "note.private_on" } else { "note.private_off" }).to_string();
         match self.base.nav.screen() {

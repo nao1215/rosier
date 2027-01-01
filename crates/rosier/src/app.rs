@@ -161,9 +161,22 @@ pub(crate) struct Base {
     /// Where the library and its small files are.
     pub(crate) home: crate::home::Home,
     pub(crate) tagging: crate::tagging::Tagging,
+    /// The last step that can be undone, while it can.
+    pub(crate) undo: crate::undo::Undo,
 }
 
 impl Base {
+    /// Keeps `step` to be undone for as long as it can be, in place of the one before of its kind.
+    pub(crate) fn keep_undo(&mut self, step: crate::undo::Undoable, cx: &mut Context<Rosier>) {
+        let (lasts, kept) = self.undo.keep(step);
+        jobs::later(cx, lasts, move |this, cx| {
+            // Unless another of its kind was kept since.
+            if this.base.undo.expire(kept) {
+                cx.notify();
+            }
+        });
+    }
+
     /// What files and folders are called on the screen now.
     pub(crate) fn names(&self) -> crate::names::Names<'_> {
         crate::names::Names { lib: &self.lib, settings: &self.settings }
@@ -291,6 +304,7 @@ impl Rosier {
                 record: crate::record::Record::new(Saver::new(&home, marks, cx)),
                 home,
                 tagging: Default::default(),
+                undo: Default::default(),
             },
             boards: Boards::default(),
             browser: Browser::new(search, crate::browser::Colors::new(crate::browser::start_color_writer(cx))),
@@ -483,7 +497,7 @@ impl Render for Rosier {
         let confirm = self.shell.render_confirm_remove(&mut self.base, cx);
         let alert = self.base.save_alert();
         // One hidden last from the viewer, which has come back to the library.
-        let hidden = (browse && self.viewer.can_unhide())
+        let hidden = (browse && self.base.undo.hidden().is_some())
             .then(|| crate::viewer::ui::hidden_note_at(64.0, f32::from(window.viewport_size().width), cx));
         let root = div().id("rosier");
         #[cfg(feature = "devtools")]

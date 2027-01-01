@@ -5,6 +5,7 @@
 //! pane shows pictures.
 
 use crate::prefs::Settings;
+use crate::undo::Undo;
 use crate::viewer::Viewer;
 use crate::viewer::jobs_on_a_pane::Sight;
 use gpui::{
@@ -267,7 +268,7 @@ impl Rosier {
                     primary_button(("pane-pick", ix), t("pane.empty.pick"))
                         .on_click(cx.listener(move |this, _, _, cx| this.screens().browse(Some(ix), cx))),
                 )
-                .children(hidden_note(&self.viewer, ix, w, cx))
+                .children(hidden_note(&self.viewer, &self.base.undo, ix, w, cx))
                 .children(focused.then(focus_ring))
                 .into_any_element();
         }
@@ -304,7 +305,7 @@ impl Rosier {
 
         // Where a step by hand landed, for a moment: below the top bar, so
         // it shows whether or not the bars are out.
-        if let Some(note) = hidden_note(&self.viewer, ix, w, cx) {
+        if let Some(note) = hidden_note(&self.viewer, &self.base.undo, ix, w, cx) {
             root = root.child(note);
         } else if let Some(note) = self.viewer.note_over(ix) {
             root = root.child(note_label(note, w));
@@ -530,8 +531,8 @@ fn pane_frame(viewer: &Viewer, ix: usize, w: f32, h: f32, cx: &mut Context<Rosie
 /// It keeps one place, above where the player bar comes up, so the button
 /// does not move away from a pointer on its way to it. The filmstrip stays
 /// away meanwhile (see `filmstrip`).
-fn hidden_note(viewer: &Viewer, ix: usize, w: f32, cx: &mut Context<Rosier>) -> Option<AnyElement> {
-    (viewer.hidden_from() == Some(ix)).then(|| hidden_note_at(16.0 + theme::PILL_H + 10.0, w, cx))
+fn hidden_note(viewer: &Viewer, undo: &Undo, ix: usize, w: f32, cx: &mut Context<Rosier>) -> Option<AnyElement> {
+    (viewer.hidden_from(undo) == Some(ix)).then(|| hidden_note_at(16.0 + theme::PILL_H + 10.0, w, cx))
 }
 
 /// A book's bookmark, as in Kindle: a ribbon hanging from the
