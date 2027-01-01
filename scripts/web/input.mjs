@@ -49,10 +49,23 @@ if (step === "load") {
     if (!renderer?.includes("SwiftShader")) throw Error("Expected WebGL2 on SwiftShader");
     // The window can still be taking its size from kago when the page is up.
     const measure = () => evaluate('[innerWidth,innerHeight,devicePixelRatio,navigator.language, Date.now()]');
-    let size = await measure();
-    for (let tries = 0; tries < 100 && (size[0] !== +width || size[1] !== +height); tries++) {
-        await delay(100);
-        size = await measure();
+    const wrong = size => size[0] !== +width || size[1] !== +height;
+    const settle = async () => {
+        let size = await measure();
+        for (let tries = 0; tries < 100 && wrong(size); tries++) {
+            await delay(100);
+            size = await measure();
+        }
+        return size;
+    };
+    let size = await settle();
+    // Chrome that could not read the output's size at the start stays a window of its own, 780 by
+    // 580 at 10, 10, in place of the kiosk's full screen. Going full screen again fills the output.
+    if (wrong(size)) {
+        const {windowId} = await send("Browser.getWindowForTarget");
+        await send("Browser.setWindowBounds", {windowId, bounds: {windowState: "normal"}});
+        await send("Browser.setWindowBounds", {windowId, bounds: {windowState: "fullscreen"}});
+        size = await settle();
     }
     if (size[0] !== +width || size[1] !== +height || size[2] !== 1 ||
         size[3] !== "ja" || size[4] !== 1798761600000) throw Error("Unexpected viewport or locale " + size);
