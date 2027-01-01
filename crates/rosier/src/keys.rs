@@ -397,7 +397,7 @@ impl Rosier {
                     self.marker().toggle_favorite(on, i, cx);
                 }
             }
-            Command::Scroll { down } => drive::hand(f, self).scroll(down, cx),
+            Command::Scroll { down } => drive::scroll_a_little(f, self, down, cx),
             Command::Page(by) => drive::stepper(f, self).by_hand(by, cx),
             Command::End(last) => drive::stepper(f, self).end_by_hand(last, cx),
             Command::Volume { up } => {

@@ -2,7 +2,7 @@
 
 use crate::library::Library;
 use crate::viewer::Viewer;
-use crate::viewer::jobs_on_a_pane::{Film, Hand};
+use crate::viewer::jobs_on_a_pane::Film;
 use gpui::Context;
 
 use crate::app::Rosier;
@@ -10,7 +10,7 @@ use crate::command::Viewing;
 use crate::i18n;
 
 /// How far Up and Down move a vertical scroll, as a part of the pane's height.
-const ARROW_SCROLL: f32 = 0.15;
+pub(super) const ARROW_SCROLL: f32 = 0.15;
 
 impl Viewer {
     /// What the chosen pane has that keys go by.
@@ -85,21 +85,5 @@ impl Film<'_> {
             i18n::tf("note.volume", &[("n", format!("{:.0}", p.play.volume))])
         };
         self.viewer.note_key(self.ix, text, cx);
-    }
-}
-
-impl Hand<'_> {
-    /// Moves the column a little.
-    pub(crate) fn scroll(&mut self, down: bool, cx: &mut Context<Rosier>) {
-        let step = self.viewer.panes[self.ix].view.rect.3 * ARROW_SCROLL;
-        let before = self.viewer.panes[self.ix].cursor();
-        self.viewer
-            .strip_of(self.lib, self.settings, self.record, self.nav, self.ix)
-            .scroll(if down { step } else { -step }, cx);
-        // Scrolled back from the end, a slideshow glides on, as with
-        // the wheel. Still at the end, its wait goes on.
-        if self.viewer.panes[self.ix].cursor() != before {
-            self.viewer.panes[self.ix].reading_mut().column_mut().stopped = false;
-        }
     }
 }

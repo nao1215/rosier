@@ -280,7 +280,7 @@ fn what_is_borrowed_together_stays_small() {
 /// by name and type. The macro adds the viewer and the pane. ArchUnitRust reads the code before
 /// macros are expanded, so the rule reads the calls of `job!`. An owner a job stops borrowing comes
 /// off its list in the same change, and a shared borrow stays shared.
-const JOB_OWNERS: [(&str, &[&str]); 8] = [
+const JOB_OWNERS: [(&str, &[&str]); 7] = [
     ("Strip", &OWNERS_OF_WHAT_OPENS),
     ("Reader", &OWNERS_OF_WHAT_KEEPS),
     ("Sight", &["viewer: &mut Viewer", "lib: &Library", "settings: &Settings", "ix: usize"]),
@@ -296,21 +296,6 @@ const JOB_OWNERS: [(&str, &[&str]); 8] = [
             "nav: &Navigation",
             "ingest: &Ingest",
             "tagging: &mut Tagging",
-            "ix: usize",
-        ],
-    ),
-    (
-        "Hand",
-        &[
-            "viewer: &mut Viewer",
-            "lib: &mut Library",
-            "settings: &Settings",
-            "record: &mut Record",
-            "nav: &Navigation",
-            "ingest: &Ingest",
-            "window: &mut MainWindow",
-            "tagging: &mut Tagging",
-            "input: &mut Input",
             "ix: usize",
         ],
     ),
@@ -335,10 +320,9 @@ const OWNERS_OF_WHAT_KEEPS: [&str; 7] = [
 
 /// Which job builds which other one in its methods, whether at once or in a callback. It only
 /// shrinks: what one job does for another goes to a function that borrows what that work needs.
-const JOBS_BUILT_BY_JOBS: [(&str, &[&str]); 7] = [
+const JOBS_BUILT_BY_JOBS: [(&str, &[&str]); 6] = [
     ("Film", &["Opener", "Stepper"]),
     ("Follower", &["Opener"]),
-    ("Hand", &["Sight", "Stepper", "Strip"]),
     ("Opener", &["Strip"]),
     ("Reader", &["Opener"]),
     ("Stepper", &["Opener", "Strip"]),

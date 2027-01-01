@@ -10,7 +10,7 @@ use gpui::Context;
 use crate::app::Rosier;
 use crate::pane::{PaneError, StripPage};
 use crate::viewer::column::fill_column;
-use crate::viewer::jobs_on_a_pane::{Film, Follower, Hand, Opener, Reader, Sight, Stepper, Strip};
+use crate::viewer::jobs_on_a_pane::{Film, Follower, Opener, Reader, Sight, Stepper, Strip};
 use crate::viewer::load::{Failure, Recovery};
 use rosier_media::video::Msg;
 
@@ -47,22 +47,6 @@ pub(crate) fn opener(ix: usize, app: &mut Rosier) -> Opener<'_> {
 pub(crate) fn film(ix: usize, app: &mut Rosier) -> Film<'_> {
     let b = &mut app.base;
     app.viewer.film_of(&mut b.lib, &b.settings, &mut b.record, &b.nav, &b.ingest, &mut b.tagging, ix)
-}
-
-/// The `Hand` of pane `ix`.
-pub(crate) fn hand(ix: usize, app: &mut Rosier) -> Hand<'_> {
-    let b = &mut app.base;
-    app.viewer.hand_of(
-        &mut b.lib,
-        &b.settings,
-        &mut b.record,
-        &b.nav,
-        &b.ingest,
-        &mut b.window,
-        &mut b.tagging,
-        &mut b.input,
-        ix,
-    )
 }
 
 /// The `Follower` of pane `ix`.
@@ -182,5 +166,17 @@ pub(crate) fn go_on_after_tags(app: &mut Rosier, cx: &mut Context<Rosier>) {
         // They may have been opened since.
         film(ix, app).close_its_controls();
         film(ix, app).go_on_after_end(cx);
+    }
+}
+
+/// Moves the column of pane `ix` a little, for the arrow keys.
+pub(crate) fn scroll_a_little(ix: usize, app: &mut Rosier, down: bool, cx: &mut Context<Rosier>) {
+    let step = app.viewer.panes[ix].view.rect.3 * super::keys::ARROW_SCROLL;
+    let before = app.viewer.panes[ix].cursor();
+    strip(ix, app).scroll(if down { step } else { -step }, cx);
+    // Scrolled back from the end, a slideshow glides on, as with
+    // the wheel. Still at the end, its wait goes on.
+    if app.viewer.panes[ix].cursor() != before {
+        app.viewer.panes[ix].reading_mut().column_mut().stopped = false;
     }
 }
