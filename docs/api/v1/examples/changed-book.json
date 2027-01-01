@@ -1,0 +1,43 @@
+[
+  {
+    "operation": "GET /items/{item_id}/book",
+    "parameters": {"item_id": "Iw15", "item_version": "b4"},
+    "status": 200,
+    "response": {"item_id": "Iw15", "item_version": "b4", "page_count": 15}
+  },
+  {
+    "operation": "GET /items/{item_id}/book/pages/{page}",
+    "parameters": {"item_id": "Iw15", "item_version": "b4", "page": 7},
+    "status": 409,
+    "response": {"code": "stale", "message": "Read the new manifest."}
+  },
+  {
+    "operation": "GET /items/{item_id}",
+    "parameters": {"item_id": "Iw15"},
+    "status": 200,
+    "response": {
+      "id": "Iw15",
+      "source_id": "S1a",
+      "title": "Voyage",
+      "kind": "book",
+      "item_version": "b5",
+      "revision": "r7",
+      "favorite": false,
+      "stars": 0,
+      "tags": [],
+      "position": {"unit": "page", "index": 1, "second_half": false}
+    }
+  },
+  {
+    "operation": "GET /items/{item_id}/book",
+    "parameters": {"item_id": "Iw15", "item_version": "b5"},
+    "status": 200,
+    "response": {"item_id": "Iw15", "item_version": "b5", "page_count": 14}
+  },
+  {
+    "operation": "GET /items/{item_id}/book/pages/{page}",
+    "parameters": {"item_id": "Iw15", "item_version": "b5", "page": 7},
+    "status": 200,
+    "headers": {"Content-Type": "image/jpeg", "Content-Length": 83038, "Cache-Control": "private, no-store"}
+  }
+]

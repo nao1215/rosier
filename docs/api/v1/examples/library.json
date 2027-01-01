@@ -1,0 +1,100 @@
+[
+  {
+    "operation": "GET /sources",
+    "parameters": {"limit": 1},
+    "status": 200,
+    "response": {"sources": [{"id": "S1a", "name": "Trips"}], "next_cursor": "d9"}
+  },
+  {
+    "operation": "GET /sources",
+    "parameters": {"limit": 1, "cursor": "d9"},
+    "status": 200,
+    "response": {"sources": [{"id": "S2b", "name": "Trips"}]}
+  },
+  {
+    "operation": "GET /library",
+    "parameters": {"limit": 1, "source_id": "S1a"},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": "Iw15",
+          "source_id": "S1a",
+          "title": "Voyage",
+          "kind": "book",
+          "item_version": "b4",
+          "revision": "r6",
+          "favorite": false,
+          "stars": 0,
+          "tags": [],
+          "position": {"unit": "page", "index": 1, "second_half": false}
+        }
+      ],
+      "next_cursor": "p23"
+    }
+  },
+  {
+    "operation": "GET /library",
+    "parameters": {"limit": 1, "source_id": "S1a", "cursor": "p23"},
+    "status": 409,
+    "response": {"code": "stale", "message": "Restart the list."}
+  },
+  {
+    "operation": "GET /library",
+    "parameters": {"source_id": "S1a", "kind": "image", "favorite": true, "min_stars": 3, "tag": "coast"},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": "Ix72",
+          "source_id": "S1a",
+          "title": "夕日",
+          "kind": "image",
+          "item_version": "c7",
+          "revision": "r2",
+          "favorite": true,
+          "stars": 4,
+          "tags": ["coast"]
+        }
+      ]
+    }
+  },
+  {
+    "operation": "GET /search",
+    "parameters": {"q": "夕日", "limit": 10},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": "Ix72",
+          "source_id": "S1a",
+          "title": "夕日",
+          "kind": "image",
+          "item_version": "c7",
+          "revision": "r2",
+          "favorite": true,
+          "stars": 4,
+          "tags": ["coast"]
+        }
+      ]
+    }
+  },
+  {
+    "operation": "GET /items/{item_id}",
+    "parameters": {"item_id": "Iy28"},
+    "status": 200,
+    "response": {
+      "id": "Iy28",
+      "source_id": "S1a",
+      "title": "Waves",
+      "kind": "video",
+      "item_version": "m3",
+      "revision": "r1",
+      "favorite": false,
+      "stars": 0,
+      "tags": ["coast"],
+      "position": {"unit": "milliseconds", "offset": 0},
+      "duration_ms": 98000
+    }
+  }
+]

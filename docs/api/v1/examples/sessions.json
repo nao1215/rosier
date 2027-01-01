@@ -1,0 +1,85 @@
+[
+  {
+    "operation": "POST /session",
+    "request": {"password": "example-only", "device_name": "Tablet"},
+    "status": 201,
+    "headers": {"Set-Cookie": "rosier_session=example-session; Path=/api/v1; Secure; HttpOnly; SameSite=Strict"},
+    "response": {
+      "api_version": 1,
+      "capability_version": 1,
+      "library_id": "LqF8",
+      "session_id": "Sim27",
+      "allowed_operations": [
+        "currentSession",
+        "logout",
+        "revokeSession",
+        "listSources",
+        "listItems",
+        "search",
+        "getItem",
+        "thumbnail",
+        "stillImage",
+        "bookManifest",
+        "bookPage",
+        "video",
+        "setFavorite",
+        "setStars",
+        "setPosition"
+      ],
+      "max_page_size": 100,
+      "max_search_chars": 256,
+      "media": {
+        "thumbnail_sizes": [128, 256, 512],
+        "image_types": ["image/jpeg"],
+        "video_types": ["video/mp4"],
+        "byte_ranges": true
+      }
+    }
+  },
+  {
+    "operation": "GET /session",
+    "status": 200,
+    "response": {
+      "api_version": 1,
+      "capability_version": 1,
+      "library_id": "LqF8",
+      "session_id": "Sim27",
+      "allowed_operations": [
+        "currentSession",
+        "logout",
+        "revokeSession",
+        "listSources",
+        "listItems",
+        "search",
+        "getItem",
+        "thumbnail",
+        "stillImage",
+        "bookManifest",
+        "bookPage",
+        "video",
+        "setFavorite",
+        "setStars",
+        "setPosition"
+      ],
+      "max_page_size": 100,
+      "max_search_chars": 256,
+      "media": {
+        "thumbnail_sizes": [128, 256, 512],
+        "image_types": ["image/jpeg"],
+        "video_types": ["video/mp4"],
+        "byte_ranges": true
+      }
+    }
+  },
+  {"operation": "DELETE /sessions/{session_id}", "parameters": {"session_id": "Sb3g"}, "status": 204},
+  {
+    "operation": "DELETE /session",
+    "status": 204,
+    "headers": {"Set-Cookie": "rosier_session=; Max-Age=0; Path=/api/v1; Secure; HttpOnly; SameSite=Strict"}
+  },
+  {
+    "operation": "GET /session",
+    "status": 401,
+    "response": {"code": "unauthenticated", "message": "Please sign in."}
+  }
+]

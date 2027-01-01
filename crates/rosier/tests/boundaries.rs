@@ -97,13 +97,15 @@ fn forbidden(root: &str, package: &Value, kind: &str) -> bool {
     if (leaf || remote) && server {
         return true;
     }
-    leaf && (matches!(name, "tokio" | "async-std" | "smol" | "reqwest" | "http" | "image" | "notify" | "jwalk")
-        || categories.iter().any(|c| {
-            matches!(
-                c.as_str().unwrap().split("::").next().unwrap(),
-                "gui" | "network-programming" | "web-programming" | "database" | "multimedia" | "filesystem"
-            )
-        }))
+    leaf && (matches!(
+        name,
+        "tokio" | "async-std" | "smol" | "reqwest" | "http" | "hyper" | "image" | "notify" | "jwalk"
+    ) || categories.iter().any(|c| {
+        matches!(
+            c.as_str().unwrap().split("::").next().unwrap(),
+            "gui" | "network-programming" | "web-programming" | "database" | "multimedia" | "filesystem"
+        )
+    }))
 }
 
 struct Edge<'a> {
@@ -385,6 +387,9 @@ fn gpui_and_http_stay_in_their_adapters() {
     for (root, name) in [
         ("rosier-core", "gpui"),
         ("rosier-api", "gpui_platform"),
+        ("rosier-api", "hyper"),
+        ("rosier-api", "tokio"),
+        ("rosier-api", "rusqlite"),
         ("rosier-store", "gpui"),
         ("rosier-server", "gpui"),
         ("rosier-core", "axum"),

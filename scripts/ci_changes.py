@@ -17,7 +17,7 @@ import tomllib
 # their server fixtures. No iOS runner until the host exists.
 DESKTOP = {"rust", "screens"}
 CLIENTS = {"web", "android"}
-CONTRACT = CLIENTS | {"server"}
+CONTRACT = CLIENTS | {"api", "server"}
 ALL = DESKTOP | CONTRACT
 PRODUCTS = {
     "rosier": DESKTOP,
@@ -216,6 +216,10 @@ def cargo_jobs(base, head, changes, push):
 
 
 def other_jobs(path):
+    if path.startswith("docs/api/"):
+        return CONTRACT
+    if path == "scripts/check-api.sh":
+        return {"api"}
     if path.endswith(".rs") and not path.startswith("fuzz/"):
         return ALL  # Rust outside the known Cargo projects
     if path == "docs/privacy/index.html":  # included in a Rust test
@@ -246,7 +250,7 @@ def other_jobs(path):
         return DESKTOP | CLIENTS
     if path.startswith(("tests/contracts/", "tests/fixtures/contract", "tests/fixtures/api/", "contracts/")):
         return CONTRACT
-    for target in CONTRACT:
+    for target in CLIENTS | {"server"}:
         if path == f"scripts/build-{target}.sh":
             return {target}
     if path.startswith(("android/", "gradle/", "scripts/android/", "packaging/android/")) or path in {

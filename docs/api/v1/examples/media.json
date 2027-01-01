@@ -1,0 +1,68 @@
+[
+  {
+    "operation": "GET /items/{item_id}/thumbnail",
+    "parameters": {"item_id": "Ix72", "item_version": "c7", "size": 256},
+    "status": 200,
+    "headers": {"Content-Type": "image/jpeg", "Content-Length": 4502, "Cache-Control": "private, no-store"}
+  },
+  {
+    "operation": "GET /items/{item_id}/image",
+    "parameters": {"item_id": "Ix72", "item_version": "c7"},
+    "status": 200,
+    "headers": {"Content-Type": "image/jpeg", "Content-Length": 682471, "Cache-Control": "private, no-store"}
+  },
+  {
+    "operation": "GET /items/{item_id}/video",
+    "parameters": {"item_id": "Iy28", "item_version": "m3"},
+    "status": 200,
+    "headers": {
+      "Content-Type": "video/mp4",
+      "Content-Length": 8000000,
+      "Cache-Control": "private, no-store",
+      "Accept-Ranges": "bytes"
+    }
+  },
+  {
+    "operation": "GET /items/{item_id}/video",
+    "parameters": {"item_id": "Iy28", "item_version": "m3", "Range": "bytes=1024-2047"},
+    "status": 206,
+    "headers": {
+      "Content-Type": "video/mp4",
+      "Content-Length": 1024,
+      "Cache-Control": "private, no-store",
+      "Accept-Ranges": "bytes",
+      "Content-Range": "bytes 1024-2047/8000000"
+    }
+  },
+  {
+    "operation": "GET /items/{item_id}/video",
+    "parameters": {"item_id": "Iy28", "item_version": "m3", "Range": "bytes=-500"},
+    "status": 206,
+    "headers": {
+      "Content-Type": "video/mp4",
+      "Content-Length": 500,
+      "Cache-Control": "private, no-store",
+      "Accept-Ranges": "bytes",
+      "Content-Range": "bytes 7999500-7999999/8000000"
+    }
+  },
+  {
+    "operation": "GET /items/{item_id}/video",
+    "parameters": {"item_id": "Iy28", "item_version": "m3", "Range": "bytes=7999000-"},
+    "status": 206,
+    "headers": {
+      "Content-Type": "video/mp4",
+      "Content-Length": 1000,
+      "Cache-Control": "private, no-store",
+      "Accept-Ranges": "bytes",
+      "Content-Range": "bytes 7999000-7999999/8000000"
+    }
+  },
+  {
+    "operation": "GET /items/{item_id}/video",
+    "parameters": {"item_id": "Iy28", "item_version": "m3", "Range": "bytes=8000000-"},
+    "status": 416,
+    "headers": {"Accept-Ranges": "bytes", "Content-Range": "bytes */8000000"},
+    "response": {"code": "range_not_satisfiable", "message": "Range outside video."}
+  }
+]
