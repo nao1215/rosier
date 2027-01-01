@@ -114,7 +114,7 @@ fn a_start_after_features_turned_off_shows_neither(cx: &mut TestAppContext) {
     });
     assert!(h.wait_for(|r| r.boards.stand.is_open().then_some(())).is_some());
     h.update(|r, _| r.save_session());
-    let file = h.read(|r| crate::session::file(r.base.saver.db_path()));
+    let file = h.read(|r| r.base.home.session());
     let text = std::fs::read_to_string(&file).unwrap();
     std::fs::write(&file, format!("{text}stars 0\nboards 0\n")).unwrap();
     let mut h = h.restart(cx);
@@ -208,7 +208,7 @@ fn a_pane_of_the_stars_turned_off_starts_on_its_folder(cx: &mut TestAppContext) 
     assert!(h.wait_for(|r| r.viewer.panes[0].current()).is_some());
     assert_eq!(h.read(|r| r.viewer.panes[0].items.len()), 2);
     h.update(|r, _| r.save_session());
-    let file = h.read(|r| crate::session::file(r.base.saver.db_path()));
+    let file = h.read(|r| r.base.home.session());
     let text = std::fs::read_to_string(&file).unwrap();
     std::fs::write(&file, format!("{text}stars 0\n")).unwrap();
     let mut h = h.restart(cx);
@@ -227,7 +227,7 @@ fn the_hearts_turned_off_read_no_folder_colors(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| (r.base.ingest.is_loaded() && !r.browser.colors.busy()).then_some(())).is_some());
     let src = h.read(|r| r.base.lib.sources()[0].path.clone());
     // Behind rosier's back, where it hears nothing of it.
-    let db = h.read(|r| r.base.saver.db_path().clone());
+    let db = h.read(|r| r.base.home.db().to_path_buf());
     crate::folder_colors::change(&db, &src, Change::Put(Color::Red))().unwrap();
     let colors = |h: &mut Harness| h.read(|r| r.base.lib.learned.colors_of(&src).to_vec());
     for on in [false, true] {
@@ -314,7 +314,7 @@ fn a_pane_of_the_hearts_turned_off_starts_on_its_folder(cx: &mut TestAppContext)
     h.update(|r, cx| r.open(a, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].current()).is_some());
     h.update(|r, _| r.save_session());
-    let file = h.read(|r| crate::session::file(r.base.saver.db_path()));
+    let file = h.read(|r| r.base.home.session());
     let text = std::fs::read_to_string(&file).unwrap();
     std::fs::write(&file, format!("{text}favorites 0\n")).unwrap();
     let mut h = h.restart(cx);
@@ -329,7 +329,7 @@ fn a_pane_of_the_hearts_turned_off_starts_on_its_folder(cx: &mut TestAppContext)
 fn the_boards_turned_off_are_not_listed(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.update(|r, _| r.save_session());
-    let file = h.read(|r| crate::session::file(r.base.saver.db_path()));
+    let file = h.read(|r| r.base.home.session());
     let text = std::fs::read_to_string(&file).unwrap();
     std::fs::write(&file, format!("{text}boards 0\n")).unwrap();
     let mut h = h.restart(cx);

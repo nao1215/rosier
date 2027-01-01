@@ -48,7 +48,7 @@ fn renamed_while_hidden(cx: &mut TestAppContext, scan: bool) {
     h.settle();
     probe::hold_rescans(true);
     std::fs::rename(&old, &new).unwrap();
-    let (db, source) = h.read(|r| (r.base.saver.db_path().clone(), r.base.lib.sources()[0].clone()));
+    let (db, source) = h.read(|r| (r.base.home.db().to_path_buf(), r.base.lib.sources()[0].clone()));
     let found = crate::db::sync_source_with(&mut crate::db::open(&db).unwrap(), &source, true).unwrap();
     assert_eq!(found.renamed.len(), 1);
     h.update(|r, cx| {

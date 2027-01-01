@@ -250,7 +250,7 @@ fn stars_are_given_from_the_grid_and_the_player_and_kept(cx: &mut TestAppContext
     assert_eq!(h.read(|r| (r.base.lib.rating(i), r.viewer.panes.len())), (0, 1));
     assert_eq!(h.read(|r| r.browser.tiles.shown().len()), 1);
     // Saved: a fresh read of the database has them.
-    let db = h.read(|r| r.base.saver.db_path().clone());
+    let db = h.read(|r| r.base.home.db().to_path_buf());
     let saved = h.wait_for(|_| {
         let r = crate::db::ratings(&crate::db::open(&db).ok()?).ok()?;
         (r.len() == 2).then_some(r)

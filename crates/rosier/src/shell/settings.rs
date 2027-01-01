@@ -167,10 +167,10 @@ impl SettingsWindow {
         match page {
             Page::Support => self.support.load(cx),
             Page::Privacy => {
-                let db_path = base.saver.db_path();
-                lock.read_password_again(db_path);
-                self.lock.load_previews(db_path, lock.pick(), cx);
-                lock.check_picture(db_path, cx);
+                let home = &base.home;
+                lock.read_password_again(home);
+                self.lock.load_previews(home, lock.pick(), cx);
+                lock.check_picture(home, cx);
             }
             _ => {}
         }

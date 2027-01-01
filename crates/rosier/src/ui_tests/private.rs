@@ -89,7 +89,7 @@ fn a_folder_dropped_in_private_mode_is_marked_at_once(cx: &mut TestAppContext) {
     h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&secret), None, cx));
     assert!(h.wait_for(|r| (r.base.lib.sources().len() == 2 && !r.base.ingest.is_reading()).then_some(())).is_some());
     let root = h.read(|r| r.base.lib.sources()[1].path.clone());
-    let db = h.read(|r| r.base.saver.db_path().clone());
+    let db = h.read(|r| r.base.home.db().to_path_buf());
     let conn = crate::db::open(&db).unwrap();
     // What the next start does after a crash.
     crate::db::forget_private_sources(&conn).unwrap();
@@ -110,7 +110,7 @@ fn a_book_counted_in_private_mode_is_not_kept(cx: &mut TestAppContext) {
     h.update(|r, cx| r.base.rescan(cx));
     assert_eq!(h.wait_for(|r| r.base.lib.find(&path).and_then(|i| r.base.lib.duration(i))), Some(2.0));
     let (db_path, id) = h.read(|r| {
-        (r.base.saver.db_path().clone(), r.base.lib.find(&path).map(|i| r.base.lib.entries()[i].id).unwrap())
+        (r.base.home.db().to_path_buf(), r.base.lib.find(&path).map(|i| r.base.lib.entries()[i].id).unwrap())
     });
     let kept = crate::db::watch(&crate::db::open(&db_path).unwrap()).unwrap();
     assert_eq!(kept.get(&id).and_then(|w| w.duration), None);
@@ -154,7 +154,7 @@ fn private_mode_keeps_no_history(cx: &mut TestAppContext) {
     rosier_media::book::tests::zip_of(&dir.join("a.cbz"), &files);
     h.update(|r, cx| r.base.rescan(cx));
     let a = h.wait_for(|r| r.base.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
-    let session = h.read(|r| crate::session::file(r.base.saver.db_path()));
+    let session = h.read(|r| r.base.home.session());
     h.keys("ctrl-shift-n");
     assert!(h.read(|r| r.base.private.on()));
     let _ = std::fs::remove_file(&session);
@@ -231,7 +231,7 @@ fn a_pane_opened_in_private_mode_stays_private(cx: &mut TestAppContext) {
         r.tick(cx);
         r.save_session();
     });
-    let session = h.read(|r| crate::session::file(r.base.saver.db_path()));
+    let session = h.read(|r| r.base.home.session());
     let text = std::fs::read_to_string(&session).unwrap_or_default();
     assert!(!text.contains("secret.cbz"), "{text}");
     h.keys("ctrl-shift-n");
@@ -381,7 +381,7 @@ fn a_folder_added_inside_a_private_one_stays(cx: &mut TestAppContext) {
         .expect("the folder added stays");
     assert_eq!(h.read(|r| r.base.lib.rating(i)), 5);
     assert!(h.read(|r| r.base.lib.find(&secret.join("a.png")).is_none()), "the rest is forgotten");
-    let conn = crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap();
+    let conn = crate::db::open(&h.read(|r| r.base.home.db().to_path_buf())).unwrap();
     let marked: Vec<_> = crate::db::bookmarks(&conn).unwrap().into_keys().collect();
     assert_eq!(marked, vec![book]);
 }
@@ -468,7 +468,7 @@ fn a_bookmark_made_as_rosier_quits_goes_with_the_private_folder(cx: &mut TestApp
         r.base.forget_private_sources();
     });
     let mut h = h.restart(cx);
-    let conn = crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap();
+    let conn = crate::db::open(&h.read(|r| r.base.home.db().to_path_buf())).unwrap();
     assert!(crate::db::bookmarks(&conn).unwrap().is_empty());
     assert!(crate::db::sources(&conn).unwrap().iter().all(|s| !book.starts_with(&s.path)));
 }
@@ -499,7 +499,7 @@ fn private_mode_leaves_older_bookmarks(cx: &mut TestAppContext) {
         r.base.forget_private_sources();
     });
     let mut h = h.restart(cx);
-    let conn = crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap();
+    let conn = crate::db::open(&h.read(|r| r.base.home.db().to_path_buf())).unwrap();
     assert!(crate::db::sources(&conn).unwrap().iter().all(|s| !book.starts_with(&s.path)));
     let kept = crate::db::bookmarks(&conn).unwrap();
     assert_eq!(kept.get(&book), Some(&[1].into_iter().collect()));
@@ -528,7 +528,7 @@ fn a_mark_made_just_before_a_private_folder_goes_is_gone_too(cx: &mut TestAppCon
     });
     assert!(h.wait_for(|r| r.base.lib.find(&book).is_none().then_some(())).is_some());
     h.settle();
-    let conn = crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap();
+    let conn = crate::db::open(&h.read(|r| r.base.home.db().to_path_buf())).unwrap();
     assert!(crate::db::bookmarks(&conn).unwrap().is_empty());
     assert!(crate::db::crops(&conn).unwrap().is_empty());
 }
@@ -550,7 +550,7 @@ fn a_folder_picked_in_private_mode_around_the_library_keeps_its_stars(cx: &mut T
     assert!(
         h.wait_for(|r| (!r.base.ingest.is_reading() && r.base.lib.sources()[0].path == parent).then_some(())).is_some()
     );
-    let db = h.read(|r| r.base.saver.db_path().clone());
+    let db = h.read(|r| r.base.home.db().to_path_buf());
     // What a next start does.
     let c = crate::db::open(&db).unwrap();
     crate::db::forget_private_sources(&c).unwrap();
@@ -570,7 +570,7 @@ fn a_folder_private_in_another_rosier_is_not_shown(cx: &mut TestAppContext) {
     let secret = h._dir.0.join("Secret");
     picture(&secret.join("s.png"), 20, 20, 1);
     let file = secret.canonicalize().unwrap().join("s.png");
-    let db = h.read(|r| r.base.saver.db_path().clone());
+    let db = h.read(|r| r.base.home.db().to_path_buf());
     let mut c = crate::db::open(&db).unwrap();
     crate::db::add_source_in(&c, &secret, true).unwrap();
     let src = crate::db::sources(&c).unwrap().into_iter().find(|s| file.starts_with(&s.path)).unwrap();
@@ -692,7 +692,7 @@ fn a_folder_dropped_in_private_mode_is_never_in_the_session(cx: &mut TestAppCont
     assert!(kept.panes[0].is_none());
     assert!(!kept.to_text().contains("secret"));
     let dir = h.close();
-    let written = std::fs::read_to_string(crate::session::file(&dir.0.join("data/rosier.db"))).unwrap();
+    let written = std::fs::read_to_string(crate::home::Home::at(dir.0.join("data/rosier.db")).session()).unwrap();
     assert!(!written.contains("secret"), "{written}");
 }
 
@@ -888,7 +888,7 @@ fn a_folder_hidden_in_private_mode_is_not_named_elsewhere(cx: &mut TestAppContex
     picture(&dir.join("sub/other.png"), 40, 30, 4);
     let dir = dir.canonicalize().unwrap();
     // As the other rosier leaves it in the library both have.
-    let db = h.read(|r| r.base.saver.db_path().clone());
+    let db = h.read(|r| r.base.home.db().to_path_buf());
     let conn = crate::db::open(&db).unwrap();
     crate::db::add_source_in(&conn, &dir, true).unwrap();
     crate::db::set_excluded(&conn, &dir.join("sub"), true).unwrap();
@@ -966,7 +966,7 @@ fn saved<T>(h: &mut Harness, read: impl Fn(&rusqlite::Connection) -> T) -> T {
     let done = h.update(|r, _| r.base.saver.saved());
     h.settle();
     assert_eq!(done.try_recv(), Ok(true), "all is saved");
-    read(&crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap())
+    read(&crate::db::open(&h.read(|r| r.base.home.db().to_path_buf())).unwrap())
 }
 
 /// Opens `file` in private mode, in the focused pane, and waits for it.

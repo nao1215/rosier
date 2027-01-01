@@ -223,6 +223,20 @@ fn the_shared_parts_of_the_screen_do_not_depend_on_one_of_it() {
     stays_off("src/ui.rs", &["src/ui_*.rs"]);
 }
 
+/// `Home` names every file rosier keeps beside the database, and needs nothing of the app to do it.
+#[test]
+fn where_rosier_writes_needs_nothing_of_the_app() {
+    stays_off("src/home.rs", &["src/*.rs"]);
+}
+
+/// What finds the small files beside the database asks `Home`, not the saver, where they are.
+#[test]
+fn the_small_files_are_found_without_the_saver() {
+    for from in ["src/lock.rs", "src/session.rs", "src/dirs.rs", "src/shell.rs", "src/browser.rs"] {
+        stays_off(from, &["src/saver.rs"]);
+    }
+}
+
 #[test]
 fn the_grid_lays_out_files_without_the_database() {
     stays_off("src/grid.rs", &["src/db.rs"]);
@@ -316,6 +330,8 @@ fn the_main_object_holds_only_the_owners() {
         "window",
         "ingest",
         "saver",
+        // Until the base goes, and each owner that writes a file has its own.
+        "home",
         "revisions",
         "tagging",
         "private",

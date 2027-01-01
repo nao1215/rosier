@@ -1,7 +1,8 @@
 //! The lock on the Privacy page: its picture, and the dialogs that set, change
 //! and turn off its password.
 
-use std::path::{Path, PathBuf};
+use crate::home::Home;
+use std::path::PathBuf;
 
 use gpui::{
     AnyElement, AppContext as _, ClickEvent, Context, Div, Entity, ObjectFit, SharedString, Stateful, Window, div, img,
@@ -128,8 +129,8 @@ impl LockPage {
     /// Puts the pictures for the lock screen on the Privacy page as it opens.
     /// The user's own comes a moment later, also after another was picked. `pick` tells the one
     /// picked now.
-    pub(super) fn load_previews(&mut self, db_path: &Path, pick: u32, cx: &mut Context<Rosier>) {
-        let own = lock::picture_file(db_path);
+    pub(super) fn load_previews(&mut self, home: &Home, pick: u32, cx: &mut Context<Rosier>) {
+        let own = home.lock_picture();
         self.own = own.exists();
         self.loading = self.own;
         if self.previews.is_empty() {
@@ -256,7 +257,7 @@ impl LockPage {
                                 .child(accent(small_button("password-ok", t(d.change.button()))).on_click(
                                     cx.listener(|this, _, _, cx| {
                                         if let Some(d) = this.shell.password_dialog() {
-                                            d.go(this.base.saver.db_path(), cx);
+                                            d.go(&this.base.home, cx);
                                         }
                                     }),
                                 )),
@@ -389,7 +390,7 @@ impl PasswordDialog {
 
     /// Does what the dialog is for, or marks the box that keeps it from being
     /// done.
-    pub(crate) fn go(&mut self, db_path: &Path, cx: &mut Context<Rosier>) {
+    pub(crate) fn go(&mut self, home: &Home, cx: &mut Context<Rosier>) {
         if self.busy {
             return;
         }
@@ -413,7 +414,7 @@ impl PasswordDialog {
         let asked = self.id();
         let new = new.map(|(_, one, _)| one);
         let Some(current) = current else { return keep_new_password(new, asked, cx) };
-        Lock::check_password(db_path, current, cx, move |this, right, cx| {
+        Lock::check_password(home, current, cx, move |this, right, cx| {
             // Closed meanwhile, also when another is open by now.
             let Some(d) = this.shell.password_dialog().filter(|d| d.id() == asked) else { return };
             if right == Some(true) {
@@ -434,8 +435,8 @@ fn keep_new_password(new: Option<String>, asked: gpui::EntityId, cx: &mut Contex
         if this.shell.password_dialog().is_none_or(|d| d.id() != asked) {
             return;
         }
-        let db_path = this.base.saver.db_path();
-        match made.and_then(|password| this.shell.lock.set_password(db_path, password)) {
+        let home = &this.base.home;
+        match made.and_then(|password| this.shell.lock.set_password(home, password)) {
             Ok(()) => this.shell.close_password_dialog(&mut this.base, cx),
             Err(e) => {
                 if let Some(d) = this.shell.password_dialog() {
@@ -493,15 +494,15 @@ impl Lock {
             // A look for the file of the one before, still going on, is not
             // about this one.
             let pick = this.shell.lock.pick_anew();
-            let db_path = this.base.saver.db_path();
-            let kept = picture.and_then(|jpeg| lock::keep_picture(db_path, &jpeg, &path));
+            let home = &this.base.home;
+            let kept = picture.and_then(|jpeg| lock::keep_picture(home, &jpeg, &path));
             match &kept {
                 Ok(()) => this.base.settings.change_alone(|s| s.own_background = true),
                 Err(e) => log::info!("a picture for the lock screen: {e:#}"),
             }
             if let Some(page) = this.shell.lock_page_mut() {
                 page.bad_picture = kept.is_err();
-                page.load_previews(db_path, pick, cx);
+                page.load_previews(home, pick, cx);
                 cx.notify();
             }
         });
@@ -522,7 +523,7 @@ impl Shell {
     /// Enter goes to the next box, and in the last one does it.
     fn password_entered(&mut self, k: usize, base: &Base, cx: &mut Context<Rosier>) {
         let Some(d) = self.password_dialog() else { return };
-        if k + 1 < d.fields.len() { d.go_on(k, false, cx) } else { d.go(base.saver.db_path(), cx) }
+        if k + 1 < d.fields.len() { d.go_on(k, false, cx) } else { d.go(&base.home, cx) }
     }
 
     /// Takes one of the pictures that come with rosier, or the user's own. That
@@ -539,7 +540,7 @@ impl Shell {
         if let Some(page) = self.lock_page_mut() {
             page.bad_picture = false;
             if page.loading {
-                page.load_previews(base.saver.db_path(), pick, cx);
+                page.load_previews(&base.home, pick, cx);
             }
         }
         cx.notify();

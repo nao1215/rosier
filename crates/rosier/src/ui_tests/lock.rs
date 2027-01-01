@@ -21,7 +21,7 @@ fn waits_for(h: &mut Harness, what: &str, ready: impl Fn(&Rosier) -> bool) {
 
 fn with_password(h: &mut Harness, password: &str) {
     let password = Password::new(password).unwrap();
-    h.update(|r, _| r.shell.lock.set_password(r.base.saver.db_path(), Some(password)).unwrap());
+    h.update(|r, _| r.shell.lock.set_password(&r.base.home, Some(password)).unwrap());
 }
 
 /// Types `text` a key at a time.
@@ -145,7 +145,7 @@ fn only_the_password_takes_the_lock_away(cx: &mut TestAppContext) {
     type_in(&mut h, "fox-2");
     h.keys("enter");
     waits_for(&mut h, "wrong", |r| r.shell.lock.screen().unwrap().ask.as_ref().unwrap().wrong);
-    assert_eq!(h.read(|r| crate::lock::read(r.base.saver.db_path()).unwrap().wait(0)), 0);
+    assert_eq!(h.read(|r| crate::lock::read(&r.base.home).unwrap().wait(0)), 0);
     assert_eq!(h.update(|r, cx| shaken(r, cx)), Some(2));
     // Emptied, so the right one can follow at once.
     type_in(&mut h, "fox-1");
@@ -208,7 +208,7 @@ fn a_start_with_a_password_is_locked(cx: &mut TestAppContext) {
     type_in(&mut h2, "1234");
     h2.keys("enter");
     waits_for(&mut h2, "unlocked", |r| !r.shell.lock.is_locked());
-    h2.update(|r, _| std::fs::remove_file(crate::lock::file(r.base.saver.db_path())).unwrap());
+    h2.update(|r, _| std::fs::remove_file(r.base.home.lock()).unwrap());
     let mut h3 = h2.restart(cx);
     assert!(!locked(&mut h3));
 }
@@ -222,8 +222,7 @@ fn the_password_is_set_changed_and_turned_off(cx: &mut TestAppContext) {
     let is = |h: &mut Harness, p: &str| {
         let p = p.to_string();
         h.read(move |r| {
-            r.shell.lock.password().is_some_and(|q| q.is(&p))
-                && crate::lock::read(r.base.saver.db_path()).unwrap().is(&p)
+            r.shell.lock.password().is_some_and(|q| q.is(&p)) && crate::lock::read(&r.base.home).unwrap().is(&p)
         })
     };
     assert!(!drawn("lock-change"));
@@ -268,7 +267,7 @@ fn the_password_is_set_changed_and_turned_off(cx: &mut TestAppContext) {
     type_in(&mut h, "Fox!2");
     h.keys("enter");
     waits_for(&mut h, "off", |r| !r.shell.lock.has_password());
-    assert!(h.read(|r| !crate::lock::file(r.base.saver.db_path()).exists()));
+    assert!(h.read(|r| !r.base.home.lock().exists()));
     h.keys("escape");
     assert!(!drawn("settings-window"));
     h.keys("q");
@@ -361,7 +360,7 @@ fn a_dialog_closed_early_changes_nothing(cx: &mut TestAppContext) {
     type_in(&mut h, "1234");
     h.update(|r, cx| {
         let (settings, base) = (r.shell.settings_mut().unwrap(), &mut r.base);
-        settings.lock.dialog.as_mut().unwrap().go(base.saver.db_path(), cx);
+        settings.lock.dialog.as_mut().unwrap().go(&base.home, cx);
         settings.lock.close_dialog(&mut base.window, cx);
         settings.lock.open_dialog(crate::shell::settings::Change::Another, cx);
     });
@@ -417,7 +416,7 @@ fn a_picture_goes_over_the_lock_screen(cx: &mut TestAppContext) {
     waits_for(&mut h, "kept", |r| previews(r) == 6);
     std::fs::remove_file(&gone).unwrap();
     h.keys("q");
-    waits_for(&mut h, "gone", |r| !crate::lock::picture_file(r.base.saver.db_path()).exists());
+    waits_for(&mut h, "gone", |r| !r.base.home.lock_picture().exists());
     assert_eq!(h.read(|r| r.shell.lock.screen().unwrap().picture_size()), OURS);
     h.keys("q");
     assert_eq!(h.read(previews), 5);

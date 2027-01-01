@@ -399,11 +399,6 @@ pub fn last_window(text: &str) -> Option<WindowPlace> {
     window_of(line("window")?)
 }
 
-/// Where the session is kept: beside the library database.
-pub fn file(db_path: &Path) -> PathBuf {
-    db_path.with_file_name("session")
-}
-
 /// A path as one line. None when it cannot be (not UTF-8, or holding a line
 /// break), and that setting is then not remembered.
 fn line_path(p: &Path) -> Option<&str> {

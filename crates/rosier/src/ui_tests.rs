@@ -36,6 +36,7 @@ mod follows;
 mod grid;
 mod held;
 mod hide_key;
+mod home;
 #[cfg(target_os = "linux")]
 mod key_table;
 mod lock;

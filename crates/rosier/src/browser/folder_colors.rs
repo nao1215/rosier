@@ -96,7 +96,7 @@ impl Colors {
             return;
         }
         self.reading = Some(folders.iter().cloned().collect());
-        let db = base.saver.db_path().clone();
+        let db = base.home.db().to_path_buf();
         jobs::steps(cx, async move |this, cx| {
             // A change made while the folders were still being registered
             // would be missed if the pass had already read its folder. The
@@ -137,7 +137,7 @@ impl Colors {
         change: Change,
         cx: &mut Context<Rosier>,
     ) {
-        let save = folder_colors::change(base.saver.db_path(), &dir, change);
+        let save = folder_colors::change(base.home.db(), &dir, change);
         if self.writer.try_send((dir, Box::new(save))).is_ok() {
             self.saving += 1;
             cx.notify();

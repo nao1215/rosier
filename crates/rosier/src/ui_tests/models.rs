@@ -64,7 +64,7 @@ impl Replay {
         let db = root.join("data/rosier.db");
         let h = Harness::begin_in(cx, dir, Vec::new());
         let mut this = Self { h, folders, db, held: Held::new(), next: None, waited: (0, 0), asked: BTreeMap::new() };
-        this.db = this.h.read(|r| r.base.saver.db_path().clone());
+        this.db = this.h.read(|r| r.base.home.db().to_path_buf());
         for (file, version) in numbers(&state["disk"]).into_iter().enumerate() {
             this.write(file as u64, version);
         }

@@ -26,18 +26,18 @@ fn only_the_password_is_taken() {
 #[test]
 fn it_is_kept_without_the_password_in_it() {
     let dir = TempDir::new("lock-kept");
-    let db = dir.join("rosier.db");
+    let db = Home::at(dir.join("rosier.db"));
     assert_eq!(read(&db), None);
     let (p, again) = (Password::new("hunter22").unwrap(), Password::new("hunter22").unwrap());
     assert_ne!(p.hash, again.hash, "a salt of its own each time");
     write(&db, Some(&p)).unwrap();
     assert_eq!(read(&db).as_ref(), Some(&p));
-    let text = std::fs::read_to_string(file(&db)).unwrap();
+    let text = std::fs::read_to_string(db.lock()).unwrap();
     assert!(!text.contains("hunter22"), "{text}");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
-        assert_eq!(std::fs::metadata(file(&db)).unwrap().permissions().mode() & 0o77, 0, "for this user alone");
+        assert_eq!(std::fs::metadata(db.lock()).unwrap().permissions().mode() & 0o77, 0, "for this user alone");
     }
     write(&db, None).unwrap();
     assert_eq!(read(&db), None);
@@ -47,14 +47,14 @@ fn it_is_kept_without_the_password_in_it() {
 #[test]
 fn a_broken_file_locks_nobody_out() {
     let dir = TempDir::new("lock-broken");
-    let db = dir.join("rosier.db");
+    let db = Home::at(dir.join("rosier.db"));
     let good = Password::new("1234").unwrap().to_text();
     for bad in ["", "argon2id", "argon2id 1 1 1 00 00", &good.replace("argon2id", "md5"), &good[..60], "\u{0}é"] {
-        std::fs::write(file(&db), bad).unwrap();
+        std::fs::write(db.lock(), bad).unwrap();
         assert_eq!(read(&db), None, "{bad}");
     }
     // The count alone lost costs nothing.
-    std::fs::write(file(&db), good.lines().next().unwrap()).unwrap();
+    std::fs::write(db.lock(), good.lines().next().unwrap()).unwrap();
     assert!(read(&db).unwrap().is("1234"));
 }
 
@@ -84,7 +84,7 @@ fn every_fifth_wrong_password_in_a_row_waits() {
 #[test]
 fn the_answer_goes_by_the_password_kept_now() {
     let dir = TempDir::new("lock-answer");
-    let db = dir.join("rosier.db");
+    let db = Home::at(dir.join("rosier.db"));
     write(&db, Some(&Password::new("old-one").unwrap())).unwrap();
     write(&db, Some(&Password::new("new-one").unwrap())).unwrap();
     assert_eq!(answer(&db, "old-one", 100).1, Some(false));
@@ -103,7 +103,7 @@ fn the_answer_goes_by_the_password_kept_now() {
 #[test]
 fn the_picture_is_a_copy() {
     let dir = TempDir::new("lock-picture");
-    let db = dir.join("rosier.db");
+    let db = Home::at(dir.join("rosier.db"));
     let from = dir.join("mine.png");
     image::RgbImage::from_pixel(8, 4, image::Rgb([255, 0, 0])).save(&from).unwrap();
     assert!(own_picture(&db).is_none());
@@ -119,9 +119,9 @@ fn the_picture_is_a_copy() {
     std::fs::create_dir(&away).unwrap();
     assert!(origin_gone(&db).is_some(), "the folder is there and the picture is not");
     // On another drive now, the empty folder is where the picture's was mounted.
-    let kept = std::fs::read(origin_file(&db)).unwrap();
+    let kept = std::fs::read(db.lock_picture_from()).unwrap();
     let path = kept.iter().position(|&b| b == b'\n').unwrap();
-    std::fs::write(origin_file(&db), [b"elsewhere", &kept[path..]].concat()).unwrap();
+    std::fs::write(db.lock_picture_from(), [b"elsewhere", &kept[path..]].concat()).unwrap();
     assert!(origin_gone(&db).is_none());
     std::fs::write(away.join("another.png"), "x").unwrap();
     assert!(origin_gone(&db).is_some(), "not an empty one");
@@ -150,7 +150,7 @@ fn the_picture_is_a_copy() {
 #[test]
 fn every_background_that_comes_with_rosier_opens() {
     let dir = TempDir::new("lock-builtin");
-    let db = dir.join("rosier.db");
+    let db = Home::at(dir.join("rosier.db"));
     for b in Background::ALL {
         let picture = screen(&db, true, b).unwrap();
         assert_eq!((picture.width, picture.height), (2560, 1600), "{b:?}");
@@ -176,11 +176,11 @@ fn every_background_that_comes_with_rosier_opens() {
 #[test]
 fn a_password_that_cannot_be_read_now_is_still_known() {
     let dir = rosier_media::test_dir::TempDir::new("lock-unread");
-    let db = dir.join("rosier.db");
+    let db = Home::at(dir.join("rosier.db"));
     let known = Password::new("fox4321").unwrap();
     assert!(read_again(&db, Some(known.clone())).is_none(), "turned off elsewhere");
     // A folder in its place is there and cannot be read as a file.
-    std::fs::create_dir(file(&db)).unwrap();
+    std::fs::create_dir(db.lock()).unwrap();
     assert!(read_again(&db, Some(known)).is_some());
 }
 
@@ -188,7 +188,7 @@ fn a_password_that_cannot_be_read_now_is_still_known() {
 #[test]
 fn a_clock_set_back_brings_no_old_password_back() {
     let dir = TempDir::new("lock-clock");
-    let db = dir.join("rosier.db");
+    let db = Home::at(dir.join("rosier.db"));
     let (mut old, new) = (Password::new("1234").unwrap(), Password::new("5678").unwrap());
     (old.wrong, old.wrong_at) = (TRIES, 1000);
     write(&db, Some(&new)).unwrap();
@@ -205,7 +205,7 @@ fn a_clock_set_back_brings_no_old_password_back() {
 #[test]
 fn a_picture_found_gone_takes_no_newer_one_along() {
     let dir = TempDir::new("lock-newer");
-    let db = dir.join("rosier.db");
+    let db = Home::at(dir.join("rosier.db"));
     let (old, new) = (dir.join("old.png"), dir.join("new.png"));
     for path in [&old, &new] {
         image::RgbImage::from_pixel(8, 4, image::Rgb([255, 0, 0])).save(path).unwrap();
@@ -226,13 +226,13 @@ fn a_picture_found_gone_takes_no_newer_one_along() {
 #[test]
 fn a_picture_waits_for_the_lock_another_rosier_holds() {
     let dir = TempDir::new("lock-held");
-    let db = dir.join("rosier.db");
+    let db = Home::at(dir.join("rosier.db"));
     let from = dir.join("mine.png");
     image::RgbImage::from_pixel(8, 4, image::Rgb([255, 0, 0])).save(&from).unwrap();
     keep_picture(&db, &picture_of(&from).unwrap(), &from).unwrap();
     std::fs::remove_file(&from).unwrap();
     let gone = origin_gone(&db).unwrap();
-    let held = rosier_media::files::hold(&db.with_file_name("lockscreen.lock"), std::time::Duration::ZERO).unwrap();
+    let held = rosier_media::files::hold(&db.lock_picture_lock(), std::time::Duration::ZERO).unwrap();
     assert!(held.is_some());
     assert!(!forget_picture_from(&db, &gone) && own_picture(&db).is_some(), "not forgotten");
     let other = dir.join("other.png");

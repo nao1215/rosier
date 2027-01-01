@@ -13,6 +13,8 @@ const WAIT_FOR_OTHER: Duration = Duration::from_secs(2);
 #[derive(Default)]
 pub(crate) struct SessionFile {
     path: PathBuf,
+    /// Held while the file is read and written.
+    lock: PathBuf,
     /// With whether only its settings are to be written, over what the file has then.
     next: Mutex<Option<(String, bool)>>,
     /// The session as last written. Whoever writes holds it, so one write follows the other.
@@ -27,8 +29,8 @@ fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl SessionFile {
-    pub(super) fn new(path: PathBuf) -> Self {
-        Self { path, ..Self::default() }
+    pub(super) fn new(home: &crate::home::Home) -> Self {
+        Self { path: home.session(), lock: home.session_lock(), ..Self::default() }
     }
 
     /// The file was read as `text`.
@@ -98,7 +100,7 @@ impl SessionFile {
 
     /// Holds the lock beside the session until what is returned is dropped.
     fn hold(&self) -> std::io::Result<Option<std::fs::File>> {
-        rosier_media::files::hold(&self.path.with_file_name("session.lock"), WAIT_FOR_OTHER)
+        rosier_media::files::hold(&self.lock, WAIT_FOR_OTHER)
     }
 }
 
@@ -110,7 +112,7 @@ mod tests {
     #[test]
     fn the_last_one_given_is_written_also_when_it_takes_the_one_before_back() {
         let dir = TempDir::new("session-file");
-        let file = SessionFile::new(dir.0.join("session"));
+        let file = SessionFile::new(&crate::home::Home::at(dir.0.join("rosier.db")));
         let there = || std::fs::read_to_string(dir.0.join("session")).unwrap_or_default();
         for text in ["split 1\n", "split 2\n", "split 1\n"] {
             file.give(text.into(), false);
@@ -128,7 +130,7 @@ mod tests {
         let dir = TempDir::new("session-later");
         let path = dir.0.join("session");
         std::fs::create_dir(&path).unwrap();
-        let file = SessionFile::new(path.clone());
+        let file = SessionFile::new(&crate::home::Home::at(path.with_file_name("rosier.db")));
         file.give("split 2\n".into(), false);
         file.write();
         assert!(file.owes());
@@ -145,7 +147,8 @@ mod tests {
         let path = dir.0.join("session");
         let was = "fade 1\nwheel zoom\n";
         std::fs::write(&path, was).unwrap();
-        let [one, other] = [(); 2].map(|()| std::sync::Arc::new(SessionFile::new(path.clone())));
+        let [one, other] = [(); 2]
+            .map(|()| std::sync::Arc::new(SessionFile::new(&crate::home::Home::at(path.with_file_name("rosier.db")))));
         [&one, &other].iter().for_each(|file| file.was(was.into()));
         let (read, wait) = std::sync::mpsc::channel();
         let (go, gone) = std::sync::mpsc::channel::<()>();
@@ -181,7 +184,7 @@ mod tests {
         let path = dir.0.join("session");
         let was = "fade 1\npane-folder /a\nwindow 0 0 800 600 0\n";
         std::fs::write(&path, was).unwrap();
-        let [one, other] = [(); 2].map(|()| SessionFile::new(path.clone()));
+        let [one, other] = [(); 2].map(|()| SessionFile::new(&crate::home::Home::at(path.with_file_name("rosier.db"))));
         [&one, &other].iter().for_each(|file| file.was(was.into()));
         other.give("fade 1\npane-folder /b\nwindow 300 40 1200 800 1\n".into(), false);
         other.write();
@@ -199,7 +202,7 @@ mod tests {
         let dir = TempDir::new("session-whole");
         let path = dir.0.join("session");
         std::fs::write(&path, "fade 1\npane-folder /a\n").unwrap();
-        let file = SessionFile::new(path.clone());
+        let file = SessionFile::new(&crate::home::Home::at(path.with_file_name("rosier.db")));
         file.was("fade 1\npane-folder /a\n".into());
         file.give("fade 1\npane-folder /b\n".into(), false);
         file.give("fade 0\npane-folder /b\n".into(), true);
@@ -212,7 +215,7 @@ mod tests {
     fn a_save_after_the_folder_went_makes_nothing() {
         let dir = TempDir::new("session-gone");
         let root = dir.0.join("test");
-        let file = SessionFile::new(root.join("data/session"));
+        let file = SessionFile::new(&crate::home::Home::at(root.join("data/rosier.db")));
         file.give("fade 1\n".into(), false);
         file.write();
         assert!(!root.exists());
@@ -224,7 +227,7 @@ mod tests {
     fn the_board_of_another_stays() {
         let dir = TempDir::new("session-board");
         let path = dir.0.join("session");
-        let [one, other] = [(); 2].map(|()| SessionFile::new(path.clone()));
+        let [one, other] = [(); 2].map(|()| SessionFile::new(&crate::home::Home::at(path.with_file_name("rosier.db"))));
         let was = "fade 1\nboard 0 0 300 200\n";
         std::fs::write(&path, was).unwrap();
         [&one, &other].iter().for_each(|file| file.was(was.into()));
