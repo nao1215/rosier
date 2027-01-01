@@ -5,6 +5,8 @@
 use rosier_media::book::FirstBook;
 use std::time::Duration;
 
+use crate::features::{Feature, Features};
+
 /// What the play order button steps through: in order stopping after the last,
 /// shuffled, round and round, and one again and again.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -136,16 +138,6 @@ pub struct Settings {
     pub center_window: bool,
 }
 
-/// What can be turned off as a whole, and is gone from the screen and the keys then. What it
-/// left on files stays.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Feature {
-    Favorites,
-    Stars,
-    Tags,
-    Boards,
-}
-
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -188,14 +180,16 @@ impl Default for Settings {
 const BLURS: [f32; 2] = [176.0, 24.0];
 
 impl Settings {
-    /// Whether `feature` is on.
-    pub fn has(&self, feature: Feature) -> bool {
-        match feature {
+    /// Which features are on. Nothing else reads them from the settings.
+    pub fn features(&self) -> Features {
+        Features::of(|feature| match feature {
             Feature::Favorites => self.favorites,
             Feature::Stars => self.stars,
             Feature::Tags => self.tags,
+            Feature::FolderColors => self.folder_colors,
             Feature::Boards => self.boards,
-        }
+            Feature::SeekFrames => self.seek_frames,
+        })
     }
 
     /// How many times as large as usual the filmstrip is, 0.6 to 1.7.
@@ -273,10 +267,10 @@ pub struct Changes {
     pub prompts: bool,
     /// Whether files are named, which the status bar may do.
     pub file_names: bool,
-    /// A feature turned on or off, which a list, a sort or a window may go with.
-    pub features: bool,
-    /// Whether the seek bar shows frames, which are let go of when it does no longer.
-    pub seek_frames: bool,
+    /// The features turned on, which read what they show anew.
+    pub turned_on: Features,
+    /// The features turned off, which a list, a pane or a window goes with.
+    pub turned_off: Features,
 }
 
 impl Settings {
@@ -291,9 +285,8 @@ impl Settings {
             first_book: self.first_book != to.first_book,
             prompts: self.search_prompts != to.search_prompts,
             file_names: self.hide_file_names != to.hide_file_names,
-            features: (self.favorites, self.stars, self.tags, self.folder_colors, self.boards)
-                != (to.favorites, to.stars, to.tags, to.folder_colors, to.boards),
-            seek_frames: self.seek_frames != to.seek_frames,
+            turned_on: to.features().without(self.features()),
+            turned_off: self.features().without(to.features()),
         }
     }
 }

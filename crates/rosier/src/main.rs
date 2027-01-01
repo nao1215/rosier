@@ -22,6 +22,7 @@ mod disk;
 mod edit_text;
 mod entries;
 mod fan;
+mod features;
 mod filters;
 mod flows;
 mod folder_colors;

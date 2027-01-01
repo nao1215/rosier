@@ -208,3 +208,26 @@ fn a_pane_of_the_stars_turned_off_starts_on_its_folder(cx: &mut TestAppContext) 
     h.settle();
     assert!(h.read(|r| r.viewer.panes[0].items.len()) > 2, "the pane is not on the list of stars");
 }
+
+/// The hearts turned off or on again leave the colors of the folders as they were read. The color
+/// tags turned on again are read anew.
+#[gpui::test]
+fn the_hearts_turned_off_read_no_folder_colors(cx: &mut TestAppContext) {
+    use crate::folder_colors::{Change, Color};
+    let mut h = Harness::open(cx, true);
+    assert!(h.wait_for(|r| (r.base.ingest.is_loaded() && !r.browser.colors.busy()).then_some(())).is_some());
+    let src = h.read(|r| r.base.lib.sources()[0].path.clone());
+    // Behind rosier's back, where it hears nothing of it.
+    let db = h.read(|r| r.base.saver.db_path().clone());
+    crate::folder_colors::change(&db, &src, Change::Put(Color::Red))().unwrap();
+    let colors = |h: &mut Harness| h.read(|r| r.base.lib.learned.colors_of(&src).to_vec());
+    for on in [false, true] {
+        h.update(|r, cx| r.set_settings(|s| s.favorites = on, cx));
+        h.settle();
+        assert_eq!(colors(&mut h), [], "the hearts turned {}", if on { "on" } else { "off" });
+    }
+    h.update(|r, cx| r.set_settings(|s| s.folder_colors = false, cx));
+    h.update(|r, cx| r.set_settings(|s| s.folder_colors = true, cx));
+    assert!(h.wait_for(|r| (!r.browser.colors.busy()).then_some(())).is_some());
+    assert_eq!(colors(&mut h), [Color::Red]);
+}

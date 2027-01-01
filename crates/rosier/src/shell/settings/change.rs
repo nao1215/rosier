@@ -4,6 +4,7 @@
 use gpui::Context;
 
 use crate::app::Rosier;
+use crate::features::Feature;
 use crate::prefs::Settings;
 
 impl Rosier {
@@ -35,28 +36,27 @@ impl Rosier {
         if changes.first_book {
             self.viewer.first_book_changed(&mut self.base, cx);
         }
-        if changes.seek_frames {
-            self.viewer.panes.all_mut().for_each(|p| p.play_mut().seek_preview_mut().image = None);
-        }
         if changes.file_names {
             // The status bar may still say what was done to a file by name.
             self.base.ingest.close_note();
         }
-        if changes.features {
-            // The list of one turned off is gone, and the boards are put away.
-            let settings = *self.base.settings;
-            if self.browser.listing().scope.feature().is_some_and(|f| !settings.has(f)) {
-                self.set_scope(crate::library::Scope::All, cx);
-            }
-            if !settings.boards {
-                // What the panes showed before pictures of the board were compared comes back.
-                self.back_from_board(cx);
-                self.boards.put_away(&mut self.base, cx);
-            }
-            // On again, they are read anew: a folder's may have changed meanwhile.
-            if settings.folder_colors {
-                self.browser.colors.attributes_changed(&mut self.base, crate::watch::Changed::Unknown, cx);
-            }
+        let (on, off) = (changes.turned_on, changes.turned_off);
+        if off.has(Feature::SeekFrames) {
+            self.viewer.panes.all_mut().for_each(|p| p.play_mut().seek_preview_mut().image = None);
+        }
+        // The list of one turned off is gone.
+        let features = self.base.settings.features();
+        if !off.is_empty() && features.list(self.browser.listing().scope.clone()) != self.browser.listing().scope {
+            self.set_scope(crate::library::Scope::All, cx);
+        }
+        if off.has(Feature::Boards) {
+            // What the panes showed before pictures of the board were compared comes back.
+            self.back_from_board(cx);
+            self.boards.put_away(&mut self.base, cx);
+        }
+        // On again, they are read anew: a folder's may have changed meanwhile.
+        if on.has(Feature::FolderColors) {
+            self.browser.colors.attributes_changed(&mut self.base, crate::watch::Changed::Unknown, cx);
         }
         if changes.prompts {
             self.queues().prompts_switched(cx);

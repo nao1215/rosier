@@ -273,10 +273,10 @@ impl Rosier {
             (Scope::Continue, "side-continue", Icon::Play, "side.continue", n.continued, false),
         ];
         // Those of a feature turned off are not there.
-        let settings = &self.base.settings;
+        let features = self.base.settings.features();
         lists
             .into_iter()
-            .filter(|(scope, ..)| scope.feature().is_none_or(|f| settings.has(f)))
+            .filter(|(scope, ..)| features.list(scope.clone()) == *scope)
             .filter(|(scope, _, _, _, n, always)| *always || *n > 0 || self.browser.listing.scope == *scope)
             .map(|(scope, id, ic, label, n, _)| (scope, id, ic, label, n))
             .collect()

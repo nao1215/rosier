@@ -177,14 +177,62 @@ pub fn acts_on_selected(press: Press) -> bool {
 /// says whether a board is in view, for what is pasted.
 impl Command {
     /// The feature it is of, which the settings may have turned off.
-    pub fn feature(self) -> Option<crate::prefs::Feature> {
-        use crate::prefs::Feature;
+    pub fn feature(self) -> Option<crate::features::Feature> {
+        use crate::features::Feature;
         Some(match self {
             Self::Stars(_) => Feature::Stars,
             Self::PasteOnBoard | Self::AddToBoard | Self::Board => Feature::Boards,
             Self::Tags => Feature::Tags,
             Self::Favorite | Self::FavoritePicked => Feature::Favorites,
-            _ => return None,
+            Self::Fullscreen
+            | Self::Help
+            | Self::Settings
+            | Self::Search
+            | Self::Close
+            | Self::Private
+            | Self::Sidebar
+            | Self::Unhide
+            | Self::Split(_)
+            | Self::LittleWindow
+            | Self::Move(_)
+            | Self::MoveRow(_)
+            | Self::MovePage(_)
+            | Self::MoveEnd(_)
+            | Self::Open
+            | Self::PickNone
+            | Self::Info
+            | Self::Clipping
+            | Self::SyncView
+            | Self::SyncSettings
+            | Self::Magnifier
+            | Self::Sphere
+            | Self::Library
+            | Self::LeaveScenes
+            | Self::NextPane
+            | Self::Step { .. }
+            | Self::Mirror
+            | Self::Turn { .. }
+            | Self::PlayPause
+            | Self::ActualSize
+            | Self::Slideshow
+            | Self::Order
+            | Self::Hide
+            | Self::LockView
+            | Self::ShiftPairs
+            | Self::BookView
+            | Self::Bookmark
+            | Self::Mute
+            | Self::Scroll { .. }
+            | Self::Page(_)
+            | Self::End(_)
+            | Self::Volume { .. }
+            | Self::ColumnWidth { .. }
+            | Self::Interval(_)
+            | Self::Speed(_)
+            | Self::Frame { .. }
+            | Self::Chapter(_)
+            | Self::NextTrack { .. }
+            | Self::Seek(_) => return None,
         })
     }
 }

@@ -559,14 +559,14 @@ pub(crate) mod tests;
 
 impl Scope {
     /// The feature the list is of, without which it is not there.
-    pub fn feature(&self) -> Option<crate::prefs::Feature> {
-        use crate::prefs::Feature;
+    pub fn feature(&self) -> Option<crate::features::Feature> {
+        use crate::features::Feature;
         match self {
             Self::Favorites => Some(Feature::Favorites),
             Self::Rated => Some(Feature::Stars),
             Self::Tag(_) => Some(Feature::Tags),
             Self::Boards => Some(Feature::Boards),
-            _ => None,
+            Self::All | Self::Scenes | Self::Unfinished | Self::Continue | Self::Hidden | Self::Folder(_) => None,
         }
     }
 }

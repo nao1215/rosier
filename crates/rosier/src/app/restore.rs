@@ -165,7 +165,7 @@ impl Rosier {
             self.browser.list(Scope::All);
         }
         // Nor is the list of a feature the settings turned off.
-        if self.browser.listing().scope.feature().is_some_and(|f| !self.base.settings.has(f)) {
+        if self.browser.listing().scope.feature().is_some_and(|f| !self.base.settings.features().has(f)) {
             self.browser.list(Scope::All);
         }
         self.base.pictures.tell_memory(&self.base.settings);
