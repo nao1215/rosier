@@ -72,7 +72,7 @@ fn regression_picture_scrolled_to_in_private_mode_stays_out_of_the_session(cx: &
         if h.read(|r| r.viewer.panes[0].current()) != start {
             break;
         }
-        h.update(|r, cx| job::strip(0, r).scroll(20.0, cx));
+        h.update(|r, cx| job::scroll(0, r, 20.0, cx));
     }
     assert_ne!(h.read(|r| r.viewer.panes[0].current()), start, "scrolled to another picture");
     h.keys("ctrl-shift-n");
@@ -714,7 +714,7 @@ fn a_picture_zoomed_to_in_private_mode_stays_out_of_the_session(cx: &mut TestApp
     h.keys("ctrl-shift-n");
     for _ in 0..4 {
         h.update(|r, cx| {
-            job::strip(0, r).zoom(0.7, cx);
+            job::zoom_column(0, r, 0.7, cx);
         });
     }
     assert_ne!(h.read(|r| r.viewer.panes[0].current()), start, "another picture is at the top");
@@ -790,7 +790,7 @@ fn a_book_scrolled_in_private_mode_keeps_its_page_from_before(cx: &mut TestAppCo
             if h.read(|r| r.viewer.panes[0].reading.page) >= page {
                 return;
             }
-            h.update(|r, cx| job::strip(0, r).scroll(20.0, cx));
+            h.update(|r, cx| job::scroll(0, r, 20.0, cx));
         }
         panic!("page {page} not reached");
     };
@@ -885,14 +885,14 @@ fn a_page_finished_after_private_mode_is_finished(cx: &mut TestAppContext) {
         if h.read(|r| r.viewer.panes[0].reading.page) == 1 {
             break;
         }
-        h.update(|r, cx| job::strip(0, r).scroll(20.0, cx));
+        h.update(|r, cx| job::scroll(0, r, 20.0, cx));
     }
     h.update(|r, cx| r.tick(cx));
     assert_eq!(h.read(|r| r.lib.resume_page(a)), Some(1));
     h.keys("ctrl-shift-n");
-    h.update(|r, cx| job::strip(0, r).scroll(200.0, cx));
+    h.update(|r, cx| job::scroll(0, r, 200.0, cx));
     h.keys("ctrl-shift-n");
-    h.update(|r, cx| job::strip(0, r).scroll(1.0e6, cx));
+    h.update(|r, cx| job::scroll(0, r, 1.0e6, cx));
     h.update(|r, cx| r.tick(cx));
     assert_eq!(h.read(|r| r.lib.resume_page(a)), None, "read through");
 }
@@ -921,7 +921,7 @@ fn a_column_made_larger_stays_private(cx: &mut TestAppContext) {
     h.keys("ctrl-shift-n");
     let before = h.read(|r| r.viewer.panes[0].reading.column.scroll);
     h.update(|r, cx| {
-        job::strip(0, r).zoom(0.7, cx);
+        job::zoom_column(0, r, 0.7, cx);
     });
     assert_ne!(h.read(|r| r.viewer.panes[0].reading.column.scroll), before);
     assert!(h.read(|r| r.session().panes[0].is_none()));

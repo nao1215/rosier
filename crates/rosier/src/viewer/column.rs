@@ -111,16 +111,64 @@ fn read_page(p: &mut Pane, e: Entry, long: u32, cx: &mut Context<Rosier>) {
     );
 }
 
+/// How a move of a column ended, inside the column.
+enum Moved {
+    /// It stays a column and asked for the pages it wants.
+    Filled,
+    /// It stays a column, and asked for nothing.
+    Still,
+    /// It went on to a video or a book, which opens in place of the column.
+    Left,
+}
+
+/// What is left to do once the video or the book a column went on to has opened. A column does not
+/// open it itself: whoever moved it does (`drive::open_left`), and then this.
+#[must_use]
+pub(crate) enum AfterLeft {
+    Nothing,
+    /// It was seen in private mode, or not.
+    SeenIn(bool),
+    /// It is the end, gone to in private mode or not (End).
+    Ended(bool),
+    /// A slideshow's beat counts from then.
+    SlideFrom(Instant),
+}
+
+impl AfterLeft {
+    pub(crate) fn finish(self, p: &mut Pane) {
+        match self {
+            AfterLeft::Nothing => {}
+            AfterLeft::SeenIn(private) => p.seen_in(private),
+            AfterLeft::Ended(private) => {
+                p.seen_in(private);
+                p.note_end(private);
+            }
+            AfterLeft::SlideFrom(now) => p.play_mut().count_slide_from(now),
+        }
+    }
+}
+
+/// What a scroll of a column came to.
+#[must_use]
+pub(crate) struct Scrolled {
+    /// It stopped at the top or the end.
+    pub(crate) stopped: bool,
+    /// It went on to a video or a book, which is to open.
+    pub(crate) left: Option<AfterLeft>,
+}
+
 impl Strip<'_> {
     /// Makes the column of the pane `factor` times as wide (Ctrl + wheel or
     /// Ctrl + plus and minus in vertical scroll).
     ///
     /// It goes up to the pane's width, and lasts for as long as this book is
     /// open. The page in the middle of the pane stays there.
-    pub(crate) fn zoom(&mut self, factor: f32, cx: &mut Context<Rosier>) {
+    ///
+    /// Returns what is left to do, if it went on to a video or a book, once that opens.
+    pub(crate) fn zoom(&mut self, factor: f32, cx: &mut Context<Rosier>) -> Option<AfterLeft> {
         let p = &self.viewer.panes[self.ix];
         let column = p.pages(self.lib).column();
-        let (Some(laid), Some(layout)) = (column.laid_out(), p.reading.layout) else { return };
+        let (Some(laid), Some(layout)) = (column.laid_out(), p.reading.layout) else { return None };
         let (_, _, w, h) = p.view.rect;
         let (cw, pw) = strip_base(layout, w, h);
         let max = strip_max(w, cw);
@@ -130,21 +178,24 @@ impl Strip<'_> {
         let key = p.reading.book.as_ref().and_then(|b| self.lib.path(b.entry)).map(PathBuf::from);
         self.pane().reading_mut().column_mut().scale = Some((key, to));
         if (to - now).abs() < 1e-4 {
-            return;
+            return None;
         }
         // The same place, only larger, is not reading on.
         let (item, private) = (self.viewer.panes[self.ix].current(), self.viewer.panes[self.ix].opened_private);
-        self.move_to(top, offset, cx);
+        // Gone on to another item, which it is not.
+        if let Moved::Left = self.move_to(top, offset, cx) {
+            return Some(AfterLeft::Nothing);
+        }
         let p = self.pane();
         if p.reading.book.is_some() && p.current() == item {
             p.seen_in(private);
         }
+        None
     }
 
     /// Puts page `top` of the pane's column `offset` pixels above the top of the
     /// pane.
-    /// Returns whether the column asked for the pages it wants, as it stays a column.
-    fn move_to(&mut self, top: usize, offset: f32, cx: &mut Context<Rosier>) -> bool {
+    fn move_to(&mut self, top: usize, offset: f32, cx: &mut Context<Rosier>) -> Moved {
         let place = |p: &Pane| (p.current(), p.reading.page, p.reading.column.scroll);
         let (before, page, scroll) = place(&self.viewer.panes[self.ix]);
         let from = self.viewer.panes[self.ix].pos;
@@ -163,8 +214,7 @@ impl Strip<'_> {
             let p = self.pane();
             let page = if p.pos < from { usize::MAX } else { 0 };
             p.reading_mut().turn_to(page);
-            self.viewer.opener_of(self.lib, self.settings, self.record, self.nav, self.ix).load(cx);
-            return false;
+            return Moved::Left;
         }
         // A folder's column moved on to another picture at the top: the info
         // panel reads its camera details (a book's pages share the book's).
@@ -173,16 +223,25 @@ impl Strip<'_> {
         }
         fill_column(self.viewer, self.lib, self.settings, self.ix, cx);
         cx.notify();
-        true
+        Moved::Filled
     }
 
     /// Moves the pane's column back to its end if it is scrolled past that. That is not the
-    /// user reading on. Returns whether the column asked for the pages it wants.
-    pub(super) fn keep_within(&mut self, cx: &mut Context<Rosier>) -> bool {
+    /// user reading on.
+    #[must_use]
+    pub(super) fn keep_within(&mut self, cx: &mut Context<Rosier>) -> Option<AfterLeft> {
+        self.keep_within_filling(cx).err()
+    }
+
+    /// `keep_within`, which says whether the column asked for the pages it wants.
+    fn keep_within_filling(&mut self, cx: &mut Context<Rosier>) -> Result<bool, AfterLeft> {
         let private = self.viewer.panes[self.ix].opened_private;
-        let (_, filled) = self.scroll_by(0.0, cx);
+        let filled = match self.scroll_by(0.0, cx) {
+            (_, Moved::Left) => return Err(AfterLeft::SeenIn(private)),
+            (_, moved) => matches!(moved, Moved::Filled),
+        };
         self.pane().seen_in(private);
-        filled
+        Ok(filled)
     }
 
     /// Scrolls the pane's column to its end, and again once a page there is
@@ -191,32 +250,44 @@ impl Strip<'_> {
     ///
     /// A short last picture stays at the top below a video or a book, which would
     /// open in place of the column.
-    ///
-    /// Returns whether the column asked for the pages it wants.
-    pub(super) fn go_to_end(&mut self, private: bool, cx: &mut Context<Rosier>) -> bool {
+    #[must_use]
+    pub(super) fn go_to_end(&mut self, private: bool, cx: &mut Context<Rosier>) -> Option<AfterLeft> {
+        self.go_to_end_filling(private, cx).err()
+    }
+
+    /// `go_to_end`, which says whether the column asked for the pages it wants.
+    fn go_to_end_filling(&mut self, private: bool, cx: &mut Context<Rosier>) -> Result<bool, AfterLeft> {
         let laid = self.pages().column().laid_out();
-        let Some((top, offset)) = laid.map(|laid| laid.end()) else { return false };
+        let Some((top, offset)) = laid.map(|laid| laid.end()) else { return Ok(false) };
         let place =
             |p: &Pane| (p.current(), p.reading.book.is_some().then_some((p.reading.page, p.reading.column.scroll)));
         let (was, before) = (self.viewer.panes[self.ix].opened_private, place(&self.viewer.panes[self.ix]));
-        let filled = self.move_to(top, offset, cx);
+        let filled = match self.move_to(top, offset, cx) {
+            // Another item, so it was seen as End was pressed.
+            Moved::Left => return Err(AfterLeft::Ended(private)),
+            moved => matches!(moved, Moved::Filled),
+        };
         let p = self.pane();
         p.seen_in(if place(p) == before { was } else { private });
         p.note_end(private);
-        filled
+        Ok(filled)
     }
 
     /// Scrolls the pane's column by `dy` pixels (down when positive).
     /// Returns whether it stopped at the top or the end.
-    pub(crate) fn scroll(&mut self, dy: f32, cx: &mut Context<Rosier>) -> bool {
-        self.scroll_by(dy, cx).0
+    pub(crate) fn scroll(&mut self, dy: f32, cx: &mut Context<Rosier>) -> Scrolled {
+        let (stopped, moved) = self.scroll_by(dy, cx);
+        Scrolled { stopped, left: matches!(moved, Moved::Left).then_some(AfterLeft::Nothing) }
     }
 
-    /// `scroll`, which also says whether the column asked for the pages it wants.
-    fn scroll_by(&mut self, dy: f32, cx: &mut Context<Rosier>) -> (bool, bool) {
+    /// `scroll`, with how the move ended.
+    fn scroll_by(&mut self, dy: f32, cx: &mut Context<Rosier>) -> (bool, Moved) {
         let laid = self.pages().column().laid_out();
-        let Some(((top, offset), stopped)) = laid.map(|laid| laid.scrolled(dy)) else { return (true, false) };
-        let mut filled = self.move_to(top, offset, cx);
+        let Some(((top, offset), stopped)) = laid.map(|laid| laid.scrolled(dy)) else { return (true, Moved::Still) };
+        let mut moved = self.move_to(top, offset, cx);
+        if let Moved::Left = moved {
+            return (stopped, moved);
+        }
         // A skipped page that was looked at goes once it is off the screen.
         if let Some(book) = self.viewer.panes[self.ix].reading.book.as_ref()
             && let Some(page) = book.peeked()
@@ -229,19 +300,25 @@ impl Strip<'_> {
         {
             super::pages::peek_page(self.viewer, self.lib, self.settings, self.ix, None);
             // The pages are cut again without it, after the column asked for them.
-            filled = false;
+            moved = Moved::Still;
         }
-        (stopped, filled)
+        (stopped, moved)
     }
 
     /// Puts the page `read` in the column it was read for, or says that it
     /// could not be read.
-    pub(super) fn take_page(&mut self, read: &Entry, page: Result<StripPage, PaneError>, cx: &mut Context<Rosier>) {
+    #[must_use]
+    pub(super) fn take_page(
+        &mut self,
+        read: &Entry,
+        page: Result<StripPage, PaneError>,
+        cx: &mut Context<Rosier>,
+    ) -> Option<AfterLeft> {
         self.pane().reading_mut().column_mut().loading.retain(|q| *q != read.path);
         // Written over meanwhile: read again as it is now.
         if self.lib.rewritten(read) {
             fill_column(self.viewer, self.lib, self.settings, self.ix, cx);
-            return;
+            return None;
         }
         let p = self.pane();
         let page = match page {
@@ -254,26 +331,31 @@ impl Strip<'_> {
                     p.notes_mut().fail(why);
                     cx.notify();
                 }
-                return;
+                return None;
             }
         };
         p.notes_mut().clear_error();
         let end = p.at_end_since();
         p.reading_mut().column_mut().aspects.insert(read.path.clone(), page.full.1 as f32 / page.full.0.max(1) as f32);
         if !self.viewer.panes.in_column(self.lib, self.ix) {
-            return;
+            return None;
         }
         self.pane().reading_mut().column_mut().take_page(page);
         let filled = match end {
-            Some(private) => self.go_to_end(private, cx),
+            Some(private) => self.go_to_end_filling(private, cx),
             // Shorter than was thought, it may leave the column past its end.
-            None => self.keep_within(cx),
+            None => self.keep_within_filling(cx),
+        };
+        let filled = match filled {
+            Ok(filled) => filled,
+            Err(left) => return Some(left),
         };
         // Moved, the column asked for what it wants from where it is now.
         if !filled {
             fill_column(self.viewer, self.lib, self.settings, self.ix, cx);
         }
         cx.notify();
+        None
     }
 }
 
@@ -325,10 +407,16 @@ impl Strip<'_> {
     /// a screen each beat. At the end it stops, and the beat after that goes on
     /// to the next item, as a slideshow does.
     /// `tagging` says whether its list of tags is open, which keeps it where it is.
-    pub(crate) fn glide(&mut self, tagging: &crate::tagging::Tagging, cx: &mut Context<Rosier>) -> bool {
+    ///
+    /// What is left to do, if it went on to a video or a book, comes with it.
+    pub(crate) fn glide(
+        &mut self,
+        tagging: &crate::tagging::Tagging,
+        cx: &mut Context<Rosier>,
+    ) -> (bool, Option<AfterLeft>) {
         if !self.viewer.gliding(self.lib, tagging, self.ix) {
             self.viewer.panes[self.ix].reading_mut().column_mut().glided_at = None;
-            return false;
+            return (false, None);
         }
         let now = Instant::now();
         let p = &mut self.viewer.panes[self.ix];
@@ -336,19 +424,22 @@ impl Strip<'_> {
         // hidden) moves no more than a short one.
         let Some(last) = p.reading_mut().column_mut().glided_at.replace(now) else {
             p.play_mut().count_slide_from(now);
-            return true;
+            return (true, None);
         };
         let dt = now.duration_since(last).as_secs_f32().min(0.1);
         let dy = p.view.rect.3 * dt / p.play.interval.as_secs_f32().max(1.0);
         let before = p.cursor();
-        self.scroll(dy, cx);
+        // On to a video or a book: it moved, and the beat counts from when that is open.
+        if let (_, Moved::Left) = self.scroll_by(dy, cx) {
+            return (true, Some(AfterLeft::SlideFrom(now)));
+        }
         let p = &mut self.viewer.panes[self.ix];
         if p.cursor() == before {
             // At the end: the beat counts from here.
             p.reading_mut().column_mut().stopped = true;
-            return false;
+            return (false, None);
         }
         p.play_mut().count_slide_from(now);
-        true
+        (true, None)
     }
 }

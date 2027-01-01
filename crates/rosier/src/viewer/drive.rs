@@ -9,14 +9,37 @@ use gpui::Context;
 
 use crate::app::Rosier;
 use crate::pane::{PaneError, StripPage};
-use crate::viewer::column::fill_column;
+use crate::viewer::column::{AfterLeft, fill_column};
 use crate::viewer::jobs_on_a_pane::{Film, Follower, Opener, Reader, Sight, Stepper, Strip};
 use crate::viewer::load::{Failure, Recovery};
 use rosier_media::video::Msg;
 
 /// The `Strip` of pane `ix`.
 pub(crate) fn strip(ix: usize, app: &mut Rosier) -> Strip<'_> {
-    app.viewer.strip_of(&app.lib, &app.settings, &app.record, &app.nav, ix)
+    app.viewer.strip_of(&app.lib, &app.settings, &app.record, ix)
+}
+
+/// Opens what the column of pane `ix` went on to, a video or a book, then does what was `left` of
+/// the move. The column does not open it itself.
+pub(crate) fn open_left(ix: usize, app: &mut Rosier, left: Option<AfterLeft>, cx: &mut Context<Rosier>) {
+    if let Some(left) = left {
+        opener(ix, app).load(cx);
+        left.finish(&mut app.viewer.panes[ix]);
+    }
+}
+
+/// Scrolls the column of pane `ix` by `dy` pixels (down when positive), and opens what it went on to.
+/// Returns whether it stopped at the top or the end.
+pub(crate) fn scroll(ix: usize, app: &mut Rosier, dy: f32, cx: &mut Context<Rosier>) -> bool {
+    let scrolled = strip(ix, app).scroll(dy, cx);
+    open_left(ix, app, scrolled.left, cx);
+    scrolled.stopped
+}
+
+/// Makes the column of pane `ix` `factor` times as wide, and opens what it went on to.
+pub(crate) fn zoom_column(ix: usize, app: &mut Rosier, factor: f32, cx: &mut Context<Rosier>) {
+    let left = strip(ix, app).zoom(factor, cx);
+    open_left(ix, app, left, cx);
 }
 
 /// The `Reader` of pane `ix`.
@@ -76,7 +99,8 @@ pub(super) fn column_page_read(
         fill_column(&mut app.viewer, &app.lib, &app.settings, ix, cx);
         return;
     }
-    strip(ix, app).take_page(read, page, cx);
+    let left = strip(ix, app).take_page(read, page, cx);
+    open_left(ix, app, left, cx);
 }
 
 /// Makes what pane `ix` shows `factor` times as large around `at` in the window, for Ctrl + wheel
@@ -90,7 +114,7 @@ pub(crate) fn zoom_under(
 ) {
     let titlebar_h = app.window.titlebar_h();
     if !sight(ix, app).zoom_under(factor, at, titlebar_h, cx) {
-        strip(ix, app).zoom(factor, cx);
+        zoom_column(ix, app, factor, cx);
     }
 }
 
@@ -134,7 +158,9 @@ pub(super) fn open_failed(
 /// Moves the column of pane `ix` on by one frame of a slideshow in vertical scroll. Returns whether
 /// it moved.
 pub(crate) fn glide(ix: usize, app: &mut Rosier, cx: &mut Context<Rosier>) -> bool {
-    app.viewer.strip_of(&app.lib, &app.settings, &app.record, &app.nav, ix).glide(&app.tagging, cx)
+    let (moved, left) = app.viewer.strip_of(&app.lib, &app.settings, &app.record, ix).glide(&app.tagging, cx);
+    open_left(ix, app, left, cx);
+    moved
 }
 
 /// Hands `msg` to the video of the pane that plays `generation`'s item, as a message from mpv comes
@@ -192,7 +218,7 @@ pub(crate) fn go_on_after_tags(app: &mut Rosier, cx: &mut Context<Rosier>) {
 pub(crate) fn scroll_a_little(ix: usize, app: &mut Rosier, down: bool, cx: &mut Context<Rosier>) {
     let step = app.viewer.panes[ix].view.rect.3 * super::keys::ARROW_SCROLL;
     let before = app.viewer.panes[ix].cursor();
-    strip(ix, app).scroll(if down { step } else { -step }, cx);
+    scroll(ix, app, if down { step } else { -step }, cx);
     // Scrolled back from the end, a slideshow glides on, as with
     // the wheel. Still at the end, its wait goes on.
     if app.viewer.panes[ix].cursor() != before {

@@ -405,7 +405,7 @@ fn a_tall_last_page_is_read_through_only_at_its_end(cx: &mut TestAppContext) {
         if h.read(|r| r.viewer.panes[0].reading.page) == 2 {
             break;
         }
-        h.update(|r, cx| job::strip(0, r).scroll(20.0, cx));
+        h.update(|r, cx| job::scroll(0, r, 20.0, cx));
     }
     assert_eq!(h.read(|r| r.viewer.panes[0].reading.page), 2);
     assert!(
@@ -415,7 +415,7 @@ fn a_tall_last_page_is_read_through_only_at_its_end(cx: &mut TestAppContext) {
     h.update(|r, cx| r.tick(cx));
     assert_eq!(h.read(|r| r.lib.resume_page(a)), Some(2), "not read through yet");
     // At the end of the column: read through.
-    h.update(|r, cx| job::strip(0, r).scroll(1.0e6, cx));
+    h.update(|r, cx| job::scroll(0, r, 1.0e6, cx));
     h.update(|r, cx| r.tick(cx));
     assert_eq!(h.read(|r| r.lib.resume_page(a)), None, "read through");
 }
@@ -1139,7 +1139,7 @@ fn ctrl_plus_makes_a_column_of_pages_wider(cx: &mut TestAppContext) {
     let pane_w = h.read(|r| r.viewer.panes[0].view.rect.2);
     assert!(usual < pane_w * 0.9, "room to grow: {usual} in {pane_w}");
     // Down into the book, then wider: the page in the middle stays there.
-    h.update(|r, cx| job::strip(0, r).scroll(usual * 4.0, cx));
+    h.update(|r, cx| job::scroll(0, r, usual * 4.0, cx));
     let middle = |r: &Rosier| {
         let half = r.viewer.panes[0].view.rect.3 / 2.0;
         let (_, pages) = r.viewer.panes.pages(&r.lib, 0).and_then(|p| p.column().visible()).unwrap();
@@ -1215,7 +1215,7 @@ fn a_column_keeps_its_place_when_the_window_shrinks(cx: &mut TestAppContext) {
     let height = |r: &Rosier| r.viewer.panes.pages(&r.lib, 0).and_then(|p| p.column().visible()).unwrap().1[0].3;
     for (at_end, to) in [(true, 400.0), (false, 700.0)] {
         if !at_end {
-            h.update(|r, cx| job::strip(0, r).scroll(-200.0, cx));
+            h.update(|r, cx| job::scroll(0, r, -200.0, cx));
         }
         let part = h.read(|r| r.viewer.panes[0].reading.column.scroll / height(r));
         h.cx.simulate_resize(gpui::size(px(1200.0), px(to)));
@@ -1406,8 +1406,8 @@ fn vertical_scroll_reads_a_book_as_one_column(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.viewer.panes[0].reading.column.aspects.values().all(|a| (*a - 0.5).abs() < 0.01)));
     // Scrolling moves the top page down the book; above the first page it
     // stops.
-    assert!(h.update(|r, cx| { job::strip(0, r).scroll(-10.0, cx) }));
-    assert!(!h.update(|r, cx| { job::strip(0, r).scroll((cw * 0.5 + crate::strip::GAP) * 2.5, cx) }));
+    assert!(h.update(|r, cx| { job::scroll(0, r, -10.0, cx) }));
+    assert!(!h.update(|r, cx| { job::scroll(0, r, (cw * 0.5 + crate::strip::GAP) * 2.5, cx) }));
     assert_eq!(h.read(|r| r.viewer.panes[0].reading.page), 2);
     assert!(
         h.wait_for(
@@ -1441,12 +1441,12 @@ fn vertical_scroll_reads_a_book_as_one_column(cx: &mut TestAppContext) {
     h.keys("home right");
     assert_eq!(h.read(at), paged);
     // At the end it stops; one more step goes to the next item.
-    assert!(h.update(|r, cx| { job::strip(0, r).scroll(1.0e6, cx) }));
+    assert!(h.update(|r, cx| { job::scroll(0, r, 1.0e6, cx) }));
     let last = h.read(|r| r.viewer.panes[0].reading.page);
     assert!(last >= 5, "{last}");
     // A step that reaches the end stops there; only the next moves on.
     let ph = h.read(|r| r.viewer.panes[0].view.rect.3);
-    h.update(|r, cx| job::strip(0, r).scroll(-0.3 * ph, cx));
+    h.update(|r, cx| job::scroll(0, r, -0.3 * ph, cx));
     h.keys("right");
     assert_eq!(
         h.read(|r| (r.viewer.panes[0].current(), r.viewer.panes[0].reading.page)),
@@ -1625,7 +1625,7 @@ fn a_rescan_keeps_the_width_of_a_books_column(cx: &mut TestAppContext) {
     });
     h.settle();
     h.update(|r, cx| {
-        job::strip(0, r).zoom(0.7, cx);
+        job::zoom_column(0, r, 0.7, cx);
     });
     let width = h.read(|r| r.viewer.panes[0].pages(&r.lib).column().scale());
     assert!(width < 1.0);
@@ -2100,7 +2100,7 @@ fn a_column_comes_back_where_it_was_scrolled(cx: &mut TestAppContext) {
         });
         assert!(h.wait_for(|r| (r.viewer.panes[0].reading.column.pages.len() >= 2).then_some(())).is_some());
         h.update(|r, cx| {
-            job::strip(0, r).scroll(900.0, cx);
+            job::scroll(0, r, 900.0, cx);
             r.viewer.set_focus(&mut r.tagging, &mut r.window, 1);
         });
         let at = |r: &Rosier| {
@@ -2275,7 +2275,7 @@ fn the_info_panel_follows_a_scrolled_column(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| r.viewer.panes[0].info.as_ref().filter(|(at, _)| *at == i).map(|_| ())).is_some());
     // Down past the first picture: the next one's details.
     let ph = h.read(|r| r.viewer.panes[0].view.rect.3);
-    h.update(|r, cx| job::strip(0, r).scroll(ph * 3.0, cx));
+    h.update(|r, cx| job::scroll(0, r, ph * 3.0, cx));
     let top = h.read(|r| r.viewer.panes[0].current()).unwrap();
     assert_ne!(top, i);
     assert!(h.wait_for(|r| r.viewer.panes[0].info.as_ref().filter(|(at, _)| *at == top).map(|_| ())).is_some());
@@ -2885,7 +2885,7 @@ fn playing_in_order_stops_at_the_bottom_of_a_tall_last_page(cx: &mut TestAppCont
         job::reader(0, r).set_layout(Some(vertical), cx);
     });
     for _ in 0..400 {
-        h.update(|r, cx| job::strip(0, r).scroll(50.0, cx));
+        h.update(|r, cx| job::scroll(0, r, 50.0, cx));
         if h.read(|r| r.viewer.panes.pages(&r.lib, 0).is_some_and(|p| p.column().at_end())) {
             break;
         }
@@ -3447,7 +3447,7 @@ fn a_page_that_moves_up_for_a_skipped_one_is_read(cx: &mut TestAppContext) {
         assert!(h.wait_for(read).is_some());
         h.update(|r, cx| {
             let tall = r.viewer.panes[0].view.rect.3;
-            job::strip(0, r).scroll(tall / 4.0, cx);
+            job::scroll(0, r, tall / 4.0, cx);
         });
         assert!(h.wait_for(read).is_some());
         h.update(|r, cx| {

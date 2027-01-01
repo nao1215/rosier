@@ -475,7 +475,11 @@ impl Opener<'_> {
             self.pane().screen_mut().forget_shown();
             // Stepping back into a book lands on its last page: keep the
             // column within its end.
-            self.viewer.strip_of(self.lib, self.settings, self.record, self.nav, self.ix).keep_within(cx);
+            let left = self.viewer.strip_of(self.lib, self.settings, self.record, self.ix).keep_within(cx);
+            if let Some(left) = left {
+                self.load(cx);
+                left.finish(&mut self.viewer.panes[self.ix]);
+            }
             return true;
         }
         self.pane().reading_mut().column_mut().pages.clear();

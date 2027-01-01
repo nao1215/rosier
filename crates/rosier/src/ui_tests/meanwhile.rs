@@ -230,7 +230,7 @@ fn a_column_after_a_video_comes_back_where_it_was(cx: &mut TestAppContext) {
         job::reader(0, r).set_layout(Some(COLUMN), cx);
     });
     assert!(h.wait_for(|r| (r.viewer.panes[0].reading.column.pages.len() >= 3).then_some(())).is_some());
-    h.update(|r, cx| job::strip(0, r).scroll(300.0, cx));
+    h.update(|r, cx| job::scroll(0, r, 300.0, cx));
     let at = |r: &Rosier| (r.viewer.panes[0].current(), r.viewer.panes[0].reading.column.scroll);
     let was = h.read(at);
     assert!(was.1 > 100.0, "{was:?}");

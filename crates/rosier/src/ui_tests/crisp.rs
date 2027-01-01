@@ -145,7 +145,7 @@ fn a_column_made_wider_is_made_sharp_again(cx: &mut TestAppContext) {
     };
     let before = h.wait_for(width).expect("made sharp");
     h.update(|r, cx| {
-        job::strip(0, r).zoom(0.6, cx);
+        job::zoom_column(0, r, 0.6, cx);
     });
     let after = h.wait_for(|r| width(r).filter(|&w| w != before)).expect("made anew");
     assert!((f64::from(after) / f64::from(before) - 0.6).abs() < 0.03, "{before} to {after}");

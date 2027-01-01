@@ -54,7 +54,6 @@ job!(
         lib: &'a Library,
         settings: &'a Settings,
         record: &'a Record,
-        nav: &'a Navigation,
     }
 );
 

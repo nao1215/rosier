@@ -310,7 +310,7 @@ fn what_is_borrowed_together_stays_small() {
 /// macros are expanded, so the rule reads the calls of `job!`. An owner a job stops borrowing comes
 /// off its list in the same change, and a shared borrow stays shared.
 const JOB_OWNERS: [(&str, &[&str]); 7] = [
-    ("Strip", &OWNERS_OF_WHAT_OPENS),
+    ("Strip", &OWNERS_OF_A_COLUMN),
     ("Reader", &OWNERS_OF_WHAT_KEEPS),
     ("Sight", &["viewer: &mut Viewer", "lib: &Library", "settings: &Settings", "ix: usize"]),
     ("Stepper", &OWNERS_OF_WHAT_KEEPS),
@@ -333,6 +333,11 @@ const JOB_OWNERS: [(&str, &[&str]); 7] = [
 const OWNERS_OF_WHAT_OPENS: [&str; 6] =
     ["viewer: &mut Viewer", "lib: &Library", "settings: &Settings", "record: &Record", "nav: &Navigation", "ix: usize"];
 
+/// What the column of a pane borrows: it reads its pages and says when it went on to a video or a
+/// book, which it does not open itself.
+const OWNERS_OF_A_COLUMN: [&str; 5] =
+    ["viewer: &mut Viewer", "lib: &Library", "settings: &Settings", "record: &Record", "ix: usize"];
+
 /// What a job that keeps what the user did with the book or the list borrows: the library and the
 /// record to change.
 const OWNERS_OF_WHAT_KEEPS: [&str; 6] = [
@@ -346,13 +351,8 @@ const OWNERS_OF_WHAT_KEEPS: [&str; 6] = [
 
 /// Which job builds which other one in its methods, whether at once or in a callback. It only
 /// shrinks: what one job does for another goes to a function that borrows what that work needs.
-const JOBS_BUILT_BY_JOBS: [(&str, &[&str]); 5] = [
-    ("Follower", &["Opener"]),
-    ("Opener", &["Strip"]),
-    ("Reader", &["Opener"]),
-    ("Stepper", &["Opener", "Strip"]),
-    ("Strip", &["Opener"]),
-];
+const JOBS_BUILT_BY_JOBS: [(&str, &[&str]); 4] =
+    [("Follower", &["Opener"]), ("Opener", &["Strip"]), ("Reader", &["Opener"]), ("Stepper", &["Opener", "Strip"])];
 
 /// Each job in `jobs_on_a_pane.rs` with its fields as `name: type`, the lifetimes left out.
 fn jobs_and_their_owners() -> Vec<(String, Vec<String>)> {
