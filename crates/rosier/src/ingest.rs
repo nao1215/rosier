@@ -13,8 +13,8 @@ mod readers;
 mod rescan;
 mod sources;
 
-pub(crate) use given::Opening;
 pub(crate) use given::{Dropped, given_files};
+pub(crate) use given::{Opening, ReadyOpen};
 pub(crate) use library::{Early, MarksOf, Read, index_error, let_go_of_private, marks_on_looked_at};
 pub(crate) use readers::Wanted;
 pub(crate) use rescan::{Before, ReadBack, rescan_error, same_sources};
@@ -119,9 +119,20 @@ impl Ingest {
     }
 
     /// Takes the files that the library has now. The others wait on.
-    pub(crate) fn take_ready(&mut self, lib: &Library) -> Vec<Opening> {
-        let (ready, waiting) = std::mem::take(&mut self.opening).into_iter().partition(|o| o.found(lib).is_some());
-        self.opening = waiting;
+    /// The files that can open now, each with the pane of `panes` it opens in. Those found
+    /// by `find_ready` are not looked for again.
+    pub(crate) fn take_ready(&mut self, lib: &Library, panes: usize) -> Vec<ReadyOpen> {
+        let mut ready = Vec::new();
+        for mut o in std::mem::take(&mut self.opening) {
+            if o.found.is_none() && o.looking.is_none() {
+                o.found = o.found(lib);
+            }
+            if o.found.is_some() {
+                ready.extend(o.ready(lib, panes));
+            } else {
+                self.opening.push(o);
+            }
+        }
         ready
     }
 
