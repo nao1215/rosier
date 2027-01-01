@@ -27,6 +27,8 @@ mod tables;
 pub use removal::remove_source_at;
 use removal::{forget_content, forget_replaced, put_public_marks_by};
 pub use removal::{forget_private_source, forget_private_sources, remove_source};
+#[cfg(test)]
+pub(crate) use tables::{Holds, TABLES};
 
 #[cfg(test)]
 pub use learned::set_taken;
