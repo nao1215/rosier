@@ -80,13 +80,13 @@ impl crate::viewer::panes::Panes {
                 }
                 // Nor a folder a private drop added, which is forgotten on quit.
                 let file = base.current_path(p);
-                if matches!(&p.source, Some(PaneSource::Folder(d)) if base.private.in_private_source(&base.lib, d))
-                    || file.as_ref().is_some_and(|f| base.private.in_private_source(&base.lib, f))
+                if matches!(&p.source, Some(PaneSource::Folder(d)) if base.record.private().in_private_source(&base.lib, d))
+                    || file.as_ref().is_some_and(|f| base.record.private().in_private_source(&base.lib, f))
                 {
                     return None;
                 }
                 // Nor the list of a folder or a tag that only private mode knows of.
-                let known = |list: &&ListOf| base.private.keeps_scope(&base.lib, &list.scope);
+                let known = |list: &&ListOf| base.record.private().keeps_scope(&base.lib, &list.scope);
                 let list = p.list().filter(|_| !p.private_list).filter(known).map(KeptList::from_list);
                 Some(PaneState {
                     source: p.source.clone()?,
@@ -106,7 +106,7 @@ impl Rosier {
     pub(crate) fn keep_panes_before(&mut self, now: &mut Session) {
         let looked: Vec<bool> =
             self.viewer.panes.iter().map(|p| self.base.ingest.looking_at(&self.base.lib, p)).collect();
-        let before = looked.contains(&true).then(|| self.base.saver.last_session(self.session()));
+        let before = looked.contains(&true).then(|| self.base.record.saver().last_session(self.session()));
         match before {
             // Started with a file from outside, with fewer panes than before.
             Some(before) if !self.viewer.panes.split_chosen && before.split != self.viewer.panes.len() => {

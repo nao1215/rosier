@@ -58,13 +58,7 @@ impl Rosier {
 impl Base {
     /// Has what the library just changed saved, and counted for those that list it.
     pub(crate) fn keep(&mut self, marked: impl IntoIterator<Item = Marked>) {
-        for marked in marked {
-            self.revisions.count(marked.mark());
-            if let Some(cleared) = self.private.clear(marked, &self.lib) {
-                self.saver.save(cleared);
-            }
-        }
-        self.let_go_of_saved();
+        self.record.keep(&self.lib, marked, self.ingest.reads_library());
     }
 
     /// A read of the database ends. What was saved meanwhile is no longer given to the next.
@@ -75,9 +69,7 @@ impl Base {
 
     /// Lets go of the marks saved, which no read under way still needs.
     fn let_go_of_saved(&mut self) {
-        if !self.ingest.reads_library() {
-            self.saver.given().let_go_of_saved();
-        }
+        self.record.let_go_of_saved(self.ingest.reads_library());
     }
 
     /// Makes `mark` without the library having it, as if another rosier had.
@@ -90,7 +82,7 @@ impl Base {
     /// Says that a save failed, in the library's status bar and over the
     /// viewer.
     pub(crate) fn save_failed(&mut self, note: String, cx: &mut Context<crate::app::Rosier>) {
-        self.show_a_while(|base| base.saver.save_error_mut(), note.clone(), cx);
+        self.show_a_while(|base| base.record.save_error_mut(), note.clone(), cx);
         self.flash_note(note, cx);
     }
 }
@@ -106,7 +98,7 @@ impl Base {
         let db_path = self.home.db().to_path_buf();
         // After the marks made before it. Saved later, one would be back for a
         // folder that was taken out.
-        let saved = self.saver.saved();
+        let saved = self.record.saver().saved();
         let change = async move {
             crate::saver::all_saved(saved.recv().await)?;
             change(&db::open(&db_path)?)
@@ -147,7 +139,7 @@ impl Browser {
     /// A save that fails says so like theirs. Returns whether the grid lists
     /// them in a new order.
     pub(crate) fn save_watch(&mut self, base: &mut Base) -> bool {
-        let (saved, watched) = base.saver.take_places();
+        let (saved, watched) = base.record.take_places();
         if saved.is_empty() && watched.is_empty() {
             return false;
         }
@@ -299,7 +291,7 @@ pub(crate) fn start_marks(
         // The session too: it is written every second, and a change
         // made just before quitting (the file shown, the split) was lost.
         this.save_session();
-        this.base.saver.finish_session();
+        this.base.record.saver().finish_session();
         this.base.forget_private_sources();
         this.base.forget_prompts_at_quit();
         rosier_media::loose_page::forget_ours();
@@ -374,9 +366,9 @@ impl Marker<'_> {
     pub(crate) fn drop_from_continue(&mut self, i: EntryIx, cx: &mut Context<Rosier>) {
         let Some(place) = self.base.lib.forget_place(i, crate::app::now_secs()) else { return };
         let id = place.id();
-        let place = place.after(self.base.saver.take_place(id).as_ref());
+        let place = place.after(self.base.record.take_place(id).as_ref());
         if let Some(at) = self.viewer.panes.leaves_continue(&self.base.lib, i) {
-            self.base.saver.dropped_at(id, at);
+            self.base.record.dropped_at(id, at);
         }
         self.base.keep([place.into()]);
         if self.browser.listing().scope == Scope::Continue {
@@ -391,7 +383,7 @@ impl Marker<'_> {
     pub(crate) fn unfinish(&mut self, i: EntryIx, cx: &mut Context<Rosier>) {
         let Some((unfinished, place)) = self.base.lib.unfinish(i) else { return };
         // Only a place not saved yet. Another rosier may have saved a later one.
-        if self.base.saver.take_place(place.id()).is_some() {
+        if self.base.record.take_place(place.id()).is_some() {
             self.base.keep([place.into()]);
         }
         self.base.keep([unfinished]);

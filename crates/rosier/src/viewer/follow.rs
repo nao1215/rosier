@@ -308,7 +308,7 @@ impl Queues<'_> {
             return;
         }
         self.browser.rename_scope(|scope| scope_renamed(scope, renamed));
-        self.base.private.public_scope_mut().into_iter().for_each(|scope| scope_renamed(scope, renamed));
+        self.base.record.private_mut().public_scope_mut().into_iter().for_each(|scope| scope_renamed(scope, renamed));
         self.viewer.panes.follow_folders(renamed);
         if let Some(hidden) = &mut self.viewer.just_hidden {
             hidden.folders_renamed(|dir| folder_now(dir, renamed));

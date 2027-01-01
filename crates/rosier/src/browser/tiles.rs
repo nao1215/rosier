@@ -519,7 +519,7 @@ impl Browser {
 impl Base {
     /// Hands this frame's wanted tiles to the workers (see `Pictures::ask`).
     pub(crate) fn flush_wanted(&mut self) {
-        let (lib, private) = (&self.lib, self.private.files());
+        let (lib, private) = (&self.lib, self.record.private().files());
         self.pictures.ask(lib.entries(), |path| !private.has(path, || lib.holds(path)));
     }
 
@@ -553,7 +553,7 @@ impl Browser {
         self.narrowed = base.lib.narrowed(self.listing.kind, self.listing.orientation);
         self.count_tags(base);
         base.list_scenes(self.listing.kind);
-        self.counted_at = Some(base.revisions.lists());
+        self.counted_at = Some(base.record.revisions().lists());
     }
 }
 
@@ -561,7 +561,7 @@ impl super::Browser {
     /// Recomputes which files the grid shows from scope, kind and sort. The counts, the tiles
     /// that stand for several files and what is chosen follow.
     pub(crate) fn recompute_shown(&mut self, base: &mut Base) -> JustListed {
-        base.revisions.listed_anew();
+        base.record.listed_anew();
         crate::probe::count(crate::probe::Count::Recomputed);
         let Tiling { shown, stacks, just } = lists::tiling(&base.lib, &base.settings, &self.listing);
         (self.tiles.of, self.tiles.shown, self.tiles.stacks) = (Some(self.listing.clone()), shown, stacks);
@@ -622,8 +622,8 @@ impl Rosier {
             }
             self.browser.list(scope, self.base.settings.features());
             self.browser.list_subfolders(Subfolders::Included);
-            if !self.base.private.on() {
-                self.base.private.forget_public_scope();
+            if !self.base.record.private().on() {
+                self.base.record.private_mut().forget_public_scope();
             }
             // Files hidden or shown again on the last list leave it now.
             self.viewer.settle_hidden(&mut self.base, cx);
@@ -697,7 +697,7 @@ impl Browser {
                 self.search.choose_none();
                 let text = self.search.input.read(cx).text();
                 // Also for another spelling of the same search, which is kept as it is typed.
-                self.search.private = base.private.on() && !text.is_empty();
+                self.search.private = base.record.private().on() && !text.is_empty();
                 let query = Query::new(&text, base.settings.search_prompts);
                 if query == self.listing.query {
                     // It finds the same, but may no longer do so once prompts are searched.

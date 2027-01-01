@@ -113,7 +113,7 @@ type Open = fn(&mut Rosier, EntryIx);
 const OPEN: [(&str, Open); 7] = [
     ("the bars", |_, _| {}),
     ("the details", |r, _| r.viewer.details.set_show_info(true)),
-    ("private mode", |r, _| r.base.private.go_private(&Scope::All)),
+    ("private mode", |r, _| r.base.record.private_mut().go_private(&Scope::All)),
     ("the layouts", |r, _| r.viewer.controls.layouts = true),
     ("the fit menu", |r, ix| r.viewer.controls.open_menu(ix.row(), PaneMenu::Fit)),
     ("the book menu", |r, ix| r.viewer.controls.open_menu(ix.row(), PaneMenu::Book)),
@@ -134,7 +134,7 @@ fn a_press_on_what_floats_over_the_panes_stays_there(cx: &mut TestAppContext) {
                     h.update(|r, cx| {
                         r.close_menus();
                         r.viewer.details.set_show_info(false);
-                        r.base.private.leave_private();
+                        r.base.record.private_mut().leave_private();
                         r.viewer.set_focus(&mut r.base, ix);
                         cx.notify();
                     });

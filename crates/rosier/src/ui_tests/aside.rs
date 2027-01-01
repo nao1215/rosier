@@ -205,10 +205,10 @@ fn a_pane_put_away_from_the_library_saves_no_older_place(cx: &mut TestAppContext
     let id = h.read(|r| r.base.lib.entries()[r.base.lib.find(&film).unwrap()].id);
     h.update(|r, _| {
         r.browser.save_watch(&mut r.base);
-        r.base.saver.take_places();
+        r.base.record.take_places();
     });
     h.update(|r, cx| r.set_split(1, cx));
-    assert!(!h.read(|r| r.base.saver.places().contains_key(&id)));
+    assert!(!h.read(|r| r.base.record.saver().places().contains_key(&id)));
 }
 
 /// When the file of a pane that is away goes, the next one is first shown in
@@ -464,7 +464,7 @@ fn picture_in_picture_closes_with_the_main_window(cx: &mut TestAppContext) {
 /// Reads the library's database once all given to be saved is in it.
 fn saved<T>(h: &mut Harness, read: impl Fn(&rusqlite::Connection) -> T) -> T {
     h.settle();
-    let done = h.update(|r, _| r.base.saver.saved());
+    let done = h.update(|r, _| r.base.record.saver().saved());
     h.settle();
     assert!(done.try_recv().is_ok());
     read(&crate::db::open(&h.read(|r| r.base.home.db().to_path_buf())).unwrap())
@@ -844,7 +844,7 @@ fn a_mark_another_rosier_took_off_stays_off(cx: &mut TestAppContext) {
     let read_to = |h: &mut Harness, page, end| {
         h.update(|r, _| {
             let noted = r.base.lib.record_page(nr(0), page, 10, page >= 9, end, 1);
-            r.base.saver.note_any(noted);
+            r.base.record.note_any(noted);
         });
     };
     let save = |h: &mut Harness| {

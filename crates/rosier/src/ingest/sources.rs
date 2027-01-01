@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use gpui::{Context, PathPromptOptions};
 
-use crate::app::{Base, Order, Rosier};
+use crate::app::{Base, Rosier};
 use crate::browser::Browser;
 use crate::jobs;
 use crate::library::Scope;
@@ -16,7 +16,7 @@ impl crate::ingest::Ingest {}
 impl Base {
     /// What the log says for the file at `path`. Nothing seen in private mode is named there.
     pub(crate) fn name_in_log(&self, path: &std::path::Path) -> String {
-        if self.private.on() || self.private.in_private_source(&self.lib, path) {
+        if self.record.private().on() || self.record.private().in_private_source(&self.lib, path) {
             "a private file".into()
         } else {
             path.display().to_string()
@@ -35,11 +35,7 @@ impl Base {
     /// The list of them stays, as the session is written once more after this
     /// and leaves them out.
     pub(crate) fn forget_private_sources(&mut self) {
-        let any = !self.private.files_mut().added().is_empty() || !self.private.tags().is_empty();
-        if any && self.private.files_mut().forget() {
-            self.saver
-                .order(Order::ForgetPrivate(self.private.files_mut().added().to_vec(), self.private.tags().to_vec()));
-        }
+        self.record.forget_private_sources();
     }
 }
 
@@ -64,7 +60,8 @@ impl Rosier {
             cx.notify();
         } else {
             self.base
-                .private
+                .record
+                .private_mut()
                 .files_mut()
                 .keep(paths.iter().map(|p| rosier_media::media::canonical_or_original(p)).collect());
             self.load_library(paths, cx);
@@ -105,12 +102,12 @@ impl Browser {
             this.base.lib.source_removed(&ids);
             if let Some(dir) = &dir {
                 this.base.lib.forget_opened_under(dir, crate::app::now_ms());
-                if this.base.private.files_mut().added().contains(dir) {
+                if this.base.record.private_mut().files_mut().added().contains(dir) {
                     rosier_media::turn::forget_in(dir);
                 }
-                this.base.private.files_mut().retain_kept(|k| !k.starts_with(dir));
+                this.base.record.private_mut().files_mut().retain_kept(|k| !k.starts_with(dir));
             }
-            this.base.saver.forget_files(&ids);
+            this.base.record.forget_files(&ids);
         };
         base.change_db(move |conn| db::remove_source(conn, id), gone, cx);
     }

@@ -978,7 +978,7 @@ fn a_picture_given_at_the_start_waits_for_no_list(cx: &mut TestAppContext) {
         assert_eq!(h.read(|r| (r.base.lib.rating(i), r.base.lib.is_favorite(i))), (5, true));
         let (id, db_path) = h.read(|r| (r.base.lib.entries()[i].id, r.base.home.db().to_path_buf()));
         assert_eq!(crate::library::kept(id), !outside);
-        let saved = h.read(|r| r.base.saver.saved());
+        let saved = h.read(|r| r.base.record.saver().saved());
         assert!(h.wait_for(|_| saved.try_recv().ok()).is_some());
         let conn = crate::db::open(&db_path).unwrap();
         assert_eq!(crate::db::ratings(&conn).unwrap().get(&id).copied(), (!outside).then_some(5));
@@ -1372,7 +1372,7 @@ fn marks_on_a_file_looked_at_go_with_it_into_the_library(cx: &mut TestAppContext
     };
     assert_eq!(h.wait_for(marked), Some((5, true)));
     h.settle();
-    let saved = h.update(|r, _| r.base.saver.saved());
+    let saved = h.update(|r, _| r.base.record.saver().saved());
     h.settle();
     assert!(saved.try_recv().is_ok());
     let turns = crate::db::turns(&crate::db::open(&h.read(|r| r.base.home.db().to_path_buf())).unwrap()).unwrap();

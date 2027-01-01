@@ -147,13 +147,13 @@ impl Film<'_> {
     fn note_end(&mut self) {
         let pane = &self.viewer.panes[self.ix];
         let lib = &mut self.base.lib;
-        if let Some(i) = noted_for(lib, pane, self.base.private.on())
+        if let Some(i) = noted_for(lib, pane, self.base.record.private().on())
             && !only_looked_into(lib, pane, i)
             // Its length may not have been read yet.
             && let Some(d) = lib.duration(i).or_else(|| Some(pane.video_status()?.1).filter(|d| *d > 0.0))
             && let Some(place) = lib.record(i, d, d, !pane.reading.end_seen, now_secs())
         {
-            self.base.saver.note(place);
+            self.base.record.note(place);
         }
     }
 

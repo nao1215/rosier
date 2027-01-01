@@ -557,7 +557,7 @@ impl BoardView {
             .map(|(key, _)| key)
             .or(stays)
             .map(|key| t(key).to_string())
-            .or_else(|| r.base.saver.save_error().cloned());
+            .or_else(|| r.base.record.saver().save_error().cloned());
         let deleted = b.shelf.deleted.as_ref().map(|(_, name, _)| {
             div().flex().flex_row().items_center().gap_2().child(tf("board.deleted", &[("name", name.clone())])).child(
                 crate::ui::button("board-undelete")

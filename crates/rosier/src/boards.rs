@@ -604,7 +604,7 @@ impl Boards {
         if self.shelf.loaded {
             return false;
         }
-        if base.private.on() {
+        if base.record.private().on() {
             self.shelf.loaded = true;
             self.desk.name = i18n::t("board.private").to_string();
             return false;
@@ -659,7 +659,7 @@ impl Boards {
         let all: HashMap<&Path, &Path> = renamed.iter().map(|(from, to)| (from.as_path(), to.as_path())).collect();
         let renamed: HashMap<&Path, &Path> = all
             .iter()
-            .filter(|(_, to)| !base.private.in_private_source(&base.lib, to))
+            .filter(|(_, to)| !base.record.private().in_private_source(&base.lib, to))
             .map(|(from, to)| (*from, *to))
             .collect();
         let shown = if self.private() { &all } else { &renamed };
@@ -726,7 +726,7 @@ impl crate::boards::list::Shelf {
     /// Has the writer save something of a board. The boards stay this rosier's until it is.
     fn order(&self, base: &Base, order: impl FnOnce(Arc<Saving>) -> Order) {
         self.saving.gave();
-        base.saver.order(order(self.saving.clone()));
+        base.record.board(order(self.saving.clone()));
     }
 }
 
@@ -735,7 +735,7 @@ impl Rosier {
     /// comes back with the end of the mode.
     pub(crate) fn board_goes_private(&mut self, cx: &mut Context<Self>) {
         self.boards.carried.drop_all();
-        if self.base.private.on() {
+        if self.base.record.private().on() {
             if self.browser.listing().scope == Scope::Boards {
                 self.set_scope(Scope::All, cx);
             }

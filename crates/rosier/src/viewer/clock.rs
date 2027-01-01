@@ -93,7 +93,7 @@ impl crate::viewer::panes::Panes {
         // Not one whose last file went.
         let mut runs = self.list.iter().any(|p| p.play.slideshow && !p.play.paused && p.current().is_some());
         for p in &mut self.list {
-            let noted = noted_for(&base.lib, p, base.private.on());
+            let noted = noted_for(&base.lib, p, base.record.private().on());
             if let Some(v) = &p.play.video {
                 if !p.play.paused {
                     v.keep_playing();
@@ -111,7 +111,7 @@ impl crate::viewer::panes::Panes {
                     && let Some(i) = noted
                     && let Some(watched) = base.lib.add_watched(i, last, dur, pos - last)
                 {
-                    base.saver.note_watched(watched);
+                    base.record.note_watched(watched);
                 }
                 // Redrawn only when something shown changed: a paused video
                 // redrew the whole window five times a second.
@@ -119,10 +119,10 @@ impl crate::viewer::panes::Panes {
                     changed = true;
                 }
                 changed |= p.is_at((pos, dur, vol));
-                if base.private.on() {
+                if base.record.private().on() {
                     p.reading_mut().video_finished(pos, dur);
                 } else {
-                    base.saver.note_video(&mut base.lib, p, (pos, dur), now);
+                    base.record.note_video(&mut base.lib, p, (pos, dur), now);
                 }
             }
         }

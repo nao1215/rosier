@@ -1125,7 +1125,7 @@ fn any_run_of_presses_leaves_the_board_sound(cx: &mut TestAppContext) {
         b.keys("escape");
         b.keys("escape");
         // As the file says it now.
-        let saved = b.h.read(|r| r.base.saver.saved());
+        let saved = b.h.read(|r| r.base.record.saver().saved());
         let deadline = Instant::now() + Duration::from_secs(20);
         while saved.try_recv().is_err() {
             assert!(Instant::now() < deadline, "it is never saved");

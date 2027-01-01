@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 
 use super::*;
-use crate::saver::{BUSY, Order};
+use crate::saver::BUSY;
 
 mod on_board;
 mod scans;
@@ -108,7 +108,7 @@ impl Replay {
 
     /// Waits until the writer tried to save everything it was given.
     fn saved(&mut self) {
-        let told = self.h.read(|r| r.base.saver.saved());
+        let told = self.h.read(|r| r.base.record.saver().saved());
         assert!(self.until(|_| told.try_recv().is_ok()));
     }
 
@@ -133,7 +133,7 @@ impl Replay {
                 let i = self.file(arg / 10);
                 self.act(|r, _| {
                     let noted = r.base.lib.record(i, (arg % 10) as f64 * 30.0, 99.0, false, 1).unwrap();
-                    r.base.saver.note(noted);
+                    r.base.record.note(noted);
                     r.browser.save_watch(&mut r.base);
                 });
                 self.saved();
@@ -178,7 +178,7 @@ impl Replay {
                     return;
                 }
                 BUSY.lock().unwrap().remove(&self.db);
-                self.act(|r, _| r.base.saver.order(Order::Again));
+                self.act(|r, _| r.base.record.again());
                 self.saved();
             }
             "read ends" => drop(self.held.remove(&arg).unwrap()),

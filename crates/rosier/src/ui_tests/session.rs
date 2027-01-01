@@ -167,7 +167,7 @@ fn quick_changes_are_saved_in_order(cx: &mut TestAppContext) {
     let conn = crate::db::open(&db).unwrap();
     conn.execute_batch("CREATE TRIGGER no BEFORE UPDATE ON rating BEGIN SELECT RAISE(ABORT, 'no'); END;").unwrap();
     h.update(|r, cx| r.browser.set_rating(On::test(), &mut r.base, i, 3, cx));
-    assert!(h.wait_for(|r| r.base.saver.save_error().cloned()).is_some());
+    assert!(h.wait_for(|r| r.base.record.saver().save_error().cloned()).is_some());
     assert!(h.read(|r| r.base.ingest.note().is_some()));
 }
 
@@ -636,7 +636,7 @@ fn a_setting_changed_before_the_library_is_there_stays(cx: &mut TestAppContext) 
             assert!(!r.base.ingest.is_loaded());
             r.base.settings.wheel_zooms = true;
             r.save_session();
-            r.base.saver.finish_session();
+            r.base.record.saver().finish_session();
             r.base.home.session()
         })
     });
@@ -663,7 +663,7 @@ fn stars_of_a_file_that_is_out_go_to_no_other(cx: &mut TestAppContext) {
     assert_ne!(crate::db::present_items(&conn).unwrap()[0].id, id);
     h.update(|r, cx| r.browser.set_rating(On::test(), &mut r.base, nr(0), 5, cx));
     h.settle();
-    let saved = h.update(|r, _| r.base.saver.saved());
+    let saved = h.update(|r, _| r.base.record.saver().saved());
     h.settle();
     assert!(saved.try_recv().is_ok());
     assert!(crate::db::ratings(&conn).unwrap().is_empty());

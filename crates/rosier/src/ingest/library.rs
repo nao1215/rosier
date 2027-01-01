@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use gpui::Context;
 
-use crate::app::{Base, Order, Rosier};
+use crate::app::{Base, Rosier};
 use crate::both::Marker;
 use crate::browser::Browser;
 use crate::jobs;
@@ -235,7 +235,7 @@ impl Base {
                 tags: self.lib.marks.tags().of(e.id),
                 turn: rosier_media::turn::of(&e.path),
                 // Whether the library holds it by now does not count.
-                private: self.private.files().has(&e.path, || false),
+                private: self.record.private().files().has(&e.path, || false),
             })
             .collect()
     }
@@ -316,11 +316,11 @@ impl Rosier {
         let read = Reading {
             db_path: self.base.home.db().to_path_buf(),
             add,
-            own: self.base.private.files_mut().added().to_vec(),
-            own_tags: self.base.private.tags().to_vec(),
+            own: self.base.record.private_mut().files_mut().added().to_vec(),
+            own_tags: self.base.record.private().tags().to_vec(),
             files: files.clone(),
             looked: self.base.ingest.looked.clone(),
-            saved: self.base.saver.given().saved(),
+            saved: self.base.record.given().saved(),
         };
         // A picture waiting to open shows before the rest of the library is
         // read: in a library of a few hundred thousand files that read takes
@@ -371,11 +371,11 @@ impl Rosier {
             self.base.ingest.index.latest = moment.nth;
             // A tag made or renamed here during the read is not another rosier's.
             let others = std::mem::take(&mut snapshot.private_tags);
-            let own = self.base.private.tags();
+            let own = self.base.record.private().tags();
             snapshot.tags.retain(|name, _| !others.contains(name) || own.contains(name));
             // While this read still counts as under way, as saved marks go once none is.
             self.browser.save_watch(&mut self.base);
-            self.base.saver.given().complete(snapshot, *moment);
+            self.base.record.given().complete(snapshot, *moment);
         }
         self.base.end_read();
         for o in self.base.ingest.opening.iter_mut().filter(|o| files.contains(&o.files)) {
@@ -384,7 +384,7 @@ impl Rosier {
         let first = !std::mem::replace(&mut self.base.ingest.loaded, true);
         if first {
             // Once the start is over, as it takes a while for a large library.
-            jobs::later(cx, CLEAN_AFTER, |this, _| this.base.saver.order(Order::Clean));
+            jobs::later(cx, CLEAN_AFTER, |this, _| this.base.record.clean());
         }
         match read {
             Ok((mut snapshot, _, looked, stamp)) => {
@@ -415,7 +415,7 @@ impl Rosier {
                 // They may bring a file into the list or move it.
                 let just = early.is_empty().then_some(just);
                 // Another rosier may have taken the private folder out.
-                self.base.private.files_mut().retain_kept(|k| self.base.lib.source_of(k).is_some());
+                self.base.record.private_mut().files_mut().retain_kept(|k| self.base.lib.source_of(k).is_some());
                 self.marker().mark_again(early, cx);
                 // The boards turned off leave the board of the last session where it is.
                 if let Some(on) = self.base.settings.features().boards() {

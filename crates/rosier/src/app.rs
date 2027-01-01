@@ -40,7 +40,7 @@ pub(crate) use crate::viewer::video_moved;
 use crate::boards::Boards;
 use crate::both::Screens;
 use crate::jobs;
-use crate::library::{Library, Revisions};
+use crate::library::Library;
 use crate::navigation::{Enter, Screen, To};
 use crate::note::Note;
 use crate::viewer::loupe::HeldBy;
@@ -156,13 +156,11 @@ pub(crate) struct Base {
     pub(crate) input: Input,
     pub(crate) window: MainWindow,
     pub(crate) ingest: Ingest,
-    pub(crate) saver: Saver,
+    /// What is kept of what the user did, and private mode, which says what may be.
+    pub(crate) record: crate::record::Record,
     /// Where the library and its small files are.
     pub(crate) home: crate::home::Home,
-    pub(crate) revisions: Revisions,
     pub(crate) tagging: crate::tagging::Tagging,
-    /// Private mode, and what came in through it.
-    pub(crate) private: crate::private_mode::PrivateMode,
 }
 
 impl Base {
@@ -207,7 +205,7 @@ impl Base {
 
     /// Tells of a failed save over the viewer. In the library the status bar does.
     fn save_alert(&self) -> Option<gpui::Div> {
-        self.saver.save_error().cloned().filter(|_| self.nav.in_player()).map(|note| {
+        self.record.saver().save_error().cloned().filter(|_| self.nav.in_player()).map(|note| {
             div().absolute().left_0().bottom(px(96.0)).w_full().flex().justify_center().child(
                 div()
                     .max_w(px(640.0))
@@ -290,11 +288,9 @@ impl Rosier {
                 input: Input::new(),
                 window: MainWindow::new(lang_system, focus),
                 ingest: Ingest::new(),
-                saver: Saver::new(&home, marks, cx),
+                record: crate::record::Record::new(Saver::new(&home, marks, cx)),
                 home,
-                revisions: Default::default(),
                 tagging: Default::default(),
-                private: Default::default(),
             },
             boards: Boards::default(),
             browser: Browser::new(search, crate::browser::Colors::new(crate::browser::start_color_writer(cx))),
@@ -395,7 +391,7 @@ impl Drop for Rosier {
         }
         self.save_video_places();
         self.save_session();
-        self.base.saver.finish_session();
+        self.base.record.saver().finish_session();
         self.base.forget_private_sources();
         self.base.forget_prompts_at_quit();
     }
@@ -408,7 +404,10 @@ impl Rosier {
     /// It is the file shown, but in private mode and locked only rosier.
     fn name_window(&mut self, window: &mut Window) {
         let app = i18n::t("app.title");
-        let name = match self.viewer.title(&self.base).filter(|_| !self.base.private.on() && !self.shell.lock.covers())
+        let name = match self
+            .viewer
+            .title(&self.base)
+            .filter(|_| !self.base.record.private().on() && !self.shell.lock.covers())
         {
             Some((name, Some(place))) => format!("{name} — {place} — {app}"),
             Some((name, None)) => format!("{name} — {app}"),
