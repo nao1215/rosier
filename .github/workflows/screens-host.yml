@@ -33,7 +33,7 @@ jobs:
       - uses: nao1215/setup-kago@b3884c39944ba8ca5879a1f826d61e9dc3fa991d # v0.2.1
         with:
           version: v0.17.1
-          packages: ${{ inputs.target == 'android' && 'acl libxkbcommon-x11-0 libxcb-cursor0' || '' }}
+          packages: ${{ inputs.target == 'android' && 'acl libxkbcommon-x11-0 libxcb-cursor0 libpulse0 libnss3 libxcomposite1 libxcursor1 libxi6 libxtst6' || '' }}
 
       - name: Install Rust and the client targets
         run: |
@@ -50,6 +50,12 @@ jobs:
           shared-key: ${{ inputs.target == 'web' && 'web-wasm32-release' || format('android-debug-{0}', hashFiles('android/**/*.gradle', 'android/gradle/wrapper/gradle-wrapper.properties', 'scripts/build-android.sh')) }}
           save-if: false
 
+      # Ubuntu keeps unprivileged user namespaces from AppArmor-less programs,
+      # which Chrome's sandbox needs. It stays on.
+      - name: Let Chrome's sandbox start
+        if: inputs.target == 'web'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Fetch Chrome for Testing and the pinned CJK font
         if: inputs.target == 'web'
         working-directory: ${{ runner.temp }}
@@ -58,7 +64,6 @@ jobs:
           echo '59e3b43f8b3aaa292238fbdcfb36a93127debd53e212510dcdc2cc8812b4b57e  chrome.zip' | sha256sum -c -
           unzip -q chrome.zip
           echo "CHROME=$PWD/chrome-linux64/chrome" >> "$GITHUB_ENV"
-          echo "CHROME_DEVEL_SANDBOX=/opt/google/chrome/chrome-sandbox" >> "$GITHUB_ENV"
           curl -fsSL --retry 3 https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/OTC/NotoSansCJK-Regular.ttc -o NotoSansCJK-Regular.ttc
           echo "ROSIER_FONT=$PWD/NotoSansCJK-Regular.ttc" >> "$GITHUB_ENV"
 
