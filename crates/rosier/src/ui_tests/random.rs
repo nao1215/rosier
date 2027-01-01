@@ -228,7 +228,9 @@ fn tag_step(h: &mut Harness, rng: &mut Rng) -> String {
                         let marked = r.lib.change_tags(Change::Rename { from: name.into(), to: to.into() });
                         r.record.keep(&r.lib, marked);
                     }
-                    r.marker().leave_gone_tag(cx);
+                    if r.marker().leave_gone_tag(cx) {
+                        r.browser.recompute_shown(&r.lib, &r.settings, &mut r.record, &mut r.tagging);
+                    }
                 }
             });
             format!("the tag {name} is {to}")

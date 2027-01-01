@@ -244,6 +244,24 @@ fn the_sidebar_lists_the_files_of_one_tag(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.browser.listing().scope.clone()), Scope::All);
 }
 
+/// Deleting the tag the library shows lists the files once, on the list of all with a tag.
+#[gpui::test]
+fn deleting_the_tag_on_screen_lists_the_files_once(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.update(|r, _| {
+        for (k, name) in [(0, "bear"), (1, "owl")] {
+            let id = r.lib.entries()[nr(k)].id;
+            let marked = r.lib.change_tags(crate::tags::Change::Put { id, name: name.into(), on: true });
+            r.record.keep(&r.lib, marked);
+        }
+    });
+    h.update(|r, cx| r.set_scope(Scope::Tag(Some("bear".into())), cx));
+    let before = probe::counted(Count::Recomputed);
+    h.update(|r, cx| r.marker().delete_tag("bear", cx));
+    assert_eq!(h.read(|r| r.browser.listing().scope.clone()), Scope::Tag(None));
+    assert_eq!(probe::counted(Count::Recomputed) - before, 1);
+}
+
 /// The bar for the tiles chosen is under the library, in its middle, and fits in a small
 /// window beside the sidebar too.
 #[gpui::test]

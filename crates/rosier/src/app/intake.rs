@@ -61,7 +61,8 @@ impl Rosier {
         let showed_something = before.iter().any(PaneBefore::showed_something);
         drive::follow_library(self, &old, before, cx);
         self.browser.leave_gone_folder(&mut self.lib, &self.settings, &self.ingest);
-        self.marker().leave_gone_tag(cx);
+        // Listed below, with the rest.
+        _ = self.marker().leave_gone_tag(cx);
         // The folder the keys are on may have gone, or been hidden.
         self.browser.settle_side_cursor(SideOf::new(
             &self.lib,
