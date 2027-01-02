@@ -43,9 +43,12 @@ including the source change counter. Existing item numbers stay in place.
 Ordinary opens resolve the existing path and omit SQLite's create flag.
 A writer checks that SQLite actually granted write access. Initialization
 builds a complete file beside the requested path, closes it and publishes
-it without replacing an existing file. The desktop initializes its default
-location on first use. A configured path requires `rosier init` or
-`rosier-server init PATH`. The developer-only `index` command also builds
+it without replacing an existing file. The viewer and `rosier add` initialize the
+chosen path on first use, including a missing `ROSIER_DB`. Only the server
+requires explicit creation with `rosier-server init PATH`. Neither program
+falls back to another file. The server rejects known network filesystem
+types on Linux and UNC paths on Windows. Mounts such as remote FUSE and
+mapped drives may look local. The operator must ensure local storage. The developer-only `index` command also builds
 new benchmark and screenshot libraries and reports the path it initialized.
 
 A cold WAL database can acquire side files even on a read-only open. With
@@ -76,7 +79,7 @@ foreign keys and secure deletion and require WAL.
 
 | File | Desktop and server inspection | Desktop writer or server migrate |
 | --- | --- | --- |
-| Missing | Desktop info reports absence. Server info fails. | Explicit initialization as above. |
+| Missing | Desktop info reports absence. Server info fails. | Desktop creates on first use. Server requires init. |
 | 0.27.0, schema 0, marker 4 | Read without assigning an ID. | Upgrade once to 1 and retain 4 until cleanup. |
 | Pre-extraction, schema 0, marker 5 | Read without assigning an ID. | Upgrade once to 1 and retain 5. |
 | Schema 1, marker 4 or 5 | Report resolved path and ID. | Keep ID. Skip migration. |

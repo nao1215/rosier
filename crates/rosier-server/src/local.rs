@@ -141,3 +141,42 @@ pub fn claim(database: &Path) -> Result<Option<File>> {
         Err(TryLockError::Error(e)) => bail!("cannot lock library for service: {e}"),
     }
 }
+
+/// WAL needs local shared memory. For init, check the nearest existing
+/// ancestor before creating any directories. Media can live elsewhere.
+pub fn check_database_location(database: &Path) -> Result<()> {
+    let absolute = std::path::absolute(database)?;
+    let mut path = absolute.as_path();
+    while !path.try_exists()? {
+        path = path.parent().context("no parent for the database")?;
+    }
+    #[cfg(target_os = "linux")]
+    ensure!(
+        !network_filesystem(rustix::fs::statfs(path)?.f_type as u32),
+        "keep the SQLite library on a local filesystem"
+    );
+    #[cfg(windows)]
+    ensure!(
+        !path.canonicalize()?.as_os_str().to_string_lossy().starts_with(r"\\?\UNC\"),
+        "keep the SQLite library on a local filesystem"
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn network_filesystem(kind: u32) -> bool {
+    // linux/magic.h, in order NFS, SMB, CIFS, SMB2, AFS, kAFS, Ceph, Coda and 9p.
+    matches!(
+        kind,
+        0x6969 | 0x517b | 0xff534d42 | 0xfe534d42 | 0x5346414f | 0x6b414653 | 0xc36400 | 0x73757245 | 0x01021997
+    )
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn refuse_known_network_filesystems_for_the_index() {
+    for kind in [rustix::fs::NFS_SUPER_MAGIC as u32, 0xff534d42, 0xfe534d42, 0xc36400] {
+        assert!(network_filesystem(kind));
+    }
+    assert!(!network_filesystem(0xef53)); // ext4
+}
