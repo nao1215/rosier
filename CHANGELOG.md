@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.0] - 2027-01-02
+
 ### Added
 
 - The Library page of the settings can turn off favorites, stars, tags, the color tags of folders and boards, one by one. One that is off leaves the tiles, the bars, the sidebar, the menus, the keys and the list of shortcuts. What your files have stays, and comes back when you turn it on again (#519).
