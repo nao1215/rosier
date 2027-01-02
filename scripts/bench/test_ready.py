@@ -30,6 +30,23 @@ class Ready(unittest.TestCase):
                 self.assertEqual(len(wrong), 1)
                 self.assertIn(said, wrong[0])
 
+    def test_a_wrong_mode_is_never_measured_anyway(self):
+        # Measured in another mode, the numbers say nothing of the change, so BENCH_ANYWAY does not
+        # let it through. What comes and goes (heat, load) it does.
+        for key, value in [("governors", ["powersave"]), ("power_profile", "balanced"), ("clock_capped", True)]:
+            with self.subTest(key):
+                self.assertEqual(len(ready.modes(GOOD | {key: value})), 1)
+        for key, value in [("clock_reached", 0.6), ("other_cpus", 6.0), ("gpu_busy_percent", 99), ("free_gb", 2.0)]:
+            with self.subTest(key):
+                self.assertEqual(ready.modes(GOOD | {key: value}), [])
+
+    def test_a_clock_short_of_its_top_is_tried_again(self):
+        tries = iter([0.85, 0.87, 0.93])
+        self.assertEqual(ready.best_clock(lambda: next(tries), rest=0), 0.93)
+        tries = iter([0.85, 0.86, 0.84])
+        self.assertEqual(ready.best_clock(lambda: next(tries), rest=0), 0.86)
+        self.assertIsNone(ready.best_clock(lambda: None, rest=0))
+
     def test_the_tree_holds_all_that_was_started_here(self):
         procs = {(1, 0): (0, "init", 5.0, 0.0, False), (10, 1): (1, "bench", 2.0, 1.5, False), (11, 2): (10, "viewer", 4.0, 0.5, False),
                  (12, 3): (11, "helper", 3.0, 0.0, False), (20, 1): (1, "render", 9.0, 0.0, False)}

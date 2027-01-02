@@ -10,6 +10,7 @@ from pathlib import Path
 import shlex
 import re
 import signal
+import sys
 import subprocess
 import tempfile
 import time
@@ -313,6 +314,10 @@ def main():
     if not args.flow and not os.environ.get("ROSIER_OPBENCH_PHOTOS"):
         flows = [f for f in flows if "@PHOTOS@" not in f.read_text()]
     for flow in flows: parse_flow(flow.read_text())
+    # Measured on a machine set up another way, or busy, nothing can be compared (see ready.py).
+    sys.path.insert(0, str(HERE.parent))
+    import ready
+    machine = ready.require()
     library = make_library()
     binaries = {"new": args.binary.resolve()}
     if args.base: binaries = {"base": args.base.resolve(), **binaries}
@@ -324,10 +329,11 @@ def main():
                 "rounds": args.rounds, "warmup_rounds": args.warmup, "resolution": "1280x800",
                 "renderer": os.environ.get("VK_ICD_FILENAMES"), "cache": "fresh app caches, shared shader cache, warm OS cache",
                 "flows": {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in flows},
-                "photos": photos_identity()}
+                "photos": photos_identity(), "machine": machine}
     failed = False
     try:
         for round_index in range(-args.warmup, args.rounds):
+            ready.still_set_up()
             for flow_index, flow in enumerate(flows):
                 order = list(binaries)
                 if (round_index + flow_index) % 2: order.reverse()
