@@ -15,8 +15,11 @@ scenarios:
       - exec: {command: 'bash "${specdir}/../../../scripts/android/device.sh" boot', timeout: 180s}
       - wait: {screen: grid, stable_for: 2s, timeout: 30s}
       - shot: {name: grid, masks: [[0, 0, 540, 36], [0, 864, 540, 36]]}
-      - click: [120, "${search}"]
-        stable_for: 1500ms
+      # Taps go through adb. Through the emulator's window the release of a click now and then
+      # never reached Android (getevent showed the press alone), so the tap did not end. The
+      # places are those of display.kago-vars.yaml (search, tile and close), which exec cannot use.
+      - exec: 'bash "${specdir}/../../../scripts/android/device.sh" tap 120 93'
+      - wait: {pixels: unchanged, stable_for: 1500ms}
       - shot: {name: focused, masks: [[0, 0, 540, 36], [0, 864, 540, 36]]}
       - exec: 'bash "${specdir}/../../../scripts/android/device.sh" first'
       - wait: {screen: first, stable_for: 1s}
@@ -27,11 +30,11 @@ scenarios:
       - exec: 'bash "${specdir}/../../../scripts/android/device.sh" commit'
       - wait: {screen: matches, stable_for: 1s}
       - shot: {name: matches, masks: [[0, 0, 540, 36], [0, 864, 540, 36]]}
-      - click: [130, "${tile}"]
-        stable_for: 1500ms
+      - exec: 'bash "${specdir}/../../../scripts/android/device.sh" tap 130 220'
+      - wait: {pixels: unchanged, stable_for: 1500ms}
       - shot: {name: preview, masks: [[0, 0, 540, 36], [0, 864, 540, 36]]}
-      - click: ["${close}", 92]
-        stable_for: 1500ms
+      - exec: 'bash "${specdir}/../../../scripts/android/device.sh" tap 450 92'
+      - wait: {pixels: unchanged, stable_for: 1500ms}
       - shot: {name: closed, masks: [[0, 0, 540, 36], [0, 864, 540, 36]]}
       # Repeat via accessibility actions. The picture has no zoom handler.
       - exec: 'bash "${specdir}/../../../scripts/android/device.sh" open'
@@ -40,8 +43,7 @@ scenarios:
       - wait: {screen: preview}
       - exec: 'bash "${specdir}/../../../scripts/android/device.sh" close'
       - wait: {screen: closed}
-      # Taps are checked once, above. On the emulator of a runner a later tap now and then
-      # reached no window, so the rest press the buttons by their names.
+      # The rest press the buttons by their names, through accessibility.
       - exec: 'bash "${specdir}/../../../scripts/android/device.sh" open'
       - wait: {screen: preview}
       # The launcher can force portrait. Check resume before rotating.
