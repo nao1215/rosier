@@ -564,9 +564,11 @@ fn notes_go_with_a_picture_from_its_edge() {
         b.add_note("a", (i.x + 4.0, i.y + 4.0, 20.0, 10.0), 0).unwrap();
     }
     let all: HashSet<u64> = b.items().iter().map(|i| i.id).collect();
+    // It takes 37 ms here and 1.1 s in the unoptimized test build on a busy macOS runner. The
+    // cost grows with the square of the notes; a cube would take tens of seconds.
     let began = std::time::Instant::now();
     assert!(b.turn(&all, 1));
-    assert!(began.elapsed() < std::time::Duration::from_secs(1), "{:?}", began.elapsed());
+    assert!(began.elapsed() < std::time::Duration::from_secs(5), "{:?}", began.elapsed());
 }
 
 /// A note stays with the picture it was stuck on, as that is sized or the text grows.
