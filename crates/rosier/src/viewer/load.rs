@@ -397,9 +397,11 @@ impl Opener<'_> {
         // Stepped to another video, it starts from its beginning. The one playing loaded again
         // stays where it is.
         let from_start = self.viewer.panes.get_mut(self.ix).is_some_and(|p| {
-            let playing = p.play.video_of.as_ref().map(|e| e.path.clone());
-            let now = p.current().and_then(|i| self.lib.path(i)).map(Path::to_path_buf);
-            p.reading_mut().take_step() && playing != now
+            if !p.reading_mut().take_step() {
+                return false;
+            }
+            let now = p.current().and_then(|i| self.lib.path(i));
+            p.play.video_of.as_ref().map(|e| e.path.as_path()) != now
         });
         let synced = self.viewer.panes.synced_view(self.ix);
         self.viewer.controls.let_go_of_seek_bar(self.ix);
@@ -444,6 +446,9 @@ impl Opener<'_> {
         // going back to the player resumes it.
         let hidden = !self.viewer.panes_show(self.nav);
         let (start, looping) = video_start(&self.viewer.panes[self.ix], self.lib, entry_ix, from_start);
+        if from_start && self.lib.resume_at(entry_ix).is_some() {
+            self.viewer.panes[self.ix].reading_mut().noted_mut().keeps_left = true;
+        }
         // Pressed in the library, it has been opening since.
         let held = match self.viewer.early.take_if(|e| e.is_of(&entry)).map(|e| e.what) {
             Some(EarlyFile::Video(held)) if held.start == start && held.looping == looping => Some(held),

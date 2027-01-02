@@ -23,6 +23,8 @@ pub(crate) fn strip(ix: usize, app: &mut Rosier) -> Strip<'_> {
 /// the move. The column does not open it itself.
 pub(crate) fn open_left(ix: usize, app: &mut Rosier, left: Option<AfterLeft>, cx: &mut Context<Rosier>) {
     if let Some(left) = left {
+        // Moved on to it through the folder, not picked: a video starts from its beginning.
+        app.viewer.panes[ix].reading_mut().note_stepped();
         opener(ix, app).load(cx);
         left.finish(&mut app.viewer.panes[ix]);
     }

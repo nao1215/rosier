@@ -51,6 +51,11 @@ fn note_place(
     if pos <= crate::pane::START && !p.reading.noted.sought_start || only_looked_into(lib, p, i) {
         return None;
     }
+    // Stepped to and started from its beginning: where it was left stays until it plays on.
+    let noted = &p.reading.noted;
+    if noted.keeps_left && pos < crate::library::watched::RESUME_MARGIN && !noted.sought_start {
+        return None;
+    }
     if !p.reading_mut().noted_mut().is_at(pos, finished)
         || still_dropped(dropped, lib.entries().get(i).map(|e| e.id), pos, 1.0)
     {

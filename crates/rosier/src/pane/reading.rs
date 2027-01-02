@@ -200,6 +200,11 @@ impl Reading {
         self.s.column.stopped = false;
     }
 
+    /// Marks the item that loads next as stepped to, without the rest of a step (see `begin_step`).
+    pub fn note_stepped(&mut self) {
+        self.s.stepped = true;
+    }
+
     /// Whether a step led to the item that loads now, which it forgets.
     pub fn take_step(&mut self) -> bool {
         std::mem::take(&mut self.s.stepped)
@@ -372,6 +377,7 @@ impl Reading {
             stepped: _,
         } = &mut self.s;
         noted.sought_start = false;
+        noted.keeps_left = false;
         column.begin();
         // Back from being set aside, in a column of pictures: scrolled as it
         // was. A place in another file is not this one's.

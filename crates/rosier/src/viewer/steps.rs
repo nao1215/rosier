@@ -40,6 +40,8 @@ impl Stepper<'_> {
     /// the move (see `drive::open_left`).
     fn open_left(&mut self, left: Option<crate::viewer::column::AfterLeft>, cx: &mut Context<Rosier>) {
         if let Some(left) = left {
+            // Moved on to it through the folder, not picked: a video starts from its beginning.
+            self.pane().reading_mut().note_stepped();
             self.viewer.opener_of(self.lib, self.settings, self.record, self.nav, self.ix).load(cx);
             left.finish(&mut self.viewer.panes[self.ix]);
         }
@@ -133,6 +135,14 @@ impl Stepper<'_> {
     /// Takes `step` in the pane. Returns whether it went round, where the order of the list
     /// cannot tell.
     fn step(&mut self, step: Step, cx: &mut Context<Rosier>) -> Round {
+        let round = self.step_in(step, cx);
+        // A step that opened nothing is over: what opens next was not stepped to.
+        self.pane().reading_mut().take_step();
+        round
+    }
+
+    /// `step`, which leaves the pane marked as stepped when it opened nothing.
+    fn step_in(&mut self, step: Step, cx: &mut Context<Rosier>) -> Round {
         let delta = step.delta;
         // The page a book is left at is noted before the step, which can
         // take the pane on to another item before the next tick would.
@@ -232,6 +242,13 @@ impl Stepper<'_> {
     /// last page of its book (Home and End). In vertical scroll it goes to the
     /// top or the end of the column.
     pub(crate) fn go_to_end(&mut self, end: bool, cx: &mut Context<Rosier>) {
+        self.go_to_end_in(end, cx);
+        // There already (Home on the first), nothing opened, and what opens next was not stepped to.
+        self.pane().reading_mut().take_step();
+    }
+
+    /// `go_to_end`, which leaves the pane marked as stepped when it opened nothing.
+    fn go_to_end_in(&mut self, end: bool, cx: &mut Context<Rosier>) {
         self.viewer.panes.note_book_pages(self.lib, self.record, crate::app::now_secs());
         let p = self.pane();
         p.reading_mut().begin_step(false);
