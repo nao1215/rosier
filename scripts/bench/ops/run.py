@@ -342,7 +342,8 @@ def main():
                     samples = run_flow(binaries[label], flow, library, output / "raw" / f"{round_index + args.warmup:03d}-{flow.stem}-{label}", args.timeout, output / "shaders")
                     if round_index >= 0:
                         for name, values in samples.items(): results[label][name].extend(values)
-    except Exception as e:
+    # ready.still_set_up() leaves with SystemExit; the rounds done so far are still written.
+    except (Exception, SystemExit) as e:
         (output / "error.txt").write_text(f"{type(e).__name__}: {e}\n"); failed = True
         print(f"FAILED: {e}", flush=True)
     for label, values in results.items():
