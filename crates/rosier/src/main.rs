@@ -373,6 +373,8 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
         .detach();
         cx.activate(true);
     });
+    // On macOS quitting ends the process without coming back here, so the total is told on
+    // Linux and Windows only. Each wait at quit is told everywhere.
     #[cfg(feature = "devtools")]
     if let Some(&asked) = app::QUIT_ASKED.get() {
         app::tell_slow_quit("all of it", asked);
