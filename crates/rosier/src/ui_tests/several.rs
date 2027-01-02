@@ -244,6 +244,25 @@ fn the_sidebar_lists_the_files_of_one_tag(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.browser.listing().scope.clone()), Scope::All);
 }
 
+/// A tag made and deleted in private mode, then made again outside it, is the library's like any
+/// other: its list comes back with the session.
+#[gpui::test]
+fn a_tag_made_again_after_private_mode_is_the_librarys(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let left = gpui::MouseButton::Left;
+    h.keys("ctrl-shift-n");
+    press(&mut h, "side-tag-new", left);
+    write(&mut h, "owl");
+    h.update(|r, cx| crate::browser::tags::delete_tag(r, "owl", cx));
+    h.keys("ctrl-shift-n");
+    assert!(!h.read(|r| r.record.private().on()));
+    press(&mut h, "side-tag-new", left);
+    write(&mut h, "owl");
+    assert!(h.read(|r| r.lib.marks.tags().has("owl")));
+    let owl = Scope::Tag(Some("owl".into()));
+    assert!(h.read(|r| r.record.private().keeps_scope(&r.lib, &owl)), "its list is kept in the session");
+}
+
 /// Deleting the tag the library shows lists the files once, on the list of all with a tag.
 #[gpui::test]
 fn deleting_the_tag_on_screen_lists_the_files_once(cx: &mut TestAppContext) {

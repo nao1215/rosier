@@ -287,6 +287,7 @@ pub(crate) fn delete_tag_if_sure(app: &mut Rosier, name: &str, cx: &mut Context<
 
 pub(crate) fn delete_tag(app: &mut Rosier, name: &str, cx: &mut Context<Rosier>) {
     Edit { lib: &mut app.lib, record: &mut app.record }.tags(Change::Delete(name.into()));
+    app.record.private_mut().tag_gone(name);
     let left = leave_gone_tag(app, cx);
     app.browser.count_tags(&app.lib, &mut app.tagging);
     if left {

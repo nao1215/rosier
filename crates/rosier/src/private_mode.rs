@@ -204,7 +204,15 @@ impl PrivateMode {
     pub(crate) fn tag_made(&mut self, name: &str) {
         if self.on {
             self.tags.push(name.into());
+        } else {
+            // Made again outside private mode, after one of the same name went: the library's.
+            self.tags.retain(|n| n != name);
         }
+    }
+
+    /// The tag `name` was deleted. One of the same name made after it is not private mode's.
+    pub(crate) fn tag_gone(&mut self, name: &str) {
+        self.tags.retain(|n| n != name);
     }
 
     /// A tag was renamed.
