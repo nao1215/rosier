@@ -2079,8 +2079,9 @@ fn grows_out_of_its_tile(cx: &mut TestAppContext, motion: crate::prefs::TileMoti
         let shown = r.viewer.panes[0].screen.stand_in.as_ref().and_then(|s| s.image.as_ref()).map(|d| d.id);
         shown.is_some() && shown == r.pictures.grid().get(video).map(|d| d.id)
     };
+    // Whether mpv has a frame by now is up to its own thread (it starts as the button goes down);
+    // the thumbnail stands in either way, until the frame has grown.
     assert!(h.read(thumb), "the thumbnail stands in");
-    assert!(h.read(|r| r.viewer.panes[0].screen.frame.is_none()));
     assert!(h.wait_frame(0));
     // The first frame grows out of the tile, and then the tile is let go of.
     let grown = h.wait_for(|r| {
