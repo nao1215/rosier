@@ -156,6 +156,18 @@ impl PrivateMode {
         saved.then_some(Cleared(marked))
     }
 
+    /// `marked` was given now. Given in private mode to a file only looked at, however it was
+    /// reached, the file is private mode's own, so the library does not take the mark along when
+    /// the file joins it later.
+    pub(crate) fn took_mark(&mut self, marked: &Marked, lib: &Library) {
+        if !marked.lasts()
+            && self.on
+            && let Some(path) = marked.path_in(lib)
+        {
+            self.files.give(Vec::new(), &[path.to_path_buf()]);
+        }
+    }
+
     pub(crate) fn files(&self) -> &PrivateFiles {
         &self.files
     }
