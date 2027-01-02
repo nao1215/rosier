@@ -77,6 +77,16 @@ fn authenticate(
     db::authenticate(tx, &digest(key, b"access", value.as_bytes()), native, at)
 }
 
+pub fn check(library: &Library, public: bool) -> Result<bool> {
+    let conn = library.writer()?;
+    let owner = db::owner(&conn)?;
+    ensure!(!public || owner.as_ref().is_some_and(|o| o.mfa), "enroll MFA before public use");
+    if let Some(owner) = &owner {
+        keys(&library.path, owner)?;
+    }
+    Ok(owner.is_some())
+}
+
 impl Auth {
     pub fn active(&self, db: &rosier_store::Store, credential: &Credential, id: &str) -> Result<bool> {
         let (value, native) = match credential {
@@ -87,11 +97,8 @@ impl Auth {
     }
 
     pub fn start(library: Arc<Library>, public: bool) -> Result<Self> {
-        let conn = library.writer()?;
-        let owner = db::owner(&conn)?;
-        ensure!(!public || owner.as_ref().is_some_and(|o| o.mfa), "enroll MFA before public use");
-        if let Some(owner) = owner {
-            keys(&library.path, &owner)?;
+        if check(&library, public)? {
+            let conn = library.writer()?;
             let tx = conn.immediate()?;
             db::revoke(&tx, None)?;
             tx.commit()?;

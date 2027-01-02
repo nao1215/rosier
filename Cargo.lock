@@ -6146,6 +6146,8 @@ dependencies = [
  "fs2",
  "getrandom 0.4.4",
  "hmac",
+ "hyper",
+ "hyper-util",
  "rayon",
  "rosier-core",
  "rosier-server-handlers",

@@ -35,13 +35,14 @@ class Service(unittest.TestCase):
         self.db = self.work / "library.db"
         self.config = self.work / "config.json"
         self.log = self.work / "log"
+        self.env = os.environ.copy()
         self.args = [SERVER, "--database", self.db, "--config", self.config]
         self.cli("init")
         self.provision()
 
     def cli(self, *args, data="", success=True):
         result = subprocess.run(self.args + list(args), text=True, capture_output=True,
-                                input=data, timeout=15)
+                                input=data, timeout=15, env=self.env)
         self.assertEqual(result.returncode == 0, success, result.stderr)
         return result.stdout
 
@@ -60,7 +61,8 @@ class Service(unittest.TestCase):
 
     def start(self):
         with self.log.open("a") as log:
-            self.server = subprocess.Popen(self.args + ["serve", "--bind", "127.0.0.1:0"], stderr=log)
+            self.server = subprocess.Popen(self.args + ["serve", "--bind", "127.0.0.1:0"],
+                                           stderr=log, env=self.env)
         self.addCleanup(self.stop)
         for _ in range(400):
             self.assertIsNone(self.server.poll(), self.log.read_text())
@@ -78,12 +80,12 @@ class Service(unittest.TestCase):
             self.server.terminate()
             self.assertEqual(self.server.wait(10), 0)
 
-    def runn(self, name, **env):
+    def runn(self, name, url=None, **env):
         args = ["runn", "run"]
         if name != "probes":
             args.extend(["--http-openapi3", f"service:{ROOT}/docs/api/v1/openapi.json"])
         subprocess.run([*args, HERE / f"{name}.yml"], check=True, timeout=30,
-                       env=dict(os.environ, ROSIER_TEST_URL=f"http://{self.address}",
+                       env=dict(os.environ, ROSIER_TEST_URL=url or f"http://{self.address}",
                                 ROSIER_TEST_PASSWORD=PASSWORD, **env))
 
     def connection(self):
@@ -120,6 +122,40 @@ class Authentication(Service):
         self.start()
         self.runn("probes")
         self.runn("sessions")
+
+    @unittest.skipUnless(os.name == "posix", "terminal echo check requires a PTY")
+    def test_recovery_does_not_echo_password(self):
+        import pty
+        import select
+        import termios
+
+        pid, terminal = pty.fork()
+        if pid == 0:
+            os.execv(SERVER, self.args + ["owner", "recover"])
+        output = b""
+        try:
+            for prompt in (b"New password: ", b"Confirm password: "):
+                deadline = time.monotonic() + 5
+                while prompt not in output:
+                    self.assertTrue(select.select([terminal], [], [], max(0, deadline - time.monotonic()))[0])
+                    output += os.read(terminal, 1024)
+                while termios.tcgetattr(terminal)[3] & termios.ECHO:
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(.01)
+                os.write(terminal, PASSWORD.encode() + b"\n")
+            while select.select([terminal], [], [], 5)[0]:
+                try:
+                    data = os.read(terminal, 1024)
+                except OSError:
+                    break
+                if not data:
+                    break
+                output += data
+        finally:
+            os.close(terminal)
+            _, status = os.waitpid(pid, 0)
+        self.assertEqual(status, 0)
+        self.assertNotIn(PASSWORD.encode(), output)
 
     def test_local_bootstrap_limits_and_redaction(self):
         self.provision(success=False)

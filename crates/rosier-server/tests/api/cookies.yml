@@ -1,0 +1,35 @@
+desc: Same-origin browser session with a device-bound CSRF token
+runners:
+  service: ${ROSIER_TEST_URL}
+steps:
+  login:
+    service:
+      /api/v1/sessions:
+        post:
+          headers:
+            Origin: ${ROSIER_TEST_URL}
+          body:
+            application/json:
+              device_name: Browser
+              password: ${ROSIER_TEST_PASSWORD}
+              factor: "${TEST_FACTOR}"
+    test: current.res.status == 201
+  noCsrf:
+    service:
+      /api/v1/sessions/current:
+        delete:
+          headers:
+            Origin: ${ROSIER_TEST_URL}
+            Cookie: "{{ split(steps.login.res.headers['Set-Cookie'][0], ';')[0] }}"
+          body: null
+    test: current.res.status == 401
+  logout:
+    service:
+      /api/v1/sessions/current:
+        delete:
+          headers:
+            Origin: ${ROSIER_TEST_URL}
+            Cookie: "{{ split(steps.login.res.headers['Set-Cookie'][0], ';')[0] }}"
+            X-CSRF-Token: "{{ steps.login.res.body.csrf_token }}"
+          body: null
+    test: current.res.status == 204

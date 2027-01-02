@@ -44,13 +44,15 @@ export ROSIER_SERVER_DATABASE="$work/library.db" ROSIER_SERVER_CONFIG="$work/ser
 "$server" serve
 ```
 
-From another terminal, run the empty probe and unavailable library checks with
+From another terminal, run the empty probe and unauthenticated library checks with
 `ROSIER_TEST_URL=http://127.0.0.1:8787 runn run crates/rosier-server/tests/api/probes.yml`
-(runn 1.12). See [owner administration](server/owner.md) for authenticated requests. Each response
+(runn 1.12). See [owner administration](server/owner.md) for authenticated requests. Each probe response
 has a server-generated `X-Request-Id`. Keep the service on loopback. The JSON
 settings are `bind`, `workers` (default 2, range 1–32), `scan_interval_secs`
-(default 300) and optional `credential_env`. The last setting only checks for
-a nonempty environment variable at startup.
+(default 300) and optional `credential_env`. The last setting checks for
+a nonempty environment variable at startup. Public use requires an explicit
+proxy, dedicated credential and MFA. See the [security review](server/security-review.md)
+and the [source grant rules](server/visibility.md).
 
 Use the same file arguments for local administration. `source share DIRECTORY`
 registers an exact public root and prints its number. `source list` shows the
