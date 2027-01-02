@@ -28,14 +28,8 @@ pub use scan::sync_source;
 #[cfg(test)]
 pub(crate) use scan::{look, sync_source_with};
 
-/// A first run at the default location can start a library. Never replace a
-/// configured library when its disk is unavailable or its path was mistyped.
+/// Starts a library where there is none yet, at the default location or at `ROSIER_DB`.
 pub fn first_run(path: &Path) -> Result<()> {
-    anyhow::ensure!(
-        std::env::var_os("ROSIER_DB").is_none(),
-        "configured library is missing at {}. Run rosier init to create it",
-        path.display()
-    );
     initialize(path)?;
     Ok(())
 }
@@ -45,14 +39,8 @@ static MAKING: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
 static MADE: std::sync::Condvar = std::sync::Condvar::new();
 
 /// `first_run` for the viewer: made beside the start, as the first picture is read and the window
-/// opens, not before them. Opening the library waits for it (`open`). Whether it may be made at all
-/// is said at once.
+/// opens, not before them. Opening the library waits for it (`open`).
 pub fn first_run_in_background(path: &Path) -> Result<()> {
-    anyhow::ensure!(
-        std::env::var_os("ROSIER_DB").is_none(),
-        "configured library is missing at {}. Run rosier init to create it",
-        path.display()
-    );
     *MAKING.lock().unwrap_or_else(|e| e.into_inner()) = true;
     let path = path.to_path_buf();
     std::thread::spawn(move || {

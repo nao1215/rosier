@@ -90,7 +90,7 @@ pub fn help(name: Option<&str>) -> String {
             "Usage: rosier init\n\nCreates an empty library at ROSIER_DB or the default path. An existing file is left alone.\n"
         }
         Some("add") => {
-            "Usage: rosier add PATH...\n\nUse rosier init first when setting ROSIER_DB to a new path.\nAdds existing folders to the library without scanning them (run rosier scan,\nor open rosier). A folder already inside the library changes nothing; adding\na parent folder takes in the folders under it, keeping their stars and favorites.\n"
+            "Usage: rosier add PATH...\n\nAdds existing folders to the library without scanning them (run rosier scan,\nor open rosier). A folder already inside the library changes nothing; adding\na parent folder takes in the folders under it, keeping their stars and favorites.\n"
         }
         Some("remove") => {
             "Usage: rosier remove [--dry-run] PATH...\n\nTakes folders out of the library, as added (also when the disk is not there).\nFiles are never touched, but the folder's stars, favorites, files hidden one by\none and playback history are forgotten; --dry-run only shows how many.\n"

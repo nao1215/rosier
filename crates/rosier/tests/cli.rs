@@ -201,13 +201,11 @@ fn absent_database_and_help_have_no_startup_side_effects() {
 }
 
 #[test]
-fn configured_libraries_require_explicit_initialization() {
+fn add_makes_the_library_at_a_new_rosier_db_and_init_leaves_one_alone() {
     let s = Sandbox::new();
     let folder = s.folder("pictures");
-    s.run(&[], 1);
-    s.run(&["add".as_ref(), folder.as_os_str()], 1);
-    assert!(!s.db.exists());
-    s.run(&["init".as_ref()], 0);
+    s.run(&["add".as_ref(), folder.as_os_str()], 0);
+    assert!(s.db.exists());
     let before = s.text(&["info".as_ref(), "--json".as_ref()], 0);
     assert!(before.contains("\"library_id\""));
     s.run(&["init".as_ref()], 1);
