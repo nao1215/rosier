@@ -78,9 +78,10 @@ pub(crate) static BUSY: Mutex<std::collections::BTreeSet<PathBuf>> = Mutex::new(
 pub(crate) struct Writer {
     db_path: PathBuf,
     conn: Option<crate::db::Store>,
-    /// Contiguous revisions written here since a read. Later edits made from
-    /// that same snapshot may follow them, never another writer's commit.
-    own: HashMap<(rosier_core::LibraryId, i64, rosier_core::MarkKind), (i64, i64)>,
+    /// The revision of each mark this writer saved last. A mark whose revision is still that
+    /// one was last changed here, so an edit made since follows it. Any other revision is
+    /// another program's commit, which an edit from an older read may not overwrite.
+    own: HashMap<(rosier_core::LibraryId, i64, rosier_core::MarkKind), i64>,
     waiting: VecDeque<Order>,
     saved: Arc<UpTo>,
     /// When rosier quits, by which all is to be saved. A database held by another program is
@@ -223,21 +224,25 @@ impl Writer {
         match order {
             Order::Mark(_, marked) => {
                 let Some((mut expected, edit)) = marked.conditional() else {
-                    return save_mark(c, marked);
+                    // One given before the library was read has no revision to check. What it
+                    // saves is noted all the same, so the edits after it follow it.
+                    save_mark(c, marked)?;
+                    if let (Some(library), Some((item, kind))) = (c.library_id(), marked.revised())
+                        && let Some(now) = db::mark_version(c, item, kind)?
+                    {
+                        self.own.insert((library, item, kind), now.revision);
+                    }
+                    return Ok(());
                 };
-                if let Some(at) = marked.observed {
+                let key = (expected.library, expected.item, expected.kind);
+                let current = db::mark_version(c, expected.item, expected.kind)?;
+                if let Some(now) = current.filter(|now| self.own.get(&key) == Some(&now.revision)) {
+                    expected.revision = now.revision;
+                } else if let Some(at) = marked.observed {
                     expected = db::position_at(c, expected, at)?;
                 }
-                let key = (expected.library, expected.item, expected.kind);
-                let (first, last) = self.own.get(&key).copied().unwrap_or((0, 0));
-                let base = if (first..=last).contains(&expected.revision) {
-                    expected.revision = last;
-                    first
-                } else {
-                    expected.revision
-                };
                 let saved = db::update_mark(c, expected, edit)?;
-                self.own.insert(key, (base, saved.revision));
+                self.own.insert(key, saved.revision);
                 Ok(())
             }
             Order::ForgetPrivate(dirs, tags) => {
