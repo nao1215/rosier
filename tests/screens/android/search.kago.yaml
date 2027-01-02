@@ -61,7 +61,9 @@ scenarios:
       - exec: 'bash "${specdir}/../../../scripts/android/device.sh" portrait'
       - wait: {screen: closed}
       # Compare the post-fling rows with the same screen after a round trip.
-      - drag: [130, 695, 130, 280]
+      # Dragged through adb: dragged through the emulator's window, the emulator now and then
+      # did not answer kago's ping in time (KGO4002).
+      - exec: 'bash "${specdir}/../../../scripts/android/device.sh" swipe'
         stable_for: 1500ms
       - exec: {command: 'bash "${specdir}/../../../scripts/android/device.sh" scrolled', timeout: 20s}
       - exec: 'bash "${specdir}/../../../scripts/android/device.sh" back'

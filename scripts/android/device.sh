@@ -41,6 +41,8 @@ case "$1" in
         adb shell am instrument -w -e step "$1" "$driver/.Gestures" | tee result
         grep -q '^INSTRUMENTATION_CODE: 1$' result
         ;;
+    # The grid dragged up by a finger, in the device's pixels (the window's, at 540 x 900).
+    swipe) adb shell input swipe 130 695 130 280 300 ;;
     rotate) adb shell wm user-rotation lock 1 ;;
     portrait) adb shell wm user-rotation lock 0 ;;
     home|back)
