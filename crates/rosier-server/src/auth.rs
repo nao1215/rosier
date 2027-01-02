@@ -31,6 +31,8 @@ pub struct Auth {
     pub library: Arc<Library>,
     // Never restored with a backup. Restarting the service requires login.
     boot: [u8; 32],
+    /// Hashed against when no owner is set up, so the answer takes as long as a wrong password.
+    decoy: [u8; 16],
     attempts: Mutex<Attempts>,
     hashing: Mutex<()>,
     pub reading: Mutex<()>,
@@ -106,6 +108,7 @@ impl Auth {
         Ok(Self {
             library,
             boot: random()?,
+            decoy: random()?,
             attempts: Mutex::default(),
             hashing: Mutex::new(()),
             reading: Mutex::new(()),
@@ -129,7 +132,7 @@ impl Auth {
             }
             let Ok(_slot) = self.hashing.try_lock() else { return Ok(Err(Refusal::Busy)) };
             let profile = db::owner(&self.library.writer()?)?;
-            let result = hash(password, profile.as_ref().map_or(&[0; 16], |p| &p.salt))?;
+            let result = hash(password, profile.as_ref().map_or(&self.decoy, |p| &p.salt))?;
             if let Some(p) = profile.filter(|p| bool::from(result.ct_eq(&p.hash))) {
                 let keys = keys(&self.library.path, &p)?;
                 let proof = if let Some(secret) = keys.totp {
