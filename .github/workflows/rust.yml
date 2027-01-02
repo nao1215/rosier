@@ -29,10 +29,10 @@ env:
 # cache and does not write its own, so pull requests do not push main's
 # entries out of the repository's 10 GB cache.
 jobs:
-  # A release pull request only changes the version. Its branch is release/v*,
-  # and nothing here runs on it: main runs all of it once the release is merged.
+  # A release pull request only changes the version. From a release/v* branch of this
+  # repository (not a fork), nothing here runs on it. main runs all of it after the merge.
   changes:
-    if: ${{ !startsWith(github.head_ref, 'release/') }}
+    if: ${{ !(startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository) }}
     permissions:
       contents: read
       pull-requests: read

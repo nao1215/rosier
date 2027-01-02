@@ -111,7 +111,7 @@ python3 scripts/ci_changes.py HEAD^ HEAD
 python3 -m unittest discover -s scripts -p test_ci_changes.py
 ```
 
-The Rust and Screenshots workflows compare a pull request's merge commit with its base. Cargo identifies the packages that own the changed files and the packages that depend on them. For changes to workspace dependencies or the lockfile, the classifier compares the resolved inputs offline. If Cargo lacks a package or a path has no known owner, all checks run. A pull request that changes only the shared release version leaves the builds to Release Smoke. Pass `--push` to see the checks on main after the merge.
+The Rust and Screenshots workflows compare a pull request's merge commit with its base. Cargo identifies the packages that own the changed files and the packages that depend on them. For changes to workspace dependencies or the lockfile, the classifier compares the resolved inputs offline. If Cargo lacks a package or a path has no known owner, all checks run. A release pull request, from a `release/` branch of this repository, runs none of these checks. main runs them after the merge, and Release Smoke builds the archives there.
 
 The required **rust ok** check waits for every selected job. The `rust` flag runs desktop tests, Clippy and formatting. The other flags select independent Linux jobs.
 
