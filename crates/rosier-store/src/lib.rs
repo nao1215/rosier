@@ -52,7 +52,9 @@ pub use marks::{
     Marked, change_tags, favorites, forget_private_tag, hidden_items, marked, private_tags, ratings, set_favorite,
     set_hidden_item, set_rating, tags,
 };
-pub use scan::{Look, SyncStats, add_file, folders_in_case, folders_moved, look, same_set, sync_source, write_look};
+pub use scan::{
+    Look, SyncStats, add_file, folders_in_case, folders_moved, look, look_until, same_set, sync_source, write_look,
+};
 
 /// One session on a local library. A read-only session can inspect a legacy file
 /// that has never been assigned a library ID.
@@ -294,6 +296,27 @@ fn rename_source_in_case(conn: &Store, s: &mut Source, now: PathBuf) -> Result<(
 /// then already in the library.
 pub fn add_source(conn: &Store, path: &Path) -> Result<()> {
     add_source_in(conn, path, false)
+}
+
+/// Register exactly one public root, without merging other sources or
+/// promoting a private session. Check and insert under the same writer lock.
+pub fn independent_source(conn: &Store, path: &Path) -> Result<SourceId> {
+    let path = path.canonicalize()?;
+    anyhow::ensure!(path.is_dir(), "expected a source directory");
+    let tx = conn.immediate()?;
+    anyhow::ensure!(!excluded(&tx)?.iter().any(|p| path.starts_with(p)), "source root is hidden");
+    for source in sources(&tx)? {
+        if source.path == path && !private_elsewhere(&tx, &[])?.contains(&path) {
+            return Ok(source.id);
+        }
+        let overlap = source.path.starts_with(&path)
+            || path.starts_with(&source.path)
+            || (cfg!(any(windows, target_os = "macos")) && near_but_case(&source.path, &path));
+        anyhow::ensure!(!overlap, "choose a non-overlapping public source root");
+    }
+    let id = insert_source(&tx, &path, false)?;
+    tx.commit()?;
+    Ok(id)
 }
 
 /// Puts the folder `path` in with a number no folder had before it (see `last_source_gone`), and

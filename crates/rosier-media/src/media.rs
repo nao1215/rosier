@@ -2,6 +2,7 @@
 //! them under a folder, ordering paths naturally and showing them to the user.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::UNIX_EPOCH;
 
 pub use crate::exts::{JPEG, ext_lower};
@@ -259,6 +260,16 @@ pub fn scan(root: &Path, skip: &[PathBuf]) -> Scan {
     scan_with_metadata(root, skip, None, &|p| std::fs::metadata(p))
 }
 
+/// Walk in the caller's bounded Rayon pool, without starting the desktop walk
+/// pool. Never return a partial scan for reconciliation after cancellation.
+pub fn scan_until(root: &Path, skip: &[PathBuf], stop: &AtomicBool) -> Option<Scan> {
+    if stop.load(Ordering::Relaxed) {
+        return None;
+    }
+    let found = walk(root, skip, None, &|p| std::fs::metadata(p), Some(stop));
+    (!stop.load(Ordering::Relaxed)).then_some(found)
+}
+
 /// The files right in `dir`, without its subfolders, for a folder looked
 /// at because a file in it was opened from outside the library.
 pub fn scan_folder(dir: &Path) -> Scan {
@@ -293,7 +304,18 @@ fn scan_with_metadata(
     depth: Option<usize>,
     metadata: &(impl Fn(&PathBuf) -> std::io::Result<std::fs::Metadata> + Sync),
 ) -> Scan {
+    walk(root, skip, depth, metadata, None)
+}
+
+fn walk(
+    root: &Path,
+    skip: &[PathBuf],
+    depth: Option<usize>,
+    metadata: &(impl Fn(&PathBuf) -> std::io::Result<std::fs::Metadata> + Sync),
+    stop: Option<&AtomicBool>,
+) -> Scan {
     use rayon::prelude::*;
+    let stopped = || stop.is_some_and(|s| s.load(Ordering::Relaxed));
     let mut files = Vec::new();
     let mut unreadable = Vec::new();
     match root.metadata() {
@@ -304,7 +326,8 @@ fn scan_with_metadata(
     }
     let root_device = root.metadata().ok().and_then(|md| device(&md));
     let skip = skip.to_vec();
-    let walk = jwalk::WalkDir::new(root).skip_hidden(true).parallelism(walk_parallelism());
+    let parallelism = if stop.is_some() { jwalk::Parallelism::Serial } else { walk_parallelism() };
+    let walk = jwalk::WalkDir::new(root).skip_hidden(true).parallelism(parallelism);
     let walk = match depth {
         Some(d) => walk.max_depth(d),
         None => walk,
@@ -318,6 +341,9 @@ fn scan_with_metadata(
         children.retain(|c| c.as_ref().map_or(true, |e| !(e.file_type().is_dir() && left(e))));
     });
     for entry in walk {
+        if stopped() {
+            return Scan::default();
+        }
         let e = match entry {
             Ok(e) => e,
             Err(err) => {
@@ -343,6 +369,7 @@ fn scan_with_metadata(
     let elsewhere = std::sync::Mutex::new(std::collections::HashMap::new());
     let read: Vec<Result<Entry, PathBuf>> = files
         .into_par_iter()
+        .filter(|_| !stopped())
         .filter_map(|p| match metadata(&p) {
             Ok(md) => {
                 if let Some(d) = device(&md).filter(|d| Some(*d) != root_device)
@@ -371,6 +398,9 @@ fn scan_with_metadata(
             }
             Err(p) => unreadable.push(p),
         }
+    }
+    if stopped() {
+        return Scan::default();
     }
     entries.par_sort_by(|a, b| natural_cmp(&a.path, &b.path));
     let elsewhere = elsewhere.into_inner().unwrap_or_else(|e| e.into_inner());
@@ -709,6 +739,15 @@ mod tests {
         let target = std::env::current_exe().unwrap();
         std::os::unix::fs::symlink(&target, &link).unwrap();
         assert_eq!(super::canonical_or_original(&link), target.canonicalize().unwrap());
+    }
+
+    #[test]
+    fn cancelled_scan_cannot_be_mistaken_for_an_empty_drive() {
+        let root = crate::test_dir::TempDir::new("cancel-scan");
+        let stop = std::sync::atomic::AtomicBool::new(true);
+        assert!(super::scan_until(&root, &[], &stop).is_none());
+        stop.store(false, std::sync::atomic::Ordering::Relaxed);
+        assert!(super::scan_until(&root, &[], &stop).unwrap().entries.is_empty());
     }
 
     #[test]
