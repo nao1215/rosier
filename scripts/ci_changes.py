@@ -64,35 +64,6 @@ def read_toml(path):
         return tomllib.load(file)
 
 
-def release_inputs(root):
-    """Remove only a consistent release version from the published crates."""
-    manifest = read_toml(root / "Cargo.toml")
-    lock = read_toml(root / "Cargo.lock")
-    workspace = manifest["workspace"]
-    version = workspace["package"].pop("version")
-    libraries = ["rosier-media", "rosier-core", "rosier-store"]
-    for name in libraries:
-        dependency = workspace["dependencies"][name]
-        if dependency["path"] != f"crates/{name}" or dependency.pop("version") != "=" + version:
-            raise ValueError(f"inconsistent {name} version")
-    for name in ["rosier", *libraries]:
-        package, = (p for p in lock["package"] if p["name"] == name and "source" not in p)
-        if package.pop("version") != version:
-            raise ValueError("inconsistent workspace version")
-    return version, (manifest, lock)
-
-
-def version_only(old, new):
-    # Compare the entire parsed files, including every registry checksum.
-    # A version line in another package is never enough to skip the checks.
-    try:
-        old_version, left = release_inputs(old)
-        new_version, right = release_inputs(new)
-        return old_version != new_version and left == right
-    except (KeyError, ValueError):
-        return False
-
-
 class Graph:
     def __init__(self, root, resolve):
         # For path changes Cargo knows all workspace edges (even optional,
@@ -185,14 +156,13 @@ def resolved_changes(old, new):
     return jobs
 
 
-def cargo_jobs(base, head, changes, push):
+def cargo_jobs(base, head, changes):
     roots = {path for _, path in changes} & ROOTS
     with tempfile.TemporaryDirectory() as temp:
         old, new = Path(temp) / "base", Path(temp) / "head"
         snapshot(base, old)
         snapshot(head, new)
-        release = roots == ROOTS and version_only(old, new)
-        if "Cargo.toml" in roots and not release:
+        if "Cargo.toml" in roots:
             before, after = read_toml(old / "Cargo.toml"), read_toml(new / "Cargo.toml")
             # Profiles, lints, resolver settings etc. affect every build.
             for manifest in (before, after):
@@ -201,12 +171,9 @@ def cargo_jobs(base, head, changes, push):
                 return ALL
         # A member manifest may add or remove edges without touching the
         # workspace manifest. Require a valid lock on both sides in that case.
-        resolve = bool(roots and not release) or any(path.endswith("/Cargo.toml") for _, path in changes)
+        resolve = bool(roots) or any(path.endswith("/Cargo.toml") for _, path in changes)
         left, right = Graph(old, resolve), Graph(new, resolve)
-        jobs = resolved_changes(left, right) if roots and not release else set()
-        if release:
-            # Release Smoke builds the archives on the PR. Main tests them too.
-            jobs.update(DESKTOP if push else {"version-only"})
+        jobs = resolved_changes(left, right) if roots else set()
         for status, path in changes:
             if path in ROOTS:
                 continue
@@ -272,7 +239,7 @@ def other_jobs(path):
     return ALL
 
 
-def classify(base, head, push=False):
+def classify(base, head):
     try:
         jobs = set()
         cargo = []
@@ -282,7 +249,7 @@ def classify(base, head, push=False):
             else:
                 jobs.update(other_jobs(path))
         if cargo and not ALL <= jobs:
-            jobs.update(cargo_jobs(base, head, cargo, push))
+            jobs.update(cargo_jobs(base, head, cargo))
         return jobs
     except (OSError, subprocess.CalledProcessError, tarfile.TarError, ValueError, KeyError, TypeError) as error:
         print(f"Checking all targets ({error!r})", file=sys.stderr)
@@ -293,7 +260,6 @@ def outputs(jobs):
     return {
         "all": ALL <= jobs,
         "docs-only": not jobs,
-        "version-only": jobs == {"version-only"},
         "desktop": bool(DESKTOP & jobs),
         **{name: name in jobs for name in sorted(ALL)},
     }
@@ -303,8 +269,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base", nargs="?")
     parser.add_argument("head", nargs="?")
-    parser.add_argument("--push", action="store_true", help="also test release bumps on main")
     args = parser.parse_args()
-    jobs = classify(args.base, args.head, args.push) if args.base and args.head else ALL
+    jobs = classify(args.base, args.head) if args.base and args.head else ALL
     for key, value in outputs(jobs).items():
         print(f"{key}={str(value).lower()}")

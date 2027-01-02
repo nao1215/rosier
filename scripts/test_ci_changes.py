@@ -201,16 +201,6 @@ name = "{name}"
         self.member("rosier-unknown")
         self.assertEqual(ci.classify(self.base, self.tree(lock=True)), ci.ALL)
 
-    def test_release_version(self):
-        manifest = Path("Cargo.toml")
-        manifest.write_text(manifest.read_text().replace("1.0.0", "1.1.0"))
-        head = self.tree(lock=True)
-        self.assertTrue(ci.outputs(ci.classify(self.base, head))["version-only"])
-        self.assertEqual(ci.classify(self.base, head, push=True), ci.DESKTOP)
-        self.write("crates/rosier/src/lib.rs", "// also code")
-        jobs = ci.outputs(ci.classify(self.base, self.tree()))
-        self.assertTrue(jobs["rust"] and jobs["screens"] and not jobs["version-only"])
-
     def test_lock_only_dependency_bump(self):
         # Supply two versions from a local Cargo directory source, no downloads.
         home = Path(os.environ["CARGO_HOME"])

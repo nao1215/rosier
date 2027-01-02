@@ -47,7 +47,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # A release pull request only changes the version. Its branch is release/v*,
+  # and nothing here runs on it: main runs all of it once the release is merged.
   changes:
+    if: ${{ !startsWith(github.head_ref, 'release/') }}
     permissions:
       contents: read
       pull-requests: read
@@ -147,6 +150,13 @@ jobs:
           SPEC: ${{ inputs.spec }}
         run: |
           echo "${CHANGES} ${SELECTED} ${SCREENS} ${MACOS}"
+          # On a release pull request nothing was selected, so nothing ran.
+          if [ "${CHANGES}" = skipped ]; then
+            for result in "${SCREENS}" "${MACOS}" "${WEB}" "${ANDROID}"; do
+              test "${result}" = skipped
+            done
+            exit 0
+          fi
           test "${CHANGES}" = success
           check_host() {
             case "$2" in

@@ -10,10 +10,9 @@ name: Release Smoke
 # the tag publishes: release.yml waits for it and takes them, and builds them
 # itself only when no run on main passed for the tagged commit.
 #
-# On pull requests the four builds run only when the pull request changes the
-# version (Cargo.toml's version, or a new ## [x.y.z] section in the
-# changelog), so every release pull request is held to them whatever its
-# branch is called, and other pull requests do not wait 10 to 18 minutes.
+# On pull requests the builds do not run, not even on a release pull request:
+# the run on main after its merge builds the archives before the tag, and other
+# pull requests do not wait 10 to 18 minutes.
 # On main they run at once after a merge that changes what the archives are made
 # with. A change to the sources alone is built with the others of the day: seven
 # jobs of 10 to 18 minutes after every merge held up the next pull request.
@@ -41,8 +40,7 @@ on:
       - ".github/workflows/release.yml"
       - ".github/workflows/release-smoke.yml"
   # Every pull request, so "release ok" (a required check) always reports;
-  # the archives are built only when the version changes (a release pull
-  # request), see the config job.
+  # the archives are not built there, see the config job.
   pull_request:
 
 concurrency:
@@ -77,16 +75,11 @@ jobs:
         id: release
         env:
           EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.sha }}
         run: |
           if [ "${EVENT}" = schedule ] && [ -z "$(git log --since='25 hours ago' --format=%h)" ]; then
             # Nothing was merged since the last one.
             echo "build=false" >> "${GITHUB_OUTPUT}"
           elif [ "${EVENT}" != pull_request ]; then
-            echo "build=true" >> "${GITHUB_OUTPUT}"
-          elif git diff "${BASE}" "${HEAD}" -- Cargo.toml | grep -qE '^[+-]version = ' \
-            || git diff "${BASE}" "${HEAD}" -- CHANGELOG.md | grep -qE '^\+## \[[0-9]'; then
             echo "build=true" >> "${GITHUB_OUTPUT}"
           else
             echo "build=false" >> "${GITHUB_OUTPUT}"
