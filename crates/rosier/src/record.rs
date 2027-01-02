@@ -60,6 +60,14 @@ impl Record {
     pub(crate) fn keep(&mut self, lib: &Library, marked: impl IntoIterator<Item = Marked>) {
         for marked in marked {
             self.revisions.count(marked.mark());
+            // Given in private mode to a file only looked at, however it was reached: private mode's
+            // own, so the library does not take it along when the file joins it later.
+            if !marked.lasts()
+                && self.private.on()
+                && let Some(path) = marked.path_in(lib)
+            {
+                self.private.files_mut().give(Vec::new(), &[path.to_path_buf()]);
+            }
             if let Some(cleared) = self.private.clear(marked, lib) {
                 self.saver.save(cleared);
             }
