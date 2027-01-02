@@ -64,7 +64,7 @@ foreign keys and secure deletion and require WAL.
    read both counters again. Another process may have finished meanwhile.
 3. Before changing rows or schema, take a consistent backup from a separate
    reader under the lock. `VACUUM INTO` includes committed WAL pages and
-   omits deleted content. Sync the unique `rosier-before-v2-*.bak` beside
+   omits deleted content. Sync the unique `rosier-before-v3-*.bak` beside
    the library. A backup failure aborts the upgrade.
 4. If private sources or tags exist, keep the snapshot in a SQLite temporary
    database through commit instead. A permanent copy would retain those
@@ -80,10 +80,11 @@ foreign keys and secure deletion and require WAL.
 | File | Desktop and server inspection | Desktop writer or server migrate |
 | --- | --- | --- |
 | Missing | Desktop info reports absence. Server info fails. | Desktop creates on first use. Server requires init. |
-| 0.27.0, schema 0, marker 4 | Read without assigning an ID. | Upgrade once to 2 and retain 4 until cleanup. |
-| Pre-extraction, schema 0, marker 5 | Read without assigning an ID. | Upgrade once to 2 and retain 5. |
-| Schema 1, marker 4 or 5 | Report resolved path and ID. | Add mark revisions. Keep ID and marker. |
-| Schema 2, marker 4 or 5 | Report resolved path and ID. | Keep ID. Skip migration. |
+| 0.27.0, schema 0, marker 4 | Read without assigning an ID. | Upgrade once to 3 and retain 4 until cleanup. |
+| Pre-extraction, schema 0, marker 5 | Read without assigning an ID. | Upgrade once to 3 and retain 5. |
+| Schema 1, marker 4 or 5 | Report resolved path and ID. | Add revisions and empty server tables. Keep ID and marker. |
+| Schema 2, marker 4 or 5 | Report resolved path and ID. | Add empty server tables. Keep ID and marker. |
+| Schema 3, marker 4 or 5 | Report resolved path and ID. | Keep ID. Skip migration. |
 | Future schema or marker above 5 | Refuse. | Refuse before changing the library. |
 
 The store tests generate the release fixture from frozen SQL and sample

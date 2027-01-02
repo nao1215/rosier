@@ -13,11 +13,11 @@
       "x-internal": true
     }
   ],
-  "security": [{"session": []}],
+  "security": [{"session": []}, {"bearer": []}],
   "tags": [
     {
       "name": "Sessions",
-      "description": "Administration, source path selection and sharing stay local. Login sets a Secure, HttpOnly, SameSite=Strict cookie scoped to /api/v1. Browser and Android clients retain it only for that origin. Recheck grants on every request. Logout and revocation take effect on the next request, including byte ranges. Refresh the session on reconnect. A missing operation or unsupported representation gives 422."
+      "description": "Administration, source path selection and sharing stay local. Login sets a Secure, HttpOnly, SameSite=Strict cookie scoped to /api/v1. Browser writes require the configured HTTPS Origin and X-CSRF-Token from the session, except that login checks Origin alone. Native clients use /sessions/native with no cookie or Origin. Protect access and single-use renewal credentials in OS storage. Never forward credentials across origins or put them in URLs or Web storage. Include factor when MFA is enabled. Recheck grants on every request. Logout and revocation take effect on the next request, including byte ranges. Refresh the session on reconnect. A missing operation or unsupported representation gives 422."
     },
     {
       "name": "Library",
@@ -33,7 +33,65 @@
     }
   ],
   "paths": {
+    "/sessions/native": {
+      "post": {
+        "tags": ["Sessions"],
+        "operationId": "nativeLogin",
+        "summary": "Create a native device session.",
+        "description": "Return short-lived bearer and rotating renewal credentials. Omit cookies and Origin.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/Login"}
+            }
+          }
+        },
+        "responses": {
+          "201": {"$ref": "#/components/responses/Session"},
+          "400": {"$ref": "#/components/responses/Invalid"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "410": {"$ref": "#/components/responses/Upgrade"},
+          "429": {"$ref": "#/components/responses/RateLimited"},
+          "500": {"$ref": "#/components/responses/Internal"},
+          "503": {"$ref": "#/components/responses/Busy"}
+        }
+      }
+    },
+    "/sessions/renew": {
+      "post": {
+        "tags": ["Sessions"],
+        "operationId": "renew",
+        "summary": "Rotate the native token pair.",
+        "description": "Send the single-use renewal credential as Bearer. Discard both old credentials on success.",
+        "responses": {
+          "200": {"$ref": "#/components/responses/Session"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "410": {"$ref": "#/components/responses/Upgrade"},
+          "429": {"$ref": "#/components/responses/RateLimited"},
+          "500": {"$ref": "#/components/responses/Internal"},
+          "503": {"$ref": "#/components/responses/Busy"}
+        },
+        "security": [{"bearer": []}]
+      }
+    },
     "/sessions": {
+      "delete": {
+        "tags": ["Sessions"],
+        "operationId": "revokeAll",
+        "summary": "Revoke all sessions.",
+        "description": "End every device session including this one.",
+        "responses": {
+          "204": {"$ref": "#/components/responses/LoggedOut"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "410": {"$ref": "#/components/responses/Upgrade"},
+          "429": {"$ref": "#/components/responses/RateLimited"},
+          "500": {"$ref": "#/components/responses/Internal"},
+          "503": {"$ref": "#/components/responses/Busy"}
+        },
+        "parameters": [{"$ref": "#/components/parameters/Csrf"}]
+      },
       "post": {
         "tags": ["Sessions"],
         "operationId": "login",
@@ -73,6 +131,7 @@
       "delete": {
         "tags": ["Sessions"],
         "operationId": "logout",
+        "parameters": [{"$ref": "#/components/parameters/Csrf"}],
         "summary": "End the current session.",
         "description": "Invalidate this device's session and expire its cookie. Discard private cached media.",
         "responses": {
@@ -91,7 +150,7 @@
         "operationId": "revokeSession",
         "summary": "Revoke an owner's device using its public handle from local administration.",
         "description": "Invalidate the selected device's cookie on its next request. The handle current is reserved for logout.",
-        "parameters": [{"$ref": "#/components/parameters/Session"}],
+        "parameters": [{"$ref": "#/components/parameters/Session"}, {"$ref": "#/components/parameters/Csrf"}],
         "responses": {
           "204": {"$ref": "#/components/responses/Revoked"},
           "401": {"$ref": "#/components/responses/Unauthenticated"},
@@ -401,8 +460,14 @@
     }
   },
   "components": {
-    "securitySchemes": {"session": {"type": "apiKey", "in": "cookie", "name": "rosier_session"}},
+    "securitySchemes": {"bearer": {"type": "http", "scheme": "bearer"}, "session": {"type": "apiKey", "in": "cookie", "name": "rosier_session"}},
     "parameters": {
+      "Csrf": {
+        "name": "X-CSRF-Token",
+        "in": "header",
+        "description": "Required on cookie-authenticated writes. Omit for bearer credentials.",
+        "schema": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "maxLength": 128}
+      },
       "Item": {
         "name": "item_id",
         "in": "path",
@@ -870,13 +935,14 @@
             "pattern": "^[^\\x00-\\x1f\\x7f]+$",
             "type": "string"
           },
-          "password": {
-            "description": "Owner password.",
+          "factor": {
+            "description": "Authenticator digits or a one-time recovery code.",
             "format": "password",
-            "maxLength": 1024,
+            "maxLength": 64,
             "minLength": 1,
             "type": "string"
-          }
+          },
+          "password": {"description": "Owner password.", "format": "password", "maxLength": 1024, "minLength": 1, "type": "string"}
         },
         "required": ["password", "device_name"],
         "type": "object"
@@ -946,6 +1012,12 @@
       "Session": {
         "description": "The current session and the capabilities granted to it.",
         "properties": {
+          "access_token": {
+            "description": "Short-lived native bearer credential.",
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "allowed_operations": {
             "description": "OpenAPI operation IDs. Ignore unfamiliar names.",
             "items": {"maxLength": 128, "pattern": "^[A-Za-z0-9_-]+$", "type": "string"},
@@ -966,19 +1038,26 @@
             "minimum": 0,
             "type": "integer"
           },
+          "csrf_token": {
+            "description": "Send as X-CSRF-Token on browser writes.",
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
+          "expires_in": {
+            "description": "Lifetime of the native access token in seconds.",
+            "format": "uint16",
+            "maximum": 300,
+            "minimum": 1,
+            "type": "integer"
+          },
           "library_id": {
             "description": "Namespace for all source and item IDs.",
             "maxLength": 128,
             "pattern": "^[A-Za-z0-9_-]+$",
             "type": "string"
           },
-          "max_page_size": {
-            "description": "Largest accepted page size.",
-            "format": "uint16",
-            "maximum": 100,
-            "minimum": 1,
-            "type": "integer"
-          },
+          "max_page_size": {"description": "Largest accepted page size.", "format": "uint16", "maximum": 100, "minimum": 1, "type": "integer"},
           "max_search_chars": {
             "description": "Maximum search length in Unicode scalar values.",
             "format": "uint16",
@@ -987,24 +1066,21 @@
             "type": "integer"
           },
           "media": {"$ref": "#/components/schemas/MediaSupport", "description": "Available media representations."},
+          "renewal_token": {
+            "description": "Single-use native renewal credential.",
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "session_id": {
-            "description": "Public handle for revocation. Only the cookie authenticates requests.",
+            "description": "Public handle for revocation. This handle does not authenticate requests.",
             "maxLength": 128,
             "not": {"const": "current"},
             "pattern": "^[A-Za-z0-9_-]+$",
             "type": "string"
           }
         },
-        "required": [
-          "api_version",
-          "capability_version",
-          "library_id",
-          "session_id",
-          "allowed_operations",
-          "max_page_size",
-          "max_search_chars",
-          "media"
-        ],
+        "required": ["api_version", "capability_version", "library_id", "session_id", "allowed_operations", "max_page_size", "max_search_chars", "media"],
         "type": "object"
       },
       "SetFavorite": {

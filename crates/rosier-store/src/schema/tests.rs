@@ -293,3 +293,23 @@ fn v1_upgrades_once_preserving_identity_and_cleanup_progress() {
     assert_eq!(open(&path).unwrap().library_id(), id);
     assert_eq!(backups(dir.path()).len(), 1);
 }
+
+#[test]
+fn v2_gets_empty_authentication_tables_without_provisioning_an_owner() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("library.db");
+    let db = initialize(&path).unwrap();
+    let id = db.library_id();
+    db.sql
+        .execute_batch(
+            "DROP TABLE server_session; DROP TABLE server_owner; DROP TABLE server_audit;
+                          DROP TABLE server_recovery; UPDATE library SET version=2",
+        )
+        .unwrap();
+    drop(db);
+    let db = open(&path).unwrap();
+    assert_eq!(db.library_id(), id);
+    assert!(crate::server::owner(&db).unwrap().is_none());
+    assert!(crate::server::devices(&db).unwrap().is_empty());
+    assert_eq!(backups(dir.path()).len(), 1);
+}

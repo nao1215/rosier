@@ -6,6 +6,14 @@ license.workspace = true
 publish = false
 
 [dependencies]
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc"] }
+data-encoding = "2"
+getrandom = "0.4"
+hmac = "0.13"
+rpassword = "7"
+sha1 = "0.11"
+sha2 = "0.11"
+subtle = "2"
 anyhow.workspace = true
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 clap = { version = "4", features = ["derive", "env"] }

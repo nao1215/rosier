@@ -6,13 +6,15 @@
     "headers": {"Set-Cookie": "rosier_session=example-session; Path=/api/v1; Secure; HttpOnly; SameSite=Strict"},
     "response": {
       "api_version": 1,
-      "capability_version": 1,
+      "capability_version": 2,
       "library_id": "LqF8",
       "session_id": "Sim27",
+      "csrf_token": "example-csrf",
       "allowed_operations": [
         "currentSession",
         "logout",
         "revokeSession",
+        "revokeAll",
         "listSources",
         "listItems",
         "search",
@@ -41,13 +43,15 @@
     "status": 200,
     "response": {
       "api_version": 1,
-      "capability_version": 1,
+      "capability_version": 2,
       "library_id": "LqF8",
       "session_id": "Sim27",
+      "csrf_token": "example-csrf",
       "allowed_operations": [
         "currentSession",
         "logout",
         "revokeSession",
+        "revokeAll",
         "listSources",
         "listItems",
         "search",

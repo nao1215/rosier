@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 pub const API_VERSION: u16 = 1;
 
 /// Revision of the capability vocabulary returned with a session.
-pub const CAPABILITY_VERSION: u16 = 1;
+pub const CAPABILITY_VERSION: u16 = 2;
 
 #[cfg(test)]
 const TOKEN: &str = "^[A-Za-z0-9_-]+$";
@@ -22,6 +22,10 @@ pub struct Login {
     /// Owner password.
     #[cfg_attr(test, schemars(length(min = 1, max = 1024), extend("format" = "password")))]
     pub password: String,
+    /// Authenticator digits or a one-time recovery code.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(with = "String", length(min = 1, max = 64), extend("format" = "password")))]
+    pub factor: Option<String>,
     /// A label the owner can recognize when revoking the session.
     #[cfg_attr(test, schemars(length(max = 128), regex(pattern = DISPLAY_TEXT)))]
     pub device_name: String,
@@ -38,9 +42,25 @@ pub struct Session {
     /// Namespace for all source and item IDs.
     #[cfg_attr(test, schemars(length(max = 128), regex(pattern = TOKEN)))]
     pub library_id: String,
-    /// Public handle for revocation. Only the cookie authenticates requests.
+    /// Public handle for revocation. This handle does not authenticate requests.
     #[cfg_attr(test, schemars(length(max = 128), regex(pattern = TOKEN), extend("not" = {"const": "current"})))]
     pub session_id: String,
+    /// Lifetime of the native access token in seconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(with = "u16", range(min = 1, max = 300)))]
+    pub expires_in: Option<u16>,
+    /// Single-use native renewal credential.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(with = "String", length(max = 128), regex(pattern = TOKEN)))]
+    pub renewal_token: Option<String>,
+    /// Short-lived native bearer credential.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(with = "String", length(max = 128), regex(pattern = TOKEN)))]
+    pub access_token: Option<String>,
+    /// Send as X-CSRF-Token on browser writes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(with = "String", length(max = 128), regex(pattern = TOKEN)))]
+    pub csrf_token: Option<String>,
     /// OpenAPI operation IDs. Ignore unfamiliar names.
     #[cfg_attr(test, schemars(length(max = 256), inner(length(max = 128), regex(pattern = TOKEN))))]
     pub allowed_operations: Vec<String>,

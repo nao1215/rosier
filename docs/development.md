@@ -46,11 +46,11 @@ export ROSIER_SERVER_DATABASE="$work/library.db" ROSIER_SERVER_CONFIG="$work/ser
 
 From another terminal, run the empty probe and unavailable library checks with
 `ROSIER_TEST_URL=http://127.0.0.1:8787 runn run crates/rosier-server/tests/api/probes.yml`
-(runn 1.12). Only `GET /livez` and `GET /readyz` are mounted. Each response
+(runn 1.12). See [owner administration](server/owner.md) for authenticated requests. Each response
 has a server-generated `X-Request-Id`. Keep the service on loopback. The JSON
 settings are `bind`, `workers` (default 2, range 1–32), `scan_interval_secs`
 (default 300) and optional `credential_env`. The last setting only checks for
-a nonempty environment variable at startup. Authentication is pending #567.
+a nonempty environment variable at startup.
 
 Use the same file arguments for local administration. `source share DIRECTORY`
 registers an exact public root and prints its number. `source list` shows the

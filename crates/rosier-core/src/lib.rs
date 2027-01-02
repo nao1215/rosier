@@ -1,5 +1,6 @@
 //! Values shared by the local library and its readers. No filesystem access is needed.
 
+pub mod access;
 use std::path::PathBuf;
 
 /// A library keeps its identity across renames and backups.

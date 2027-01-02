@@ -269,7 +269,7 @@ fn status(code: ErrorCode, write: bool) -> u16 {
 #[test]
 fn every_example_round_trips_and_covers_the_contract() {
     let doc = openapi();
-    assert_eq!(doc["security"], json!([{"session": []}]));
+    assert_eq!(doc["security"], json!([{"session": []}, {"bearer": []}]));
     let mut missing = BTreeSet::new();
     let mut errors = BTreeSet::new();
     let mut codes: BTreeSet<_> = doc["components"]["schemas"]["ErrorCode"]["oneOf"]
@@ -281,7 +281,14 @@ fn every_example_round_trips_and_covers_the_contract() {
     for (path, item) in doc["paths"].as_object().unwrap() {
         for (method, operation) in path_operations(item) {
             let name = format!("{} {path}", method.to_uppercase());
-            assert_eq!(operation.get("security"), (name == "POST /sessions").then_some(&json!([])));
+            assert_eq!(
+                operation.get("security").cloned(),
+                match name.as_str() {
+                    "POST /sessions" | "POST /sessions/native" => Some(json!([])),
+                    "POST /sessions/renew" => Some(json!([{"bearer": []}])),
+                    _ => None,
+                }
+            );
             for (status, reference) in operation["responses"].as_object().unwrap() {
                 if status.starts_with('2') {
                     missing.insert((name.clone(), status.parse::<u16>().unwrap()));

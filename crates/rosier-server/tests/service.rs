@@ -123,7 +123,7 @@ impl Service {
         stream.read_to_string(&mut response).unwrap();
         let (headers, body) = response.split_once("\r\n\r\n").unwrap();
         assert!(headers.starts_with(&format!("HTTP/1.1 {status} ")), "{response}");
-        assert!(body.is_empty() && !headers.contains("private") && !headers.contains("untrusted"));
+        assert!(body.is_empty() && !headers.contains("private-cookie") && !headers.contains("untrusted"));
         headers.lines().find_map(|line| line.strip_prefix("x-request-id: ")).unwrap().to_owned()
     }
 

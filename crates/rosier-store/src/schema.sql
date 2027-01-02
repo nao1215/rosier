@@ -242,3 +242,30 @@ CREATE TABLE IF NOT EXISTS mark_revision (
     revision INTEGER NOT NULL CHECK (typeof(revision) = 'integer' AND revision > 0),
     PRIMARY KEY (item_id, kind)
 ) WITHOUT ROWID;
+
+-- Local administration and revocable credentials for the sole remote owner.
+CREATE TABLE IF NOT EXISTS server_owner (
+    one INTEGER PRIMARY KEY CHECK (one = 1),
+    generation BLOB NOT NULL CHECK (length(generation) = 16),
+    salt BLOB NOT NULL CHECK (length(salt) = 16),
+    password_hash BLOB NOT NULL CHECK (length(password_hash) = 32),
+    mfa INTEGER NOT NULL,
+    last_step INTEGER NOT NULL DEFAULT -1
+);
+CREATE TABLE IF NOT EXISTS server_recovery (
+    digest BLOB PRIMARY KEY CHECK (length(digest) = 32)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS server_session (
+    id TEXT PRIMARY KEY,
+    device TEXT NOT NULL,
+    access BLOB NOT NULL UNIQUE CHECK (length(access) = 32),
+    renewal BLOB UNIQUE CHECK (renewal IS NULL OR length(renewal) = 32),
+    created INTEGER NOT NULL,
+    touched INTEGER NOT NULL,
+    issued INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS server_audit (
+    id INTEGER PRIMARY KEY,
+    at INTEGER NOT NULL,
+    event TEXT NOT NULL
+);
