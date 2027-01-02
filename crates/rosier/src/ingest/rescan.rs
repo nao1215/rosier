@@ -127,6 +127,8 @@ impl ReadAgain {
             let index = Index::build(&sources, crate::library::with_visit(items, looking.entries()));
             Some((index, stamp, hidden))
         };
+        let now = super::library::shown_sources(&conn, &elsewhere)?;
+        drop(conn);
         // An edited file's thumbnails: one rewritten within the
         // same second at the same size has the same name in the
         // cache, and the old picture would be shown for it. Here
@@ -137,7 +139,6 @@ impl ReadAgain {
             entries.iter().filter(|e| edited.contains(&e.id)).for_each(crate::thumb::forget);
         }
         crate::thumb::forget_all(std::mem::take(&mut total.gone));
-        let now = super::library::shown_sources(&conn, &elsewhere)?;
         let other_sources = (!same_sources(&now, &sources)).then_some(now);
         Ok(ReadBack { total, moment, index, issues, other_sources, failed })
     }

@@ -511,3 +511,100 @@ fn the_tables_of_a_database_are_the_ones_said() {
     sync_source(&mut c, &src).unwrap();
     assert_eq!(all(&c), said(true), "with a folder added in private mode");
 }
+
+#[test]
+fn a_crashed_writer_keeps_only_acknowledged_changes() {
+    use rosier_core::{MarkKind, MarkUpdate, Stars};
+    const CHILD: &str = "ROSIER_TEST_CRASH_AFTER_COMMIT";
+    if let Some(path) = std::env::var_os(CHILD) {
+        let db = open(Path::new(&path)).unwrap();
+        let version = mark_version(&db, 1, MarkKind::Stars).unwrap().unwrap();
+        update_mark(&db, version, MarkUpdate::Stars(Stars::new(4))).unwrap();
+        let tx = db.immediate().unwrap();
+        set_rating(&tx, 1, 1).unwrap();
+        // Exit without running destructors, leaving the transaction open.
+        std::process::exit(86);
+    }
+    let (dir, mut db) = tmpdb();
+    let folder = dir.path().join("media");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("a.jpg"), b"x").unwrap();
+    add_source(&db, &folder).unwrap();
+    let source = sources(&db).unwrap().remove(0);
+    sync_source(&mut db, &source).unwrap();
+    let version = db.data_version().unwrap();
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "tests::a_crashed_writer_keeps_only_acknowledged_changes"])
+        .env(CHILD, db.database_path())
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(86));
+    assert_ne!(db.data_version().unwrap(), version);
+    assert_eq!(ratings(&db).unwrap()[&1], 4);
+    assert_eq!(mark_version(&db, 1, MarkKind::Stars).unwrap().unwrap().revision, 1);
+    set_favorite(&db, 1, true).unwrap();
+    assert!(empty_log(&db).unwrap());
+    let check: String = db.sql.query_row("PRAGMA integrity_check", [], |r| r.get(0)).unwrap();
+    assert_eq!(check, "ok");
+    assert!(db.sql.prepare("PRAGMA foreign_key_check").unwrap().query([]).unwrap().next().unwrap().is_none());
+}
+
+#[test]
+fn conditional_marks_are_independent_and_a_clear_cannot_reuse_the_revision() {
+    use rosier_core::{Conflict, MarkKind, MarkUpdate, Stars};
+    let (dir, mut db) = tmpdb();
+    let folder = dir.path().join("media");
+    std::fs::create_dir(&folder).unwrap();
+    let film = folder.join("a.mp4");
+    std::fs::write(&film, b"x").unwrap();
+    add_source(&db, &folder).unwrap();
+    let source = sources(&db).unwrap().remove(0);
+    sync_source(&mut db, &source).unwrap();
+    let other = open(db.database_path()).unwrap();
+    let version = |kind| mark_version(&other, 1, kind).unwrap().unwrap();
+    let pos = version(MarkKind::Position);
+    let heart = version(MarkKind::Favorite);
+    let stars = version(MarkKind::Stars);
+    let save = |position, at| MarkUpdate::Position(Watch { position, at, ..Watch::default() });
+    let later = update_mark(&db, pos, save(60., 10)).unwrap();
+    set_rating(&db, 1, 5).unwrap();
+    let on = update_mark(&other, heart, MarkUpdate::Favorite(true)).unwrap();
+    let off = update_mark(&other, on, MarkUpdate::Favorite(false)).unwrap();
+    let conflict =
+        |expected, edit| update_mark(&other, expected, edit).unwrap_err().downcast::<Conflict>().unwrap().current;
+    assert_eq!(conflict(heart, MarkUpdate::Favorite(true)), Some(off));
+    assert_eq!(conflict(stars, MarkUpdate::Stars(Stars::new(3))), Some(version(MarkKind::Stars)));
+    assert_eq!(conflict(pos, save(90., 11)), Some(later));
+    let rewind = update_mark(&other, later, save(15., 9)).unwrap();
+    assert_eq!(watch(&db).unwrap()[&1].position, 15.);
+    std::fs::write(&film, b"changed").unwrap();
+    sync_source(&mut db, &source).unwrap();
+    assert_eq!(conflict(rewind, save(80., 99)), Some(version(MarkKind::Position)));
+    assert!(watch(&db).unwrap().is_empty());
+    std::fs::remove_file(&film).unwrap();
+    sync_source(&mut db, &source).unwrap();
+    std::fs::write(&film, b"new").unwrap();
+    sync_source(&mut db, &source).unwrap();
+    assert_eq!(conflict(rewind, save(80., 99)), None);
+    assert!(mark_revisions(&db).unwrap().is_empty());
+    assert_ne!(present_items(&db).unwrap()[0].id, 1);
+}
+
+#[test]
+fn a_scan_cannot_be_redirected_or_commit_after_its_exclusions_change() {
+    let (dir, mut db) = tmpdb();
+    for name in ["one", "two"] {
+        let root = dir.path().join(name);
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("x.jpg"), b"x").unwrap();
+        add_source(&db, &root).unwrap();
+    }
+    let s = sources(&db).unwrap();
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    let look = look_until(&db, &s[0], &[], &stop).unwrap().unwrap();
+    assert!(write_look(&mut db, &s[1], look).is_err());
+    let look = look_until(&db, &s[0], &[], &stop).unwrap().unwrap();
+    set_excluded(&open(db.database_path()).unwrap(), &s[0].path.join("hide"), true).unwrap();
+    assert!(write_look(&mut db, &s[0], look).unwrap().is_none());
+    assert!(present_items(&db).unwrap().is_empty());
+}

@@ -50,7 +50,7 @@ const BY_NAME: Holds = Holds::MarkByPath { stays_with_the_name: true };
 const OF_THE_FILE: Holds = Holds::MarkByPath { stays_with_the_name: false };
 
 /// Every table, but those SQLite keeps for itself.
-pub(crate) const TABLES: [Table; 36] = [
+pub(crate) const TABLES: [Table; 37] = [
     table("library", Holds::Index, Key::Other),
     table("source", Holds::Index, Key::Path),
     table("item", Holds::Index, Key::Path),
@@ -61,6 +61,7 @@ pub(crate) const TABLES: [Table; 36] = [
     table("drive", Holds::Index, Key::Path),
     table("kept_folder", Holds::Index, Key::Path),
     table("hidden_item", Holds::Mark, Key::Id),
+    table("mark_revision", Holds::Mark, Key::Id),
     table("rating", Holds::Mark, Key::Id),
     table("item_tag", Holds::Mark, Key::Id),
     table("playlist_item", Holds::Mark, Key::Id),

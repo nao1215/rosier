@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use super::index::kept;
 use super::{BookShift, Library};
 use crate::db::Watch;
+use rosier_core::{MarkUpdate, MarkVersion, Stars};
 use rosier_media::media::Version;
 
 /// A change of what is kept about a file, a folder or the lists.
@@ -63,6 +64,16 @@ pub enum Trace {
 }
 
 impl Mark {
+    fn update(&self) -> Option<MarkUpdate> {
+        Some(match *self {
+            Mark::Rating(_, stars) => MarkUpdate::Stars(Stars::new(stars)),
+            Mark::Favorite(_, on) => MarkUpdate::Favorite(on),
+            Mark::Watch(_, w) => MarkUpdate::Position(w),
+            Mark::Unfinished(_) => MarkUpdate::Unfinished,
+            _ => return None,
+        })
+    }
+
     /// What it leaves behind. The match has no catch-all arm, so a new kind of mark has to say.
     pub fn trace(&self) -> Trace {
         use crate::saved::Change as Kept;
@@ -170,6 +181,8 @@ impl Revisions {
 #[derive(Clone, Debug)]
 #[must_use = "it has to be saved (see `Base::keep`)"]
 pub struct Marked {
+    expected: Option<MarkVersion>,
+    pub(crate) observed: Option<std::time::SystemTime>,
     mark: Mark,
     /// The version of the file it was given to, for one kept by the file's number.
     file: Option<Version>,
@@ -184,6 +197,10 @@ pub struct Marked {
 }
 
 impl Marked {
+    pub fn conditional(&self) -> Option<(MarkVersion, MarkUpdate)> {
+        Some((self.expected?, self.mark.update()?))
+    }
+
     pub fn mark(&self) -> &Mark {
         &self.mark
     }
@@ -259,7 +276,7 @@ impl Marked {
 
     #[cfg(test)]
     pub fn of_no_library(mark: Mark, file: Option<Version>) -> Self {
-        Self { mark, file, named: None, lasts: true, erases: false }
+        Self { mark, expected: None, observed: None, file, named: None, lasts: true, erases: false }
     }
 }
 
@@ -268,6 +285,8 @@ impl Marked {
 #[derive(Clone, Debug)]
 #[must_use = "it has to be saved (see `Saver::note`)"]
 pub struct Place {
+    expected: Option<MarkVersion>,
+    pub(crate) observed: Option<std::time::SystemTime>,
     id: i64,
     watch: Watch,
     file: Option<Version>,
@@ -294,16 +313,16 @@ impl Place {
 }
 
 impl From<Place> for Marked {
-    fn from(Place { id, watch, file, lasts }: Place) -> Self {
-        Self { mark: Mark::Watch(id, watch), file, named: None, lasts, erases: false }
+    fn from(Place { id, watch, file, lasts, expected, observed }: Place) -> Self {
+        Self { mark: Mark::Watch(id, watch), expected, observed, file, named: None, lasts, erases: false }
     }
 }
 
 impl Library {
     /// The place `watch` in file `id` as that is now.
     pub(super) fn place(&self, id: i64, watch: Watch) -> Place {
-        let Marked { file, lasts, .. } = self.marked(Mark::Watch(id, watch));
-        Place { id, watch, file, lasts }
+        let Marked { file, lasts, expected, observed, .. } = self.marked(Mark::Watch(id, watch));
+        Place { id, watch, file, lasts, expected, observed }
     }
 
     /// `mark` as it is to be saved.
@@ -324,7 +343,15 @@ impl Library {
         let file = file.map(|e| e.version());
         // Nothing is kept of a file that left the library.
         let lasts = lasts && (id.is_none() || file.is_some());
-        Marked { mark, file, named, lasts, erases: false }
+        let expected = self.library_id.and_then(|library| {
+            let kind = mark.update()?.kind();
+            let item = id?;
+            let Version { size, mtime, mtime_ns } = file?;
+            let revision = self.versions.get(&(item, kind)).copied().unwrap_or_default();
+            Some(MarkVersion { library, item, kind, size, mtime, mtime_ns, revision })
+        });
+        let observed = matches!(mark, Mark::Watch(..) | Mark::Unfinished(_)).then(std::time::SystemTime::now);
+        Marked { mark, expected, observed, file, named, lasts, erases: false }
     }
 
     /// As if the user had made `mark`, for the tests of what is saved.

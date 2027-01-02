@@ -422,3 +422,44 @@ fn startup_refuses_unsafe_or_incomplete_configuration() {
     fs::set_permissions(&f.config, fs::Permissions::from_mode(0o666)).unwrap();
     f.error(&["check-config"], "chmod");
 }
+
+#[test]
+fn two_writers_refresh_without_holding_snapshots_through_a_crash() {
+    let f = Fixture::new();
+    let root = f.share("shared");
+    let db = store::open(&f.database).unwrap();
+    let private = f.dir.path().join("private");
+    fs::create_dir(&private).unwrap();
+    store::add_source_in(&db, &private, true).unwrap();
+    fs::write(root.join("a.jpg"), b"a").unwrap();
+    let before = db.data_version().unwrap();
+    let mut server = f.start();
+    wait_for(|| db.data_version().unwrap() != before);
+    let id = store::present_items(&db).unwrap()[0].id;
+    store::set_rating(&db, id, 4).unwrap();
+    let hidden = root.join("hidden");
+    fs::create_dir(&hidden).unwrap();
+    store::set_excluded(&db, &hidden, true).unwrap();
+    fs::write(hidden.join("b.png"), b"secret").unwrap();
+    // The observer picks up changes to the exclusion policy before the
+    // five-minute timer. No CLI rescan or restart should be needed.
+    wait_for(|| f.status()["completed"].as_u64().unwrap() >= 2);
+    assert!(f.status()["changes"].as_u64().unwrap() > 0);
+    assert_eq!(store::present_items(&db).unwrap().len(), 1);
+    assert_eq!(store::private_elsewhere(&db, &[]).unwrap(), [private.canonicalize().unwrap()]);
+    let lock = db.immediate().unwrap();
+    fs::write(root.join("b.jpg"), b"b").unwrap();
+    let writes = server.logs().matches("writing scan").count();
+    f.ok(&["source", "rescan"]);
+    wait_for(|| server.logs().matches("writing scan").count() > writes);
+    server.child.kill().unwrap();
+    server.child.wait().unwrap();
+    lock.commit().unwrap();
+    let mut restarted = f.start();
+    wait_for(|| store::present_items(&db).unwrap().len() == 2);
+    store::forget_private_sources(&db).unwrap();
+    assert!(store::empty_log(&db).unwrap());
+    assert_eq!(fs::metadata(f.dir.path().join("library.db-wal")).unwrap().len(), 0);
+    restarted.stop("-TERM");
+    assert_eq!(store::ratings(&store::open_read_only(&f.database).unwrap()).unwrap()[&id], 4);
+}

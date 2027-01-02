@@ -126,12 +126,13 @@ Changes to a client host select just that client. Changes to the API crate, `doc
 
 ## Models
 
-The files in `tests/models` say in [Quint](https://quint-lang.org) what rosier has to show and save, in whatever order the work under way ends. They describe what is right for the user. Where rosier does otherwise, one of the two has a bug. There are three models.
+The files in `tests/models` say in [Quint](https://quint-lang.org) what rosier has to show and save, in whatever order the work under way ends. They describe what is right for the user. Where rosier does otherwise, one of the two has a bug. There are four models.
 
 | Model | What it is about | Replayed in |
 |---|---|---|
 | `library` in `library.qnt` | Reads of the database, scans of the folders and saves of one rosier | `ui_tests/models.rs` |
 | `scans` in `library.qnt` | Two rosiers on one library. A scan looks at the disk and writes to the database later, and the other one may write in between. Places in a video wait to be saved. | `ui_tests/models/scans.rs` |
+| `writers` in `library.qnt` | Desktop and server save from overlapping reads, drop stale replies and restart during scans. | `ui_tests/models/writers.rs` |
 | `board` in `board.qnt` | A picture read for the board, renamed meanwhile by this rosier or another, Undo, Redo, saves and restarts | `ui_tests/models/on_board.rs` |
 
 Each model has its traces in `tests/models/<model>.json`, and each trace goes on until nothing is under way. `cargo test` has rosier take their steps with a real database and real files. After each step it compares rosier with the model. That needs no Quint.

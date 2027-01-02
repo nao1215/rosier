@@ -22,6 +22,8 @@ mod marks;
 mod page_shift;
 mod places;
 mod removal;
+mod revisions;
+pub use revisions::{mark_revisions, mark_version, position_at, update_mark};
 mod scan;
 mod schema;
 mod searches;
@@ -71,6 +73,14 @@ impl Store {
 
     pub fn library_id(&self) -> Option<LibraryId> {
         self.id
+    }
+
+    /// Compare only on this same connection, outside transactions. Polling
+    /// never holds a read snapshot between calls. Other connections include
+    /// background writers in this process.
+    pub fn data_version(&self) -> Result<i64> {
+        anyhow::ensure!(self.sql.is_autocommit(), "poll outside a transaction");
+        Ok(self.sql.query_row("PRAGMA data_version", [], |r| r.get(0))?)
     }
 
     pub fn busy_timeout(&self, timeout: Duration) -> Result<()> {

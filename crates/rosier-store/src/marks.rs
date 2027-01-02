@@ -48,17 +48,20 @@ pub fn favorites(conn: &Store) -> Result<Favorites> {
 }
 
 pub fn set_favorite(conn: &Store, item_id: ItemId, on: bool) -> Result<()> {
-    let id = favorites_id(conn)?;
-    if on {
-        conn.sql.execute(
-            "INSERT OR IGNORE INTO playlist_item (playlist_id, item_id, position)
+    super::revisions::change(conn, item_id, rosier_core::MarkKind::Favorite, || {
+        let id = favorites_id(conn)?;
+        if on {
+            conn.sql.execute(
+                "INSERT OR IGNORE INTO playlist_item (playlist_id, item_id, position)
              VALUES (?1, ?2, (SELECT COALESCE(MAX(position), 0) + 1 FROM playlist_item WHERE playlist_id = ?1))",
-            params![id, item_id],
-        )?;
-    } else {
-        conn.sql.execute("DELETE FROM playlist_item WHERE playlist_id = ?1 AND item_id = ?2", params![id, item_id])?;
-    }
-    Ok(())
+                params![id, item_id],
+            )?;
+        } else {
+            conn.sql
+                .execute("DELETE FROM playlist_item WHERE playlist_id = ?1 AND item_id = ?2", params![id, item_id])?;
+        }
+        Ok(())
+    })
 }
 
 /// Stars of every rated file, by item id.
@@ -70,16 +73,18 @@ pub fn ratings(conn: &Store) -> Result<HashMap<ItemId, u8>> {
 
 /// Gives a file 1 to 5 stars. 0 takes its rating away.
 pub fn set_rating(conn: &Store, item_id: ItemId, stars: u8) -> Result<()> {
-    if stars == 0 {
-        conn.sql.execute("DELETE FROM rating WHERE item_id = ?1", [item_id])?;
-    } else {
-        conn.sql.execute(
-            "INSERT INTO rating (item_id, stars) VALUES (?1, ?2)
+    super::revisions::change(conn, item_id, rosier_core::MarkKind::Stars, || {
+        if stars == 0 {
+            conn.sql.execute("DELETE FROM rating WHERE item_id = ?1", [item_id])?;
+        } else {
+            conn.sql.execute(
+                "INSERT INTO rating (item_id, stars) VALUES (?1, ?2)
              ON CONFLICT(item_id) DO UPDATE SET stars = excluded.stars",
-            params![item_id, Stars::new(stars).value()],
-        )?;
-    }
-    Ok(())
+                params![item_id, Stars::new(stars).value()],
+            )?;
+        }
+        Ok(())
+    })
 }
 
 /// The names of the tags made in private mode, by whichever rosier.

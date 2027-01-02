@@ -206,6 +206,8 @@ fn a_reload_keeps_the_shapes_learned_from_thumbnails() {
 /// A database read of `items` with nothing marked.
 fn snapshot(sources: &[Source], items: Vec<Entry>) -> Snapshot {
     Snapshot {
+        library_id: None,
+        versions: HashMap::new(),
         tags: HashMap::new(),
         private_tags: HashSet::new(),
         searches: Vec::new(),
@@ -425,6 +427,8 @@ fn marks_made_while_the_library_was_read_stay_when_it_arrives() {
     lib.marks.ratings.insert(2, 3);
     // Read from the database now; the marks below come after.
     let snapshot = Snapshot {
+        library_id: None,
+        versions: HashMap::new(),
         tags: HashMap::new(),
         private_tags: HashSet::new(),
         searches: Vec::new(),
@@ -1377,4 +1381,49 @@ fn a_place_and_the_end_of_a_video_are_kept_apart() {
     let given = [lib.unfinish(nr(0)).unwrap().0];
     take(&mut lib, read(of(40.0, true)), &given);
     assert_eq!((lib.resume_at(nr(0)), lib.is_finished(nr(0))), (Some(40.0), false));
+}
+
+#[test]
+fn delayed_desktop_edits_follow_only_this_writer() {
+    use crate::saver::{Order, Writer};
+    use std::sync::Arc;
+    let dir = rosier_media::test_dir::TempDir::new("delayed");
+    let path = dir.0.join("library.db");
+    let mut db = db::initialize(&path).unwrap();
+    std::fs::write(dir.0.join("video.mp4"), b"film").unwrap();
+    db::add_source(&db, &dir.0).unwrap();
+    let source = db::sources(&db).unwrap().remove(0);
+    db::sync_source(&mut db, &source).unwrap();
+    let mut writer = Writer::new(path.clone());
+    let mut lib = Library::default();
+    let read = || {
+        let tx = db.transaction().unwrap();
+        Snapshot::of(&tx, &[], db::sources(&tx).unwrap(), db::visible_items(&tx).unwrap()).unwrap()
+    };
+    lib.apply(read());
+    let other = db::open(&path).unwrap();
+    let before = db.data_version().unwrap();
+    for (n, stars) in [(1, 2), (2, 4)] {
+        writer.give(Order::Mark(n, Arc::new(lib.marked(Mark::Rating(1, stars)))));
+    }
+    assert!(writer.save().is_empty());
+    assert_ne!(db.data_version().unwrap(), before);
+    assert_eq!(db::ratings(&db).unwrap()[&1], 4);
+    let delayed = lib.place(1, Watch { position: 20., at: 99, ..Watch::default() });
+    db::set_rating(&other, 1, 1).unwrap();
+    db::set_position(&other, 1, &Watch { position: 10., at: 1, ..Watch::default() }).unwrap();
+    writer.give(Order::Mark(3, Arc::new(lib.marked(Mark::Rating(1, 5)))));
+    writer.give(Order::Mark(4, Arc::new(delayed.into())));
+    writer.give(Order::Mark(5, Arc::new(lib.marked(Mark::Favorite(1, true)))));
+    let errors = writer.save();
+    assert_eq!(errors.len(), 2);
+    assert!(errors[0].contains("revision 3"));
+    assert!(errors[1].contains("revision 1"));
+    assert_eq!(db::ratings(&db).unwrap()[&1], 1);
+    assert_eq!(db::watch(&db).unwrap()[&1].position, 10.);
+    assert_eq!(db::favorites(&db).unwrap(), [1]);
+    lib.apply(read());
+    writer.give(Order::Mark(6, Arc::new(lib.marked(Mark::Rating(1, 5)))));
+    assert!(writer.save().is_empty());
+    assert_eq!(db::ratings(&db).unwrap()[&1], 5);
 }

@@ -8,7 +8,7 @@ use rusqlite::{Connection, MAIN_DB, OpenFlags, TransactionBehavior, config::DbCo
 use super::{Store, path_blob};
 
 // These two counters advance independently. Cleanup can be delayed by a reader.
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 pub(super) const CLEAN: i64 = 5;
 const TABLES: &str = include_str!("schema.sql");
 const SETTINGS: &str = "PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;";
@@ -27,6 +27,7 @@ impl std::error::Error for Unsupported {}
 
 struct State {
     user: i64,
+    schema: i64,
     id: Option<LibraryId>,
 }
 
@@ -38,21 +39,21 @@ impl State {
         }
         let meta: bool =
             sql.query_row("SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE name = 'library')", [], |r| r.get(0))?;
-        let id = if meta {
+        let (schema, id) = if meta {
             let (version, id): (i64, [u8; 16]) =
                 sql.query_row("SELECT version, id FROM library WHERE one = 1", [], |r| Ok((r.get(0)?, r.get(1)?)))?;
-            if version != SCHEMA_VERSION {
+            if !(1..=SCHEMA_VERSION).contains(&version) {
                 return Err(Unsupported(format!("unsupported Rosier schema {version}")).into());
             }
-            Some(LibraryId(id))
+            (version, Some(LibraryId(id)))
         } else {
-            None
+            (0, None)
         };
-        Ok(Self { user, id })
+        Ok(Self { user, schema, id })
     }
 
     fn needs_migration(&self) -> bool {
-        self.id.is_none() || self.user < 4
+        self.schema < SCHEMA_VERSION || self.user < 4
     }
 }
 
@@ -200,7 +201,10 @@ fn backup(path: &Path, locked: &Connection) -> Result<Option<Connection>> {
         }
     }
     let dir = path.parent().context("library path has no parent")?;
-    let file = tempfile::Builder::new().prefix("rosier-before-v1-").suffix(".bak").tempfile_in(dir)?;
+    let file = tempfile::Builder::new()
+        .prefix(&format!("rosier-before-v{SCHEMA_VERSION}-"))
+        .suffix(".bak")
+        .tempfile_in(dir)?;
     copy_library(path, file.path())?;
     file.as_file().sync_all()?;
     file.keep()?;
@@ -265,7 +269,11 @@ fn install(conn: &Connection, version: i64) -> Result<()> {
     if version < 4 {
         conn.execute_batch("DELETE FROM prompt; PRAGMA user_version = 4;")?;
     }
-    conn.execute("INSERT OR IGNORE INTO library (one, version, id) VALUES (1, ?1, randomblob(16))", [SCHEMA_VERSION])?;
+    conn.execute(
+        "INSERT INTO library (one, version, id) VALUES (1, ?1, randomblob(16))
+        ON CONFLICT(one) DO UPDATE SET version = excluded.version",
+        [SCHEMA_VERSION],
+    )?;
     Ok(())
 }
 

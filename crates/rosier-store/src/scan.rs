@@ -492,7 +492,7 @@ pub fn sync_source(
     for _ in 0..TRIES {
         let before = changes_of(conn, src)?;
         let scan = scan(&src.path);
-        if let Some(stats) = sync_scan_since(conn, src, ignore_case, before, scan, &own_device)? {
+        if let Some(stats) = sync_scan_since(conn, src, ignore_case, before, scan, &own_device, None)? {
             return Ok(stats);
         }
     }
@@ -555,11 +555,25 @@ fn drives_out(
 }
 
 /// What a scan saw of a folder, not written to the index yet.
-pub struct Look(Option<i64>, media::Scan);
+pub struct Look {
+    library: Option<LibraryId>,
+    source: Source,
+    before: Option<i64>,
+    scan: media::Scan,
+    // Only the service skips excluded directories. Recheck its policy
+    // under the same lock as the source revision.
+    skipped: Option<Vec<PathBuf>>,
+}
 
 /// Looks at the disk for a scan of `src`.
 pub fn look(conn: &Store, src: &Source, scan: impl FnOnce(&Path) -> media::Scan) -> Result<Look> {
-    Ok(Look(changes_of(conn, src)?, scan(&src.path)))
+    Ok(Look {
+        library: conn.library_id(),
+        source: src.clone(),
+        before: changes_of(conn, src)?,
+        scan: scan(&src.path),
+        skipped: None,
+    })
 }
 
 /// Read one source on a bounded worker. A cancelled or detached source
@@ -574,13 +588,28 @@ pub fn look_until(
     let Some(mut scan) = media::scan_until(&src.path, skip, stop) else { return Ok(None) };
     // Deliberately skipped paths are unseen. Preserve their existing rows.
     scan.unreadable.extend_from_slice(skip);
-    Ok(Some(Look(Some(before), scan)))
+    Ok(Some(Look {
+        library: conn.library_id(),
+        source: src.clone(),
+        before: Some(before),
+        scan,
+        skipped: Some(skip.to_vec()),
+    }))
 }
 
 /// Writes what `look` saw, or nothing when another rosier wrote since (None). A scan then looks
 /// again.
-pub fn write_look(conn: &mut Store, src: &Source, Look(before, scan): Look) -> Result<Option<SyncStats>> {
-    sync_scan_since(conn, src, cfg!(any(windows, target_os = "macos")), before, scan, &own_device)
+pub fn write_look(conn: &mut Store, src: &Source, look: Look) -> Result<Option<SyncStats>> {
+    anyhow::ensure!(look.library == conn.library_id() && look.source == *src, "scan belongs to another source");
+    sync_scan_since(
+        conn,
+        src,
+        cfg!(any(windows, target_os = "macos")),
+        look.before,
+        look.scan,
+        &own_device,
+        look.skipped,
+    )
 }
 
 #[cfg(test)]
@@ -592,7 +621,7 @@ fn sync_scan(
     own_device: &dyn Fn(&Path) -> Option<bool>,
 ) -> Result<SyncStats> {
     let before = changes_of(conn, src)?;
-    Ok(sync_scan_since(conn, src, ignore_case, before, scan, own_device)?.expect("nothing overtook it"))
+    Ok(sync_scan_since(conn, src, ignore_case, before, scan, own_device, None)?.expect("nothing overtook it"))
 }
 
 /// Puts a file in (`verb`) with a number no file had before it, not one that went
@@ -762,6 +791,7 @@ fn sync_scan_since(
     before: Option<i64>,
     scan: media::Scan,
     own_device: &dyn Fn(&Path) -> Option<bool>,
+    skipped: Option<Vec<PathBuf>>,
 ) -> Result<Option<SyncStats>> {
     let scanned = &scan.entries;
     #[cfg(test)]
@@ -781,24 +811,31 @@ fn sync_scan_since(
             (d, now)
         })
         .collect();
-    // A drive another rosier noted since then is asked about after all.
-    let own_device = |d: &Path| seen.get(d).copied().unwrap_or_else(|| own_device(d));
-    // What the database knows is read with the write lock held: another
-    // rosier on the same library (opened twice) can add the same new file
-    // between a read and the writes, which then failed on the duplicate.
-    let tx = conn.immediate()?;
-    // Taken out of the library meanwhile, by another rosier.
-    let Some(now) = changes_of(&tx, src)? else { return Ok(Some(SyncStats::default())) };
-    if before != Some(now) {
-        return Ok(None);
-    }
-    let mut known = known_files(&tx, src)?;
+    let own_device = |d: &Path| seen.get(d).copied().flatten();
+    // Reading and comparing a large index does not need the writer lock.
+    // Every change to these rows advances this source's revision.
+    let mut known = known_files(conn, src)?;
     // The files known that this scan did not find, but for those deleted.
     let away: Vec<PathBuf> = {
         let found: HashSet<&[u8]> = scanned.iter().map(|e| path_blob(&e.path)).collect();
         let away = known.iter().filter(|(path, known)| known.2 != GONE && !found.contains(path.as_slice()));
         away.map(|(path, _)| blob_path(path.clone())).collect()
     };
+    let tx = conn.immediate()?;
+    // Taken out of the library meanwhile, by another rosier.
+    let Some(now) = changes_of(&tx, src)? else { return Ok(Some(SyncStats::default())) };
+    if before != Some(now) {
+        return Ok(None);
+    }
+    if let Some(skipped) = skipped {
+        let current = super::excluded(&tx)?;
+        if current.iter().any(|p| src.path.starts_with(p))
+            || current.iter().filter(|p| p.starts_with(&src.path)).ne(skipped.iter())
+            || super::private_elsewhere(&tx, &[])?.contains(&src.path)
+        {
+            return Ok(None);
+        }
+    }
     // Not there at all (a drive taken out): its files keep their marks
     // for when it is back, edited elsewhere or not. A mount point the drive
     // left empty (/mnt/nas, WSL's /mnt/d) is a folder still: its files were

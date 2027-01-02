@@ -10,6 +10,7 @@ use crate::saver::BUSY;
 
 mod on_board;
 mod scans;
+mod writers;
 
 /// A read or a scan that is held, by its number in the model. The scan has 0.
 type Held = BTreeMap<u64, async_channel::Sender<()>>;

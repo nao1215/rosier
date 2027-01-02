@@ -8,14 +8,14 @@
 // the user stopped in a video, is of the version. It is 10 times that and 1 or 2.
 module library {
   type File = { id: int, version: int }
-  type Shown = { sources: Set[int], files: int -> File, stars: int -> int, places: int -> int }
+  type Shown = { sources: Set[int], files: int -> File, stars: int -> int, places: int -> int, foreign: int -> int }
   // A read of the database, which looks at it once. `moment` is the number of that look, or 0 before
   // it. What it `saw` has the marks given here up to number `has`.
   type Read = { at: int, moment: int, saw: Shown, has: int }
   // A scan of the folders `of`. It writes what it finds to the database, and then looks at that.
   type Scan = { of: Set[int], moment: int, saw: Shown }
   // Something given here to the file `id`.
-  type Save = { place: bool, file: int, id: int, value: int }
+  type Save = { place: bool, file: int, id: int, value: int, version: int, foreign: int }
   type State = {
     disk: int -> int,
     // The last version written at each name.
@@ -70,10 +70,11 @@ module library {
   // What is kept of files that are gone from the library goes too, and places go with their version.
   pure def sound(l: Shown): Shown = { ...l,
     places: FILES.mapBy(f => if (l.places.get(f) / 10 == l.files.get(f).version) l.places.get(f) else 0),
+    foreign: FILES.mapBy(f => if (l.files.get(f) != NO_FILE) l.foreign.get(f) else 0),
     stars: FILES.mapBy(f => if (l.files.get(f) != NO_FILE) l.stars.get(f) else 0) }
 
   pure def start(disk: int -> int): State = {
-    val first = { sources: Set(0), files: held(Set(0), FILES.mapBy(_ => NO_FILE).found(disk, 0)), stars: none, places: none }
+    val first = { sources: Set(0), files: held(Set(0), FILES.mapBy(_ => NO_FILE).found(disk, 0)), stars: none, places: none, foreign: none }
     { disk: disk, written: disk, db: first, screen: first, reads: Set(), begun: 0, looks: 0, latest: 0, ids: 3, failed: false, scan: Set(), again: false, added: Set(),
       given: [], saved: 0, busy: false, mine: Set(), out: Set(), lost: false, undone: false, steps: 0, op: "init", arg: 0 }
   }
@@ -83,7 +84,7 @@ module library {
       s.screen.files.get(f) != NO_FILE, now.files.get(f) == NO_FILE,
       s.disk.get(f) == s.screen.files.get(f).version, not(s.out.contains(s.screen.files.get(f).id)) }),
     undone: s.undone or s.mine.exists(m => and {
-      now.files.get(m.file).id == m.id,
+      now.files.get(m.file).id == m.id, not(stale(s.db, m)),
       if (m.place) now.files.get(m.file).version == m.value / 10 and now.places.get(m.file) != m.value
       else now.stars.get(m.file) != m.value }) }
 
@@ -120,7 +121,7 @@ module library {
     val left = { ...s, reads: s.reads.exclude(Set(r)) }
     // All is read once more.
     if (s.tooEarly(r)) beginRead(left)
-    else rescan({ ...left.show(s.given.slice(r.has, s.given.length()).foldl(r.saw, (l, u) => write(l, u))), latest: r.moment, failed: false })
+    else rescan({ ...left.show(s.given.slice(r.has, s.given.length()).foldl(r.saw, (l, u) => overlay(l, u))), latest: r.moment, failed: false })
   }
 
   // The screen stays as it is, and what waited for the read goes on.
@@ -145,11 +146,17 @@ module library {
   }
 
   // Writes what was given here, unless the file is another by now or out of the library.
-  pure def write(db: Shown, u: Save): Shown =
+  pure def overlay(db: Shown, u: Save): Shown =
     if (db.files.get(u.file).id != u.id) db
     else if (not(u.place)) { ...db, stars: db.stars.set(u.file, u.value) }
     else if (db.files.get(u.file).version == u.value / 10) { ...db, places: db.places.set(u.file, u.value) }
     else db
+
+  // A scan can keep stars already saved, but a delayed edit needs the
+  // content and the last foreign revision observed by its writer.
+  pure def stale(db: Shown, u: Save): bool = not(u.place) and
+    (db.files.get(u.file).version != u.version or db.foreign.get(u.file) != u.foreign)
+  pure def write(db: Shown, u: Save): Shown = if (stale(db, u)) db else overlay(db, u)
 
   pure def save(s: State, u: Save): State = {
     val now = { ...s, mine: s.mine.filter(m => (m.place, m.file) != (u.place, u.file)).union(Set(u)), given: s.given.append(u) }
@@ -158,10 +165,10 @@ module library {
 
   pure def star(s: State, f: int, stars: int): State =
     save({ ...s, screen: { ...s.screen, stars: s.screen.stars.set(f, stars) } },
-      { place: false, file: f, id: s.screen.files.get(f).id, value: stars })
+      { place: false, file: f, id: s.screen.files.get(f).id, version: s.screen.files.get(f).version, foreign: s.screen.foreign.get(f), value: stars })
   pure def watch(s: State, f: int, k: int): State = {
     val at = 10 * s.screen.files.get(f).version + k
-    save({ ...s, screen: { ...s.screen, places: s.screen.places.set(f, at) } }, { place: true, file: f, id: s.screen.files.get(f).id, value: at })
+    save({ ...s, screen: { ...s.screen, places: s.screen.places.set(f, at) } }, { place: true, file: f, id: s.screen.files.get(f).id, version: s.screen.files.get(f).version, foreign: s.screen.foreign.get(f), value: at })
   }
   pure def free(s: State): State =
     { ...s, busy: false, saved: s.given.length(), db: s.given.slice(s.saved, s.given.length()).foldl(s.db, (db, u) => write(db, u)) }
@@ -188,7 +195,7 @@ module library {
         does(watch(s, f, k), "watch", 10 * f + k) } },
     { nondet f = FILES.oneOf()
       all { goes, not(s.busy), s.db.files.get(f) != NO_FILE, s.db.stars.get(f) != 2,
-        does({ ...s, db: { ...s.db, stars: s.db.stars.set(f, 2) }, mine: s.mine.filter(m => m.place or m.file != f) }, "another stars", f) } },
+        does({ ...s, db: { ...s.db, stars: s.db.stars.set(f, 2), foreign: s.db.foreign.set(f, s.db.foreign.get(f) + 1) }, mine: s.mine.filter(m => m.place or m.file != f) }, "another stars", f) } },
     { nondet f = FILES.oneOf()
       val v = s.written.get(f) + 1
       all { goes, v <= 4, does(rescan({ ...s, disk: s.disk.set(f, v), written: s.written.set(f, v) }), "write", f) } },
@@ -221,12 +228,13 @@ module library {
   // In the end the database has all the user gave, and the screen shows it. Folders and files that a
   // failed read was to bring come with the next one, and rosier says so. Stars another rosier gives
   // show with the next read too.
-  val saved = still implies s.mine.forall(m => s.db.files.get(m.file).id == m.id implies
+  val saved = still implies s.mine.forall(m => s.db.files.get(m.file).id == m.id and not(stale(s.db, m)) implies
     if (m.place) s.db.files.get(m.file).version == m.value / 10 implies s.db.places.get(m.file) == m.value
     else s.db.stars.get(m.file) == m.value)
   val upToDate = still and not(s.failed) implies and {
     s.screen.sources == s.db.sources, s.screen.files == s.db.files, s.screen.places == s.db.places,
-    FILES.forall(f => s.screen.stars.get(f) == s.db.stars.get(f) or s.db.stars.get(f) == 2) }
+    FILES.forall(f => s.screen.stars.get(f) == s.db.stars.get(f) or s.db.stars.get(f) == 2 or
+      s.mine.exists(m => m.file == f and stale(s.db, m))) }
   val invariant = stays and ofItsFile and scanned and saved and upToDate
 }
 
@@ -363,4 +371,64 @@ module scans {
   // deleted does not get them.
   val starsOfItsFile = s.db.stars != 0 implies not(s.gone.exists(k => s.db.starsLife <= k and k < s.db.life))
   val invariant = noOldScan and placeForItsVersion and latestPlace and starsOfItsFile
+}
+
+// The desktop (0) and the server (1) share one file. A scan may be
+// interrupted, and the next one may find a new version. A mark is either
+// stars (0) or a position (1). Both writers may edit from the same read.
+module writers {
+  type Mark = { value: int, rev: int }
+  type Db = { version: int, marks: int -> Mark }
+  type Edit = { kind: int, version: int, rev: int, value: int }
+  type State = {
+    db: Db, pending: int -> Edit, scanning: int -> int,
+    reply: int -> Db, seen: int -> Db,
+    steps: int, op: str, arg: int, conflict: bool, lost: bool
+  }
+  pure val peers = Set(0, 1)
+  pure val none = { kind: 0, version: 0, rev: 0, value: 0 }
+  pure val empty = { version: 0, marks: peers.mapBy(_ => { value: 0, rev: 0 }) }
+  pure val first = { ...empty, version: 1 }
+  var s: State
+  action init = s' = {
+    db: first, pending: peers.mapBy(_ => none), scanning: peers.mapBy(_ => 0),
+    reply: peers.mapBy(_ => empty), seen: peers.mapBy(_ => first),
+    steps: 0, op: "init", arg: 0, conflict: false, lost: false
+  }
+  action doStep(t: State, op: str, arg: int): bool =
+    s' = { ...t, steps: s.steps + 1, op: op, arg: arg }
+  val goes = s.steps < 14
+  action step = {
+    nondet r = peers.oneOf()
+    val p = s.pending.get(r)
+    val d = s.db
+    val seen = s.seen.get(r)
+    val reply = s.reply.get(r)
+    val scan = s.scanning.get(r)
+    any {
+      { nondet k = peers.oneOf()
+        nondet n = Set(1, 3).oneOf()
+        val edit = { kind: k, version: seen.version, rev: seen.marks.get(k).rev, value: n }
+        all { goes, p == none, seen.marks.get(k).value != n,
+          doStep({ ...s, pending: s.pending.set(r, edit) }, "edit", r) } },
+      { val old = d.marks.get(p.kind)
+        val stale = p.version != d.version or p.rev != old.rev
+        val now = { value: p.value, rev: old.rev + 1 }
+        val db = if (stale) d else { ...d, marks: d.marks.set(p.kind, now) }
+        all { p != none, doStep({ ...s, db: db, pending: s.pending.set(r, none),
+          conflict: stale, lost: s.lost or (stale and db != d) or
+            (db.marks.get(1 - p.kind) != d.marks.get(1 - p.kind)) }, "save", r) } },
+      all { goes, scan == 0, doStep({ ...s, scanning: s.scanning.set(r, d.version) }, "scan", r) },
+      { val db = if (scan == d.version) { ...d, version: d.version + 1,
+          marks: d.marks.set(1, { ...d.marks.get(1), value: 0 }) } else d
+        all { scan != 0, doStep({ ...s, db: db, scanning: s.scanning.set(r, 0) }, "commit", r) } },
+      all { goes, reply == empty, doStep({ ...s, reply: s.reply.set(r, d) }, "read", r) },
+      all { reply != empty, doStep({ ...s, reply: s.reply.set(r, empty),
+        seen: s.seen.set(r, if (reply == d) reply else seen) }, "reply", r) },
+      all { goes, doStep({ ...s, reply: s.reply.set(r, empty), pending: s.pending.set(r, none),
+        scanning: s.scanning.set(r, 0), seen: s.seen.set(r, d) }, "restart", r) }
+    }
+  }
+  val invariant = not(s.lost) and peers.forall(r => s.seen.get(r).version <= s.db.version and
+    peers.forall(k => s.seen.get(r).marks.get(k).rev <= s.db.marks.get(k).rev))
 }
