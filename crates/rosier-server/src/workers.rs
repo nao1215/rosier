@@ -198,7 +198,12 @@ fn scan(library: &Library, id: SourceId, stop: &AtomicBool, writer: &Mutex<()>) 
         let _write = writer.lock().map_err(|_| anyhow::anyhow!("scan writer stopped"))?;
         tracing::info!(source_id = id, "writing scan");
         if let Some(stats) = store::write_look(&mut db, &source, look)? {
-            ensure!(stats.unreadable == skip.len(), "unreadable media");
+            // A file that could not be read keeps its row and is read again at the next scan. It
+            // does not make the scan of the rest a failure, which would be told again and again.
+            let unreadable = stats.unreadable.saturating_sub(skip.len());
+            if unreadable > 0 {
+                tracing::warn!(source_id = id, unreadable, "files could not be read");
+            }
             return Ok(true);
         }
     }
