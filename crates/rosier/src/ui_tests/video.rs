@@ -2006,7 +2006,15 @@ fn a_video_picked_after_home_went_nowhere_goes_on(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.viewer.panes[0].current()), at, "on the first already");
     let k = h.read(|r| r.viewer.panes[0].items.iter().position(|&i| i == b).unwrap());
     h.update(|r, cx| crate::viewer::drive::stepper(0, r).pick_in_filmstrip(k, cx));
-    assert!(film_at(&mut h, 25.0).is_some(), "picked, it goes on at 30 s");
+    // The first frame of b, once its length is known: it is where b was left, not its start that
+    // plays on past 25 s in time.
+    let at = h.wait_for(|r| {
+        let p = &r.viewer.panes[0];
+        let v = p.play.video.as_ref().filter(|_| p.on_screen())?;
+        let (at, length, _) = v.status();
+        (p.play.video_of.as_ref().is_some_and(|e| e.path.ends_with("b.webm")) && length > 0.0).then_some(at)
+    });
+    assert!(at.is_some_and(|t| t > 25.0), "picked, it goes on at 30 s, at {at:?}");
 }
 
 /// A video passed through on the way, stepped to and left after a few seconds, keeps where it was

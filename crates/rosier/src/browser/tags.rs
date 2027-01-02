@@ -158,7 +158,10 @@ impl Rosier {
 
 impl Browser {
     fn make_tag(&mut self, lib: &mut Library, record: &mut Record, name: &str) {
-        record.private_mut().tag_made(name);
+        // One that is there already is only put on, and keeps whose it is.
+        if !lib.marks.tags().has(name) {
+            record.private_mut().tag_made(name);
+        }
         let marked = lib.change_tags(Change::New { name: name.into(), private: record.private().on() });
         record.keep(lib, marked);
     }
