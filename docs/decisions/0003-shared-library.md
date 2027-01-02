@@ -64,7 +64,7 @@ foreign keys and secure deletion and require WAL.
    read both counters again. Another process may have finished meanwhile.
 3. Before changing rows or schema, take a consistent backup from a separate
    reader under the lock. `VACUUM INTO` includes committed WAL pages and
-   omits deleted content. Sync the unique `rosier-before-v1-*.bak` beside
+   omits deleted content. Sync the unique `rosier-before-v2-*.bak` beside
    the library. A backup failure aborts the upgrade.
 4. If private sources or tags exist, keep the snapshot in a SQLite temporary
    database through commit instead. A permanent copy would retain those
@@ -80,9 +80,10 @@ foreign keys and secure deletion and require WAL.
 | File | Desktop and server inspection | Desktop writer or server migrate |
 | --- | --- | --- |
 | Missing | Desktop info reports absence. Server info fails. | Desktop creates on first use. Server requires init. |
-| 0.27.0, schema 0, marker 4 | Read without assigning an ID. | Upgrade once to 1 and retain 4 until cleanup. |
-| Pre-extraction, schema 0, marker 5 | Read without assigning an ID. | Upgrade once to 1 and retain 5. |
-| Schema 1, marker 4 or 5 | Report resolved path and ID. | Keep ID. Skip migration. |
+| 0.27.0, schema 0, marker 4 | Read without assigning an ID. | Upgrade once to 2 and retain 4 until cleanup. |
+| Pre-extraction, schema 0, marker 5 | Read without assigning an ID. | Upgrade once to 2 and retain 5. |
+| Schema 1, marker 4 or 5 | Report resolved path and ID. | Add mark revisions. Keep ID and marker. |
+| Schema 2, marker 4 or 5 | Report resolved path and ID. | Keep ID. Skip migration. |
 | Future schema or marker above 5 | Refuse. | Refuse before changing the library. |
 
 The store tests generate the release fixture from frozen SQL and sample
@@ -90,3 +91,36 @@ rows, including an invalid UTF-8 book name. They exercise the migration
 lock, rollback, backup and cleanup. Build both release binaries and run
 `python3 scripts/test_shared_library.py` to exercise both programs against
 fresh, previous-release and current libraries in temporary directories.
+
+## Concurrent access
+
+Schema 2 adds `mark_revision`. Version 1 writers must upgrade before
+sharing this file. A write compares library ID, item number, size, both
+parts of mtime and the observed counter for favorite, stars or position
+under BEGIN IMMEDIATE. Clearing a value keeps the counter. A replacement
+gets a fresh item number and loses the old counters. An in-place edit
+keeps saved stars and invalidates outstanding edits through its new
+content version. Desktop edits from the same read can follow consecutive
+writes by that desktop. A conflict reports the current revision through
+the existing save error channel. Reload the library before retrying it.
+
+Each scanner captures the source number, path and changes before filesystem
+work. It validates them under the writer lock and retries an overtaken
+scan up to five attempts. The service serializes reconciliation and waits
+up to two seconds for SQLite. A dismounted drive retains its marks.
+
+An observer can hold a single `db::open_read_only` handle off the UI
+thread and compare `Store::data_version()` between polls. Sample before
+reading. Changes while reading then cause another refresh. The worker
+supervisor does this to refresh exclusions. Separate connections in the
+same process also count. The handle holds no read transaction between
+polls, so desktop cleanup can truncate the WAL while the service runs.
+Only the desktop owns private session cleanup.
+
+A local playback sample can be newer than a change in another window
+even if the grid has not been reloaded. The saver uses the most recent
+position revision only if it predates that sample on the shared host
+clock. It compares the revision again under the write lock. A clock
+adjustment can affect this ordering. API preconditions always use the
+exact client revision. The legacy merge by watch time remains available
+for unversioned local inputs.

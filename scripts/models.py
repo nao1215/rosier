@@ -6,7 +6,7 @@
                                           the traces are of the models as they are now
     scripts/models.py search SEED         look through many more traces, others with each SEED
 
-MODEL is library, scans or board, and all of them without one. Quint runs in a container
+MODEL is library, scans, writers or board, and all of them without one. Quint runs in a container
 (tests/models/Dockerfile), so this needs Docker. Nothing of npm is installed outside it.
 """
 import json
@@ -44,8 +44,8 @@ def library_step(state):
         "op": state["op"],
         "arg": state["arg"],
         "disk": state["disk"],
-        "db": state["db"],
-        "screen": state["screen"],
+        "db": {k: v for k, v in state["db"].items() if k != "foreign"},
+        "screen": {k: v for k, v in state["screen"].items() if k != "foreign"},
         # Those that saw the database, and those that did not yet.
         "reads": [r["at"] for r in state["reads"] if r["moment"]],
         "asked": [r["at"] for r in state["reads"] if not r["moment"]],
@@ -90,6 +90,30 @@ def scans_situations(trace):
 
 def scans_still(state):
     return all(l["before"] == -1 for l in state["looks"]) and all(p["pos"] == 0 for p in state["pending"])
+
+
+def writers_step(state):
+    r = state["arg"]
+    result = {k: state[k] for k in ("op", "arg", "db")}
+    if state["op"] == "edit":
+        result["edit"] = state["pending"][r]
+    elif state["op"] == "save":
+        result["conflict"] = state["conflict"]
+    elif state["op"] == "reply":
+        result["seen"] = state["seen"][r]
+    return result
+
+
+def writers_situations(trace):
+    for before, now in zip(trace, trace[1:]):
+        r = now["arg"]
+        yield (now["op"], r, now["conflict"], before["reply"][r] == before["db"],
+               tuple(bool(e["version"]) for e in before["pending"]),
+               tuple(bool(v) for v in before["scanning"]), before["pending"][r]["kind"])
+
+
+def writers_still(state):
+    return not (any(state["scanning"]) or any(v["version"] for v in state["pending"] + state["reply"]))
 
 
 def board_step(state):
@@ -157,6 +181,7 @@ class Model:
 ALL = {
     "library": Model("library.qnt", "library", 14, 40, 1500, 96, 6000, library_step, library_situations, library_still),
     "scans": Model("library.qnt", "scans", 3, 30, 1500, 64, 6000, scans_step, scans_situations, scans_still),
+    "writers": Model("library.qnt", "writers", 7, 32, 1000, 40, 6000, writers_step, writers_situations, writers_still),
     "board": Model("board.qnt", "board", 5, 30, 1500, 48, 6000, board_step, board_situations, board_still),
 }
 

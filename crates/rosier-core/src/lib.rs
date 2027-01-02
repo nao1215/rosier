@@ -104,6 +104,62 @@ impl Watch {
     }
 }
 
+/// Independently replaceable item properties in API v1.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[repr(u8)]
+pub enum MarkKind {
+    Stars = 0,
+    Position = 1,
+    Favorite = 2,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum MarkUpdate {
+    Stars(Stars),
+    Position(Watch),
+    Unfinished,
+    Favorite(bool),
+}
+
+impl MarkUpdate {
+    pub fn kind(self) -> MarkKind {
+        match self {
+            Self::Stars(_) => MarkKind::Stars,
+            Self::Position(_) | Self::Unfinished => MarkKind::Position,
+            Self::Favorite(_) => MarkKind::Favorite,
+        }
+    }
+}
+
+/// A precondition belongs to one library, file, content and property.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MarkVersion {
+    pub library: LibraryId,
+    pub item: ItemId,
+    pub size: u64,
+    pub mtime: u64,
+    pub mtime_ns: u32,
+    pub kind: MarkKind,
+    pub revision: i64,
+}
+
+#[derive(Debug)]
+pub struct Conflict {
+    /// None if the item has gone away.
+    pub current: Option<MarkVersion>,
+}
+
+impl std::fmt::Display for Conflict {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.current {
+            Some(v) => write!(f, "item {} changed (revision {}), refresh the library", v.item, v.revision),
+            None => f.write_str("item no longer in library"),
+        }
+    }
+}
+
+impl std::error::Error for Conflict {}
+
 #[cfg(test)]
 mod tests {
     use super::*;

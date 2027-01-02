@@ -28,6 +28,8 @@ pub struct Status {
     saturated: usize,
     completed: usize,
     busy_writes: usize,
+    #[serde(default)]
+    changes: usize,
     failed: usize,
     last_failed_source: Option<SourceId>,
 }
@@ -113,6 +115,11 @@ pub fn run(library: Library, config: Config, mut status: Status, control: &Contr
     let mut done: BTreeMap<SourceId, (u64, Instant)> = BTreeMap::new();
     let interval = Duration::from_secs(config.scan_interval_secs);
     let mut probe = Instant::now();
+    // A dedicated connection sees commits made by desktop and by workers.
+    // Keep no transaction open between samples.
+    let observer = store::open_read_only(&library.path)?;
+    let mut version = observer.data_version()?;
+    let mut excluded = store::excluded_here(&observer, &[])?;
     while !control.stopping.load(Ordering::Relaxed) {
         // Sample locally. A flood of probes must never turn into SQLite opens.
         if probe.elapsed() >= Duration::from_secs(1) {
@@ -125,6 +132,17 @@ pub fn run(library: Library, config: Config, mut status: Status, control: &Contr
         if !control.ready.load(Ordering::Relaxed) {
             std::thread::sleep(Duration::from_millis(300));
             continue;
+        }
+        let now = observer.data_version()?;
+        if now != version {
+            let hidden = store::excluded_here(&observer, &[])?;
+            if hidden != excluded {
+                done.clear();
+                excluded = hidden;
+            }
+            version = now;
+            status.changes += 1;
+            status.save(&library)?;
         }
         let tickets = library.tickets()?;
         done.retain(|id, _| tickets.contains_key(id));
@@ -168,6 +186,7 @@ pub fn run(library: Library, config: Config, mut status: Status, control: &Contr
             status.save(&library)?;
         }
         if let Mode::Once(_) = mode {
+            ensure!(status.busy_writes == 0, "library writer is busy, retry the rescan");
             ensure!(status.failed == 0, "rescan failed, check status, drive access and available space");
             break;
         }

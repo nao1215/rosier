@@ -25,22 +25,32 @@ pub fn watch(conn: &Store) -> Result<HashMap<ItemId, Watch>> {
 /// was watched or read to its end. One finished in another rosier stays so (see
 /// [`set_unfinished`]), and so does a place that was reached there later.
 pub fn set_position(conn: &Store, item_id: ItemId, w: &Watch) -> Result<()> {
-    conn.sql.execute(
-        "INSERT INTO watch (item_id, duration, position, at, finished) VALUES (?1, ?2, ?3, ?4, ?5)
+    save_position(conn, item_id, w, false)
+}
+
+// A successful comparison of the observed revision orders an intentional
+// rewind even when the wall clock moved backwards.
+pub(super) fn save_position(conn: &Store, item_id: ItemId, w: &Watch, checked: bool) -> Result<()> {
+    super::revisions::change(conn, item_id, rosier_core::MarkKind::Position, || {
+        conn.sql.execute(
+            "INSERT INTO watch (item_id, duration, position, at, finished) VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT(item_id) DO UPDATE SET
              duration = COALESCE(excluded.duration, watch.duration),
-             position = IIF(excluded.at >= watch.at, excluded.position, watch.position),
+             position = IIF(?6 OR excluded.at >= watch.at, excluded.position, watch.position),
              at = MAX(excluded.at, watch.at),
              finished = MAX(excluded.finished, watch.finished)",
-        params![item_id, w.duration, w.position, w.at, w.finished],
-    )?;
-    Ok(())
+            params![item_id, w.duration, w.position, w.at, w.finished, checked],
+        )?;
+        Ok(())
+    })
 }
 
 /// Takes the mark of a finished video or book off.
 pub fn set_unfinished(conn: &Store, item_id: ItemId) -> Result<()> {
-    conn.sql.execute("UPDATE watch SET finished = 0 WHERE item_id = ?1", [item_id])?;
-    Ok(())
+    super::revisions::change(conn, item_id, rosier_core::MarkKind::Position, || {
+        conn.sql.execute("UPDATE watch SET finished = 0 WHERE item_id = ?1", [item_id])?;
+        Ok(())
+    })
 }
 
 /// Watch profiles of the videos, by item id.

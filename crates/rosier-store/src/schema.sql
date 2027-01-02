@@ -234,3 +234,11 @@ CREATE TABLE IF NOT EXISTS library (
     version INTEGER NOT NULL,
     id      BLOB NOT NULL CHECK (length(id) = 16)
 );
+-- A cleared property retains its counter until the item itself is deleted.
+CREATE TABLE IF NOT EXISTS mark_revision (
+    item_id INTEGER NOT NULL REFERENCES item(id) ON DELETE CASCADE,
+    kind INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 2),
+    recorded_ns INTEGER NOT NULL,
+    revision INTEGER NOT NULL CHECK (typeof(revision) = 'integer' AND revision > 0),
+    PRIMARY KEY (item_id, kind)
+) WITHOUT ROWID;

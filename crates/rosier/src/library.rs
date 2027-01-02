@@ -94,6 +94,8 @@ static VISIT_IDS: std::sync::Mutex<Option<(i64, HashMap<PathBuf, i64>)>> = std::
 /// It is complete, except for the early one for a picture opened from outside,
 /// which carries only sources, its index, favorites and excluded folders.
 pub struct Snapshot {
+    pub library_id: Option<rosier_core::LibraryId>,
+    pub versions: HashMap<(i64, rosier_core::MarkKind), i64>,
     pub sources: Vec<Source>,
     pub index: Index,
     pub favorites: Vec<i64>,
@@ -127,6 +129,8 @@ impl Snapshot {
         items: Vec<rosier_media::media::Entry>,
     ) -> anyhow::Result<Self> {
         Ok(Self {
+            library_id: conn.library_id(),
+            versions: db::mark_revisions(conn)?,
             index: Index::build(&sources, items),
             sources,
             favorites: db::favorites(conn)?,
@@ -155,6 +159,8 @@ impl Snapshot {
 /// The database has the same.
 #[derive(Default)]
 pub struct Library {
+    library_id: Option<rosier_core::LibraryId>,
+    versions: HashMap<(i64, rosier_core::MarkKind), i64>,
     files: Files,
     pub(crate) marks: Marks,
     pub(crate) kept: Kept,
@@ -390,6 +396,8 @@ impl Library {
         self.watched.take_read(s.watch, s.heat);
         self.marks.loops = s.loops;
         self.marks.ratings = s.ratings;
+        self.library_id = s.library_id;
+        self.versions = s.versions;
         self.learned.taken = s.taken;
         self.learned.shapes = s.shapes;
         for (id, wh) in learned {

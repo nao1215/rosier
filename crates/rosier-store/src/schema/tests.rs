@@ -183,7 +183,7 @@ fn two_writers_migrate_once() {
 #[test]
 fn newer_files_are_refused_before_wal_or_migration() {
     for mode in ["DELETE", "WAL"] {
-        for change in ["UPDATE library SET version=2", "PRAGMA user_version=6"] {
+        for change in ["UPDATE library SET version=999", "PRAGMA user_version=6"] {
             let dir = tempdir().unwrap();
             let path = dir.path().join("rosier.db");
             let db = initialize(&path).unwrap();
@@ -216,7 +216,7 @@ fn a_newer_version_in_the_log_is_neither_ignored_nor_checkpointed() {
     let path = dir.path().join("rosier.db");
     let db = initialize(&path).unwrap();
     db.sql.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true).unwrap();
-    db.sql.execute("UPDATE library SET version=2", []).unwrap();
+    db.sql.execute("UPDATE library SET version=999", []).unwrap();
     drop(db);
     let wal = dir.path().join("rosier.db-wal");
     let old = fs::read(&path).unwrap();
@@ -273,4 +273,23 @@ fn a_read_only_disk_keeps_pending_saves_retryable() {
     assert_eq!(open_read_only(&path).unwrap().library_id(), id);
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
     assert_eq!(open(&path).unwrap().library_id(), id);
+}
+
+#[test]
+fn v1_upgrades_once_preserving_identity_and_cleanup_progress() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("library.db");
+    let db = initialize(&path).unwrap();
+    let id = db.library_id();
+    db.sql.execute_batch("DROP TABLE mark_revision; UPDATE library SET version=1; PRAGMA user_version=4").unwrap();
+    drop(db);
+    let reader = open_read_only(&path).unwrap();
+    assert_eq!(reader.library_id(), id);
+    assert!(!has_column(&reader.sql, "mark_revision", "revision").unwrap());
+    let db = open(&path).unwrap();
+    assert_eq!(State::read(&db.sql).unwrap().user, 4);
+    assert_eq!(db.library_id(), id);
+    assert!(has_column(&db.sql, "mark_revision", "revision").unwrap());
+    assert_eq!(open(&path).unwrap().library_id(), id);
+    assert_eq!(backups(dir.path()).len(), 1);
 }

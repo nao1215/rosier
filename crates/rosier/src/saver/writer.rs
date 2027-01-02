@@ -1,7 +1,7 @@
 //! Saves what the user marks and sets to the library's database, one after
 //! another in the order it was given.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -78,6 +78,9 @@ pub(crate) static BUSY: Mutex<std::collections::BTreeSet<PathBuf>> = Mutex::new(
 pub(crate) struct Writer {
     db_path: PathBuf,
     conn: Option<crate::db::Store>,
+    /// Contiguous revisions written here since a read. Later edits made from
+    /// that same snapshot may follow them, never another writer's commit.
+    own: HashMap<(rosier_core::LibraryId, i64, rosier_core::MarkKind), (i64, i64)>,
     waiting: VecDeque<Order>,
     saved: Arc<UpTo>,
     /// When rosier quits, by which all is to be saved. A database held by another program is
@@ -90,7 +93,14 @@ const AGAIN_AT_QUIT: Duration = Duration::from_millis(50);
 
 impl Writer {
     pub(crate) fn new(db_path: PathBuf) -> Self {
-        Self { db_path, conn: None, waiting: VecDeque::new(), saved: Default::default(), until: None }
+        Self {
+            db_path,
+            conn: None,
+            own: HashMap::new(),
+            waiting: VecDeque::new(),
+            saved: Default::default(),
+            until: None,
+        }
     }
 
     pub(crate) fn saved(&self) -> Arc<UpTo> {
@@ -211,7 +221,25 @@ impl Writer {
             c.busy_timeout(until.saturating_duration_since(Instant::now()).max(Duration::from_millis(1)))?;
         }
         match order {
-            Order::Mark(_, marked) => save_mark(c, marked),
+            Order::Mark(_, marked) => {
+                let Some((mut expected, edit)) = marked.conditional() else {
+                    return save_mark(c, marked);
+                };
+                if let Some(at) = marked.observed {
+                    expected = db::position_at(c, expected, at)?;
+                }
+                let key = (expected.library, expected.item, expected.kind);
+                let (first, last) = self.own.get(&key).copied().unwrap_or((0, 0));
+                let base = if (first..=last).contains(&expected.revision) {
+                    expected.revision = last;
+                    first
+                } else {
+                    expected.revision
+                };
+                let saved = db::update_mark(c, expected, edit)?;
+                self.own.insert(key, (base, saved.revision));
+                Ok(())
+            }
             Order::ForgetPrivate(dirs, tags) => {
                 dirs.iter().try_for_each(|d| db::forget_private_source(c, d))?;
                 tags.iter().try_for_each(|name| db::forget_private_tag(c, name))?;
