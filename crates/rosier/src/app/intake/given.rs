@@ -148,10 +148,24 @@ impl Rosier {
             // What private mode gave one opened then is not for it now, nor for another of its
             // folders, which is no longer private once the folder is not.
             let private = self.record.private().files();
-            // Looked up once for each file looked at: thousands may be dropped at once.
+            // Looked up once for each file looked at, all of a folder's. Thousands may be dropped at
+            // once, and are looked up in sets then. A few are compared as they are: hashing a path
+            // costs more than comparing it with one or two.
+            let many = files.len() + folders.len() > 16;
             let (given, dirs): (std::collections::HashSet<&PathBuf>, std::collections::HashSet<&std::path::Path>) =
-                (files.iter().collect(), folders.iter().map(PathBuf::as_path).collect());
-            let in_folders = |p: &PathBuf| given.contains(p) || p.parent().is_some_and(|d| dirs.contains(d));
+                if many {
+                    (files.iter().collect(), folders.iter().map(PathBuf::as_path).collect())
+                } else {
+                    Default::default()
+                };
+            let in_folders = |p: &PathBuf| {
+                let dir = p.parent();
+                if many {
+                    given.contains(p) || dir.is_some_and(|d| dirs.contains(d))
+                } else {
+                    files.contains(p) || dir.is_some_and(|d| folders.iter().any(|f| f == d))
+                }
+            };
             let looked = self.lib.entries().iter().filter(|e| !crate::library::kept(e.id)).map(|e| &e.path);
             let was: Vec<PathBuf> = looked.filter(|p| in_folders(p) && private.has(p, || false)).cloned().collect();
             self.lib.forget_looked_at(&was);
