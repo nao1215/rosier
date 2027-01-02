@@ -1,0 +1,8 @@
+[
+  {
+    "operation": "GET /items/{item_id}",
+    "parameters": {"item_id": "Iw15", "If-None-Match": "\"uN2MwW\""},
+    "status": 304,
+    "headers": {"ETag": "\"uN2MwW\""}
+  }
+]

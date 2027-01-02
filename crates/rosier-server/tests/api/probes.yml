@@ -25,4 +25,4 @@ steps:
       /api/v1/library:
         get:
           body: null
-    test: current.res.status == 404 && current.res.rawBody == ""
+    test: current.res.status == 401 && current.res.body.code == "unauthenticated"

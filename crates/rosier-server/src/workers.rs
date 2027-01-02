@@ -144,6 +144,7 @@ pub fn run(library: Arc<Library>, config: Config, mut status: Status, control: &
             status.save(&library)?;
         }
         let tickets = library.tickets()?;
+        library.forget_unshared(&tickets)?;
         done.retain(|id, _| tickets.contains_key(id));
         let mut pending = Vec::new();
         for (id, ticket) in tickets {
@@ -205,6 +206,8 @@ fn scan(library: &Library, id: SourceId, stop: &AtomicBool) -> Result<bool> {
         }
         let source = public_sources(&db)?.into_iter().find(|s| s.id == id).context("source unavailable")?;
         check_root(&source.path)?;
+        let root = library.grants()?.1.remove(&id).context("approve source again")?;
+        ensure!(root.matches(&source.path), "source root changed");
         let mut skip = store::excluded_here(&db, &[])?;
         ensure!(!skip.iter().any(|p| source.path.starts_with(p)), "source root is hidden");
         skip.retain(|p| p.starts_with(&source.path));
@@ -213,9 +216,13 @@ fn scan(library: &Library, id: SourceId, stop: &AtomicBool) -> Result<bool> {
             return Ok(false);
         }
         check_root(&source.path)?;
+        ensure!(root.matches(&source.path), "source root changed");
+        let directory = root.open(&source.path);
+        let index = look.paths().filter_map(|p| Some((p.to_owned(), directory.as_ref()?.inspect(p)?))).collect();
         let _write = library.write_lock()?;
         tracing::info!(source_id = id, "writing scan");
         if let Some(stats) = store::write_look(&mut db, &source, look)? {
+            library.indexed(id, index)?;
             // A file that could not be read keeps its row and is read again at the next scan. It
             // does not make the scan of the rest a failure, which would be told again and again.
             let unreadable = stats.unreadable.saturating_sub(skip.len());

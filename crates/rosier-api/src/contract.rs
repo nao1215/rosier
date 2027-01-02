@@ -232,7 +232,7 @@ fn check_exchange(doc: &Value, operation: &Value, mut example: Exchange) {
         assert_eq!(example.status, status(error.code, example.operation.starts_with("PUT ")));
     } else if let Some(tag) = example.response.get("etag") {
         assert_eq!(&example.headers["ETag"], tag);
-    } else if example.status != 204 && example.response.is_null() {
+    } else if !matches!(example.status, 204 | 304) && example.response.is_null() {
         let mime = example.headers.remove("Content-Type").unwrap();
         assert_eq!(response["content"][mime.as_str().unwrap()]["schema"]["format"], "binary");
     }
@@ -290,7 +290,7 @@ fn every_example_round_trips_and_covers_the_contract() {
                 }
             );
             for (status, reference) in operation["responses"].as_object().unwrap() {
-                if status.starts_with('2') {
+                if status.starts_with('2') || status == "304" {
                     missing.insert((name.clone(), status.parse::<u16>().unwrap()));
                 } else {
                     errors.insert(status.parse::<u16>().unwrap());

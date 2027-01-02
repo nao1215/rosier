@@ -565,6 +565,13 @@ pub struct Look {
     skipped: Option<Vec<PathBuf>>,
 }
 
+impl Look {
+    /// Paths to bind to the opened files before committing a server scan.
+    pub fn paths(&self) -> impl Iterator<Item = &Path> {
+        self.scan.entries.iter().map(|e| e.path.as_path())
+    }
+}
+
 /// Looks at the disk for a scan of `src`.
 pub fn look(conn: &Store, src: &Source, scan: impl FnOnce(&Path) -> media::Scan) -> Result<Look> {
     Ok(Look {

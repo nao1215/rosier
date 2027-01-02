@@ -1,9 +1,11 @@
 //! Local use cases. Sharing grants an existing source number in exactly one library.
-//! No paths, private sessions or media metadata are copied to server state.
+//! Pin the operator-approved root even if the desktop later moves a source.
 
+use crate::files::{Index, Root};
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
@@ -46,21 +48,31 @@ struct Shares {
     // Each rescan changes a durable ticket. Repeated requests can coalesce.
     revision: u64,
     sources: BTreeMap<SourceId, u64>,
+    #[serde(default)]
+    roots: BTreeMap<SourceId, Root>,
 }
 
 pub struct Library {
     pub path: PathBuf,
+    pub config: PathBuf,
+    indexes: RwLock<BTreeMap<SourceId, Arc<Index>>>,
     id: LibraryId,
     writes: std::sync::Mutex<()>,
 }
 
 impl Library {
-    pub fn open(path: &Path) -> Result<Self> {
+    pub fn open(path: &Path, config: &Path) -> Result<Self> {
         let path = path.canonicalize().context("check the database path, run init for a new library")?;
         check_file(&path, true).context("check database ownership and permissions")?;
         let db = store::open_read_only(&path)?;
         let id = db.library_id().context("legacy library, run rosier-server migrate DATABASE first")?;
-        Ok(Self { path, id, writes: std::sync::Mutex::new(()) })
+        Ok(Self {
+            path,
+            id,
+            config: config.canonicalize()?,
+            indexes: RwLock::default(),
+            writes: std::sync::Mutex::new(()),
+        })
     }
 
     pub fn write_lock(&self) -> Result<std::sync::MutexGuard<'_, ()>> {
@@ -85,10 +97,31 @@ impl Library {
         let shares = read_json::<Shares>(&beside(&self.path, ".shares.json"))?.unwrap_or_else(|| Shares {
             library_id: id.clone(),
             sources: BTreeMap::new(),
+            roots: BTreeMap::new(),
             revision: 0,
         });
         ensure!(shares.library_id == id, "wrong library for .shares.json, check the database and sharing file");
         Ok(shares)
+    }
+
+    pub fn index(&self, id: SourceId) -> Result<Option<Arc<Index>>> {
+        Ok(self.indexes.read().map_err(|_| anyhow::anyhow!("index stopped"))?.get(&id).cloned())
+    }
+
+    pub fn indexed(&self, id: SourceId, index: Index) -> Result<()> {
+        self.indexes.write().map_err(|_| anyhow::anyhow!("index stopped"))?.insert(id, Arc::new(index));
+        Ok(())
+    }
+
+    pub fn forget_unshared(&self, tickets: &BTreeMap<SourceId, u64>) -> Result<()> {
+        self.indexes.write().map_err(|_| anyhow::anyhow!("index stopped"))?.retain(|id, _| tickets.contains_key(id));
+        Ok(())
+    }
+
+    pub fn grants(&self) -> Result<(u64, BTreeMap<SourceId, Root>)> {
+        let mut shares = self.shares()?;
+        shares.roots.retain(|id, _| shares.sources.contains_key(id));
+        Ok((shares.revision, shares.roots))
     }
 
     pub fn tickets(&self) -> Result<BTreeMap<SourceId, u64>> {
@@ -130,8 +163,10 @@ impl Library {
         let path = path.canonicalize().context("missing source root, mount the drive or check the folder")?;
         check_root(&path)?;
         self.update(|shares| {
+            let approved = Root::approve(&path)?;
             let db = self.writer()?;
             let id = store::independent_source(&db, &path)?;
+            shares.roots.insert(id, approved);
             shares.sources.insert(id, shares.revision);
             Ok(id)
         })
@@ -139,6 +174,7 @@ impl Library {
 
     pub fn unshare(&self, id: SourceId) -> Result<()> {
         self.update(|shares| {
+            shares.roots.remove(&id);
             shares.sources.remove(&id);
             Ok(())
         })
@@ -158,6 +194,7 @@ impl Library {
     pub fn check(&self) -> Result<()> {
         let db = self.writer()?;
         let public = public_sources(&db)?;
+        let grants = self.grants()?.1;
         for id in self.tickets()?.keys() {
             let source = public
                 .iter()
@@ -165,6 +202,10 @@ impl Library {
                 .with_context(|| format!("source {id} unavailable, run source unshare {id}"))?;
             check_root(&source.path)
                 .with_context(|| format!("source {id}, mount the drive or run source unshare {id}"))?;
+            ensure!(
+                grants.get(id).is_some_and(|r| r.matches(&source.path)),
+                "source {id} needs approval, run source share again"
+            );
         }
         Ok(())
     }
