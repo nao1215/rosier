@@ -27,6 +27,11 @@ impl crate::viewer::Viewer {
         {
             return round;
         }
+        // Only a book can be a volume of a series that leads back: on to anything else it goes on
+        // as it is, without a look at the whole list.
+        if p.current().and_then(|i| lib.entries().get(i)).is_none_or(|e| e.kind != Kind::Book) {
+            return round;
+        }
         let paths: Option<Vec<&Path>> = p.items.iter().map(|&i| lib.path(i)).collect();
         let Some(paths) = paths else { return round };
         let to = crate::pane::past_series_behind(from, p.pos, &paths);

@@ -33,7 +33,11 @@ pub(crate) struct Back {
 /// What Delete hides in pane `ix`. A page of a book is left alone, and so are a file only looked
 /// at, which the library does not hold, and one that is hidden already.
 pub(crate) fn target(lib: &Library, panes: &Panes, ix: usize) -> Option<Target> {
-    let file = panes.pages(lib, ix)?.mark_target().filter(|_| panes[ix].reading.book.is_none())?;
+    // A book is left alone before its page is looked for, which the bar does at every frame.
+    if panes.get(ix)?.reading.book.is_some() {
+        return None;
+    }
+    let file = panes.pages(lib, ix)?.mark_target()?;
     let held = lib.entries().get(file).is_some_and(|e| kept(e.id));
     (held && !lib.is_hidden(file)).then_some(Target { ix, file })
 }
