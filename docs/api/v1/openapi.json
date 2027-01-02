@@ -248,9 +248,10 @@
         "operationId": "getItem",
         "summary": "Read an item's current state.",
         "description": "The ETag header equals the quoted etag in the body. Use it to update any mark on this item.",
-        "parameters": [{"$ref": "#/components/parameters/Item"}],
+        "parameters": [{"$ref": "#/components/parameters/Item"}, {"$ref": "#/components/parameters/IfNoneMatch"}],
         "responses": {
           "200": {"$ref": "#/components/responses/Item"},
+          "304": {"$ref": "#/components/responses/NotModified"},
           "401": {"$ref": "#/components/responses/Unauthenticated"},
           "404": {"$ref": "#/components/responses/Unavailable"},
           "410": {"$ref": "#/components/responses/Upgrade"},
@@ -566,6 +567,12 @@
         "description": "One inclusive byte range. Support closed, open-ended and suffix forms. Clip the end to the last byte. Reject malformed or multiple ranges with 400.",
         "schema": {"type": "string", "pattern": "^bytes=([0-9]+-[0-9]*|-[0-9]+)$", "maxLength": 64}
       },
+      "IfNoneMatch": {
+        "name": "If-None-Match",
+        "in": "header",
+        "description": "Return 304 only after checking the current session, grant and item.",
+        "schema": {"type": "string", "maxLength": 1024, "pattern": "^[ -~]+$"}
+      },
       "IfMatch": {
         "name": "If-Match",
         "in": "header",
@@ -703,6 +710,7 @@
         "description": "Invalidate and expire the session cookie.",
         "headers": {"Set-Cookie": {"$ref": "#/components/headers/ClearSessionCookie"}}
       },
+      "NotModified": {"description": "Still visible and unchanged.", "headers": {"ETag": {"$ref": "#/components/headers/ETag"}}},
       "Revoked": {"description": "Device session invalidated immediately."},
       "Sources": {
         "description": "Page of shared sources.",

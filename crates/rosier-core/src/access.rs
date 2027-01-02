@@ -2,6 +2,7 @@
 //! handles and, on issuance, the credentials to return to this device.
 use std::net::IpAddr;
 
+#[derive(Clone)]
 pub enum Credential {
     Browser { cookie: String, csrf: Option<String> },
     Native(String),
@@ -30,6 +31,7 @@ pub struct Session {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Refusal {
+    Stale,
     Invalid,
     Unauthenticated,
     Unavailable,

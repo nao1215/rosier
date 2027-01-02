@@ -1,0 +1,45 @@
+desc: One visible item, search, detail, conditional and unavailable ID
+runners:
+  service: ${ROSIER_TEST_URL}
+steps:
+  list:
+    service:
+      /api/v1/library?limit=1:
+        get:
+          headers:
+            Authorization: "Bearer ${TEST_ACCESS}"
+          body: null
+    test: current.res.status == 200 && len(current.res.body.items) == 1 && current.res.body.items[0].title == "visible.jpg"
+  search:
+    service:
+      /api/v1/search?q=visible:
+        get:
+          headers:
+            Authorization: "Bearer ${TEST_ACCESS}"
+          body: null
+    test: current.res.status == 200 && current.res.body == steps.list.res.body
+  detail:
+    service:
+      /api/v1/items/{{ steps.list.res.body.items[0].id }}:
+        get:
+          headers:
+            Authorization: "Bearer ${TEST_ACCESS}"
+          body: null
+    test: current.res.status == 200 && current.res.body == steps.list.res.body.items[0]
+  conditional:
+    service:
+      /api/v1/items/{{ steps.detail.res.body.id }}:
+        get:
+          headers:
+            Authorization: "Bearer ${TEST_ACCESS}"
+            If-None-Match: "*"
+          body: null
+    test: current.res.status == 304 && current.res.rawBody == ""
+  denied:
+    service:
+      /api/v1/items/missing:
+        get:
+          headers:
+            Authorization: "Bearer ${TEST_ACCESS}"
+          body: null
+    test: current.res.status == 404 && current.res.body.code == "unavailable"

@@ -99,11 +99,20 @@ const IDLE: i64 = 1800;
 const ABSOLUTE: i64 = 86400;
 
 pub fn authenticate(tx: &Transaction<'_>, digest: &[u8; 32], native: bool, at: i64) -> Result<Option<String>> {
+    let id = active(tx, digest, native, at)?;
+    if let Some(id) = &id {
+        tx.sql.execute("UPDATE server_session SET touched=?1 WHERE id=?2 AND touched<>?1", params![at, id])?;
+    }
+    Ok(id)
+}
+
+/// Check admitted work at completion without extending its idle deadline.
+pub fn active(tx: &Store, digest: &[u8; 32], native: bool, at: i64) -> Result<Option<String>> {
     Ok(tx
         .sql
         .query_row(
-            "UPDATE server_session SET touched=?1 WHERE access=?2 AND (renewal IS NOT NULL)=?3
-         AND created > ?4 AND touched > ?5 AND touched <= ?1 AND (?3=0 OR issued > ?6) RETURNING id",
+            "SELECT id FROM server_session WHERE access=?2 AND (renewal IS NOT NULL)=?3
+         AND created > ?4 AND touched > ?5 AND touched <= ?1 AND (?3=0 OR issued > ?6)",
             params![at, digest, native, at - ABSOLUTE, at - IDLE, at - ACCESS],
             |r| r.get(0),
         )

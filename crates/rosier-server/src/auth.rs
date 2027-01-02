@@ -33,10 +33,11 @@ pub struct Auth {
     boot: [u8; 32],
     attempts: Mutex<Attempts>,
     hashing: Mutex<()>,
+    pub reading: Mutex<()>,
     public: bool,
 }
 
-fn refusal(e: anyhow::Error) -> Refusal {
+pub(super) fn refusal(e: anyhow::Error) -> Refusal {
     if rosier_store::busy(&e) { Refusal::Busy } else { Refusal::Internal }
 }
 
@@ -77,6 +78,14 @@ fn authenticate(
 }
 
 impl Auth {
+    pub fn active(&self, db: &rosier_store::Store, credential: &Credential, id: &str) -> Result<bool> {
+        let (value, native) = match credential {
+            Credential::Native(value) => (value, true),
+            Credential::Browser { cookie, .. } => (cookie, false),
+        };
+        Ok(db::active(db, &digest(&self.boot, b"access", value.as_bytes()), native, now()?)?.as_deref() == Some(id))
+    }
+
     pub fn start(library: Arc<Library>, public: bool) -> Result<Self> {
         let conn = library.writer()?;
         let owner = db::owner(&conn)?;
@@ -87,7 +96,14 @@ impl Auth {
             db::revoke(&tx, None)?;
             tx.commit()?;
         }
-        Ok(Self { library, boot: random()?, attempts: Mutex::default(), hashing: Mutex::new(()), public })
+        Ok(Self {
+            library,
+            boot: random()?,
+            attempts: Mutex::default(),
+            hashing: Mutex::new(()),
+            reading: Mutex::new(()),
+            public,
+        })
     }
 
     fn perform(&self, source: IpAddr, action: Action) -> Result<Result<Session, Refusal>> {
@@ -223,7 +239,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("library.db");
         crate::library::initialize(&path).unwrap();
-        let library = Arc::new(Library::open(&path).unwrap());
+        let library = Arc::new(Library::open(&path, &path).unwrap());
         assert!(Auth::start(library.clone(), true).is_err());
         let auth = Auth::start(library, false).unwrap();
         let _slot = auth.hashing.lock().unwrap();

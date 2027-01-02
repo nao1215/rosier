@@ -1,4 +1,5 @@
 //! HTTP translation for probes and owner use cases.
+mod reads;
 mod sessions;
 pub use sessions::{Https, problem};
 
@@ -10,9 +11,9 @@ use axum::response::Response;
 use axum::routing::get;
 
 /// The readiness snapshot belongs to the application. Probes never queue behind scans.
-pub fn router(
+pub fn router<A: rosier_core::access::Access + rosier_core::browse::Browse + 'static>(
     ready: impl Fn() -> bool + Clone + Send + Sync + 'static,
-    access: std::sync::Arc<dyn rosier_core::access::Access>,
+    access: std::sync::Arc<A>,
 ) -> Router {
     Router::new()
         .route("/livez", get(|| async { StatusCode::OK }))
@@ -20,6 +21,7 @@ pub fn router(
             "/readyz",
             get(move || async move { if ready() { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE } }),
         )
+        .merge(reads::routes(access.clone()))
         .merge(sessions::sessions(access))
         .layer(middleware::from_fn(request_id))
 }

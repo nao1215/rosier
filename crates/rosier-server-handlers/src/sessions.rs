@@ -29,6 +29,7 @@ pub fn sessions(access: Arc<dyn Access>) -> Router {
 
 pub fn problem(error: Refusal) -> Response {
     let (status, code, title) = match error {
+        Refusal::Stale => (StatusCode::CONFLICT, ErrorCode::Stale, "Page expired"),
         Refusal::Invalid => (StatusCode::BAD_REQUEST, ErrorCode::Invalid, "Invalid request"),
         Refusal::Unauthenticated => (StatusCode::UNAUTHORIZED, ErrorCode::Unauthenticated, "Authentication required"),
         Refusal::Unavailable => (StatusCode::NOT_FOUND, ErrorCode::Unavailable, "Resource unavailable."),
@@ -164,7 +165,17 @@ fn response(session: Session, login: bool) -> Result<Response, Refusal> {
         access_token: None,
         renewal_token: None,
         expires_in: None,
-        allowed_operations: ["currentSession", "logout", "revokeSession", "revokeAll"].map(String::from).into(),
+        allowed_operations: [
+            "currentSession",
+            "logout",
+            "revokeSession",
+            "revokeAll",
+            "listItems",
+            "search",
+            "getItem",
+        ]
+        .map(String::from)
+        .into(),
         max_page_size: 100,
         max_search_chars: 256,
         media: wire::MediaSupport {

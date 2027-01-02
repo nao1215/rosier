@@ -24,6 +24,7 @@ mod places;
 mod removal;
 mod revisions;
 pub use revisions::{mark_revisions, mark_version, position_at, update_mark};
+pub mod catalogue;
 mod scan;
 mod schema;
 mod searches;

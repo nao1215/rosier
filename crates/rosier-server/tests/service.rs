@@ -187,7 +187,7 @@ fn fresh_install_exposes_only_empty_probes_and_logs_generated_ids() {
     let live = service.request("GET", "/livez?text=private-query", 200);
     let ready = service.request("GET", "/readyz", 200);
     assert_ne!(live, ready);
-    for path in ["/", "/api/v1/library", "/api/v1/sources", "/private-name.jpg", "/status", "/source/list"] {
+    for path in ["/", "/api/v1/sources", "/private-name.jpg", "/status", "/source/list"] {
         service.request("GET", path, 404);
     }
     service.request("POST", "/source/share", 404);

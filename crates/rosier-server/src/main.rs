@@ -1,8 +1,10 @@
 //! Local administration and startup. There is no implicit desktop database.
 mod auth;
+mod files;
 mod library;
 mod local;
 mod owner;
+mod remote;
 mod workers;
 
 use std::net::SocketAddr;
@@ -113,7 +115,7 @@ fn execute(cli: Cli) -> Result<()> {
     }
     let path = cli.config.context("specify --config or ROSIER_SERVER_CONFIG")?;
     let mut config = Config::read(&path)?;
-    let library = Library::open(database)?;
+    let library = Library::open(database, &path)?;
     let mode = match cli.command {
         Command::Owner(command) => return owner::run(&library, command),
         Command::Status => return Status::show(&library),
