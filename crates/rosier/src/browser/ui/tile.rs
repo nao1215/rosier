@@ -629,7 +629,10 @@ impl Rosier {
                 gpui::MouseButton::Left,
                 cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
                     this.input.tile_pressed(ev.position);
-                    this.viewer.press_tile(&this.lib, i, cx);
+                    // Pressed to choose it among others, it does not open: nothing is read ahead.
+                    if !(ev.modifiers.shift || crate::keys::shortcut(&ev.modifiers)) {
+                        this.viewer.press_tile(&this.lib, i, cx);
+                    }
                 }),
             )
             // Let go of away from the tile, the video opened for the press does not play.

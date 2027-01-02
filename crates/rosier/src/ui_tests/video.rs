@@ -1890,6 +1890,22 @@ fn a_video_starts_opening_as_the_button_goes_down(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.viewer.early().is_none() && r.nav.in_library()));
 }
 
+/// A video tile pressed to choose it among others (Ctrl, or Shift) opens no player for it.
+#[gpui::test]
+fn a_video_pressed_to_choose_it_opens_no_player(cx: &mut TestAppContext) {
+    let Some((mut h, a, _)) = two_films(cx, "video-choose") else { return };
+    h.settle();
+    let at = crate::ui::drawn_bounds(&format!("tile-{a}")).expect("the tile is drawn").center();
+    let opens = probe::counted(Count::VideoOpens);
+    for m in [shortcut_mods(), Modifiers::shift()] {
+        h.cx.simulate_mouse_down(at, gpui::MouseButton::Left, m);
+        h.cx.simulate_mouse_up(at, gpui::MouseButton::Left, m);
+        h.settle();
+        assert!(h.read(|r| r.viewer.early().is_none() && r.nav.in_library()), "nothing opens for {m:?}");
+    }
+    assert_eq!(probe::counted(Count::VideoOpens), opens);
+}
+
 /// Two copies of a 60 s video side by side in a folder, `a.webm` before `b.webm`.
 fn two_films(cx: &mut TestAppContext, name: &str) -> Option<(Harness, EntryIx, EntryIx)> {
     if !rosier_media::mpv::can_load() {
