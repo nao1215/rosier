@@ -181,7 +181,17 @@ pub async fn serve(listener: TcpListener, app: Router, gateway: Gateway) -> std:
     let app = app.layer(middleware::from_fn_with_state(state, filter));
     let slots = Arc::new(Semaphore::new(32));
     loop {
-        let (socket, peer) = listener.accept().await?;
+        let (socket, peer) = match listener.accept().await {
+            Ok(accepted) => accepted,
+            // A client gone before it was taken in is no reason to stop. Out of file descriptors
+            // or memory, the next try waits a second, as axum's own loop does.
+            Err(e) if is_connection_error(&e) => continue,
+            Err(e) => {
+                tracing::warn!(error = %e, "cannot accept a connection, trying again in a second");
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                continue;
+            }
+        };
         let Ok(slot) = slots.clone().try_acquire_owned() else { continue };
         let service = TowerToHyperService::new(app.clone().layer(Extension(ConnectInfo(peer))));
         tokio::spawn(async move {
@@ -192,4 +202,9 @@ pub async fn serve(listener: TcpListener, app: Router, gateway: Gateway) -> std:
             let _ = timeout(Duration::from_secs(15), connection).await;
         });
     }
+}
+
+fn is_connection_error(e: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{ConnectionAborted, ConnectionRefused, ConnectionReset};
+    matches!(e.kind(), ConnectionRefused | ConnectionAborted | ConnectionReset)
 }
