@@ -1833,15 +1833,21 @@ fn a_video_opened_from_the_library_shows_nothing_of_the_picture_before(cx: &mut 
     let picture = h.read(|r| r.lib.find(&r.lib.sources()[0].path.join("pngs/shot_0.png")));
     h.update(|r, cx| r.open(picture.expect("a picture of the library"), cx));
     assert!(h.wait_frame(0));
+    // What the picture put on screen: itself and the blurred strip drawn from it.
+    let drawn = |r: &Rosier| {
+        let s = &r.viewer.panes[0].screen;
+        [s.frame.as_ref(), s.glass.as_ref(), s.fade_from.as_ref().map(|(d, _)| d)].map(|d| d.map(|d| d.id))
+    };
+    let of_the_picture: Vec<_> = h.read(drawn).into_iter().flatten().collect();
+    assert!(!of_the_picture.is_empty());
     h.keys("escape");
     assert_eq!(h.read(|r| r.nav.screen()), Screen::Browse);
     h.update(|r, cx| r.open(video, cx));
-    // Read at once: no frame of the video can have come yet.
-    let screen = |r: &Rosier| {
-        let s = &r.viewer.panes[0].screen;
-        (s.frame.is_none(), s.glass.is_none(), s.fade_from.is_none())
-    };
-    assert_eq!(h.read(screen), (true, true, true));
+    // Read at once. The video's first frame may be there already (mpv decodes on a thread of its
+    // own), but nothing drawn from the picture is.
+    let left = h.read(drawn);
+    assert!(left.iter().flatten().all(|id| !of_the_picture.contains(id)), "{left:?}");
+    assert_eq!(h.read(|r| r.viewer.panes[0].screen.shown), None);
 }
 
 /// A video pressed in the library starts opening as the button goes down, held
