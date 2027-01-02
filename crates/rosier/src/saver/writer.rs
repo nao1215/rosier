@@ -81,7 +81,7 @@ pub(crate) struct Writer {
     /// The revision of each mark this writer saved last. A mark whose revision is still that
     /// one was last changed here, so an edit made since follows it. Any other revision is
     /// another program's commit, which an edit from an older read may not overwrite.
-    own: HashMap<(rosier_core::LibraryId, i64, rosier_core::MarkKind), i64>,
+    own: HashMap<MarkKey, i64>,
     waiting: VecDeque<Order>,
     saved: Arc<UpTo>,
     /// When rosier quits, by which all is to be saved. A database held by another program is
@@ -226,11 +226,8 @@ impl Writer {
                 let Some((mut expected, edit)) = marked.conditional() else {
                     // One given before the library was read has no revision to check. What it
                     // saves is noted all the same, so the edits after it follow it.
-                    save_mark(c, marked)?;
-                    if let (Some(library), Some((item, kind))) = (c.library_id(), marked.revised())
-                        && let Some(now) = db::mark_version(c, item, kind)?
-                    {
-                        self.own.insert((library, item, kind), now.revision);
+                    if let Some((key, revision)) = save_mark(c, marked)? {
+                        self.own.insert(key, revision);
                     }
                     return Ok(());
                 };
@@ -270,13 +267,24 @@ impl Writer {
     }
 }
 
-fn save_mark(c: &crate::db::Store, marked: &Marked) -> anyhow::Result<()> {
+/// A mark of one file in one library, whose revision the writer follows.
+type MarkKey = (rosier_core::LibraryId, i64, rosier_core::MarkKind);
+
+/// Saves `marked` without a revision to check, and returns the revision it left, read before
+/// another program can write after it.
+fn save_mark(c: &crate::db::Store, marked: &Marked) -> anyhow::Result<Option<(MarkKey, i64)>> {
     // A scan that finds the file written over or renamed does so before the look at it here or
     // after the save.
     let held = c.immediate()?;
     save_in(c, marked)?;
+    let left = match (c.library_id(), marked.revised()) {
+        (Some(library), Some((item, kind))) => {
+            db::mark_version(c, item, kind)?.map(|now| ((library, item, kind), now.revision))
+        }
+        _ => None,
+    };
     held.commit()?;
-    Ok(())
+    Ok(left)
 }
 
 /// `save_mark`, with the database held already.
