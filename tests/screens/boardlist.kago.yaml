@@ -68,10 +68,11 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - click: [80, "${top} + 115"]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 300ms}
+      # The board's buttons show for 6 s after the pointer moves. A wait for rosier in between
+      # took longer on a busy Windows runner, so the pointer moves last.
       - move: [700, 14]
       - move: [705, 16]
-      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - wait: {delay: 300ms}
       - shot: beside
       - key: g
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
