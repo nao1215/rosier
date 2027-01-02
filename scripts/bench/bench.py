@@ -164,9 +164,12 @@ def main():
             if home:
                 run_once(cmd, path, xd, wenv, limit=180.0, home=home)
         # Round k runs every viewer once, so a burst of other work on the
-        # machine slows all of them instead of one viewer's ten runs.
+        # machine slows all of them instead of one viewer's ten runs. Every
+        # other round goes the other way round: the one run second came out
+        # about 13 ms slower on a cold folder, with the same binary both times.
         for k in range(runs):
-            for i, ((name, cmd, path, kind), home) in enumerate(zip(cases, homes)):
+            order = list(enumerate(zip(cases, homes)))
+            for i, ((name, cmd, path, kind), home) in order if k % 2 == 0 else reversed(order):
                 if times[i][-2:] == [None, None]:
                     continue  # timed out twice in a row; the rest would as well
                 for _ in range(TRIES):
