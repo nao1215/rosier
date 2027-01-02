@@ -48,6 +48,9 @@ case "$1" in
         ;;
     # The grid dragged up by a finger, in the device's pixels (the window's, at 540 x 900).
     swipe) adb shell input swipe 130 695 130 280 300 ;;
+    # A finger's tap at x y in the same pixels. The emulator's window now and then passed the
+    # press of a click on to Android but not the release, so the tap never ended.
+    tap) adb shell input tap "$2" "$3" ;;
     rotate) adb shell wm user-rotation lock 1 ;;
     portrait) adb shell wm user-rotation lock 0 ;;
     home|back)
