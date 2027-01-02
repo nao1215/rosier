@@ -12,12 +12,16 @@ rules:
 
 overrides:
   # Login checks the password and issues the cookie required everywhere else.
-  - files: ["openapi.json#/paths/~1sessions/post/security"]
+  - files:
+      - "openapi.json#/paths/~1sessions/post/security"
+      - "openapi.json#/paths/~1sessions~1native/post/security"
     rules:
       owasp:api2:2023-write-restricted: off
   # Current-session operations have no parameters or request body to validate.
   # An invalid cookie gets 401.
   - files:
+      - "openapi.json#/paths/~1sessions~1renew/post/responses"
+      - "openapi.json#/paths/~1sessions/delete/responses"
       - "openapi.json#/paths/~1sessions~1current/get/responses"
       - "openapi.json#/paths/~1sessions~1current/delete/responses"
     rules:

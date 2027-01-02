@@ -27,6 +27,7 @@ pub use revisions::{mark_revisions, mark_version, position_at, update_mark};
 mod scan;
 mod schema;
 mod searches;
+pub mod server;
 mod tables;
 
 pub use colors::{folder_colors, set_folder_color};

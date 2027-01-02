@@ -1,6 +1,8 @@
 //! Local administration and startup. There is no implicit desktop database.
+mod auth;
 mod library;
 mod local;
+mod owner;
 mod workers;
 
 use std::net::SocketAddr;
@@ -18,7 +20,7 @@ use tracing_subscriber::{Layer as _, filter::Targets, layer::SubscriberExt as _,
 use workers::{Control, Mode, Status};
 
 #[derive(Parser)]
-#[command(version, about = "Manage one local Rosier library and serve loopback health probes")]
+#[command(version, about = "Manage and serve one local Rosier library")]
 struct Cli {
     /// Existing or new local Rosier database.
     #[arg(long, global = true, env = "ROSIER_SERVER_DATABASE")]
@@ -42,7 +44,10 @@ enum Command {
     CheckConfig,
     /// Show local worker diagnostics as JSON.
     Status,
-    /// Serve only /livez and /readyz.
+    /// Administer the remote owner locally.
+    #[command(subcommand)]
+    Owner(owner::Command),
+    /// Serve health probes and the authenticated API.
     Serve {
         /// Override the configured loopback address. Port 0 selects a free port.
         #[arg(long)]
@@ -110,6 +115,7 @@ fn execute(cli: Cli) -> Result<()> {
     let mut config = Config::read(&path)?;
     let library = Library::open(database)?;
     let mode = match cli.command {
+        Command::Owner(command) => return owner::run(&library, command),
         Command::Status => return Status::show(&library),
         Command::Source(command) => match command {
             SourceCommand::List => return library.list(),
@@ -148,15 +154,17 @@ fn execute(cli: Cli) -> Result<()> {
 }
 
 async fn run(library: Library, config: Config, mode: Mode, mut status: Status) -> Result<()> {
+    let library = Arc::new(library);
     let control = Arc::new(Control::default());
     let listener = if matches!(mode, Mode::Service) {
         config.check_credentials()?;
         library.check()?;
+        let auth = Arc::new(auth::Auth::start(library.clone(), false)?);
         let listener = TcpListener::bind(config.bind).await.with_context(|| {
             format!("cannot bind {}, check for an occupied port or choose another with --bind", config.bind)
         })?;
         status.listening(&library, listener.local_addr()?)?;
-        Some(listener)
+        Some((listener, auth))
     } else {
         None
     };
@@ -164,11 +172,11 @@ async fn run(library: Library, config: Config, mode: Mode, mut status: Status) -
     let worker_control = control.clone();
     let mut workers = tokio::task::spawn_blocking(move || workers::run(library, config, status, &worker_control, mode));
     let serve = async {
-        let Some(listener) = listener else { return std::future::pending().await };
+        let Some((listener, auth)) = listener else { return std::future::pending().await };
         let state = control.clone();
-        let app = rosier_server_handlers::probes(move || state.ready.load(Ordering::Relaxed));
+        let app = rosier_server_handlers::router(move || state.ready.load(Ordering::Relaxed), auth);
         tracing::info!(listen = %listener.local_addr()?, "listening");
-        axum::serve(listener, app).await
+        axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await
     };
     let result = tokio::select! {
         result = &mut workers => return result?,

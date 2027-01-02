@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::net::SocketAddr;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -109,9 +109,8 @@ pub enum Mode {
     Once(Option<SourceId>),
 }
 
-pub fn run(library: Library, config: Config, mut status: Status, control: &Control, mode: Mode) -> Result<()> {
+pub fn run(library: Arc<Library>, config: Config, mut status: Status, control: &Control, mode: Mode) -> Result<()> {
     let pool = rayon::ThreadPoolBuilder::new().num_threads(config.workers).build()?;
-    let writer = Mutex::new(());
     let mut done: BTreeMap<SourceId, (u64, Instant)> = BTreeMap::new();
     let interval = Duration::from_secs(config.scan_interval_secs);
     let mut probe = Instant::now();
@@ -166,8 +165,8 @@ pub fn run(library: Library, config: Config, mut status: Status, control: &Contr
             status.saturated += usize::from(status.active == config.workers);
             status.save(&library)?;
             tracing::info!(active = status.active, limit = config.workers, "scanning");
-            let results: Vec<_> = pool
-                .install(|| batch.par_iter().map(|&(id, _)| scan(&library, id, &control.stopping, &writer)).collect());
+            let results: Vec<_> =
+                pool.install(|| batch.par_iter().map(|&(id, _)| scan(&library, id, &control.stopping)).collect());
             for (&(id, ticket), result) in batch.iter().zip(results) {
                 match result {
                     Ok(false) => continue,
@@ -197,7 +196,7 @@ pub fn run(library: Library, config: Config, mut status: Status, control: &Contr
 
 /// False means the work was withdrawn. Once reconciliation starts, finish
 /// its SQLite transaction even when shutdown arrives.
-fn scan(library: &Library, id: SourceId, stop: &AtomicBool, writer: &Mutex<()>) -> Result<bool> {
+fn scan(library: &Library, id: SourceId, stop: &AtomicBool) -> Result<bool> {
     let Some(_permission) = library.permission(id)? else { return Ok(false) };
     let mut db = library.writer()?;
     for _ in 0..5 {
@@ -214,7 +213,7 @@ fn scan(library: &Library, id: SourceId, stop: &AtomicBool, writer: &Mutex<()>) 
             return Ok(false);
         }
         check_root(&source.path)?;
-        let _write = writer.lock().map_err(|_| anyhow::anyhow!("scan writer stopped"))?;
+        let _write = library.write_lock()?;
         tracing::info!(source_id = id, "writing scan");
         if let Some(stats) = store::write_look(&mut db, &source, look)? {
             // A file that could not be read keeps its row and is read again at the next scan. It

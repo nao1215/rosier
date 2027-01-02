@@ -1,0 +1,110 @@
+[
+  {
+    "operation": "POST /sessions/native",
+    "status": 201,
+    "request": {
+      "password": "example-only",
+      "device_name": "Phone",
+      "factor": "012345"
+    },
+    "response": {
+      "api_version": 1,
+      "capability_version": 2,
+      "library_id": "LqF8",
+      "session_id": "Sim27",
+      "allowed_operations": [
+        "currentSession",
+        "logout",
+        "revokeSession",
+        "revokeAll",
+        "listSources",
+        "listItems",
+        "search",
+        "getItem",
+        "thumbnail",
+        "stillImage",
+        "bookManifest",
+        "bookPage",
+        "video",
+        "setFavorite",
+        "setStars",
+        "setPosition",
+        "renew"
+      ],
+      "max_page_size": 100,
+      "max_search_chars": 256,
+      "media": {
+        "thumbnail_sizes": [
+          128,
+          256,
+          512
+        ],
+        "image_types": [
+          "image/jpeg"
+        ],
+        "video_types": [
+          "video/mp4"
+        ],
+        "byte_ranges": true
+      },
+      "access_token": "sampleAccess",
+      "renewal_token": "sampleRenewal",
+      "expires_in": 300
+    }
+  },
+  {
+    "operation": "POST /sessions/renew",
+    "status": 200,
+    "response": {
+      "api_version": 1,
+      "capability_version": 2,
+      "library_id": "LqF8",
+      "session_id": "Sim27",
+      "allowed_operations": [
+        "currentSession",
+        "logout",
+        "revokeSession",
+        "revokeAll",
+        "listSources",
+        "listItems",
+        "search",
+        "getItem",
+        "thumbnail",
+        "stillImage",
+        "bookManifest",
+        "bookPage",
+        "video",
+        "setFavorite",
+        "setStars",
+        "setPosition",
+        "renew"
+      ],
+      "max_page_size": 100,
+      "max_search_chars": 256,
+      "media": {
+        "thumbnail_sizes": [
+          128,
+          256,
+          512
+        ],
+        "image_types": [
+          "image/jpeg"
+        ],
+        "video_types": [
+          "video/mp4"
+        ],
+        "byte_ranges": true
+      },
+      "access_token": "rotatedAccess",
+      "renewal_token": "rotatedRenewal",
+      "expires_in": 300
+    }
+  },
+  {
+    "operation": "DELETE /sessions",
+    "status": 204,
+    "headers": {
+      "Set-Cookie": "rosier_session=; Max-Age=0; Path=/api/v1; Secure; HttpOnly; SameSite=Strict"
+    }
+  }
+]

@@ -8,7 +8,7 @@ use rusqlite::{Connection, MAIN_DB, OpenFlags, TransactionBehavior, config::DbCo
 use super::{Store, path_blob};
 
 // These two counters advance independently. Cleanup can be delayed by a reader.
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 pub(super) const CLEAN: i64 = 5;
 const TABLES: &str = include_str!("schema.sql");
 const SETTINGS: &str = "PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;";

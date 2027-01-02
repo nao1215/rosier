@@ -1,0 +1,66 @@
+desc: Native login, inspection, rotation, replay and logout
+runners:
+  service: ${ROSIER_TEST_URL}
+steps:
+  login:
+    service:
+      /api/v1/sessions/native:
+        post:
+          body:
+            application/json:
+              device_name: Tablet
+              password: ${ROSIER_TEST_PASSWORD}
+    test: current.res.status == 201 && current.res.body.expires_in == 300
+  currentDevice:
+    service:
+      /api/v1/sessions/current:
+        get:
+          headers:
+            Authorization: "Bearer {{ steps.login.res.body.access_token }}"
+          body: null
+    test: current.res.status == 200 && current.res.body.session_id == steps.login.res.body.session_id
+  rotate:
+    service:
+      /api/v1/sessions/renew:
+        post:
+          headers:
+            Authorization: "Bearer {{ steps.login.res.body.renewal_token }}"
+          body:
+            application/json: {}
+    test: |
+      current.res.status == 200 &&
+      current.res.body.access_token != steps.login.res.body.access_token &&
+      current.res.body.renewal_token != steps.login.res.body.renewal_token
+  replay:
+    service:
+      /api/v1/sessions/renew:
+        post:
+          headers:
+            Authorization: "Bearer {{ steps.login.res.body.renewal_token }}"
+          body:
+            application/json: {}
+    test: current.res.status == 401 && current.res.body.code == "unauthenticated"
+  superseded:
+    service:
+      /api/v1/sessions/current:
+        get:
+          headers:
+            Authorization: "Bearer {{ steps.login.res.body.access_token }}"
+          body: null
+    test: current.res.status == 401
+  logout:
+    service:
+      /api/v1/sessions/current:
+        delete:
+          headers:
+            Authorization: "Bearer {{ steps.rotate.res.body.access_token }}"
+          body: null
+    test: current.res.status == 204
+  revoked:
+    service:
+      /api/v1/sessions/current:
+        get:
+          headers:
+            Authorization: "Bearer {{ steps.rotate.res.body.access_token }}"
+          body: null
+    test: current.res.status == 401

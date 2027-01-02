@@ -51,6 +51,7 @@ struct Shares {
 pub struct Library {
     pub path: PathBuf,
     id: LibraryId,
+    writes: std::sync::Mutex<()>,
 }
 
 impl Library {
@@ -59,7 +60,11 @@ impl Library {
         check_file(&path, true).context("check database ownership and permissions")?;
         let db = store::open_read_only(&path)?;
         let id = db.library_id().context("legacy library, run rosier-server migrate DATABASE first")?;
-        Ok(Self { path, id })
+        Ok(Self { path, id, writes: std::sync::Mutex::new(()) })
+    }
+
+    pub fn write_lock(&self) -> Result<std::sync::MutexGuard<'_, ()>> {
+        self.writes.lock().map_err(|_| anyhow::anyhow!("writer stopped"))
     }
 
     pub fn writer(&self) -> Result<Store> {
