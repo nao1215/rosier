@@ -29,6 +29,36 @@ fn regression_picture_reloaded_after_private_mode_stays_out_of_the_session(cx: &
     assert!(h.read(|r| r.session().panes[0].is_none()), "the picture opened in private is not recorded");
 }
 
+/// Stars given in private mode to a file only looked at, reached by a step from one opened before
+/// private mode, are not the library's once its folder is added after private mode.
+#[gpui::test]
+fn stars_given_in_private_to_a_file_stepped_to_stay_out_of_the_library(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let elsewhere = h._dir.0.join("Elsewhere");
+    for k in 0..2u8 {
+        picture(&elsewhere.join(format!("p_{k}.png")), 20, 20, k);
+    }
+    let first = elsewhere.join("p_0.png");
+    h.update(|r, cx| crate::app::dropped(r, std::slice::from_ref(&first), None, cx));
+    assert!(h.wait_frame(0));
+    assert!(h.wait_for(|r| (r.viewer.panes[0].items.len() == 2 && !r.is_reading()).then_some(())).is_some());
+    h.keys("ctrl-shift-n");
+    h.keys("right");
+    assert!(h.wait_frame(0));
+    let second = h.read(|r| r.viewer.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+    assert!(second.as_deref().is_some_and(|p| p.ends_with("p_1.png")));
+    h.update(|r, cx| {
+        let i = r.viewer.panes[0].current().unwrap();
+        crate::app::marks::set_rating(r, On::test(), i, 4, cx);
+    });
+    h.keys("ctrl-shift-n");
+    assert!(!h.read(|r| r.record.private().on()));
+    h.update(|r, cx| crate::app::dropped(r, std::slice::from_ref(&elsewhere), None, cx));
+    assert!(h.wait_for(|r| (r.lib.sources().len() == 2 && !r.is_reading()).then_some(())).is_some());
+    let stars = h.read(|r| r.lib.find(&second.clone().unwrap()).map(|i| r.lib.rating(i)));
+    assert_eq!(stars, Some(0), "the stars of private mode are not kept");
+}
+
 /// A picture opened in private mode and turned once private mode is off (the
 /// turn shows it again) is still the one opened in private and stays out of the
 /// session.
