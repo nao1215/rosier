@@ -23,6 +23,10 @@ fn label(s: &str, max: usize) -> bool {
     !s.is_empty() && s.chars().count() <= max && !s.chars().any(|c| c.is_control() || c == '/' || c == '\\')
 }
 
+fn tag(s: &str) -> bool {
+    !s.is_empty() && s.chars().count() <= 60 && !s.chars().any(char::is_control)
+}
+
 fn item(key: &[u8; 32], source: &str, row: Candidate, stamp: Identity) -> Option<Item> {
     let title = row.path.file_name()?.to_string_lossy();
     if !label(&title, 1024) || stamp.size != row.size || stamp.modified != (row.mtime, row.nanos) {
@@ -38,7 +42,8 @@ fn item(key: &[u8; 32], source: &str, row: Candidate, stamp: Identity) -> Option
         kind: row.kind,
         favorite: row.favorite,
         stars: row.stars,
-        tags: row.tags.into_iter().filter(|s| label(s, 60)).take(256).collect(),
+        // A tag may have any punctuation the desktop allows, such as travel/2026.
+        tags: row.tags.into_iter().filter(|s| tag(s)).take(256).collect(),
         etag: String::new(),
     };
     let tag = opaque(key, b"etag", &format!("{item:?}{:?}", row.revisions));
@@ -186,6 +191,12 @@ impl Browse for Auth {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tag_keeps_its_punctuation_but_not_control_characters() {
+        assert!(tag("travel/2026") && tag(r"a\b") && tag("旅行"));
+        assert!(!tag("") && !tag("a\nb") && !tag(&"x".repeat(61)));
+    }
 
     #[test]
     fn cursor_uses_the_original_deadline() {
