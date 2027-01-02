@@ -373,5 +373,9 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
         .detach();
         cx.activate(true);
     });
+    #[cfg(feature = "devtools")]
+    if let Some(&asked) = app::QUIT_ASKED.get() {
+        app::tell_slow_quit("all of it", asked);
+    }
     Ok(0)
 }

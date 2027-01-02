@@ -10,6 +10,9 @@ use crate::viewer::loupe::HeldBy;
 use rosier_media::media::Kind;
 use rosier_media::video::Video;
 
+/// When the test's quit file was seen, for telling how long quitting took.
+pub(crate) static QUIT_ASKED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
 /// Keeps ROSIER_BUSY_FILE saying "busy" or "idle" for the screenshot tests
 /// (tests/screens), so a step can wait until rosier has settled.
 pub fn report_busy(view: &gpui::Entity<Rosier>, cx: &mut gpui::App) {
@@ -52,6 +55,7 @@ pub fn report_busy(view: &gpui::Entity<Rosier>, cx: &mut gpui::App) {
         loop {
             cx.background_executor().timer(Duration::from_millis(100)).await;
             if quit.exists() {
+                let _ = QUIT_ASKED.set(std::time::Instant::now());
                 cx.update(|cx| cx.quit());
                 return;
             }

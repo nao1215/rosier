@@ -223,6 +223,6 @@ pub(crate) fn start_color_writer(cx: &mut Context<Rosier>) -> async_channel::Sen
         this.browser.colors_saved(lib, settings, &mut this.record, &mut this.ingest, home, dir, saved, cx);
         true
     });
-    crate::app::wait_at_quit(tx.clone(), stopped_rx, cx);
+    crate::app::wait_at_quit("the writer of folder colors", tx.clone(), stopped_rx, cx);
     tx
 }
