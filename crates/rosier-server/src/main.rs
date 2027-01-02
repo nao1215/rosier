@@ -1,6 +1,7 @@
 //! Local administration and startup. There is no implicit desktop database.
 mod auth;
 mod files;
+mod gateway;
 mod library;
 mod local;
 mod owner;
@@ -139,7 +140,8 @@ fn execute(cli: Cli) -> Result<()> {
             Mode::Service
         }
         Command::CheckConfig => {
-            config.check_credentials()?;
+            gateway::Gateway::configured(&config)?;
+            auth::check(&library, config.proxy.is_some())?;
             library.check()?;
             println!("ok");
             return Ok(());
@@ -159,14 +161,14 @@ async fn run(library: Library, config: Config, mode: Mode, mut status: Status) -
     let library = Arc::new(library);
     let control = Arc::new(Control::default());
     let listener = if matches!(mode, Mode::Service) {
-        config.check_credentials()?;
+        let gateway = gateway::Gateway::configured(&config)?;
         library.check()?;
-        let auth = Arc::new(auth::Auth::start(library.clone(), false)?);
+        let auth = Arc::new(auth::Auth::start(library.clone(), config.proxy.is_some())?);
         let listener = TcpListener::bind(config.bind).await.with_context(|| {
             format!("cannot bind {}, check for an occupied port or choose another with --bind", config.bind)
         })?;
         status.listening(&library, listener.local_addr()?)?;
-        Some((listener, auth))
+        Some((listener, auth, gateway))
     } else {
         None
     };
@@ -174,11 +176,11 @@ async fn run(library: Library, config: Config, mode: Mode, mut status: Status) -
     let worker_control = control.clone();
     let mut workers = tokio::task::spawn_blocking(move || workers::run(library, config, status, &worker_control, mode));
     let serve = async {
-        let Some((listener, auth)) = listener else { return std::future::pending().await };
+        let Some((listener, auth, gateway)) = listener else { return std::future::pending().await };
         let state = control.clone();
         let app = rosier_server_handlers::router(move || state.ready.load(Ordering::Relaxed), auth);
         tracing::info!(listen = %listener.local_addr()?, "listening");
-        axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await
+        gateway::serve(listener, app, gateway).await
     };
     let result = tokio::select! {
         result = &mut workers => return result?,

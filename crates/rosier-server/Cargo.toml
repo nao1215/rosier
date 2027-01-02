@@ -10,6 +10,8 @@ argon2 = { version = "0.6.0", default-features = false, features = ["alloc"] }
 data-encoding = "2"
 getrandom = "0.4"
 hmac = "0.13"
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio", "service"] }
 rpassword = "7"
 sha1 = "0.11"
 sha2 = "0.11"
@@ -25,7 +27,7 @@ rosier-store = { workspace = true, features = ["vendored-turbojpeg"] }
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 tempfile = "3.27"
-tokio = { version = "1", features = ["macros", "rt", "signal", "time"] }
+tokio = { version = "1", features = ["macros", "rt", "signal", "time", "sync"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "json"] }
 

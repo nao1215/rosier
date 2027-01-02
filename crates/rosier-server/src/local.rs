@@ -15,12 +15,19 @@ pub struct Config {
     pub bind: SocketAddr,
     pub workers: usize,
     pub scan_interval_secs: u64,
-    credential_env: Option<String>,
+    pub credential_env: Option<String>,
+    pub proxy: Option<crate::gateway::Proxy>,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { bind: (Ipv4Addr::LOCALHOST, 8787).into(), workers: 2, scan_interval_secs: 300, credential_env: None }
+        Self {
+            bind: (Ipv4Addr::LOCALHOST, 8787).into(),
+            workers: 2,
+            scan_interval_secs: 300,
+            credential_env: None,
+            proxy: None,
+        }
     }
 }
 
@@ -42,7 +49,7 @@ impl Config {
 
     pub fn read(path: &Path) -> Result<Self> {
         let config: Self = read_json(path)?.context("missing config, run init with --config FILE")?;
-        ensure!(config.bind.ip().is_loopback(), "use a loopback bind address until access control is available");
+        ensure!(config.bind.ip().is_loopback(), "use a loopback bind address");
         ensure!((1..=32).contains(&config.workers), "set workers between 1 and 32");
         ensure!(config.scan_interval_secs > 0, "set a positive scan_interval_secs");
         Ok(config)

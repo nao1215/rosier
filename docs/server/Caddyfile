@@ -1,0 +1,48 @@
+{
+	admin off
+	servers {
+		timeouts {
+			read_header 5s
+			read_body 5s
+			write 20s
+			idle 30s
+		}
+		max_header_size 16KB
+	}
+}
+
+https://{$ROSIER_HOST} {
+	# Caddy obtains and renews the public certificate and redirects HTTP.
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	handle /api/v1/* {
+		reverse_proxy {$ROSIER_UPSTREAM:127.0.0.1:8787} {
+			# Caddy supplies the immediate peer, Host and protocol. Do not
+			# enable trusted_proxies. Range and If-Range pass through.
+			header_up -Forwarded
+			header_up -X-Real-IP
+			header_up X-Rosier-Proxy {env.ROSIER_PROXY_SECRET}
+			transport http {
+				dial_timeout 2s
+				response_header_timeout 12s
+			}
+		}
+	}
+
+	@bundle path / /index.html /rosier_web.js /rosier_web_bg.wasm /license.txt
+	handle @bundle {
+		root * {$ROSIER_WEB}
+		# The hash covers the module bootstrap in web/index.html.
+		header Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-NMW+COjJ4WAQTRZ1qlnlY92vwU5o/YviuuM8/l0J7zs='; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' blob:; media-src 'self' blob:; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+		header /rosier_web_bg.wasm Content-Type application/wasm
+		file_server
+	}
+
+	respond 404
+}
