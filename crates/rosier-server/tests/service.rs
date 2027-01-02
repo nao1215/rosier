@@ -335,6 +335,21 @@ fn rescan_tracks_changes_but_never_unshared_private_hidden_or_linked_folders() {
 }
 
 #[test]
+fn a_file_that_cannot_be_read_does_not_fail_the_scan_of_the_rest() {
+    let f = Fixture::new();
+    let shared = f.share("shared");
+    fs::write(shared.join("photo.jpg"), b"photo").unwrap();
+    let locked = shared.join("locked");
+    fs::create_dir(&locked).unwrap();
+    fs::write(locked.join("inside.jpg"), b"inside").unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o600)).unwrap();
+    let scanned = f.command().args(["source", "rescan"]).output().unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(scanned.status.success(), "{}", String::from_utf8_lossy(&scanned.stderr));
+    assert!(f.ok(&["info"]).contains("items=1\n"));
+}
+
+#[test]
 fn offline_drive_keeps_index_and_retries_on_return() {
     let f = Fixture::new();
     f.configure(json!({"bind":"127.0.0.1:0", "scan_interval_secs": 1}));
