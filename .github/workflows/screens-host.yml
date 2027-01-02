@@ -93,6 +93,8 @@ jobs:
         timeout-minutes: 25
         env:
           UPDATE: ${{ inputs.approve }}
+          # The device's, the emulator's and the runner's logs, for a failure on Android.
+          ROSIER_DEVICE_LOG: ${{ inputs.target == 'android' && format('{0}/.kago/device', github.workspace) || '' }}
         run: |
           args=()
           if [ "$UPDATE" = true ]; then args+=(--update); fi
@@ -102,7 +104,9 @@ jobs:
         if: failure()
         with:
           name: screens-${{ inputs.target }}
-          path: .kago/${{ inputs.target }}
+          path: |
+            .kago/${{ inputs.target }}
+            .kago/device
           include-hidden-files: true
           if-no-files-found: ignore
 

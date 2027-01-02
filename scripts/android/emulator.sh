@@ -30,6 +30,10 @@ while kill -0 "$pid" 2>/dev/null; do
 done
 status=0
 wait "$pid" || status=$?
+# kago removes this workdir; the emulator's output is kept where CI collects it.
+if [[ -n ${ROSIER_DEVICE_LOG:-} ]]; then
+    cp emu.log "$ROSIER_DEVICE_LOG/" || true
+fi
 # kago shows the end of this output when the window never comes.
 if [[ $status != 0 && ! -f quit ]]; then
     tail -n 40 emu.log >&2

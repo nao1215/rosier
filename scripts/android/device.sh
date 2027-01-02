@@ -10,6 +10,11 @@ fi
 [[ $(adb shell getprop ro.boot.qemu.avd_name) = "$ROSIER_AVD" ]] || exit 1
 case "$1" in
     boot)
+        # Where a tap went missing: the device's log, and the touches the device itself got.
+        if [[ -n ${ROSIER_DEVICE_LOG:-} ]]; then
+            adb logcat -v threadtime >"$ROSIER_DEVICE_LOG/logcat.txt" 2>&1 </dev/null &
+            adb shell getevent -lt >"$ROSIER_DEVICE_LOG/getevent.txt" 2>&1 </dev/null &
+        fi
         adb shell settings put global window_animation_scale 0
         adb shell settings put global transition_animation_scale 0
         adb shell settings put global animator_duration_scale 0

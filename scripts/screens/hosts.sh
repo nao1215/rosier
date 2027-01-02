@@ -35,6 +35,12 @@ case "$target" in
         export ANDROID_SERIAL=emulator-5584 ROSIER_AVD=rosier-$$
         adb start-server
         scripts/build-android.sh --max-workers=3 -Pscreens :driver:assembleDebug
+        # With ROSIER_DEVICE_LOG set (CI does), what the runner was busy with goes there too,
+        # beside the device's own logs (device.sh) and the emulator's (emulator.sh).
+        if [[ -n ${ROSIER_DEVICE_LOG:-} ]]; then
+            mkdir -p "$ROSIER_DEVICE_LOG"
+            vmstat -t 1 >"$ROSIER_DEVICE_LOG/vmstat.txt" 2>&1 </dev/null &
+        fi
         exec kago "${args[@]}" --parallel 1
         ;;
 esac
