@@ -21,7 +21,18 @@ case "$1" in
         until adb shell ime list -a -s | grep -Fxq "$driver/.Keyboard"; do sleep 1; done
         adb shell ime enable "$driver/.Keyboard"
         adb shell ime set "$driver/.Keyboard"
-        adb shell am start -W -n "$activity"
+        # On a runner the launcher now and then stayed in front of a started rosier: ask again
+        # until rosier has the focus.
+        for _ in 1 2 3 4 5 6 7 8 9 10; do
+            adb shell am start -W -n "$activity"
+            for _ in 1 2 3 4 5 6 7 8 9 10; do
+                if adb shell dumpsys window | grep 'mCurrentFocus=.*io.github.nao1215.rosier/' >/dev/null; then
+                    exit 0
+                fi
+                sleep .5
+            done
+        done
+        exit 1
         ;;
     first|compose|commit)
         adb shell am broadcast -a dev.rosier.EDIT -p "$driver" --es step "$1" | grep 'result=1$'
