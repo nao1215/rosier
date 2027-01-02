@@ -35,7 +35,7 @@ pub(crate) use crate::viewer::Viewer;
 pub(crate) use crate::window::MainWindow;
 
 #[cfg(feature = "devtools")]
-pub(crate) use busy::report_busy;
+pub(crate) use busy::{QUIT_ASKED, report_busy};
 pub(crate) use menus::Overlays;
 #[cfg(test)]
 pub(crate) use menus::menu_open;
@@ -119,7 +119,10 @@ pub(crate) fn no_backdrop() -> bool {
 ///
 /// It is registered on the app, not the view, so it runs even when the view is
 /// gone. Not in tests, whose background tasks only run between steps.
+///
+/// A wait of more than a second is told on stderr, with `what` it waited for.
 pub(crate) fn wait_at_quit<T: 'static>(
+    what: &'static str,
     given: async_channel::Sender<T>,
     done: std::sync::mpsc::Receiver<()>,
     cx: &mut Context<Rosier>,
@@ -129,13 +132,24 @@ pub(crate) fn wait_at_quit<T: 'static>(
         let app: &mut gpui::App = cx;
         app.on_app_quit(move |_| {
             given.close();
+            let started = std::time::Instant::now();
             let _ = done.recv_timeout(Duration::from_secs(5));
+            tell_slow_quit(what, started);
             async {}
         })
         .detach();
     }
     #[cfg(test)]
-    let _ = (given, done, cx);
+    let _ = (what, given, done, cx);
+}
+
+/// Tells on stderr that quitting spent more than a second on `what` since `started`.
+/// The screenshot tests give rosier 10 s to quit, and the log shows which part took them.
+pub(crate) fn tell_slow_quit(what: &str, started: std::time::Instant) {
+    let took = started.elapsed();
+    if took > Duration::from_secs(1) {
+        eprintln!("rosier: quitting took {:.1} s for {what}", took.as_secs_f64());
+    }
 }
 
 pub(crate) fn now_ms() -> i64 {

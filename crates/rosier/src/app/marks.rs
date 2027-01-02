@@ -342,6 +342,7 @@ pub(crate) fn start_marks(
     // while the view lives, or from `Drop` where the window went first
     // (closed from the system, as on Windows).
     cx.on_app_quit(|this, cx| {
+        let started = std::time::Instant::now();
         this.save_video_places();
         this.boards.flush_at_quit(&mut this.ingest, &this.record, &mut this.undo, cx);
         // The session too: it is written every second, and a change
@@ -351,6 +352,7 @@ pub(crate) fn start_marks(
         this.record.forget_private_sources();
         this.ingest.forget_prompts_at_quit(&this.settings, &this.record);
         rosier_media::loose_page::forget_ours();
+        super::tell_slow_quit("giving the last changes to the writer", started);
         async {}
     })
     .detach();
@@ -358,7 +360,7 @@ pub(crate) fn start_marks(
     // at most, for a database another program keeps busy). Registered
     // after the one above, so it runs after it; and on the app, not the
     // view, so it runs even when the view is gone.
-    super::wait_at_quit(tx.clone(), done_rx, cx);
+    super::wait_at_quit("the writer of marks and places", tx.clone(), done_rx, cx);
     (tx, saved)
 }
 
