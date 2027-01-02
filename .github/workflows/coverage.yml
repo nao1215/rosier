@@ -47,8 +47,8 @@ env:
 jobs:
   coverage:
     name: Coverage (unit tests)
-    # A release pull request (release/v*) only changes the version. main measures it once merged.
-    if: ${{ !startsWith(github.head_ref, 'release/') }}
+    # A release pull request (a release/v* branch of this repository) only changes the version. main measures it once merged.
+    if: ${{ !(startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     # octocov reads and writes its report in the Actions-artifact datastore and
