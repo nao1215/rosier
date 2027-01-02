@@ -11,6 +11,9 @@ jobs=$(nproc)
 
 # The architecture and command line tests take a second.
 cargo test "$@" --test '*'
+# The server is a program of its own, left out of the default members and of --lib below. Its
+# tests run it as a child, which writes its counts too. It has none of rosier's features.
+cargo test --release --locked -p rosier-server -p rosier-server-handlers
 
 # apart <name> <options that pick the tests>...
 apart() {
