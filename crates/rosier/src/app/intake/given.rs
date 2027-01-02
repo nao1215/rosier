@@ -148,8 +148,10 @@ impl Rosier {
             // What private mode gave one opened then is not for it now, nor for another of its
             // folders, which is no longer private once the folder is not.
             let private = self.record.private().files();
-            let in_folders =
-                |p: &PathBuf| files.contains(p) || p.parent().is_some_and(|d| folders.iter().any(|f| f == d));
+            // Looked up once for each file looked at: thousands may be dropped at once.
+            let (given, dirs): (std::collections::HashSet<&PathBuf>, std::collections::HashSet<&std::path::Path>) =
+                (files.iter().collect(), folders.iter().map(PathBuf::as_path).collect());
+            let in_folders = |p: &PathBuf| given.contains(p) || p.parent().is_some_and(|d| dirs.contains(d));
             let looked = self.lib.entries().iter().filter(|e| !crate::library::kept(e.id)).map(|e| &e.path);
             let was: Vec<PathBuf> = looked.filter(|p| in_folders(p) && private.has(p, || false)).cloned().collect();
             self.lib.forget_looked_at(&was);
