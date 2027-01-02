@@ -4,8 +4,10 @@ Usage: ready.py
   Prints the machine's state as JSON, then each thing in the way of a fair
   measurement. Exits 1 if there is any.
 
-bench.py and library.py ask it before they start and refuse to run otherwise. With BENCH_ANYWAY=1 they run, and their results carry what was in
-the way. Checked:
+bench.py, library.py, readers.py and ops/run.py ask it before they start and refuse to run
+otherwise. With BENCH_ANYWAY=1 they run, and their results carry what was in the way, but never
+in another mode (`modes`): numbers from another governor or power profile say nothing of a
+change. Checked:
   - every CPU on the "performance" governor, with no lowered top clock
   - power-profiles-daemon, where there is one, on "performance"
   - a CPU kept busy for a second reaching CLOCK of its top clock. A CPU too
@@ -211,8 +213,9 @@ def free_gb():
     return None
 
 
-def problems(s):
-    """What in state `s` is in the way of a fair measurement."""
+def modes(s):
+    """What in state `s` says the machine is set up another way than for measuring. Measured
+    so, nothing can be compared, so it is never measured anyway."""
     out = []
     if s["governors"] and s["governors"] != ["performance"]:
         out.append(f"CPU governor is {', '.join(s['governors'])}, not performance")
@@ -220,6 +223,29 @@ def problems(s):
         out.append("the top CPU clock is set lower than the CPU's own")
     if s["power_profile"] not in (None, "performance"):
         out.append(f"power profile is {s['power_profile']}, not performance")
+    return out
+
+
+def best_clock(measure=None, tries=3, rest=5.0):
+    """The best of up to `tries` of `measure` (`reached`), each after `rest` seconds, until one
+    gets to CLOCK. A CPU that has just worked hard takes a moment to get its clock back."""
+    measure = measure or reached
+    best = None
+    for k in range(tries):
+        if k:
+            time.sleep(rest)
+        now = measure()
+        if now is None:
+            return best
+        best = now if best is None else max(best, now)
+        if best >= CLOCK:
+            break
+    return best
+
+
+def problems(s):
+    """What in state `s` is in the way of a fair measurement."""
+    out = modes(s)
     if s["clock_reached"] is not None and s["clock_reached"] < CLOCK:
         out.append(f"a busy CPU only gets to {s['clock_reached']:.0%} of its top clock (it is at {s['cpu_celsius']} C)")
     if s["other_cpus"] > OTHERS:
@@ -242,7 +268,7 @@ def look(seconds=3.0):
     other_cpus, idle_cpus, busiest = load.cpus()
     s = seen[-1]
     s["gpu_busy_percent"] = max((x["gpu_busy_percent"] for x in seen if x["gpu_busy_percent"] is not None), default=None)
-    s.update(clock_reached=reached(), power_profile=power_profile(), free_gb=free_gb(), other_cpus=other_cpus,
+    s.update(clock_reached=best_clock(), power_profile=power_profile(), free_gb=free_gb(), other_cpus=other_cpus,
              idle_cpus=idle_cpus, busiest=busiest)
     return s
 
@@ -269,9 +295,19 @@ def require():
     # The names are for the person at the machine, not for the results.
     s.pop("busiest")
     s["problems"] = [w.split(" (")[0] for w in wrong]
+    if modes(s):
+        sys.exit("Not measured, as the machine is set up another way:\n" + "\n".join(f"  - {w}" for w in modes(s)))
     if wrong and not anyway():
         sys.exit("Not measured:\n" + "\n".join(f"  - {w}" for w in wrong) + "\nBENCH_ANYWAY=1 measures all the same.")
     return s
+
+
+def still_set_up():
+    """Leaves the program if the machine was set up another way while it measured (a power
+    profile changed in the middle). Only asks the system, without keeping a CPU busy."""
+    s = state() | {"power_profile": power_profile()}
+    if wrong := modes(s):
+        sys.exit("Stopped, as the machine is set up another way now:\n" + "\n".join(f"  - {w}" for w in wrong))
 
 
 class Watch:
