@@ -50,8 +50,9 @@ scenarios:
       - exec: 'bash "${specdir}/../../../scripts/android/device.sh" rotate'
       - wait: {screen: landscape, stable_for: 1s}
       - shot: {name: landscape, masks: [[504, 0, 36, 900], [0, 0, 36, 900]]}
-      - click: [450, 810]
-        stable_for: 1500ms
+      # Right after the turn, a tap now and then reached no window. The button is pressed by its
+      # name here, and by a tap below once the turn has settled.
+      - exec: 'bash "${specdir}/../../../scripts/android/device.sh" close'
       - wait: {screen: landscape-grid, stable_for: 1500ms}
       - shot: {name: landscape-grid, masks: [[504, 0, 36, 900], [0, 0, 36, 900]]}
       - click: [320, 80]
