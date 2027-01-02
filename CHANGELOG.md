@@ -32,6 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A video you step to and leave after a few seconds keeps where you had left it, and stays on Continue watching. Passing through it used to start its place over.
+- Stars, favorites and tags given in private mode to a file you only look at, reached with the arrows, stay out of the library when you add its folder later.
+- A tag made and deleted in private mode, then made again outside it, comes back with the session like any other.
+- Choosing video tiles with Ctrl or Shift no longer starts a player for each one.
+- rosier opens a picture it is given even when the folder of its library cannot be looked into. It says why the library is empty.
 - A video opened from the library no longer shows the picture you saw before it while its first frame loads.
 - After Page Down, the tile that comes under the pointer shows its name, size, heart and tag, not its stars alone.
 - A folder added in private mode goes with private mode, also when you pick it in the folder dialog. It used to stay in the library after private mode ended.
