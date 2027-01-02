@@ -220,6 +220,10 @@ pub struct Noted {
     pub sought_start: bool,
     /// Where private mode left the video, which is not noted while it stands there.
     pub quiet_at: Option<f64>,
+    /// A video stepped to, which starts from its beginning though it was left further on. Its
+    /// place from before stays until it plays past `RESUME_MARGIN`: passing through it does not
+    /// lose where it was left.
+    pub keeps_left: bool,
 }
 
 impl Noted {

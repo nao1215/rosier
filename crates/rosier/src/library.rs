@@ -187,7 +187,7 @@ mod pending;
 #[cfg(test)]
 mod probe;
 mod shown;
-mod watched;
+pub(crate) mod watched;
 
 use files::Files;
 use kept::Kept;

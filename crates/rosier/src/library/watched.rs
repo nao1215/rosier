@@ -9,7 +9,7 @@ use crate::db::Watch;
 pub(super) const HEAT_BINS: usize = 100;
 
 /// Nothing is kept this close to the start or the end of a video, in seconds.
-const RESUME_MARGIN: f64 = 10.0;
+pub(crate) const RESUME_MARGIN: f64 = 10.0;
 
 /// Whether a video of `dur` seconds is watched to its end at `pos`. The credits
 /// need not be.

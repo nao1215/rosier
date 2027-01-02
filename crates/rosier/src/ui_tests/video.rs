@@ -1963,6 +1963,54 @@ fn a_video_stepped_to_starts_from_its_beginning(cx: &mut TestAppContext) {
     assert!(film_at(&mut h, 25.0).is_some(), "chosen, it goes on at 30 s");
 }
 
+/// Home on the first file goes nowhere, and a video picked in the filmstrip after it goes on where
+/// it was left, as one picked without Home does.
+#[gpui::test]
+fn a_video_picked_after_home_went_nowhere_goes_on(cx: &mut TestAppContext) {
+    let Some((mut h, _, b)) = two_films(cx, "video-home-nowhere") else { return };
+    // A picture first in the folder, where Home goes nowhere.
+    let first = h.read(|r| r.lib.path(b).unwrap().with_file_name("0.png"));
+    std::fs::write(&first, png(40, 30, 90)).unwrap();
+    h.update(|r, cx| r.ingest.rescan(&r.lib, &mut r.record, &r.home, cx));
+    let picture = h.wait_for(|r| r.lib.find(&first).filter(|_| !r.is_reading())).unwrap();
+    let b = h.read(|r| r.lib.entries().named("b.webm").unwrap());
+    h.update(|r, _| {
+        let id = r.lib.entries()[b].id;
+        r.lib.watch_mut().insert(id, crate::db::Watch { duration: Some(60.0), position: 30.0, at: 5, finished: false });
+    });
+    h.update(|r, cx| r.open(picture, cx));
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| crate::viewer::drive::stepper(0, r).go_to_end(false, cx));
+    assert!(h.wait_frame(0));
+    let at = h.read(|r| r.viewer.panes[0].current());
+    assert!(
+        h.read(|r| at.and_then(|i| r.lib.entries().get(i)).is_some_and(|e| e.kind == rosier_media::media::Kind::Image))
+    );
+    h.update(|r, cx| crate::viewer::drive::stepper(0, r).go_to_end(false, cx));
+    assert_eq!(h.read(|r| r.viewer.panes[0].current()), at, "on the first already");
+    let k = h.read(|r| r.viewer.panes[0].items.iter().position(|&i| i == b).unwrap());
+    h.update(|r, cx| crate::viewer::drive::stepper(0, r).pick_in_filmstrip(k, cx));
+    assert!(film_at(&mut h, 25.0).is_some(), "picked, it goes on at 30 s");
+}
+
+/// A video passed through on the way, stepped to and left after a few seconds, keeps where it was
+/// left before: it is still on Continue watching, at that place.
+#[gpui::test]
+fn a_video_passed_through_keeps_where_it_was_left(cx: &mut TestAppContext) {
+    let Some((mut h, a, b)) = two_films(cx, "video-passed") else { return };
+    h.update(|r, _| {
+        let id = r.lib.entries()[b].id;
+        r.lib.watch_mut().insert(id, crate::db::Watch { duration: Some(60.0), position: 30.0, at: 5, finished: false });
+    });
+    h.update(|r, cx| r.open(a, cx));
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| crate::viewer::drive::stepper(0, r).bar_step(true, cx));
+    assert_eq!(h.read(|r| r.viewer.panes[0].current()), Some(b));
+    assert!(film_at(&mut h, 2.0).is_some(), "it plays from its beginning");
+    h.update(|r, _| r.viewer.panes.note_video_places(&mut r.lib, &mut r.record));
+    assert_eq!(h.read(|r| r.lib.resume_at(b)), Some(30.0), "where it was left stays");
+}
+
 /// A video opened from the library grows out of its tile until its first frame, which fades in
 /// over the tile's picture.
 #[gpui::test]
