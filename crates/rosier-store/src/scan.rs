@@ -554,13 +554,27 @@ fn drives_out(
     Ok(out)
 }
 
-/// What a scan saw of a folder, not written to the index yet. The tests of the models take the
-/// two steps of [`sync_source`] apart with it.
+/// What a scan saw of a folder, not written to the index yet.
 pub struct Look(Option<i64>, media::Scan);
 
 /// Looks at the disk for a scan of `src`.
 pub fn look(conn: &Store, src: &Source, scan: impl FnOnce(&Path) -> media::Scan) -> Result<Look> {
     Ok(Look(changes_of(conn, src)?, scan(&src.path)))
+}
+
+/// Read one source on a bounded worker. A cancelled or detached source
+/// produces no snapshot that a writer could mistake for an empty directory.
+pub fn look_until(
+    conn: &Store,
+    src: &Source,
+    skip: &[PathBuf],
+    stop: &std::sync::atomic::AtomicBool,
+) -> Result<Option<Look>> {
+    let Some(before) = changes_of(conn, src)? else { return Ok(None) };
+    let Some(mut scan) = media::scan_until(&src.path, skip, stop) else { return Ok(None) };
+    // Deliberately skipped paths are unseen. Preserve their existing rows.
+    scan.unreadable.extend_from_slice(skip);
+    Ok(Some(Look(Some(before), scan)))
 }
 
 /// Writes what `look` saw, or nothing when another rosier wrote since (None). A scan then looks
