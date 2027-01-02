@@ -27,7 +27,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A video you step to, with the back or next button, the keys or the slideshow, plays from its beginning. Only one you pick in the library goes on where you left it.
 - A video pressed in the library starts opening as the mouse button goes down, not once it is let go.
 - A video opened from the library stays in its tile until its first frame comes, and that frame grows from the tile to the pane as the thumbnail fades out. The thumbnail is never shown large, and with blurred thumbnails it is not shown at all. The pane used to stay black until the first frame.
-- A library named by `ROSIER_DB` that does not exist is no longer created on the spot. rosier says so and `rosier init` creates it. The default library is still created on the first start (#563).
 - The first start after updating upgrades the library once, under a lock, and keeps a copy of it beside it as `rosier-before-v1-*.bak`. A library with private folders or tags is copied to a temporary database instead and not kept. A library from a newer rosier is refused before anything is written (#563).
 
 ### Fixed
