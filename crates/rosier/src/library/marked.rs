@@ -201,6 +201,16 @@ impl Marked {
         Some((self.expected?, self.mark.update()?))
     }
 
+    /// The file and the kind of mark whose revision a save of it moves, for one that has one.
+    pub fn revised(&self) -> Option<(i64, rosier_core::MarkKind)> {
+        let kind = self.mark.update()?.kind();
+        let (Mark::Rating(id, _) | Mark::Favorite(id, _) | Mark::Watch(id, _) | Mark::Unfinished(id)) = self.mark
+        else {
+            return None;
+        };
+        Some((id, kind))
+    }
+
     pub fn mark(&self) -> &Mark {
         &self.mark
     }

@@ -1427,3 +1427,59 @@ fn delayed_desktop_edits_follow_only_this_writer() {
     assert!(writer.save().is_empty());
     assert_eq!(db::ratings(&db).unwrap()[&1], 5);
 }
+
+/// A library with one video, a writer for it and a way to read it back, for the tests below.
+fn one_video(dir: &rosier_media::test_dir::TempDir) -> (std::path::PathBuf, db::Store) {
+    let path = dir.0.join("library.db");
+    let mut db = db::initialize(&path).unwrap();
+    std::fs::write(dir.0.join("video.mp4"), b"film").unwrap();
+    db::add_source(&db, &dir.0).unwrap();
+    let source = db::sources(&db).unwrap().remove(0);
+    db::sync_source(&mut db, &source).unwrap();
+    (path, db)
+}
+
+fn read_back(db: &mut db::Store) -> Snapshot {
+    let tx = db.transaction().unwrap();
+    Snapshot::of(&tx, &[], db::sources(&tx).unwrap(), db::visible_items(&tx).unwrap()).unwrap()
+}
+
+#[test]
+fn stars_given_before_the_library_is_read_are_followed_by_the_next() {
+    use crate::saver::{Order, Writer};
+    use std::sync::Arc;
+    let dir = rosier_media::test_dir::TempDir::new("early stars");
+    let (path, mut db) = one_video(&dir);
+    let mut writer = Writer::new(path);
+    // Read with no stars yet, and the stars given before that read arrives.
+    let read = read_back(&mut db);
+    let early = Library::default();
+    writer.give(Order::Mark(1, Arc::new(early.marked(Mark::Rating(1, 2)))));
+    assert!(writer.save().is_empty());
+    let mut lib = Library::default();
+    lib.apply(read);
+    writer.give(Order::Mark(2, Arc::new(lib.marked(Mark::Rating(1, 4)))));
+    assert!(writer.save().is_empty());
+    assert_eq!(db::ratings(&db).unwrap()[&1], 4);
+}
+
+#[test]
+fn places_held_up_in_the_saver_follow_each_other_after_another_program_saved_one() {
+    use crate::saver::{Order, Writer};
+    use std::sync::Arc;
+    let dir = rosier_media::test_dir::TempDir::new("held places");
+    let (path, mut db) = one_video(&dir);
+    let mut writer = Writer::new(path.clone());
+    let mut lib = Library::default();
+    lib.apply(read_back(&mut db));
+    let other = db::open(&path).unwrap();
+    db::set_position(&other, 1, &Watch { position: 10., at: 1, ..Watch::default() }).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    // Two places seen while playing, after the other program's save, saved together later.
+    let first = lib.place(1, Watch { position: 20., at: 2, ..Watch::default() });
+    let second = lib.place(1, Watch { position: 21., at: 3, ..Watch::default() });
+    writer.give(Order::Mark(1, Arc::new(first.into())));
+    writer.give(Order::Mark(2, Arc::new(second.into())));
+    assert_eq!(writer.save(), Vec::<String>::new());
+    assert_eq!(db::watch(&db).unwrap()[&1].position, 21.);
+}
