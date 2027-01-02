@@ -93,6 +93,7 @@ fn execute(cli: Cli) -> Result<()> {
         _ => None,
     };
     let database = positional.or(cli.database.as_ref()).context("specify --database or ROSIER_SERVER_DATABASE")?;
+    local::check_database_location(database)?;
     match cli.command {
         Command::Info { .. } => return library::info(&rosier_store::open_read_only(database)?),
         Command::Migrate { .. } => return library::info(&rosier_store::open(database)?),

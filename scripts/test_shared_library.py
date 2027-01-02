@@ -43,6 +43,29 @@ class SharedLibrary(unittest.TestCase):
             self.assertEqual(server[key], str(books))
         return desktop.get("library_id")
 
+    def test_only_the_server_requires_explicit_creation(self):
+        self.path = self.home / "chosen" / "my library.db"
+        for command in ("info", "migrate"):
+            with self.assertRaises(subprocess.CalledProcessError):
+                self.server(command)
+            self.assertFalse(self.path.parent.exists())
+        self.desktop("add", self.home)
+        self.assertIsNotNone(self.compare_readers(0))
+        self.assertEqual(list(self.home.rglob("*.db")), [self.path])
+
+    def test_either_entry_point_refuses_a_future_library(self):
+        self.desktop("init")
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("UPDATE library SET version = 999")
+            db.commit()
+        before = self.path.read_bytes()
+        for call, command in ((self.desktop, "info"), (self.server, "info"),
+                              (self.desktop, "scan"), (self.server, "migrate")):
+            with self.assertRaises(subprocess.CalledProcessError):
+                call(command)
+            self.assertEqual(self.path.read_bytes(), before)
+            self.assertFalse(list(self.home.glob("*.bak")))
+
     def test_fresh_and_current(self):
         for owner in ("desktop", "server"):
             self.path = self.home / f"{owner}.db"
