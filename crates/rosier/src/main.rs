@@ -248,17 +248,20 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
     let db_path = home.db().to_path_buf();
     // A new library is made beside the start, as the first picture is read and the window opens
     // (see `first_run_in_background`).
-    if db_path.try_exists()? {
+    match db_path.try_exists() {
         // Only a library of a newer rosier stops the start, before anything is written beside it.
         // One that cannot be read says so in the window, which still shows what it was given.
-        if let Err(e) = db::check_version(&db_path) {
-            if e.downcast_ref::<rosier_store::Unsupported>().is_some() {
-                return Err(e);
+        Ok(true) => {
+            if let Err(e) = db::check_version(&db_path) {
+                if e.downcast_ref::<rosier_store::Unsupported>().is_some() {
+                    return Err(e);
+                }
+                eprintln!("rosier: reading the library at {}: {e:#}", db_path.display());
             }
-            eprintln!("rosier: reading the library at {}: {e:#}", db_path.display());
         }
-    } else {
-        db::first_run_in_background(&db_path)?;
+        Ok(false) => db::first_run_in_background(&db_path)?,
+        // Its folder cannot be looked into: the same, the window says why the library is empty.
+        Err(e) => eprintln!("rosier: looking for the library at {}: {e:#}", db_path.display()),
     }
     // The lock forgets what a killed private session left before Early reads the turns.
     let _db_lock = cli::viewer_lock(&db_path);
