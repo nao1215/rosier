@@ -35,6 +35,12 @@ jobs:
           version: v0.18.0
           packages: ${{ inputs.target == 'android' && 'acl libxkbcommon-x11-0 libxcb-cursor0 libpulse0 libnss3 libxcomposite1 libxcursor1 libxi6 libxtst6' || '' }}
 
+      # A mistake in a spec shows here, not after the build and the emulator's boot.
+      - name: Read the specs
+        env:
+          TARGET: ${{ inputs.target }}
+        run: kago fmt --resolved "tests/screens/${TARGET}" > /dev/null
+
       - name: Install Rust and the client targets
         run: |
           rustup toolchain install --no-self-update

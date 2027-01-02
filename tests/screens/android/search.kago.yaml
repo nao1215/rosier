@@ -64,6 +64,6 @@ scenarios:
       # Dragged through adb: dragged through the emulator's window, the emulator now and then
       # did not answer kago's ping in time (KGO4002).
       - exec: 'bash "${specdir}/../../../scripts/android/device.sh" swipe'
-        stable_for: 1500ms
+      - wait: {screen: closed, stable_for: 1500ms}
       - exec: {command: 'bash "${specdir}/../../../scripts/android/device.sh" scrolled', timeout: 20s}
       - exec: 'bash "${specdir}/../../../scripts/android/device.sh" back'
