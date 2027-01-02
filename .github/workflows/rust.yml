@@ -247,6 +247,7 @@ jobs:
           version=$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "rosier-server").version')
           unset DISPLAY WAYLAND_DISPLAY
           scripts/build-server.sh | grep -Fx "rosier-server ${version}"
+          cargo test --locked -p rosier-server -p rosier-server-handlers
 
   web:
     needs: changes

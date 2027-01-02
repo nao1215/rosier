@@ -1,0 +1,28 @@
+desc: Only empty health probes are public
+runners:
+  service: ${ROSIER_TEST_URL}
+steps:
+  live:
+    service:
+      /livez:
+        get:
+          body: null
+    test: |
+      current.res.status == 200 &&
+      current.res.rawBody == "" &&
+      len(current.res.headers["X-Request-Id"][0]) > 0
+  ready:
+    service:
+      /readyz:
+        get:
+          body: null
+    test: |
+      current.res.status == 200 &&
+      current.res.rawBody == "" &&
+      current.res.headers["X-Request-Id"] != steps.live.res.headers["X-Request-Id"]
+  library:
+    service:
+      /api/v1/library:
+        get:
+          body: null
+    test: current.res.status == 404 && current.res.rawBody == ""

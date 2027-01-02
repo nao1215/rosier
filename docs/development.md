@@ -26,6 +26,46 @@ Serve the Web output with `python3 -m http.server --bind 127.0.0.1 --directory "
 
 For Android, use JDK 17, curl, sha256sum and unzip. Run `cargo install cargo-ndk --version 4.1.2 --locked`. Set `ANDROID_HOME` to the SDK with Platform 37.0 and Build Tools 37.0.0, and `ANDROID_NDK_HOME` to NDK 30.0.16248370. The first build downloads the wrapper jar, Gradle 9.9.4 and Android Gradle Plugin 9.5.3. Once cached, use `scripts/build-android.sh --offline`. The debug APK targets API 37 and requires API 26. Both hosts run the [GPUI fixture](decisions/0002-gpui-on-web-and-android.md) with release builds of the Rust code.
 
+### Run the headless server
+
+Use a local disk and run as the library owner. Choose both files explicitly with
+`--database` and `--config` or the variables below. The server never resolves the
+desktop default. To use an existing desktop library, supply its actual database
+path. The file commands `info DATABASE`, `init DATABASE` and `migrate DATABASE`
+also work without a server config.
+
+```sh
+scripts/build-server.sh
+server="${CARGO_TARGET_DIR:-target}/debug/rosier-server"
+work=$(mktemp -d)
+export ROSIER_SERVER_DATABASE="$work/library.db" ROSIER_SERVER_CONFIG="$work/server.json"
+"$server" init
+"$server" check-config
+"$server" serve
+```
+
+From another terminal, run the empty probe and unavailable library checks with
+`ROSIER_TEST_URL=http://127.0.0.1:8787 runn run crates/rosier-server/tests/api/probes.yml`
+(runn 1.12). Only `GET /livez` and `GET /readyz` are mounted. Each response
+has a server-generated `X-Request-Id`. Keep the service on loopback. The JSON
+settings are `bind`, `workers` (default 2, range 1–32), `scan_interval_secs`
+(default 300) and optional `credential_env`. The last setting only checks for
+a nonempty environment variable at startup. Authentication is pending #567.
+
+Use the same file arguments for local administration. `source share DIRECTORY`
+registers an exact public root and prints its number. `source list` shows the
+numbers. `source unshare ID` waits for active scans and keeps the library rows.
+`source rescan [ID]` queues a refresh or runs it locally if stopped. The service
+scans on startup and periodically. Reconnect missing drives or unshare them
+before starting. `status` reports local disk space, worker use and scan errors.
+Stop with Ctrl-C or SIGTERM.
+
+The adjacent `.shares.json` stores grants and rescan requests by library and
+source ID. A missing file means nothing is shared. Leave the adjacent lock
+files in place, including after a crash. The OS releases the locks on exit.
+Run `cargo test --locked -p rosier-server -p rosier-server-handlers` for the
+binary integration tests.
+
 ## Changing the API
 
 Update [OpenAPI](api/v1/openapi.json), `crates/rosier-api` and the [examples](api/v1/examples/) together. Within v1 keep operation IDs stable, add only optional fields and leave closed enums unchanged. Register new bodies in `src/contract.rs` and cover each success status and problem code. Run `ROSIER_API_SCHEMAS=/tmp/rosier-schemas.json cargo test --locked -p rosier-api` to inspect the schemas generated from Rust.
@@ -78,7 +118,7 @@ The required **rust ok** check waits for every selected job. The `rust` flag run
 | Flag | What the job checks |
 |:--|:--|
 | `api` | Checks the wire crate, examples and OpenAPI compatibility with `scripts/check-api.sh`. |
-| `server` | Builds the headless server and checks its version and exit status. |
+| `server` | Builds the headless server, checks its version and runs the server tests. |
 | `web` | Builds the WebAssembly module and checks how the page loads it. When Chrome or Chromium is installed, it also checks the page reports a successful start. |
 | `android` | Builds the debug APK, checks both native libraries and runs Android Lint with `scripts/build-android.sh :app:lintDebug`. |
 
